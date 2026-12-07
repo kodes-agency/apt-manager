@@ -1,14 +1,12 @@
 // Runs the live scanner in WebKit and Chromium with a fake camera: the page's getUserMedia returns a canvas stream
-// showing a public-domain specimen where the guide frame is, back first and then, once the page asks to turn the card
-// over, the front. Checks the whole guided flow: auto-capture of each side, the Cyrillic names read from the front
-// (Bulgarian cards and passport), and the date of issue. Then the camera lifecycle: closing during start-up or mid-scan
-// and a video that will not play must never leave the camera on.
-// Front specimens (Wikimedia Commons, public domain): "New Bulgarian ID card (front).png";
-// "Bulgarian identity card.png" (Bulgarian Government, 2010 model); "Mustermann Deutscher Personalausweis (2010)
-// Vorderseite.jpg" (Bundesministerium des Innern). Back specimens: see docs/research/mrz-esti.md.
+// showing a public-domain specimen's code-line side where the guide frame is. Checks the guided flow: the code lines
+// are captured by themselves and the review shows the suggested Cyrillic names (Bulgarian documents) and the date of
+// issue worked out from the expiry date (test/specimens.mjs). Then the camera lifecycle: closing during start-up or
+// mid-scan and a video that will not play must never leave the camera on.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { webkit, chromium } from 'playwright'
+import { SPECIMENS, issueMatches, readIssueRow } from './specimens.mjs'
 
 const PORT = Number(process.env.PORT || 8798)
 const STEP_TIMEOUT_MS = 90000
@@ -17,25 +15,6 @@ const VIEWPORT = Object.freeze({ width: 390, height: 844 })
 // 1080 px wide portrait video at 844/1920 scale is 762 px of 1080).
 const FILL = 0.7
 
-const S = 'test/specimens/'
-const CASES = [
-  {
-    name: 'BG ID 2024', doc: 'id', back: `${S}Bulgarian_Identity_card_-_back__2024_.png`, front: `${S}New_Bulgarian_ID_card__front_.png`,
-    cyrillic: { Фамилия: 'ИВАНОВА', Име: 'СЛАВИНА', Презиме: 'ГЕОРГИЕВА' }, issue: '17.06.2024',
-  },
-  {
-    name: 'BG ID 2010', doc: 'id', back: `${S}Bulgarian_identity_card_back.png`, front: `${S}Bulgarian_identity_card_front.png`,
-    cyrillic: { Фамилия: 'ИВАНОВА', Име: 'МАРИЦА', Презиме: 'РАДНЕВА' }, issue: '01.08.2009',
-  },
-  {
-    name: 'BG passport', doc: 'passport', back: `${S}Bulgaria_passport_data_page_sample.jpg`, front: null,
-    cyrillic: { Фамилия: 'ИВАНОВА', Име: 'МАРИЦА', Презиме: 'РАДНЕВА' }, issue: '20.03.2010',
-  },
-  {
-    name: 'DE ID 2010', doc: 'id', back: `${S}Mustermann_Deutscher_Personalausweis__2010__R_ckseite.jpg`,
-    front: `${S}Mustermann_Deutscher_Personalausweis__2010__Vorderseite.jpg`, cyrillic: null, issue: '01.11.2010',
-  },
-]
 
 /**
  * Replaces getUserMedia with a portrait 1080x1920 canvas stream; window.__fakeCamera.show(url) changes the picture.
@@ -104,6 +83,19 @@ const LIFECYCLE = [
     expect: { intro: true, live: 0 },
   },
   {
+    // e.g. the guest switches apps while the permission prompt is still open
+    name: 'leave the page while the camera starts',
+    camera: { delayMs: 1500 },
+    run: async (page) => {
+      await page.click('.choice[data-doc="id"]')
+      await page.waitForTimeout(300)
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+      await page.waitForTimeout(2500)
+      return { intro: await onIntro(page), live: await liveTracks(page) }
+    },
+    expect: { intro: true, live: 0 },
+  },
+  {
     name: 'video will not play after the camera was granted',
     camera: { failPlay: true },
     run: async (page) => {
@@ -118,9 +110,9 @@ const LIFECYCLE = [
     name: 'close in the middle of a scan',
     camera: {},
     run: async (page) => {
-      await page.evaluate((url) => window.__fakeCamera.show(url), dataUrl(CASES[0].back))
+      await page.evaluate((url) => window.__fakeCamera.show(url), dataUrl(SPECIMENS[0].path))
       await page.click('.choice[data-doc="id"]')
-      await page.waitForFunction(() => /Front/.test(document.getElementById('step-label').textContent), null, { timeout: STEP_TIMEOUT_MS })
+      await page.waitForSelector('#guide[data-state="ready"]', { timeout: STEP_TIMEOUT_MS })
       await page.click('#close')
       await page.waitForTimeout(500)
       return { intro: await onIntro(page), live: await liveTracks(page) }
@@ -145,21 +137,11 @@ const dataUrl = (file) => `data:${file.endsWith('.png') ? 'image/png' : 'image/j
 async function runCase(page, testCase) {
   const started = Date.now()
   await page.goto(`http://127.0.0.1:${PORT}/`)
-  await page.evaluate((url) => window.__fakeCamera.show(url), dataUrl(testCase.back))
+  await page.evaluate((url) => window.__fakeCamera.show(url), dataUrl(testCase.path))
   await page.click(`.choice[data-doc="${testCase.doc}"]`)
-  if (testCase.front) {
-    await page.waitForFunction(() => /Front/.test(document.getElementById('step-label').textContent) && document.getElementById('flip').hidden, null, { timeout: STEP_TIMEOUT_MS })
-    const backMs = Date.now() - started
-    await page.evaluate((url) => window.__fakeCamera.show(url), dataUrl(testCase.front))
-    process.stdout.write(`   back captured after ${backMs} ms\n`)
-  }
   await page.waitForSelector('#review:not([hidden])', { timeout: STEP_TIMEOUT_MS })
-  await page.waitForFunction(() => {
-    const cell = document.getElementById('issue-date')
-    return !cell || cell.dataset.status !== 'pending'
-  }, null, { timeout: STEP_TIMEOUT_MS })
   const rows = await page.$$eval('#review-body tr', (trs) => trs.map((tr) => [...tr.children].map((cell) => cell.textContent)))
-  const issue = await page.$eval('#issue-date', (cell) => ({ status: cell.dataset.status, source: cell.dataset.source, text: cell.textContent })).catch(() => null)
+  const issue = await readIssueRow(page)
   const verdict = await page.$eval('#review-body .verdict', (p) => p.textContent)
   return { rows, issue, verdict, ms: Date.now() - started }
 }
@@ -169,11 +151,9 @@ function check(testCase, outcome) {
   if (!outcome.verdict.startsWith('✓')) failures.push(`verdict: ${outcome.verdict}`)
   for (const [label, expected] of Object.entries(testCase.cyrillic || {})) {
     const cell = outcome.rows.find(([th]) => th === label)
-    if (!cell || cell[1] !== `${expected} ✓ read from the document`) failures.push(`${label}: ${cell ? cell[1] : 'missing'}`)
+    if (!cell || cell[1] !== `${expected} — suggested from the Latin, please check`) failures.push(`${label}: ${cell ? cell[1] : 'missing'}`)
   }
-  if (!outcome.issue || outcome.issue.status !== 'verified' || !outcome.issue.text.startsWith(testCase.issue)) {
-    failures.push(`issue: ${outcome.issue ? `${outcome.issue.text} (${outcome.issue.status})` : 'no row'}`)
-  }
+  if (!issueMatches(outcome.issue, testCase.issue)) failures.push(`issue: ${outcome.issue.text} (${outcome.issue.status})`)
   return failures
 }
 
@@ -184,7 +164,7 @@ let total = 0
 try {
   for (const browserType of [chromium, webkit]) {
     const browser = await browserType.launch()
-    for (const testCase of CASES) {
+    for (const testCase of SPECIMENS) {
       const context = await browser.newContext({ viewport: VIEWPORT })
       await context.addInitScript(fakeCamera, { fill: FILL })
       const page = await context.newPage()

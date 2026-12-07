@@ -394,24 +394,14 @@ test('toEstiFields keeps every earlier field and stays frozen', () => {
   assert.ok(Object.isFrozen(e.warnings))
 })
 
-// ---- Date of issue (2026-11-22 integration) ----
+// ---- Dates for working out the date of issue ----
 
-test('issueDateContext gives the birth and expiry dates as ISO dates for the issue-date check', async () => {
+test('issueDateContext gives the birth and expiry dates as ISO dates', async () => {
   const { issueDateContext } = await import('../src/pipeline.js')
   const result = parseMrzText(BG_PASSPORT.join('\n'))
   const context = issueDateContext(result, toEstiFields(result, TODAY), TODAY.today)
-  assert.deepEqual(context, { birthDate: '1985-08-01', expiryDate: '2015-03-20', today: '2026-11-22', expiryPrinted: true })
+  assert.deepEqual(context, { birthDate: '1985-08-01', expiryDate: '2015-03-20' })
   assert.ok(Object.isFrozen(context))
-})
-
-test('issueDateContext marks the expiry date as printed beside the code lines on a passport page only', async () => {
-  const { issueDateContext } = await import('../src/pipeline.js')
-  const contextOf = (lines) => {
-    const result = parseMrzText(lines.join('\n'))
-    return issueDateContext(result, toEstiFields(result, TODAY), TODAY.today)
-  }
-  assert.equal(contextOf(BG_PASSPORT).expiryPrinted, true)
-  assert.equal(contextOf(BG_ID_2024).expiryPrinted, false)
 })
 
 test('issueDateContext leaves out dates the MRZ does not give in full', async () => {
@@ -419,7 +409,7 @@ test('issueDateContext leaves out dates the MRZ does not give in full', async ()
   const passport = td3({ issuer: 'GBR', name: 'SMITH<<JOHN', number: '123456789', nationality: 'GBR', birth: '85<<<<', sex: 'M', expiry: '300101' })
   const result = parseMrzText(passport.join('\n'))
   const context = issueDateContext(result, toEstiFields(result, TODAY), TODAY.today)
-  assert.deepEqual(context, { birthDate: '', expiryDate: '2030-01-01', today: '2026-11-22', expiryPrinted: true })
+  assert.deepEqual(context, { birthDate: '', expiryDate: '2030-01-01' })
 })
 
 test('issueDateContext puts an expiry more than 50 years ahead in the last century', async () => {
@@ -436,32 +426,6 @@ test('issueDateContext gives no expiry date when the check digits did not verify
   const result = parseMrzText(broken.join('\n'))
   assert.equal(result.valid, false)
   assert.equal(issueDateContext(result, toEstiFields(result, TODAY), TODAY.today).expiryDate, '')
-})
-
-test('issueDateMode reads the issue date when the citizenship requires it or is unknown', async () => {
-  const { issueDateMode } = await import('../src/pipeline.js')
-  const modeOf = (lines) => {
-    const result = parseMrzText(lines.join('\n'))
-    return issueDateMode(result, toEstiFields(result, TODAY))
-  }
-  assert.equal(modeOf(BG_ID_2024), 'read')
-  assert.equal(modeOf(td3({ issuer: 'USA', name: 'DOE<<JANE', number: '123456789', nationality: 'USA', birth: '850315', sex: 'F', expiry: '300101' })), 'read')
-  assert.equal(modeOf(td3({ issuer: 'NLD', name: 'DOE<<JANE', number: '123456789', nationality: 'XXA', birth: '850315', sex: 'F', expiry: '300101' })), 'read')
-})
-
-test('issueDateMode skips the read for a citizenship that does not need the issue date', async () => {
-  const { issueDateMode } = await import('../src/pipeline.js')
-  const passport = td3({ issuer: 'UKR', name: 'SHEVCHENKO<<TARAS', number: 'FA1234567', nationality: 'UKR', birth: '850315', sex: 'M', expiry: '300101' })
-  const result = parseMrzText(passport.join('\n'))
-  assert.equal(issueDateMode(result, toEstiFields(result, TODAY)), 'notRequired')
-})
-
-test('issueDateMode skips the read when the check digits failed, since the expiry date is not trustworthy', async () => {
-  const { issueDateMode } = await import('../src/pipeline.js')
-  const passport = td3({ issuer: 'GBR', name: 'SMITH<<JOHN', number: '123456789', nationality: 'GBR', birth: '850315', sex: 'M', expiry: '300101' })
-  const broken = [passport[0], passport[1].slice(0, 27) + String((Number(passport[1][27]) + 1) % 10) + passport[1].slice(28)]
-  const result = parseMrzText(broken.join('\n'))
-  assert.equal(issueDateMode(result, toEstiFields(result, TODAY)), 'skipped')
 })
 
 // ---- Review fixes L1-L3 (2026-11-22) ----
@@ -511,4 +475,12 @@ test('an empty name line warns that the names must be typed', () => {
   assert.equal(e.latinFirstName, '')
   assert.match(e.warnings.join(' | '), /No name in the code strip: type the guest's names/)
   assert.doesNotMatch(esti(gbPassport()).warnings.join(' | '), /No name in the code strip/)
+})
+
+test('localIsoDate gives the local calendar date, not the UTC one', async () => {
+  const { localIsoDate } = await import('../src/pipeline.js')
+  // 00:30 local time is still the previous day in UTC east of Greenwich (Sofia until 02:00 or 03:00)
+  assert.equal(localIsoDate(new Date(2026, 11, 7, 0, 30)), '2026-12-07')
+  assert.equal(localIsoDate(new Date(2026, 0, 1, 23, 59)), '2026-01-01')
+  assert.equal(localIsoDate(new Date(2028, 1, 29, 12)), '2028-02-29')
 })

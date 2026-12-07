@@ -7,11 +7,9 @@ const ENUMS = {
   light: ['unspecified', 'daylight', 'indoor', 'low'],
   format: ['TD1', 'TD2', 'TD3', 'FRENCH_NATIONAL_ID', 'SWISS_DRIVING_LICENSE', 'FRENCH_DRIVING_LICENSE'],
   documentType: ['', 'PAS', 'ICA'],
-  issueStatus: ['pending', 'skipped', 'notRequired', 'verified', 'unverified', 'none', 'timeout', 'error'],
+  issueStatus: ['notRequired', 'skipped', 'deduced', 'ambiguous', 'unknown'],
   mode: ['photo', 'live'],
   doc: ['id', 'passport'],
-  names: ['verified', 'partial', 'none', 'skipped', 'notNeeded'],
-  issueSource: ['back', 'front', 'none'],
 }
 const FIELD_NAME = /^[a-zA-Z]{1,40}$/
 const STRATEGY = /^[a-z0-9 %,]{1,40}$/i
@@ -28,15 +26,10 @@ function sanitiseLive(live) {
     doc: oneOf(ENUMS.doc, live.doc),
     camera: { width: int(camera.width), height: int(camera.height) },
     backMs: int(live.backMs),
-    frontMs: int(live.frontMs),
     backFrames: int(live.backFrames),
-    frontFrames: int(live.frontFrames),
     manual: live.manual === true,
-    names: oneOf(ENUMS.names, live.names),
-    issueSource: oneOf(ENUMS.issueSource, live.issueSource),
     nameFrames: int(live.nameFrames),
     nameAgreed: live.nameAgreed === true,
-    namesCorrected: int(live.namesCorrected),
   }
 }
 
@@ -59,10 +52,8 @@ export function sanitiseStats(input) {
       strategy: typeof a.strategy === 'string' && STRATEGY.test(a.strategy) ? a.strategy : null,
       ms: int(a.ms), format: oneOf(ENUMS.format, a.format), valid: a.valid === true, invalidFields: fieldNames(a.invalidFields),
     })) : [],
-    // How the date-of-issue read ended and how long it took; never the date itself.
-    issueDate: input.issueDate && typeof input.issueDate === 'object'
-      ? { status: oneOf(ENUMS.issueStatus, input.issueDate.status), ms: int(input.issueDate.ms), passes: int(input.issueDate.passes) }
-      : null,
+    // How the date of issue was worked out from the expiry date; never the date itself.
+    issueDate: input.issueDate && typeof input.issueDate === 'object' ? { status: oneOf(ENUMS.issueStatus, input.issueDate.status) } : null,
     live: sanitiseLive(input.live),
   }
 }

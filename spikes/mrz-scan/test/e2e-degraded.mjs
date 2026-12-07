@@ -1,18 +1,12 @@
-// Feeds degraded "phone photo" variants of the specimens to the page and prints how many read correctly, and how
-// the printed date of issue came out (a wrong 'verified' date must never happen).
+// Feeds degraded "phone photo" variants of the specimens to the page and prints how many read correctly, and whether
+// the date of issue worked out from each read is the expected one (a read whose check digits pass must never show a
+// wrong date).
 import { spawn } from 'node:child_process'
 import { webkit } from 'playwright'
 import { degradedPhoto } from './degrade.mjs'
-import { issueTally, readIssueRow, timing, waitForIssueRow } from './issue-e2e.mjs'
+import { SPECIMENS, issueMatches, readIssueRow } from './specimens.mjs'
 
 const PORT = Number(process.env.PORT || 8796)
-// Ground truth: the date of issue printed on the MRZ side of each specimen.
-const SPECIMENS = [
-  { path: 'test/specimens/Bulgarian_Identity_card_-_back__2024_.png', issue: '17.06.2024' },
-  { path: 'test/specimens/Bulgarian_identity_card_back.png', issue: '01.08.2009' },
-  { path: 'test/specimens/Bulgaria_passport_data_page_sample.jpg', issue: '20.03.2010' },
-  { path: 'test/specimens/Mustermann_Deutscher_Personalausweis__2010__R_ckseite.jpg', issue: '01.11.2010' },
-]
 const DEFAULT_VARIANTS = [
   { name: 'card 60%, 3°, blur 1.2', scale: 0.6, angleDeg: 3, blurPx: 1.2 },
   { name: 'card 45%, -2°, blur 1.5', scale: 0.45, angleDeg: -2, blurPx: 1.5, offsetY: -0.1 },
@@ -27,8 +21,7 @@ const server = spawn('node', ['scripts/serve.mjs'], { env: { ...process.env, POR
 await new Promise((resolve) => setTimeout(resolve, 600))
 let ok = 0
 let total = 0
-const issues = issueTally()
-const issueMs = []
+let issueWrong = 0
 try {
   const browser = await webkit.launch()
   const page = await browser.newPage()
@@ -40,19 +33,19 @@ try {
       await page.setInputFiles('#library', { name: 'photo.jpg', mimeType: 'image/jpeg', buffer })
       await page.waitForFunction(() => /Done\.|Something went wrong/.test(document.getElementById('status').textContent), null, { timeout: 180000 })
       const verdict = (await page.locator('#result p.big').first().textContent().catch(() => '(none)')) || ''
-      await waitForIssueRow(page)
+      const read = verdict.startsWith('✓')
       const issue = await readIssueRow(page)
-      const outcome = issues.add(issue, specimen.issue)
-      if (issue.ms !== null) issueMs.push(issue.ms)
+      const issueOk = !read || issueMatches(issue, specimen.issue)
+      if (!issueOk) issueWrong += 1
       total += 1
-      if (verdict.startsWith('✓')) ok += 1
-      process.stdout.write(`${verdict.startsWith('✓') ? 'OK  ' : 'FAIL'} | ${specimen.path.split('/').pop().slice(0, 32)} | ${variant.name} | ${verdict.slice(0, 90)}\n`)
-      process.stdout.write(`     issue ${outcome} (${issue.date || '—'} ${issue.status}, ${issue.ms} ms)\n`)
+      if (read) ok += 1
+      process.stdout.write(`${read ? 'OK  ' : 'FAIL'} | ${specimen.name} | ${variant.name} | ${verdict.slice(0, 90)}\n`)
+      if (read) process.stdout.write(`     issue ${issueOk ? 'as expected' : 'WRONG'} (${issue.date || '—'} ${issue.status})\n`)
     }
   }
   await browser.close()
 } finally {
   server.kill()
 }
-const { median, max } = timing(issueMs)
-process.stdout.write(`\nSCORE ${ok}/${total} read correctly\n${issues.line()}\nISSUE extra time median ${median} ms, max ${max} ms\n`)
+process.stdout.write(`\nSCORE ${ok}/${total} read correctly\nISSUE wrong on ${issueWrong} of ${ok} reads\n`)
+if (issueWrong > 0) process.exitCode = 1

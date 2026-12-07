@@ -1,15 +1,9 @@
-// Copies the self-hosted OCR runtime from node_modules and downloads the OCR models into public/ocr:
-// the MRZ model for the code lines, Tesseract's fast English model for the printed date of issue, and its fast
-// Bulgarian model for the Cyrillic names on the front of Bulgarian documents.
+// Copies the self-hosted OCR runtime from node_modules and downloads the MRZ model for the code lines into public/ocr.
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { MODEL_PINS } from './model-pins.mjs'
-import { TESSDATA, withoutComponents } from './traineddata.mjs'
 
-// The page reads dates and names, not words: the dictionaries (3.7 of the 4.1 MB English, 1.4 of the 1.7 MB
-// Bulgarian) are never loaded, so they are not shipped.
-const DICTIONARIES = [TESSDATA.lstmPuncDawg, TESSDATA.lstmSystemDawg, TESSDATA.lstmNumberDawg]
 
 async function download(url) {
   const response = await fetch(url)
@@ -39,10 +33,4 @@ const model = await pinnedDownload(MODEL_PINS.mrz)
 fs.writeFileSync('public/ocr/lang/mrz.traineddata.gz', zlib.gzipSync(model, { level: 9 }))
 fs.writeFileSync('public/ocr/lang/LICENSE-mrz-traineddata.txt', (await download(MODEL_PINS.mrz.licenseUrl)).toString('utf8'))
 
-const eng = await pinnedDownload(MODEL_PINS.eng)
-fs.writeFileSync('public/ocr/lang/eng.traineddata.gz', zlib.gzipSync(withoutComponents(eng, DICTIONARIES), { level: 9 }))
-fs.writeFileSync('public/ocr/lang/LICENSE-eng-traineddata.txt', (await download(MODEL_PINS.eng.licenseUrl)).toString('utf8'))
-
-const bul = await pinnedDownload(MODEL_PINS.bul)
-fs.writeFileSync('public/ocr/lang/bul.traineddata.gz', zlib.gzipSync(withoutComponents(bul, DICTIONARIES), { level: 9 }))
 process.stdout.write('OCR assets ready\n')

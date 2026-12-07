@@ -103,17 +103,6 @@ export function mrzHint({ brightness, glare, band, failedReads }) {
 }
 
 /**
- * The hint for a frame of a side without code lines (the front of an ID card).
- * @param {FrameStats & { failedReads: number }} frame
- * @returns {Hint}
- */
-export function surfaceHint({ brightness, glare, failedReads }) {
-  if (brightness < GUIDE_LIMITS.darkBelow) return 'dark'
-  if (glare > GUIDE_LIMITS.glareAbove) return 'glare'
-  return failedReads >= GUIDE_LIMITS.failedReadsHint ? failureHint(glare) : 'read'
-}
-
-/**
  * The video pixels under the on-screen guide frame, grown by `margin` (a share of the guide's size on each side) and
  * kept inside the video. The video is drawn with object-fit: cover, centred.
  * @param {{ left: number, top: number, width: number, height: number }} guide CSS pixels in the viewport

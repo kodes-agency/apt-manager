@@ -19,7 +19,8 @@ export const NAME_VOTES = Object.freeze({ agreeing: 2, maxReadings: 4, maxMs: 40
 const nameOf = (reading) => `${reading.fields.lastName || ''}<<${reading.fields.firstName || ''}`
 
 /**
- * Two readings of one document: every field a check digit covers is the same.
+ * Two readings of one document: every field a check digit covers is the same, and so are the codes the date of issue
+ * is worked out by (issue-date.js), which no check digit covers.
  * @param {Reading} a
  * @param {Reading} b
  * @returns {boolean}
@@ -28,7 +29,22 @@ export const sameDocument = (a, b) =>
   a.format === b.format &&
   a.documentNumber === b.documentNumber &&
   a.fields.birthDate === b.fields.birthDate &&
-  a.fields.expirationDate === b.fields.expirationDate
+  a.fields.expirationDate === b.fields.expirationDate &&
+  a.fields.documentCode === b.fields.documentCode &&
+  a.fields.issuingState === b.fields.issuingState &&
+  a.fields.nationality === b.fields.nationality
+
+/**
+ * The readings after another one whose check digits passed: a reading of another document starts them again.
+ * @template {Reading} R
+ * @param {ReadonlyArray<R>} readings of one document, oldest first
+ * @param {R} reading
+ * @returns {ReadonlyArray<R>}
+ */
+export function addReading(readings, reading) {
+  const kept = readings.length > 0 && sameDocument(readings[0], reading) ? readings : []
+  return Object.freeze([...kept, reading])
+}
 
 /**
  * The reading to capture, or null to read another frame. Agreed: the latest reading, once its name has been read in

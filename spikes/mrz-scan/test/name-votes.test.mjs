@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NAME_VOTES, nameDecision, sameDocument } from '../src/name-votes.js'
+import { NAME_VOTES, addReading, nameDecision, sameDocument } from '../src/name-votes.js'
 
 const reading = (lastName, firstName, documentNumber = 'AB1234567') =>
   Object.freeze({ format: 'TD1', documentNumber, fields: Object.freeze({ lastName, firstName, birthDate: '900115', expirationDate: '340520' }) })
@@ -37,8 +37,27 @@ test('once maxMs has passed since the first reading, what was read is captured, 
   assert.equal(nameDecision([], NAME_VOTES.maxMs), null)
 })
 
-test('sameDocument compares only the fields a check digit covers, never the name', () => {
+test('addReading keeps the readings of one document and starts again on another one', () => {
+  const first = addReading([], RIGHT)
+  assert.deepEqual(first, [RIGHT])
+  assert.ok(Object.isFrozen(first))
+  const two = addReading(first, MISREAD)
+  assert.deepEqual(two, [RIGHT, MISREAD])
+  assert.deepEqual(first, [RIGHT], 'the earlier list is not changed')
+  const other = reading('PETROV', 'STOYAN HRISTOV', 'XY7654321')
+  assert.deepEqual(addReading(two, other), [other])
+})
+
+test('sameDocument compares the fields a check digit covers, never the name', () => {
   assert.equal(sameDocument(RIGHT, MISREAD), true)
   assert.equal(sameDocument(RIGHT, reading('PETROV', 'STOYAN HRISTOV', 'XY7654321')), false)
   assert.equal(sameDocument(RIGHT, { ...RIGHT, fields: { ...RIGHT.fields, expirationDate: '340521' } }), false)
+})
+
+test('sameDocument also compares the codes the date of issue is worked out by, which no check digit covers', () => {
+  const coded = (changes) => ({ ...RIGHT, fields: { ...RIGHT.fields, documentCode: 'ID', issuingState: 'BGR', nationality: 'BGR', ...changes } })
+  assert.equal(sameDocument(coded({}), coded({})), true)
+  assert.equal(sameDocument(coded({}), coded({ documentCode: 'IR' })), false)
+  assert.equal(sameDocument(coded({}), coded({ issuingState: 'BGD' })), false)
+  assert.equal(sameDocument(coded({}), coded({ nationality: 'BGD' })), false)
 })

@@ -1,54 +1,22 @@
-// Test page controller: photo -> MRZ localisation -> OCR -> MRZ parse -> ЕСТИ preview, then the printed date of
-// issue from the same photo, checked against the MRZ expiry date.
-import { issueDateContext, issueDateMode, toEstiFields } from './pipeline.js'
-import { clear, row, warningLine } from './dom.js'
+// Test page controller: photo -> MRZ localisation -> OCR -> MRZ parse -> ЕСТИ preview. Only the code lines are read;
+// the date of issue is worked out from their expiry date (issue-date.js).
+import { localIsoDate, toEstiFields } from './pipeline.js'
+import { clear, issueRow, row, warningLine } from './dom.js'
 import { decodePhoto, drawScaled } from './image.js'
+import { issueDateOf } from './issue-date.js'
 import { getOcrWorker } from './ocr.js'
 import { readMrz } from './reader.js'
-import { readIssueDate } from './issue-reader.js'
 
 const PREVIEW_MAX_SIDE = 1200
 
 const $ = (id) => document.getElementById(id)
 let lastStats = null
-// Each scan gets a number so a slow date-of-issue read never fills in the result of a newer scan.
-let scanCount = 0
-
-// Lets the browser paint the MRZ result before the date-of-issue read starts its synchronous crop and OCR set-up.
-const nextPaint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
-
-// "Date of issue" row: text and tone per outcome of the read.
-const ISSUE_VIEW = Object.freeze({
-  pending: { text: () => 'reading the printed date…', tone: 'pending' },
-  verified: { text: (date) => `${date} ✓ matches the expiry date — please confirm`, tone: 'ok' },
-  unverified: { text: (date) => `${date} — please check`, tone: 'warn' },
-  none: { text: () => 'not found — type it', tone: 'warn' },
-  timeout: { text: () => 'not found — type it', tone: 'warn' },
-  error: { text: () => 'could not be read — type it', tone: 'warn' },
-  skipped: { text: () => 'type it (retake the photo to read it)', tone: 'warn' },
-})
 
 function setStatus(text) {
   $('status').textContent = text
 }
 
-function issueRow(outcome) {
-  const tr = row('Date of issue', '')
-  tr.lastChild.id = 'issue-date'
-  showIssueDate(tr.lastChild, outcome, '', null)
-  return tr
-}
-
-/** Fill the "Date of issue" cell; data-status and data-ms let the test runs read the outcome without the text. */
-function showIssueDate(cell, outcome, date, ms) {
-  const view = ISSUE_VIEW[outcome]
-  cell.textContent = view.text(date)
-  cell.className = view.tone
-  cell.dataset.status = outcome
-  if (ms !== null) cell.dataset.ms = String(ms)
-}
-
-function renderResult(result, esti, issueMode, attempts, totalMs) {
+function renderResult(result, esti, issue, attempts, totalMs) {
   const out = $('result')
   clear(out)
   const verdict = document.createElement('p')
@@ -74,13 +42,10 @@ function renderResult(result, esti, issueMode, attempts, totalMs) {
       row('Issuing country', esti.IdentityDocumentCountryCode || 'enter by hand', esti.IdentityDocumentCountryCode ? '' : 'warn'),
       row('ЕГН', esti.IdentityNumber, esti.egnChecksumOk === false ? 'bad' : ''),
       ...(esti.foreignPersonalNumber ? [row('Personal number (host register only, not ЕГН)', esti.foreignPersonalNumber)] : []),
-      ...(issueMode === 'notRequired' ? [] : [issueRow(issueMode === 'read' ? 'pending' : 'skipped')]),
+      ...(issue.status === 'notRequired' ? [] : [issueRow(issue)]),
     )
     out.append(table)
     esti.warnings.forEach((warning) => out.append(warningLine(warning)))
-    const issueWarnings = document.createElement('div')
-    issueWarnings.id = 'issue-warnings'
-    out.append(issueWarnings)
   }
 
   const details = document.createElement('details')
@@ -96,8 +61,6 @@ function renderResult(result, esti, issueMode, attempts, totalMs) {
 }
 
 async function scan(file) {
-  scanCount += 1
-  const scanNumber = scanCount
   const started = performance.now()
   $('send').disabled = true
   clear($('result'))
@@ -110,29 +73,16 @@ async function scan(file) {
   const initMs = Math.round(performance.now() - initStarted)
 
   const { best, attempts } = await readMrz(source, (step) => setStatus(`Reading code strip (${step})…`))
-  const today = new Date().toISOString().slice(0, 10)
-  const { esti, issueMode } = report(file, source, { best, attempts, initMs, totalMs: Math.round(performance.now() - started), today })
+  const today = localIsoDate()
+  report(file, source, { best, attempts, initMs, totalMs: Math.round(performance.now() - started), today })
   $('send').disabled = false
-  if (issueMode === 'read') await fillIssueDate(scanNumber, source, best, issueDateContext(best, esti, today))
-}
-
-/** Read the printed date of issue after the MRZ result is shown, and fill its row if this scan is still current. */
-async function fillIssueDate(scanNumber, source, best, context) {
-  await nextPaint()
-  if (scanNumber !== scanCount) return
-  const { issue, outcome, passes, ms } = await readIssueDate(source, best, context, () => scanNumber === scanCount)
-  const cell = $('issue-date')
-  if (scanNumber !== scanCount || !cell) return
-  showIssueDate(cell, outcome, issue.date, ms)
-  issue.warnings.forEach((warning) => $('issue-warnings').append(warningLine(warning)))
-  lastStats = lastStats && { ...lastStats, issueDate: { status: outcome, ms, passes } }
 }
 
 function report(file, source, { best, attempts, initMs, totalMs, today }) {
   const esti = best ? toEstiFields(best, { today }) : null
-  const issueMode = esti ? issueDateMode(best, esti) : 'skipped'
+  const issue = esti ? issueDateOf(best, esti, today) : null
   setStatus('Done.')
-  renderResult(best, esti, issueMode, attempts, totalMs)
+  renderResult(best, esti, issue, attempts, totalMs)
 
   // Anonymous stats only: no names, numbers, dates or images.
   lastStats = {
@@ -145,9 +95,8 @@ function report(file, source, { best, attempts, initMs, totalMs, today }) {
     bulgarian: esti ? esti.needsCyrillicNames : null,
     warningCount: esti ? esti.warnings.length : null,
     attempts: attempts.map(({ strategy, ms, format, valid, invalidFields }) => ({ strategy, ms, format, valid, invalidFields })),
-    issueDate: { status: issueMode === 'read' ? 'pending' : issueMode, ms: null, passes: null },
+    issueDate: issue && { status: issue.status },
   }
-  return { esti, issueMode }
 }
 
 async function sendStats() {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { GUIDE_LIMITS, bandGeometry, frameStats, guideToVideo, isReadable, mrzHint, surfaceHint } from '../src/guide.js'
+import { GUIDE_LIMITS, bandGeometry, frameStats, guideToVideo, isReadable, mrzHint } from '../src/guide.js'
 
 /** RGBA image of `count` pixels, the first `bright` of them pure white, the rest grey `level`. */
 function image(count, level, bright = 0) {
@@ -65,13 +65,6 @@ test('mrzHint turns repeated failed reads into a hint: glare when there is some,
   assert.equal(mrzHint({ ...lit, band: geometry, failedReads: GUIDE_LIMITS.failedReadsHint - 1 }), 'read')
   assert.equal(mrzHint({ ...lit, band: geometry, failedReads: GUIDE_LIMITS.failedReadsHint }), 'steady')
   assert.equal(mrzHint({ brightness: 150, glare: GUIDE_LIMITS.softGlare, band: geometry, failedReads: 5 }), 'glare')
-})
-
-test('surfaceHint covers the front of a card, which has no code lines to measure', () => {
-  assert.equal(surfaceHint({ brightness: 30, glare: 0, failedReads: 0 }), 'dark')
-  assert.equal(surfaceHint({ brightness: 150, glare: 0.2, failedReads: 0 }), 'glare')
-  assert.equal(surfaceHint({ ...lit, failedReads: 0 }), 'read')
-  assert.equal(surfaceHint({ ...lit, failedReads: GUIDE_LIMITS.failedReadsHint }), 'steady')
 })
 
 test('guideToVideo maps the on-screen guide into video pixels for an object-fit: cover video, with a margin', () => {

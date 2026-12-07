@@ -393,15 +393,13 @@ const MAX_EXPIRY_AHEAD_YEARS = 50
 const ESTI_DATE = /^(\d{2})\.(\d{2})\.(\d{4})$/
 
 /**
- * Birth and expiry dates as ISO dates, for checking a printed date of issue. The birth date is the one resolved for
- * ЕСТИ (DD.MM.YYYY); the expiry date only when the check digits verified the MRZ, in the century that does not put
- * it more than 50 years ahead. A date the MRZ does not give in full, or did not verify, is left empty, so nothing
- * can be verified against it. `expiryPrinted` is true for a passport data page (TD3), where the expiry date is
- * printed in the area the date of issue is read from (an ID card prints it on the other side).
+ * Birth and expiry dates as ISO dates, for working out the date of issue (issue-date.js). The birth date is the one
+ * resolved for ЕСТИ (DD.MM.YYYY); the expiry date only when the check digits verified the MRZ, in the century that
+ * does not put it more than 50 years ahead. A date the MRZ does not give in full, or did not verify, is left empty.
  * @param {MrzResult} result
  * @param {{ BirthDate: string }} esti fields from {@link toEstiFields}
- * @param {string} today YYYY-MM-DD
- * @returns {Readonly<{ birthDate: string, expiryDate: string, today: string, expiryPrinted: boolean }>}
+ * @param {string} today YYYY-MM-DD, which settles the expiry century
+ * @returns {Readonly<{ birthDate: string, expiryDate: string }>}
  */
 export function issueDateContext(result, esti, today) {
   const birth = ESTI_DATE.exec(String(esti.BirthDate || ''))
@@ -411,20 +409,16 @@ export function issueDateContext(result, esti, today) {
   return Object.freeze({
     birthDate: birth ? `${birth[3]}-${birth[2]}-${birth[1]}` : '',
     expiryDate: expiry && result.valid ? `${expiryYear}-${expiry[2]}-${expiry[3]}` : '',
-    today,
-    expiryPrinted: result.format === 'TD3',
   })
 }
 
 /**
- * What to do about the printed date of issue: 'notRequired' when the citizenship's ЕСТИ group does not need it (no
- * row, no read), 'skipped' when the check digits failed (the expiry date to check it against is not trustworthy),
- * otherwise 'read', including while the citizenship is unknown (it may be needed).
- * @param {MrzResult} result
- * @param {{ issueDateRequired: boolean | null }} esti fields from {@link toEstiFields}
- * @returns {'read' | 'skipped' | 'notRequired'}
+ * The local calendar date as YYYY-MM-DD. Not toISOString(), which gives the UTC date: in Sofia that is still the day
+ * before until 02:00 (03:00 in summer).
+ * @param {Date} [date]
+ * @returns {string}
  */
-export function issueDateMode(result, esti) {
-  if (esti.issueDateRequired === false) return 'notRequired'
-  return result.valid ? 'read' : 'skipped'
+export function localIsoDate(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
