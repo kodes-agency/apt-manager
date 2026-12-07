@@ -19,7 +19,7 @@ const FALLBACKS = Object.freeze([
 
 /**
  * Where the code lines that read were: the located band and its reading orientation, or null for a fixed band of
- * the photo. The date-of-issue read looks above it.
+ * the photo. Nothing reads it since the printed date-of-issue read was removed (decision 77); remove it when porting.
  * @typedef {{ band: import('./locate.js').Band, rotate180: boolean } | null} Placement
  * @typedef {{ name: string, crop: () => HTMLCanvasElement, placement: Placement }} Plan
  * @typedef {{ strategy: string, ms: number, format: string | null, valid: boolean, invalidFields: string[],
