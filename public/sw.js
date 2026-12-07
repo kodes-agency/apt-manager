@@ -1,0 +1,244 @@
+// Hand-written service worker (decision 47; P0.4 check 10). Plain JavaScript, served as /sw.js.
+//
+// Only allowlisted pages are ever saved: guest pages (/s/…, phase 1) and the phase 0 test page. Admin pages show
+// guest data, and the owner uses the same phone, so nothing outside the allowlist is touched.
+// - Saveable pages: network first. A page answered online is saved (keyed without its query string). With no
+//   connection, a server error (a 502 during a redeploy) or no answer within NETWORK_TIMEOUT_MS, the saved copy
+//   is shown; a slow answer still refreshes the saved copy in the background. A 403, 404 or 410 deletes it (link
+//   replaced or stay over).
+// - Built files (/assets/*.js, .css, .woff2; names change with every build): cache first.
+// - Never saved: redirected responses, responses from other origins, and `Cache-Control: no-store`.
+// - Not touched: other paths, other origins, anything but GET, and byte-range requests (videos need 206 from the
+//   server, decision 74).
+//
+// The first visit loads its files before this worker exists, so the page asks it to save the page and its built
+// files (message { type: 'save-page' }; src/pwa/save-for-offline.ts). A saved copy is shown with a
+// <meta name="saved-copy"> marker, so the page can say it may be out of date.
+//
+// The cache names never change: renaming them would delete every saved page at once, door codes included.
+const PAGES = 'pages'
+const ASSETS = 'assets'
+const SAVEABLE_PATHS = ['/offline-check']
+const SAVEABLE_PREFIXES = ['/s/']
+const ASSET_PATH = /^\/assets\/[^/]+\.(?:js|css|woff2)$/
+const MAX_ASSETS_PER_SAVE = 60
+const NETWORK_TIMEOUT_MS = 4000
+const GONE = new Set([403, 404, 410])
+// A copy saved this recently came from the navigation that loaded the page; no second fetch for it.
+const RECENT_MS = 60_000
+// Added to a saved copy when it is shown, so the page knows it may be out of date (src/pwa/save-for-offline.ts).
+const SAVED_COPY_MARKER = '<meta name="saved-copy" content="1">'
+
+/** @param {URL} url */
+function isSaveablePage(url) {
+  if (url.origin !== self.location.origin) return false
+  return (
+    SAVEABLE_PATHS.includes(url.pathname) ||
+    SAVEABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
+  )
+}
+
+/** @param {URL} url */
+function isAsset(url) {
+  return url.origin === self.location.origin && ASSET_PATH.test(url.pathname)
+}
+
+/** One saved copy per page, whatever its query string. @param {URL} url */
+function pageKey(url) {
+  return `${url.origin}${url.pathname}`
+}
+
+/** @param {Response} response */
+function isStorable(response) {
+  if (!response.ok || response.redirected || response.type !== 'basic')
+    return false
+  const cacheControl = response.headers.get('cache-control') ?? ''
+  return !/\bno-store\b/i.test(cacheControl)
+}
+
+/** When the server made this response (its Date header), or 0. @param {Response | undefined} response */
+function madeAt(response) {
+  const date = Date.parse(response?.headers.get('date') ?? '')
+  return Number.isNaN(date) ? 0 : date
+}
+
+/** The saved copy as shown: marked, so the page can say it is not fresh. @param {Response} saved */
+async function markSavedCopy(saved) {
+  const html = await saved.text()
+  const headers = new Headers(saved.headers)
+  headers.delete('content-length')
+  return new Response(
+    html.replace(/<head(\s[^>]*)?>/i, (head) => `${head}${SAVED_COPY_MARKER}`),
+    { status: 200, headers },
+  )
+}
+
+/**
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @returns {Promise<T>}
+ */
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+/**
+ * Saves or forgets the page once the network answers. Called synchronously from the fetch handler, so the copy
+ * is taken before the browser reads the body. Saving never delays or breaks the answer: a failed write (storage
+ * full) only loses the saved copy.
+ * @param {FetchEvent} event
+ * @param {Promise<Response>} network
+ * @param {string} key
+ */
+function refreshSavedCopy(event, network, key) {
+  event.waitUntil(
+    network
+      .then((response) => {
+        if (isStorable(response)) {
+          const copy = response.clone()
+          return caches.open(PAGES).then((cache) => cache.put(key, copy))
+        }
+        if (GONE.has(response.status)) {
+          return caches.open(PAGES).then((cache) => cache.delete(key))
+        }
+        return undefined
+      })
+      .catch(() => {}),
+  )
+}
+
+/**
+ * @param {Promise<Response>} network
+ * @param {string} key
+ */
+async function networkFirst(network, key) {
+  const savedCopy = async () => {
+    const saved = await (
+      await caches.open(PAGES)
+    ).match(key, {
+      ignoreVary: true,
+    })
+    return saved ? markSavedCopy(saved) : undefined
+  }
+  try {
+    const response = await withTimeout(network, NETWORK_TIMEOUT_MS)
+    if (response.status >= 500) return (await savedCopy()) ?? response
+    return response
+  } catch {
+    // No connection, or no answer yet: show the saved copy if there is one, otherwise keep waiting.
+    return (await savedCopy()) ?? network
+  }
+}
+
+/** @param {FetchEvent} event */
+async function cacheFirst(event) {
+  const { request } = event
+  const cache = await caches.open(ASSETS)
+  const saved = await cache.match(request, { ignoreVary: true })
+  if (saved) return saved
+  const response = await fetch(request)
+  if (isStorable(response)) {
+    event.waitUntil(cache.put(request, response.clone()).catch(() => {}))
+  }
+  return response
+}
+
+self.addEventListener('install', () => {
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const keep = new Set([PAGES, ASSETS])
+      for (const name of await caches.keys()) {
+        if (!keep.has(name)) await caches.delete(name)
+      }
+      await self.clients.claim()
+    })(),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  if (request.method !== 'GET' || request.headers.has('range')) return
+  const url = new URL(request.url)
+  if (request.mode === 'navigate' && isSaveablePage(url)) {
+    const network = fetch(request)
+    const key = pageKey(url)
+    refreshSavedCopy(event, network, key)
+    event.respondWith(networkFirst(network, key))
+  } else if (isAsset(url)) {
+    event.respondWith(cacheFirst(event))
+  }
+})
+
+/**
+ * Saves the sender's own page (never a URL from the message), unless the navigation that loaded it has just done
+ * so, and never over a newer copy. Then the built files it lists; one that fails does not undo the page.
+ * @param {URL} page
+ * @returns {Promise<boolean>} whether a copy of the page is saved
+ */
+async function savePageItself(page) {
+  const pages = await caches.open(PAGES)
+  const key = pageKey(page)
+  const existing = await pages.match(key, { ignoreVary: true })
+  if (existing && Date.now() - madeAt(existing) < RECENT_MS) return true
+  const response = await fetch(page, { cache: 'no-cache' })
+  if (!isStorable(response)) return false
+  const current = await pages.match(key, { ignoreVary: true })
+  if (!current || madeAt(current) <= madeAt(response)) {
+    await pages.put(key, response)
+  }
+  return true
+}
+
+/**
+ * @param {URL} page
+ * @param {URL[]} assets
+ */
+async function savePage(page, assets) {
+  if (!(await savePageItself(page))) return false
+  const savedAssets = await caches.open(ASSETS)
+  await Promise.allSettled(
+    assets.map(async (asset) => {
+      if (await savedAssets.match(asset)) return
+      const file = await fetch(asset)
+      if (isStorable(file)) await savedAssets.put(asset, file)
+    }),
+  )
+  return true
+}
+
+self.addEventListener('message', (event) => {
+  const { data, source } = event
+  if (typeof data !== 'object' || data === null || data.type !== 'save-page')
+    return
+  if (!source || !('url' in source)) return
+  const page = new URL(source.url)
+  const reply = (/** @type {boolean} */ saved) =>
+    source.postMessage({ type: 'save-page-result', id: data.id, saved })
+  if (!isSaveablePage(page)) {
+    reply(false)
+    return
+  }
+  const assets = (Array.isArray(data.assets) ? data.assets : [])
+    .filter((asset) => typeof asset === 'string')
+    .map((asset) => new URL(asset, self.location.origin))
+    .filter(isAsset)
+    .slice(0, MAX_ASSETS_PER_SAVE)
+  event.waitUntil(savePage(page, assets).then(reply, () => reply(false)))
+})

@@ -34,8 +34,11 @@ guide ── guide_block ──► media
 beds24_event (dedupe) · alert · audit_log · job_lease
 ```
 
-Better Auth owns its own tables (user, session, account, passkey, two-factor), created by its
-migrations and not described here. There is one owner row and sign-up is closed.
+Better Auth owns its own tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`,
+`auth_two_factor`, `auth_passkey`). They are declared in `src/platform/db/auth-schema.ts` and created by
+our Drizzle migrations; a test checks them against the library's own model. There is one owner row:
+sign-up is closed, and a unique index on a constant (`auth_user_single_owner`) makes the database refuse
+a second row. The owner is created by `pnpm owner:create` with the authenticator app already on.
 
 ## Settings and places
 
@@ -265,7 +268,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 | `access_point.static_code_enc` | Lockbox code |
 | `guest_link.url_enc` | Full guest link, only until written to Beds24 |
 | `integration_state.value_enc` | Beds24 access token |
-| Better Auth tables (`two_factor` TOTP secret, passkeys, sessions) | Owned by the library. Whether it encrypts the TOTP secret at rest is *unconfirmed* until P0.4 check 5 |
+| `auth_two_factor.secret`, `auth_two_factor.backup_codes` | TOTP secret and recovery codes, encrypted by Better Auth with `BETTER_AUTH_SECRET` (confirmed in P0.4 check 5, 2026-12-07). Passkeys hold only public keys; sessions are random tokens |
 
 Readable on purpose: statuses, dates, counts, `citizenship_group`, `is_minor`, apartment and
 channel. The link token exists only as a SHA-256 hash. Whether Railway encrypts the database volume and

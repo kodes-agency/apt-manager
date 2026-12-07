@@ -1,0 +1,223 @@
+// P0.4 check 5 on the server side: one owner, sign-up closed, the password always needs a second factor, the TOTP
+// secret and recovery codes are encrypted at rest. Passkeys need a real authenticator: checked on the owner's phone.
+import { count, eq, sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { afterAll, beforeAll, describe, expect, inject, test, vi } from 'vitest'
+import * as authSchema from '#/platform/db/auth-schema'
+import { createCookieJar } from '../../../test/support/cookie-jar'
+import type { CookieJar } from '../../../test/support/cookie-jar'
+import {
+  base32Decode,
+  totpCode,
+  wrongTotpCode,
+} from '../../../test/support/totp'
+import { createAuth } from './auth'
+import type { Auth } from './auth'
+import { createOwner } from './create-owner'
+import type { OwnerSecondFactor } from './create-owner'
+import { checkOwnerAccess } from './owner-access'
+
+const BASE_URL = 'https://admin.example.com'
+const SETTINGS = { secret: 'test-secret-'.repeat(6), baseURL: BASE_URL }
+const OWNER = {
+  email: 'owner@example.test',
+  password: 'a long test password 1',
+}
+const STALE_SESSION_AGE = '11 minutes' // freshAge is 10 minutes
+
+const db = drizzle(inject('databaseUrl'), { schema: authSchema })
+const app = createAuth(db, SETTINGS)
+const bootstrap = createAuth(db, { ...SETTINGS, ownerBootstrap: true })
+
+async function call(
+  auth: Auth,
+  path: string,
+  jar: CookieJar,
+  body?: Record<string, unknown>,
+): Promise<{ status: number; data: Record<string, unknown> | null }> {
+  const response = await auth.handler(
+    new Request(`${BASE_URL}/api/auth${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'content-type': 'application/json',
+        origin: BASE_URL,
+        cookie: jar.header(),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    }),
+  )
+  jar.store(response)
+  const isJson = response.headers.get('content-type')?.includes('json') === true
+  return {
+    status: response.status,
+    data: isJson ? await response.json() : null,
+  }
+}
+
+async function currentSession(jar: CookieJar) {
+  return app.api.getSession({ headers: new Headers({ cookie: jar.header() }) })
+}
+
+async function userCount(): Promise<number> {
+  const [row] = await db.select({ rows: count() }).from(authSchema.user)
+  return row.rows
+}
+
+async function sessionCount(): Promise<number> {
+  const [row] = await db.select({ rows: count() }).from(authSchema.session)
+  return row.rows
+}
+
+/** Password, then a recovery code; returns the jar holding the owner's session. */
+async function signInWithRecoveryCode(code: string): Promise<CookieJar> {
+  const jar = createCookieJar()
+  await call(app, '/sign-in/email', jar, OWNER)
+  const verified = await call(app, '/two-factor/verify-backup-code', jar, {
+    code,
+  })
+  expect(verified.status).toBe(200)
+  return jar
+}
+
+let secondFactor: OwnerSecondFactor
+
+beforeAll(async () => {
+  await db.delete(authSchema.user)
+  await db.delete(authSchema.verification)
+})
+
+afterAll(async () => {
+  await db.delete(authSchema.user)
+  await db.$client.end()
+})
+
+describe('owner account', () => {
+  test('the app refuses sign-up while there is no owner yet', async () => {
+    const result = await call(app, '/sign-up/email', createCookieJar(), {
+      ...OWNER,
+      name: 'Someone',
+    })
+    expect(result.status).toBe(400)
+    expect(result.data).toMatchObject({
+      code: 'EMAIL_PASSWORD_SIGN_UP_DISABLED',
+    })
+    expect(await userCount()).toBe(0)
+  })
+
+  test('a failure after sign-up leaves no account behind', async () => {
+    const enable = vi
+      .spyOn(bootstrap.api, 'enableTwoFactor')
+      .mockRejectedValueOnce(new Error('forced failure'))
+    try {
+      await expect(createOwner(bootstrap, db, OWNER)).rejects.toThrow(
+        'forced failure',
+      )
+    } finally {
+      enable.mockRestore()
+    }
+    expect(await userCount()).toBe(0)
+  })
+
+  test('createOwner makes the owner with the authenticator app on, and no session', async () => {
+    secondFactor = await createOwner(bootstrap, db, OWNER)
+    expect(secondFactor.totpURI).toMatch(/^otpauth:\/\/totp\//)
+    expect(secondFactor.recoveryCodes.length).toBeGreaterThanOrEqual(8)
+    const [owner] = await db.select().from(authSchema.user)
+    expect(owner.twoFactorEnabled).toBe(true)
+    expect(await sessionCount()).toBe(0)
+  })
+
+  test('a second account is refused by the app and by the database', async () => {
+    await expect(
+      createOwner(bootstrap, db, { ...OWNER, email: 'second@example.test' }),
+    ).rejects.toThrow('Sign-up is closed.')
+    await expect(
+      db.insert(authSchema.user).values({
+        id: 'second',
+        name: 'Second',
+        email: 'second@example.test',
+      }),
+    ).rejects.toThrow()
+    expect(await userCount()).toBe(1)
+  })
+
+  test('the TOTP secret and the recovery codes are stored encrypted', async () => {
+    const rows = await db.select().from(authSchema.twoFactor)
+    expect(rows).toHaveLength(1)
+    const [stored] = rows
+    // The library keeps the raw secret; the setup key is its base32 form. Neither may be stored readable.
+    const rawSecret = base32Decode(secondFactor.setupKey).toString('utf8')
+    expect(rawSecret.length).toBeGreaterThan(0)
+    expect(stored.secret).not.toContain(rawSecret)
+    expect(stored.secret).not.toContain(secondFactor.setupKey)
+    for (const code of secondFactor.recoveryCodes) {
+      expect(stored.backupCodes).not.toContain(code)
+    }
+  })
+})
+
+describe('signing in', () => {
+  test('the very first password sign-in already asks for the second factor', async () => {
+    const jar = createCookieJar()
+    const result = await call(app, '/sign-in/email', jar, OWNER)
+    expect(result.data).toMatchObject({ twoFactorRedirect: true })
+    expect(await currentSession(jar)).toBeNull()
+
+    const wrong = await call(app, '/two-factor/verify-totp', jar, {
+      code: wrongTotpCode(secondFactor.setupKey),
+    })
+    expect(wrong.status).toBe(401)
+    expect(await currentSession(jar)).toBeNull()
+
+    const right = await call(app, '/two-factor/verify-totp', jar, {
+      code: totpCode(secondFactor.setupKey),
+    })
+    expect(right.status).toBe(200)
+    expect(checkOwnerAccess(await currentSession(jar)).ok).toBe(true)
+  })
+
+  test('a recovery code works once', async () => {
+    const [code] = secondFactor.recoveryCodes
+    await signInWithRecoveryCode(code)
+
+    const second = createCookieJar()
+    await call(app, '/sign-in/email', second, OWNER)
+    const reused = await call(app, '/two-factor/verify-backup-code', second, {
+      code,
+    })
+    expect(reused.status).toBe(401)
+    expect(await currentSession(second)).toBeNull()
+  })
+
+  test('the authenticator app cannot be turned off', async () => {
+    const jar = createCookieJar()
+    await call(app, '/sign-in/email', jar, OWNER)
+    await call(app, '/two-factor/verify-totp', jar, {
+      code: totpCode(secondFactor.setupKey),
+    })
+    expect(checkOwnerAccess(await currentSession(jar)).ok).toBe(true)
+
+    const result = await call(app, '/two-factor/disable', jar, {
+      password: OWNER.password,
+    })
+    expect(result.status).toBe(404)
+    const [owner] = await db.select().from(authSchema.user)
+    expect(owner.twoFactorEnabled).toBe(true)
+  })
+
+  test('adding a passkey needs a sign-in from the last 10 minutes', async () => {
+    const jar = await signInWithRecoveryCode(secondFactor.recoveryCodes[1])
+    const fresh = await call(app, '/passkey/generate-register-options', jar)
+    expect(fresh.status).toBe(200)
+
+    // Freshness counts from the sign-in (createdAt); a recent refresh (updatedAt) must not extend it.
+    const signedIn = await currentSession(jar)
+    expect(signedIn).not.toBeNull()
+    await db
+      .update(authSchema.session)
+      .set({ createdAt: sql`now() - ${STALE_SESSION_AGE}::interval` })
+      .where(eq(authSchema.session.id, signedIn!.session.id))
+    const stale = await call(app, '/passkey/generate-register-options', jar)
+    expect(stale.status).toBe(403)
+  })
+})

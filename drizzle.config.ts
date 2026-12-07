@@ -5,7 +5,7 @@ config({ path: ['.env.local', '.env'] })
 
 export default defineConfig({
   out: './drizzle',
-  schema: './src/platform/db/schema.ts',
+  schema: ['./src/platform/db/schema.ts', './src/platform/db/auth-schema.ts'],
   dialect: 'postgresql',
   // Only migrate and studio need it; generate reads the schema alone.
   dbCredentials: {

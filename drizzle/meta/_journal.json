@@ -8,6 +8,27 @@
       "when": 1796660219271,
       "tag": "0000_parallel_viper",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796666179876,
+      "tag": "0001_better_auth_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796666871032,
+      "tag": "0002_single_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796668115854,
+      "tag": "0003_job_lease",
+      "breakpoints": true
     }
   ]
 }

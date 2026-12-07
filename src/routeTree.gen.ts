@@ -10,12 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as HealthzRouteImport } from './routes/healthz'
+import { Route as OfflineCheckRouteImport } from './routes/offline-check'
+import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminSecurityRouteImport } from './routes/admin/security'
+import { Route as AdminLoginRouteImport } from './routes/admin_.login'
 import { Route as WebhooksBeds24RouteImport } from './routes/webhooks/beds24'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRouteRoute = AdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthzRoute = HealthzRouteImport.update({
@@ -23,40 +34,113 @@ const HealthzRoute = HealthzRouteImport.update({
   path: '/healthz',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OfflineCheckRoute = OfflineCheckRouteImport.update({
+  id: '/offline-check',
+  path: '/offline-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminSecurityRoute = AdminSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminLoginRoute = AdminLoginRouteImport.update({
+  id: '/admin_/login',
+  path: '/admin/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WebhooksBeds24Route = WebhooksBeds24RouteImport.update({
   id: '/webhooks/beds24',
   path: '/webhooks/beds24',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteRouteWithChildren
   '/healthz': typeof HealthzRoute
+  '/offline-check': typeof OfflineCheckRoute
+  '/admin/security': typeof AdminSecurityRoute
+  '/admin/login': typeof AdminLoginRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
+  '/admin/': typeof AdminIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
+  '/offline-check': typeof OfflineCheckRoute
+  '/admin/security': typeof AdminSecurityRoute
+  '/admin/login': typeof AdminLoginRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
+  '/admin': typeof AdminIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteRouteWithChildren
   '/healthz': typeof HealthzRoute
+  '/offline-check': typeof OfflineCheckRoute
+  '/admin/security': typeof AdminSecurityRoute
+  '/admin_/login': typeof AdminLoginRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
+  '/admin/': typeof AdminIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/healthz' | '/webhooks/beds24'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/healthz'
+    | '/offline-check'
+    | '/admin/security'
+    | '/admin/login'
+    | '/webhooks/beds24'
+    | '/admin/'
+    | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/healthz' | '/webhooks/beds24'
-  id: '__root__' | '/' | '/healthz' | '/webhooks/beds24'
+  to:
+    | '/'
+    | '/healthz'
+    | '/offline-check'
+    | '/admin/security'
+    | '/admin/login'
+    | '/webhooks/beds24'
+    | '/admin'
+    | '/api/auth/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/healthz'
+    | '/offline-check'
+    | '/admin/security'
+    | '/admin_/login'
+    | '/webhooks/beds24'
+    | '/admin/'
+    | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRouteRoute: typeof AdminRouteRouteWithChildren
   HealthzRoute: typeof HealthzRoute
+  OfflineCheckRoute: typeof OfflineCheckRoute
+  AdminLoginRoute: typeof AdminLoginRoute
   WebhooksBeds24Route: typeof WebhooksBeds24Route
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -68,11 +152,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/healthz': {
       id: '/healthz'
       path: '/healthz'
       fullPath: '/healthz'
       preLoaderRoute: typeof HealthzRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/offline-check': {
+      id: '/offline-check'
+      path: '/offline-check'
+      fullPath: '/offline-check'
+      preLoaderRoute: typeof OfflineCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/security': {
+      id: '/admin/security'
+      path: '/security'
+      fullPath: '/admin/security'
+      preLoaderRoute: typeof AdminSecurityRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin_/login': {
+      id: '/admin_/login'
+      path: '/admin/login'
+      fullPath: '/admin/login'
+      preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/webhooks/beds24': {
@@ -82,23 +201,49 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WebhooksBeds24RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface AdminRouteRouteChildren {
+  AdminSecurityRoute: typeof AdminSecurityRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+}
+
+const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminSecurityRoute: AdminSecurityRoute,
+  AdminIndexRoute: AdminIndexRoute,
+}
+
+const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
+  AdminRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRouteRoute: AdminRouteRouteWithChildren,
   HealthzRoute: HealthzRoute,
+  OfflineCheckRoute: OfflineCheckRoute,
+  AdminLoginRoute: AdminLoginRoute,
   WebhooksBeds24Route: WebhooksBeds24Route,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

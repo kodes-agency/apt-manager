@@ -19,6 +19,8 @@ export default [
       'eslint.config.js',
       'prettier.config.js',
       'spikes/**',
+      // Served as-is (the service worker); covered by test/e2e/offline.e2e.test.ts in Chromium and WebKit.
+      'public/**',
       'docs/**',
       'drizzle/**',
       '.output/**',

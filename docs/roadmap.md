@@ -211,7 +211,10 @@ region, production environment only (decision 75).
 | 14 | Backups | A Postgres backup is taken on a schedule and restored once into a scratch database |
 
 Part 1 (checks 1, 2 and 9 in part) was done on 2026-12-07; see
-[phase-0-results.md](research/phase-0-results.md#p04-part-1-app-skeleton-on-railway-2026-12-07).
+[phase-0-results.md](research/phase-0-results.md#p04-part-1-app-skeleton-on-railway-2026-12-07). Part 2 (checks 2, 6
+and 7, and check 5 up to creating the owner in production) was done the same day; see
+[phase-0-results.md](research/phase-0-results.md#p04-part-2-admin-login-csrf-and-transactions-2026-12-07). Part 3
+(check 3, scheduled jobs) too; see [phase-0-results.md](research/phase-0-results.md#p04-part-3-scheduled-jobs-2026-12-07).
 
 **P0.4 passes** when all fourteen checks pass (check 10 in the main browser; the in-app and 7-day
 results are recorded).
@@ -360,7 +363,7 @@ owner's own list. Due dates marked *proposal* are suggestions.
 | O17 | *Derived:* write guide content, take photos and short videos | Phase 2 | Can start any time |
 | O18 | *Derived:* find out how the building entrance is opened, and what the lockbox holds. Consider one lockbox per apartment, or keys that open only the entrance, since every fallback guest learns the code. **2026-12-07:** not known yet; either a code for the building's smart intercom (find out the brand, who manages it, and whether it can make per-guest codes through an API) or an entrance key in a lockbox | Access points (phase 1); interim message | Due 30 Nov (proposal) |
 | O19 | *Derived:* change the lockbox code at cut-over and after any stay where the app showed it; update the setting and the interim Auto Action text | Lockbox safety | The admin lists it after such a stay |
-| O20 | *Derived:* create the external job monitor (for example a free Healthchecks.io check) and keep a copy of the data encryption key `DATA_KEY_V1` and the Better Auth recovery codes in a password manager | P0.4, phase 1 | Losing the key makes every stored ID unreadable |
+| O20 | *Derived:* create the external job monitor (for example a free Healthchecks.io check) and keep a copy of the data encryption key `DATA_KEY_V1`, the admin password, the authenticator setup key and the recovery codes (all written by `pnpm owner:create` to a file under `.secrets/`) in a password manager, then delete the file | P0.4, phase 1 | Losing the key makes every stored ID unreadable |
 | O21 | *Derived, optional:* confirm with SwitchBot that this use counts as personal | SwitchBot door codes | The terms forbid commercial use; a cut-off API would disable every guest code |
 | O22 | *Derived (decision 90):* check in the Railway dashboard which workspace owns the project (KODES or „Ел енд Ди“ ООД). If it is not „Ел енд Ди“, move the project to a workspace it holds. „Ел енд Ди“ signs Railway's DPA. The Beds24, Resend and Telegram accounts are also held by „Ел енд Ди“ | Go-live gate 8 | Before real guest data is stored |
 | O23 | *Derived (decision 91):* switch off any Beds24 Auto Action that asks guests for ID data 72 h before arrival | Interim process | Now |

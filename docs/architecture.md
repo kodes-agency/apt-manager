@@ -39,12 +39,12 @@ are in [Open questions](#11-open-questions).
 | Files | R2, bucket created with `--jurisdiction eu`; Images binding for photo thumbnails | Uploads go through the Worker (under 100 MB), no presigned URLs. Videos are served with byte ranges |
 | Database access | Drizzle, `drizzle(env.DB)`; multi-row writes with `db.batch()` | `db.transaction()` fails on D1. Pin Drizzle; pick 0.x or the v1 RC on purpose |
 | Migrations | `drizzle-kit generate`, then `wrangler d1 migrations apply --remote` | `migrations_dir = "drizzle"` |
-| Scheduled work | Cron Triggers in the same Worker (UTC) | `src/server.ts` exports `fetch` and `scheduled` |
+| Scheduled work | croner in the web service (UTC), each run behind a Postgres lease (P0.4 check 3) | `src/flows/scheduled/schedules.ts` lists each cron and its flows |
 | Admin login | Better Auth in the app: one owner account, passkey first, authenticator app (TOTP) backup, sign-up closed (decision 78) | [Section 9](#9-security) |
 | Alerts | Telegram Bot API (urgent) and Resend email; an external monitor for the jobs | |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; spike in `spikes/mrz-scan`, decision 77) | On the phone, lazy-loaded |
-| Offline | Hand-written service worker, IndexedDB outbox | `vite-plugin-pwa` does not build with TanStack Start today |
+| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10), IndexedDB outbox | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx or no answer within 4 s) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
 | Tests | Vitest, Playwright, axe | CI on every push |
 
 ## 3. System overview
@@ -123,7 +123,7 @@ apt-manager/
 │   ├── flows/                    Use cases spanning modules, one file each (section 7): apply-booking,
 │   │                             pull-bookings, write-back-links, submit-check-in, release-access,
 │   │                             reconcile-access, send-code-message, new-door-code, export-esti, report-problem,
-│   │                             run-alert-checks, purge-expired, erase-guest-data, daily-checks; scheduled.ts maps each cron to its flows
+│   │                             run-alert-checks, purge-expired, erase-guest-data, daily-checks; scheduled/ lists each cron with its flows and starts them
 │   ├── modules/                  Business areas; each exposes index.ts only
 │   │   ├── stays/                Stays from Beds24 bookings, room mapping, stay phase; BookingSource port
 │   │   ├── guest-links/          Token create, replace, resolve, expire, hold
@@ -153,15 +153,17 @@ apt-manager/
 │   │   ├── env.ts                Typed bindings and secrets; startup check for required ones
 │   │   ├── db/                   Drizzle client, schema barrel, batch and chunk helpers
 │   │   ├── crypto/               Field encryption (AES-256-GCM), token hashing, constant-time compare
-│   │   ├── middleware/           adminAuth (Better Auth session), guestStay (token), rateLimit, hostGuard
+│   │   ├── auth/                 Better Auth instance, adminAuth middleware (owner session + second factor), owner set-up
+│   │   ├── middleware/           guestStay (token), rateLimit, hostGuard
 │   │   ├── http.ts               fetch with timeout, retry, redacted logging
 │   │   ├── log.ts                Structured logger with redaction (no console.log in app code)
-│   │   └── lease.ts              Job lease so overlapping runs skip
+│   │   └── jobs/                 Scheduler (croner), runJob and the Postgres job lease, so overlapping runs skip
 │   ├── shared/                   Pure helpers: Result, ids, Sofia time, country tables, ЕГН check
 │   ├── ui/                       Design system: tokens, type, components ("printed welcome book")
 │   ├── i18n/                     English and Bulgarian messages
-│   └── pwa/                      Service worker source, manifest, IndexedDB outbox
+│   └── pwa/                      saveForOffline (registers the worker, saves the page), manifest, IndexedDB outbox
 ├── public/
+│   ├── sw.js                     The service worker, plain JavaScript served as-is
 │   ├── ocr/                      Self-hosted tesseract worker, core, mrz.traineddata
 │   └── icons/
 ├── drizzle/                      Generated SQL migrations (committed)
@@ -278,8 +280,13 @@ Conventions (checked in review, not by tooling):
 
 ## 7. Main flows
 
-Scheduled jobs (every job takes a lease first; local test via `/cdn-cgi/local/scheduled`). Each
-job writes `last_success` to `integration_state` when it finishes cleanly.
+Scheduled jobs run in the always-on web service: croner, started by a Nitro plugin, with every cron listed in
+`src/flows/scheduled/schedules.ts`. Its timers do not keep the process alive, so a container stopped by a
+deploy (SIGTERM) still exits once in-flight work is done (Nitro's own task runner did not). Every run goes through `runJob`
+(`src/platform/jobs/`): it takes the job's lease in `job_lease` first and is skipped while another run holds it,
+also across containers (Railway runs the old and the new one side by side during a deploy). Runs log `job_done`,
+`job_skipped` or `job_failed`. Each job writes `last_success` to `integration_state` when it finishes cleanly
+(phase 1).
 
 | Cron (UTC) | Flows |
 |---|---|
@@ -571,13 +578,29 @@ id as additional data so a value cannot be moved to another row. Stored as
 [data-model.md](data-model.md#what-is-encrypted).
 
 **Admin login** (decision 78). Better Auth inside the app:
-- One owner account, **sign-up closed**. Passkey first; an authenticator app (TOTP) as backup.
-- Every admin route and **every admin server function** checks the Better Auth session in
-  `adminAuth`. Needed because server functions live under `/_serverFn/*`, not `/admin`, so a check
-  on the route alone would not cover them.
+- One owner account, **sign-up closed**; the database refuses a second account too. Passkey first; the
+  password then a code from an authenticator app (TOTP), or a recovery code, as backup.
+- The owner account is created by `pnpm owner:create` with the authenticator app already on, so the
+  password never opens a session by itself, and turning the app off is disabled. Adding a passkey needs a
+  sign-in from the last 10 minutes. Sign-in tries are rate-limited per client address (`X-Real-IP` from
+  Railway's edge).
+- `/api/auth/*` serves only the endpoints the owner screens use (`src/platform/auth/http-allowlist.ts`);
+  the rest, such as sign-up, change password or new recovery codes, answer 404. "Trust this device" is
+  refused, and a passkey must check the person (Face ID, fingerprint or PIN), because it replaces both
+  the password and the code.
+- **Every admin server function** checks the owner's session and second factor in `adminAuth`
+  (401 or 403, never data). Needed because server functions live under `/_serverFn/*`, not `/admin`,
+  so a check on the route alone would not cover them. The admin layout redirects to sign-in, but that
+  only steers the pages.
 - Recovery codes are kept in the owner's password manager (decision 84), next to `DATA_KEY_V1`.
 
-**Other.** `createCsrfMiddleware()` in `src/start.ts`. Security headers and CSP on all pages from
+**Other.** `createCsrfMiddleware()` in `src/start.ts` checks every server function call and every
+request with an unsafe method, except `/webhooks/*` (each webhook checks its own secret header). It
+compares the Origin with `BETTER_AUTH_URL`, because behind Railway's edge the app sees `http://`.
+Every response, errors included, carries a base set of headers (`src/platform/security-headers.ts`):
+HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Referrer-Policy` and
+`Permissions-Policy: camera=()`. A header a route sets itself is kept, so the check-in page must set
+its own `Permissions-Policy: camera=(self)`; check that Nitro's route rules do not overwrite it. The full CSP comes in
 phase 1; the check-in page uses the CSP from the spike (`spikes/mrz-scan/scripts/serve.mjs`):
 `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'` (tesseract `workerBlobURL: false`, no
 `blob:`), `connect-src 'self'`, `img-src 'self' blob: data:`, and `Permissions-Policy:

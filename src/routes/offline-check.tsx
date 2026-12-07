@@ -1,0 +1,50 @@
+// Phase 0 (P0.4 check 10) only: open once, then reload in airplane mode. Removed when the guest pages exist.
+import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { saveForOffline } from '#/pwa/save-for-offline'
+import type { OfflineSaveResult } from '#/pwa/save-for-offline'
+
+const SOFIA_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Sofia',
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+})
+
+export const Route = createFileRoute('/offline-check')({
+  head: () => ({
+    meta: [{ title: 'Offline check' }, { name: 'robots', content: 'noindex' }],
+  }),
+  loader: () => ({ renderedAt: new Date().toISOString() }),
+  component: OfflineCheck,
+})
+
+const STATUS: Record<OfflineSaveResult | 'saving', string> = {
+  saving: 'Saving on this phone…',
+  saved: 'Saved on this phone. Turn on airplane mode and reload.',
+  'offline-copy': 'Could not reach the server: this is the saved copy.',
+  failed: 'Could not save this page on this phone.',
+  unsupported: 'This browser cannot save pages.',
+}
+
+function OfflineCheck() {
+  const { renderedAt } = Route.useLoaderData()
+  const [status, setStatus] = useState<OfflineSaveResult | 'saving'>('saving')
+
+  useEffect(() => {
+    void saveForOffline().then(setStatus)
+  }, [])
+
+  return (
+    <main className="landing">
+      <h1>Offline check</h1>
+      <p>
+        Page made by the server at{' '}
+        <time data-testid="rendered-at" dateTime={renderedAt}>
+          {SOFIA_TIME.format(new Date(renderedAt))}
+        </time>{' '}
+        (Sofia time).
+      </p>
+      <p role="status">{STATUS[status]}</p>
+    </main>
+  )
+}

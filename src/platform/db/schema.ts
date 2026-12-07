@@ -34,3 +34,10 @@ export const beds24WebhookEvents = pgTable(
     ),
   ],
 )
+
+// One row per scheduled job while a run holds it; see src/platform/jobs/lease.ts.
+export const jobLease = pgTable('job_lease', {
+  name: text().primaryKey(),
+  holder: text().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+})
