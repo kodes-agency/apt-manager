@@ -1,0 +1,22 @@
+# secrets
+.secrets/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.local
+
+# dependencies and builds
+node_modules/
+.output/
+.nitro/
+.tanstack/
+dist/
+coverage/
+
+# tools
+.DS_Store
+.ruff_cache/
+
+# spikes
+spikes/beds24-api/stepdown.log

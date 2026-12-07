@@ -1,0 +1,24 @@
+import { describe, expect, test } from 'vitest'
+import { parseEnv } from './env'
+
+const VALID = {
+  DATABASE_URL: 'postgres://u:p@host:5432/db',
+  BEDS24_WEBHOOK_SECRET: 'f'.repeat(64),
+}
+
+describe('parseEnv', () => {
+  test('returns the typed, frozen settings', () => {
+    const env = parseEnv(VALID)
+    expect(env).toEqual(VALID)
+    expect(Object.isFrozen(env)).toBe(true)
+  })
+
+  test('names every missing or invalid variable without echoing values', () => {
+    expect(() => parseEnv({})).toThrow(
+      /DATABASE_URL.*BEDS24_WEBHOOK_SECRET|BEDS24_WEBHOOK_SECRET.*DATABASE_URL/s,
+    )
+    const short = { ...VALID, BEDS24_WEBHOOK_SECRET: 'short-secret' }
+    expect(() => parseEnv(short)).toThrow(/BEDS24_WEBHOOK_SECRET/)
+    expect(() => parseEnv(short)).not.toThrow(/short-secret/)
+  })
+})

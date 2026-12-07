@@ -1,0 +1,10 @@
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+spikes/
+docs/
+drizzle/
+.output/
+.claude/
+.secrets/
+src/routeTree.gen.ts

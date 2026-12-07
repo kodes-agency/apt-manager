@@ -1,0 +1,19 @@
+/* Placeholder until the design system (warm, printed-welcome-book direction) lands in phase 1. */
+:root {
+  --color-paper: oklch(97% 0.01 80);
+  --color-ink: oklch(25% 0.02 60);
+  --font-body: Georgia, 'Times New Roman', serif;
+  --space-page: clamp(1.5rem, 1rem + 3vw, 4rem);
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+.landing {
+  max-width: 34rem;
+  padding: var(--space-page);
+}

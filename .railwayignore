@@ -1,0 +1,6 @@
+# Only the app is deployed; spikes and docs stay out of the upload.
+spikes/
+docs/
+.secrets/
+.claude/
+.ruff_cache/
