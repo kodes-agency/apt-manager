@@ -1,0 +1,24 @@
+{
+  "name": "mrz-scan-spike",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Phase-0 spike: on-device passport/ID MRZ scanning test page",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "cert": "node scripts/cert.mjs",
+    "countries": "node scripts/gen-countries.mjs"
+  },
+  "dependencies": {
+    "mrz": "5.0.2",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "i18n-iso-countries": "7.14.0",
+    "playwright": "1.62.1"
+  }
+}
