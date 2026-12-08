@@ -4,8 +4,9 @@
 // createKey answered after its grant was cancelled is still deleted (cancelled --create_landed--> revoking).
 // The reconciler applies `create_sent` BEFORE it calls createKey (record before sending): a create that times out
 // may still land, so the grant must already count as sent. A refusal that says the hub, the keypad or the quota is
-// down (ATTEMPT_FREE_REFUSALS) gives that attempt back with `create_refused` (C1): an outage has its own alerts, and
-// the grant keeps trying every 10 minutes instead of becoming `failed`. Other failures keep counting toward the cap.
+// down, or SwitchBot cannot be reached (ATTEMPT_FREE_REFUSALS), gives that attempt back with `create_refused` (C1,
+// L3-05): an outage has its own alerts, and the grant keeps trying every 10 minutes instead of becoming `failed`.
+// Other failures keep counting toward the cap.
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import type { ProviderErrorKind } from '../provider'
@@ -23,14 +24,19 @@ import type {
 export const MAX_CREATE_ATTEMPTS = 5
 
 /**
- * Definite refusals of a createKey that say the environment is down, not the code (owner question 36): the code did
- * not reach the keypad, and the hub, keypad or quota has its own alert or log. They never count toward the cap.
+ * Refusals of a createKey that say the environment is down, not the code (owner question 36): the hub, keypad or
+ * quota has its own alert or log, or SwitchBot could not be reached at all (`network`, a timeout or a dropped
+ * connection). They never count toward the cap, so a vendor incident cannot fail a grant. A `network` failure may
+ * still have reached the keypad, which is why the grant stays `creating` with its send time: the resend wait keeps a
+ * second create away, a duplicate is deleted by name, and a retire deletes the code. `unknown` still counts: it also
+ * covers a code SwitchBot really rejects, which must end in `failed` and its alert.
  */
 export const ATTEMPT_FREE_REFUSALS: ReadonlySet<ProviderErrorKind> = new Set([
   'hub_offline',
   'device_offline',
   'unauthorized',
   'rate_limited',
+  'network',
 ])
 
 export type GrantEvent =
