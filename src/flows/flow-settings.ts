@@ -93,6 +93,7 @@ export async function readJobSettings(db: AppDb): Promise<JobSettings> {
       lateBookingDelayMinutes: s['alerts.late_booking_delay_minutes'],
       checkinMissingUrgentHours: s['alerts.checkin_missing_urgent_hours'],
       estiReminderTime: s['esti.reminder_time'],
+      cutoverOn: s['links.cutover_on'] === '' ? null : s['links.cutover_on'],
       monitorGraceMinutes: s['jobs.monitor_grace_minutes'],
     },
     repeatMinutes: s['alerts.repeat_minutes'],

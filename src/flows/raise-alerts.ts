@@ -71,7 +71,11 @@ export interface PullFailedFact {
 export type TimeCheckFact =
   | {
       readonly kind:
-        'link_not_opened' | 'checkin_missing' | 'checkin_missing_arrival_day'
+        | 'link_not_opened'
+        | 'checkin_missing'
+        | 'checkin_missing_arrival_day'
+        | 'link_missing'
+        | 'no_access_point'
       readonly stayId: string
     }
   | {
@@ -171,6 +175,8 @@ export const SOURCE_KINDS: Readonly<
     'link_not_opened',
     'checkin_missing',
     'checkin_missing_arrival_day',
+    'link_missing',
+    'no_access_point',
     'esti_reminder',
   ],
   job_health: ['job_stale'],

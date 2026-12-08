@@ -122,6 +122,8 @@ const SAMPLES: Readonly<Record<AlertKind, AlertSubject>> = Object.freeze({
     roomId: 123456,
     reason: 'unknown_room',
   },
+  link_missing: { kind: 'link_missing', stay: STAY },
+  no_access_point: { kind: 'no_access_point', stay: STAY },
 })
 
 function build(subject: AlertSubject, context: AlertContext = CONTEXT) {
@@ -149,7 +151,7 @@ describe('catalogue', () => {
     ['battery_low', 'normal', 0],
     ['keypad_nearly_full', 'normal', 0],
     ['switchbot_calls_high', 'normal', 0],
-    ['sync_failing', 'normal', 0],
+    ['sync_failing', 'urgent', 0],
     ['job_stale', 'normal', 0],
     ['esti_reminder', 'normal', 0],
     ['lockbox_code_change', 'normal', 0],
@@ -160,6 +162,8 @@ describe('catalogue', () => {
     ['device_missing', 'urgent', 0],
     ['code_chat_failed', 'normal', 0],
     ['booking_ignored', 'normal', 0],
+    ['link_missing', 'urgent', 1],
+    ['no_access_point', 'urgent', 1],
   ] as const)('%s is %s with repeat mode %i', (kind, severity, repeats) => {
     const alert = build(SAMPLES[kind])
     expect(alert.severity).toBe(severity)

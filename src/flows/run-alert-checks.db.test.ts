@@ -1,11 +1,14 @@
 // The time-based alert checks against a real Postgres: runs at chosen instants around each due point, with the stored
 // alert rows checked after each run (raise when due, resolve when the cause is gone, the ЕСТИ reminder across DST).
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { recordDelivery } from '#/modules/alerts'
 import {
+  A11_ID,
   captureLogs,
   completeCheckIn,
   db,
+  insertPoint,
   insertStay,
   updateStay,
 } from './access-flows.test-support'
@@ -35,6 +38,7 @@ const SETTINGS = {
   checkinMissingUrgentHours: 3,
   lateBookingDelayMinutes: 60,
   estiReminderTime: '20:00',
+  cutoverOn: null,
   monitorGraceMinutes: 20,
 } as const
 
@@ -56,7 +60,11 @@ const run = (now: Date, over: Partial<RunAlertChecksDeps> = {}) =>
 const openKinds = async (): Promise<readonly string[]> =>
   (await openRows()).map((r) => r.kind).sort()
 
-beforeEach(resetAlertTables)
+// Every stay here is in A10, which has a door code point unless a test removes it.
+beforeEach(async () => {
+  await resetAlertTables()
+  await insertPoint()
+})
 afterAll(async () => {
   await resetAlertTables()
   await db.$client.end()
@@ -137,15 +145,21 @@ describe('link not opened and check-in missing', () => {
   test('a stay whose check-in time is no longer known keeps its open arrival alerts (A5b)', async () => {
     const stay = await insertStay()
     await run(at('2027-01-10T10:00:00Z'))
-    expect(await openKinds()).toEqual(['checkin_missing_arrival_day'])
+    expect(await openKinds()).toEqual([
+      'checkin_missing_arrival_day',
+      'link_missing',
+    ])
 
     await run(at('2027-01-10T10:05:00Z'), {
       stayTimes: { checkInTime: null, checkOutTime: null },
     })
 
-    expect((await openRows()).map((r) => r.dedupeKey)).toEqual([
-      `checkin_missing_arrival_day:${stay.id}`,
-    ])
+    expect((await openRows()).map((r) => r.dedupeKey).sort()).toEqual(
+      [
+        `checkin_missing_arrival_day:${stay.id}`,
+        `link_missing:${stay.id}`,
+      ].sort(),
+    )
   })
 })
 
@@ -159,6 +173,8 @@ describe('one stay that cannot be checked (A5a)', () => {
       [
         `checkin_missing_arrival_day:${broken.id}`,
         `checkin_missing_arrival_day:${fine.id}`,
+        `link_missing:${broken.id}`,
+        `link_missing:${fine.id}`,
       ].sort(),
     )
     await completeCheckIn(broken.id, at('2027-01-10T10:30:00Z'))
@@ -172,6 +188,8 @@ describe('one stay that cannot be checked (A5a)', () => {
     const keys = (await openRows()).map((r) => r.dedupeKey)
     expect(keys).toContain(`checkin_missing_arrival_day:${broken.id}`)
     expect(keys).not.toContain(`checkin_missing_arrival_day:${fine.id}`)
+    expect(keys).not.toContain(`link_missing:${fine.id}`)
+    expect(keys).toContain(`link_missing:${broken.id}`)
     expect(keys).toContain('job_stale:daily-checks')
     expect(logs).toContain('"event":"alert_check_stay_failed"')
     expect(logs).toContain(broken.id)
@@ -181,29 +199,53 @@ describe('one stay that cannot be checked (A5a)', () => {
 describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
   const estiKinds = async (): Promise<readonly string[]> =>
     (await openKinds()).filter((k) => k === 'esti_reminder')
+  // Check-in after 20:00, so these tests are about the reminder time alone.
+  const LATE_CHECK_IN = {
+    stayTimes: { checkInTime: '22:00', checkOutTime: '11:00' },
+  } as const
 
   test('on the day summer time starts (20:00 EEST = 17:00Z)', async () => {
     await insertStay({ arrivalOn: '2027-03-28', departureOn: '2027-03-30' })
 
-    await run(at('2027-03-27T18:00:00Z')) // the evening before
-    await run(at('2027-03-28T16:59:00Z'))
+    await run(at('2027-03-27T18:00:00Z'), LATE_CHECK_IN) // the evening before
+    await run(at('2027-03-28T16:59:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual([])
 
-    await run(at('2027-03-28T17:00:00Z'))
+    await run(at('2027-03-28T17:00:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual(['esti_reminder'])
   })
 
   test('on the day summer time ends (20:00 EET = 18:00Z)', async () => {
     await insertStay({ arrivalOn: '2026-10-25', departureOn: '2026-10-27' })
 
-    await run(at('2026-10-25T17:59:00Z'))
+    await run(at('2026-10-25T17:59:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual([])
 
-    await run(at('2026-10-25T18:00:00Z'))
+    await run(at('2026-10-25T18:00:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual(['esti_reminder'])
     // Still reported the next day while the guests are not submitted.
-    await run(at('2026-10-26T09:00:00Z'))
+    await run(at('2026-10-26T09:00:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual(['esti_reminder'])
+  })
+
+  test('comes at check-in time when that is before the reminder time (L2-04)', async () => {
+    const stay = await insertStay({
+      arrivalOn: '2027-03-28',
+      departureOn: '2027-03-30',
+    })
+    await setGuestCounts(stay.id, 1)
+    const guest = await addConfirmedGuest(stay.id)
+
+    // Check-in 15:00 EEST = 12:00Z; the reminder time 20:00 would be 17:00Z.
+    await run(at('2027-03-28T11:55:00Z'))
+    expect(await estiKinds()).toEqual([])
+
+    await run(at('2027-03-28T12:00:00Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+
+    await insertRegistration(stay.id, guest, 'submitted')
+    await run(at('2027-03-28T12:05:00Z'))
+    expect(await estiKinds()).toEqual([])
   })
 
   test('counts confirmed guests that no row was planned for yet, until they are submitted (L1)', async () => {
@@ -214,12 +256,12 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
     await setGuestCounts(stay.id, 1)
     const guest = await addConfirmedGuest(stay.id)
 
-    await run(at('2027-03-28T17:30:00Z'))
+    await run(at('2027-03-28T17:30:00Z'), LATE_CHECK_IN)
     const reminder = (await openRows()).find((r) => r.kind === 'esti_reminder')
     expect(reminder?.body).toContain('1 guest not in a submitted batch')
 
     await insertRegistration(stay.id, guest, 'submitted')
-    await run(at('2027-03-28T17:35:00Z'))
+    await run(at('2027-03-28T17:35:00Z'), LATE_CHECK_IN)
     expect(await estiKinds()).toEqual([])
   })
 
@@ -248,6 +290,159 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
     await run(at('2027-03-28T17:30:00Z'))
 
     expect(await estiKinds()).toEqual([])
+  })
+})
+
+describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () => {
+  // Arrival 2027-01-10, check-in 15:00 Sofia = 13:00Z, so the 72 h window opens 2027-01-07T13:00Z.
+  const linkMissing = async () =>
+    (await openRows()).filter((r) => r.kind === 'link_missing')
+  const withCutover = (
+    cutoverOn: string | null,
+  ): Partial<RunAlertChecksDeps> => ({
+    settings: { ...SETTINGS, cutoverOn },
+  })
+
+  test('is raised urgent inside 72 h of check-in, naming the likely causes, and not before', async () => {
+    const stay = await insertStay()
+
+    await run(at('2027-01-07T12:55:00Z'))
+    expect(await linkMissing()).toEqual([])
+
+    await run(at('2027-01-07T13:00:00Z'))
+    expect(await linkMissing()).toEqual([
+      expect.objectContaining({
+        severity: 'urgent',
+        repeats: 1,
+        dedupeKey: `link_missing:${stay.id}`,
+        body: expect.stringContaining('links.cutover_on') as unknown,
+      }),
+    ])
+    expect((await linkMissing())[0]?.body).toContain('GUEST_ORIGIN')
+    expect((await linkMissing())[0]?.body).toContain('Beds24')
+  })
+
+  test('covers a link that exists but was never written, and resolves once it is written', async () => {
+    const stay = await insertStay()
+    const link = await insertLink(stay.id)
+
+    await run(at('2027-01-08T13:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+    await run(at('2027-01-08T13:05:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+
+    await db.execute(
+      sql`update guest_link set written_at = '2027-01-08T13:06:00Z' where id = ${link}`,
+    )
+    await run(at('2027-01-08T13:10:00Z'))
+    expect(await linkMissing()).toEqual([])
+  })
+
+  test('is not raised for a stay before a set cut-over day (the shadow week), but is when it is unset or invalid', async () => {
+    await insertStay()
+
+    await run(at('2027-01-08T13:00:00Z'), withCutover('2027-01-11'))
+    expect(await linkMissing()).toEqual([])
+
+    await run(at('2027-01-08T13:05:00Z'), withCutover('2027-01-10'))
+    expect(await linkMissing()).toHaveLength(1)
+
+    await resetAlertTables()
+    await insertPoint()
+    await insertStay()
+    await run(at('2027-01-08T13:00:00Z'), withCutover('not a date'))
+    expect(await linkMissing()).toHaveLength(1)
+  })
+
+  test('waits the late-booking delay after the booking last changed', async () => {
+    const stay = await insertStay()
+    await db.execute(
+      sql`update stay set beds24_modified_at = '2027-01-09T12:00:00Z' where id = ${stay.id}`,
+    )
+
+    await run(at('2027-01-09T12:59:00Z'))
+    expect(await linkMissing()).toEqual([])
+
+    await run(at('2027-01-09T13:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+  })
+
+  test('is resolved when the stay is cancelled, checked in or departed', async () => {
+    const cancelled = await insertStay()
+    await run(at('2027-01-08T13:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+    await updateStay(cancelled.id, { status: 'cancelled' })
+    await run(at('2027-01-08T13:05:00Z'))
+    expect(await linkMissing()).toEqual([])
+
+    const done = await insertStay()
+    await run(at('2027-01-09T10:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+    await completeCheckIn(done.id, at('2027-01-09T10:30:00Z'))
+    await run(at('2027-01-09T10:35:00Z'))
+    expect(await linkMissing()).toEqual([])
+  })
+})
+
+describe('an apartment with no way in for a stay arriving soon (L3-02, L10-03)', () => {
+  const noAccess = async () =>
+    (await openRows()).filter((r) => r.kind === 'no_access_point')
+  const NOW = at('2027-01-08T13:00:00Z')
+
+  test('is raised urgent when the apartment has no active access point, and resolves once one exists', async () => {
+    const stay = await insertStay()
+    await db.execute(sql`truncate access_point cascade`)
+
+    await run(NOW)
+    expect(await noAccess()).toEqual([
+      expect.objectContaining({
+        severity: 'urgent',
+        repeats: 1,
+        dedupeKey: `no_access_point:${stay.id}`,
+      }),
+    ])
+
+    await insertPoint({
+      method: 'instructions',
+      instructions: { en: 'x', bg: 'x' },
+      kind: 'lockbox',
+      deviceId: null,
+    })
+    await run(at('2027-01-08T13:05:00Z'))
+    expect(await noAccess()).toEqual([])
+  })
+
+  test('does not count an inactive point, but counts a shared one', async () => {
+    await insertStay()
+    await db.execute(sql`update access_point set active = false`)
+    await run(NOW)
+    expect(await noAccess()).toHaveLength(1)
+
+    await insertPoint({
+      apartmentId: null,
+      kind: 'building_entrance',
+      method: 'instructions',
+      instructions: { en: 'x', bg: 'x' },
+      deviceId: null,
+    })
+    await run(at('2027-01-08T13:05:00Z'))
+    expect(await noAccess()).toEqual([])
+  })
+
+  test("ignores another apartment's point, a stay outside 72 h, and a stay with no apartment", async () => {
+    await insertStay()
+    await db.execute(sql`update access_point set apartment_id = ${A11_ID}`)
+
+    await run(at('2027-01-07T12:55:00Z'))
+    expect(await noAccess()).toEqual([])
+
+    await run(NOW)
+    expect(await noAccess()).toHaveLength(1)
+
+    await resetAlertTables()
+    await insertStay({ apartmentId: null })
+    await run(NOW)
+    expect(await noAccess()).toEqual([])
   })
 })
 

@@ -1,10 +1,12 @@
 // The time-based alert checks of architecture 7.5 that no other flow reports, run every 5 minutes: guest link not
-// opened, check-in not complete (normal, and urgent on the arrival day), with the late-booking delay; the ЕСТИ
-// reminder at `esti.reminder_time` (Sofia) on the arrival day; job health (`last_success` per job older than its
-// interval plus `jobs.monitor_grace_minutes`); and "change the lockbox code" once a stay that saw it has departed
-// (lockbox-change-alerts.ts). It also resolves the event alerts of stays that have departed (nothing else ever would;
-// final admin review ADM-1). Facts go through `raiseAlertsFrom`, which also resolves what is no
-// longer reported. Each check is its own small function, so a change in a module's signature is a one-line fix.
+// opened, check-in not complete (normal, and urgent on the arrival day), with the late-booking delay; a stay arriving
+// soon with no written guest link (`link_missing`) or an apartment with no access point (`no_access_point`), both
+// urgent; the ЕСТИ reminder at `esti.reminder_time` (Sofia) on the arrival day, or at check-in time when that is
+// earlier; job health (`last_success` per job older than its interval plus `jobs.monitor_grace_minutes`); and
+// "change the lockbox code" once a stay that saw it has departed (lockbox-change-alerts.ts). It also resolves the
+// event alerts of stays that have departed (nothing else ever would; final admin review ADM-1). Facts go through
+// `raiseAlertsFrom`, which also resolves what is no longer reported. Each check is its own small function, so a
+// change in a module's signature is a one-line fix.
 // Job health runs first, and each stay is checked on its own: a stay that cannot be read keeps its open alerts
 // (its keys are passed as unchecked) and never stops the other stays or the job-health check.
 import {
@@ -13,6 +15,7 @@ import {
   checkinMissingUrgentDueAt,
   estiReminderDueAt,
   isDue,
+  linkFailureIsUrgent,
   linkUnopenedDueAt,
   needsEstiReminder,
   stayAlertKey,
@@ -22,6 +25,7 @@ import type {
   JobName,
   LinkAlertSettings,
 } from '#/modules/alerts'
+import { listAccessPoints } from '#/modules/access'
 import { getCheckIn, guestCountStatus, listGuests } from '#/modules/check-in'
 import type { GuestRecord } from '#/modules/check-in'
 import { findCurrentLink } from '#/modules/guest-links'
@@ -32,7 +36,12 @@ import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { logError } from '#/platform/log'
 import { z } from 'zod'
-import { addDays, compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import {
+  addDays,
+  compareDays,
+  isCalendarDay,
+  sofiaDateOf,
+} from '#/shared/sofia-time'
 import { readStateEntry, writeStateValue } from './integration-state'
 import { raiseIgnoredBookingAlerts } from './ignored-booking-alerts'
 import { raiseLockboxChangeAlerts } from './lockbox-change-alerts'
@@ -95,6 +104,8 @@ export interface AlertCheckSettings extends LinkAlertSettings {
   readonly checkinMissingUrgentHours: number
   /** `esti.reminder_time`, 'HH:MM' Sofia. */
   readonly estiReminderTime: string
+  /** `links.cutover_on`; null while empty (shadow week: links are made, none written, so none is missing). */
+  readonly cutoverOn: string | null
   /** `jobs.monitor_grace_minutes`. */
   readonly monitorGraceMinutes: number
 }
@@ -146,7 +157,11 @@ async function activeLinkOf(db: AppDb, stayId: string): Promise<LinkView> {
   return { writtenAt: link.writtenAt, opened: link.firstOpenedAt !== null }
 }
 
-type ArrivalKind = Exclude<TimeCheckFact['kind'], 'esti_reminder'>
+type ArrivalKind = Extract<
+  TimeCheckFact['kind'],
+  'link_not_opened' | 'checkin_missing' | 'checkin_missing_arrival_day'
+>
+// The kinds that need the stay's check-in time; without it they are left as they are, not resolved.
 const ARRIVAL_KINDS: readonly ArrivalKind[] = [
   'link_not_opened',
   'checkin_missing',
@@ -154,6 +169,8 @@ const ARRIVAL_KINDS: readonly ArrivalKind[] = [
 ]
 const TIME_CHECK_KINDS: readonly TimeCheckFact['kind'][] = [
   ...ARRIVAL_KINDS,
+  'link_missing',
+  'no_access_point',
   'esti_reminder',
 ]
 
@@ -175,8 +192,6 @@ async function arrivalFacts(
   deps: RunAlertChecksDeps,
   now: Date,
 ): Promise<readonly TimeCheckFact[]> {
-  if (compareDays(sofiaDateOf(now), stay.departureOn) >= 0) return []
-  if (await isCheckInDone(deps.db, stay.id)) return []
   const link = await activeLinkOf(deps.db, stay.id)
   const { settings } = deps
   const due: readonly (readonly [ArrivalKind, boolean])[] = [
@@ -205,6 +220,76 @@ async function arrivalFacts(
   return due.flatMap(([kind, isDueNow]) =>
     isDueNow ? [{ kind, stayId: stay.id }] : [],
   )
+}
+
+/** Arrivals before the cut-over day are the deliberate shadow week: no link is meant to be written for them. */
+function isShadowWeekArrival(
+  arrivalOn: string,
+  cutoverOn: string | null,
+): boolean {
+  return (
+    cutoverOn !== null &&
+    isCalendarDay(cutoverOn) &&
+    compareDays(arrivalOn, cutoverOn) < 0
+  )
+}
+
+/**
+ * `link_missing`: the stay arrives within `alerts.link_failure_urgent_hours` and has no written link. This does not
+ * wait for a written link, as the other arrival checks do, and not for three failed writes (`link_not_written`):
+ * it also covers a link that was never made (`GUEST_ORIGIN` missing) and a cut-over date that is not set. A booking
+ * that changed within the late-booking delay is given time for the link to be made and written.
+ */
+async function linkMissingFacts(
+  stay: StayRecord,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly TimeCheckFact[]> {
+  if (isShadowWeekArrival(stay.arrivalOn, deps.settings.cutoverOn)) return []
+  const settledAt =
+    stay.beds24ModifiedAt.getTime() +
+    deps.settings.lateBookingDelayMinutes * MS_PER_MINUTE
+  if (now.getTime() < settledAt) return []
+  const link = await activeLinkOf(deps.db, stay.id)
+  return link.writtenAt === null
+    ? [{ kind: 'link_missing', stayId: stay.id }]
+    : []
+}
+
+/**
+ * `no_access_point`: the stay's apartment has no active access point (its own or a shared one) of any kind, so the
+ * guest would see no way in. A stay without an apartment is `stay_unassigned`'s business.
+ */
+async function noAccessPointFacts(
+  stay: StayRecord,
+  deps: RunAlertChecksDeps,
+): Promise<readonly TimeCheckFact[]> {
+  if (stay.apartmentId === null) return []
+  const points = await listAccessPoints(deps.db, {
+    apartmentId: stay.apartmentId,
+  })
+  return points.some((point) => point.active)
+    ? []
+    : [{ kind: 'no_access_point', stayId: stay.id }]
+}
+
+/** What the guest and the owner need before arrival, for a stay arriving soon whose check-in is not done. */
+async function readinessFacts(
+  stay: StayRecord,
+  checkInAt: Date | null,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly TimeCheckFact[]> {
+  const { linkFailureUrgentHours } = deps
+  if (
+    !linkFailureIsUrgent(stay.arrivalOn, checkInAt, now, linkFailureUrgentHours)
+  ) {
+    return []
+  }
+  return [
+    ...(await linkMissingFacts(stay, deps, now)),
+    ...(await noAccessPointFacts(stay, deps)),
+  ]
 }
 
 const SUBMITTED: readonly RegistrationRecord['status'][] = [
@@ -248,9 +333,13 @@ async function estiReminderInput(
   }
 }
 
-/** The ЕСТИ reminder: from `esti.reminder_time` on the arrival day while guests are not in a submitted batch. */
+/**
+ * The ЕСТИ reminder: from `esti.reminder_time` on the arrival day, or from the stay's check-in time when that is
+ * earlier, while guests are not in a submitted batch.
+ */
 async function estiFacts(
   stay: StayRecord,
+  checkInAt: Date | null,
   deps: RunAlertChecksDeps,
   now: Date,
 ): Promise<readonly TimeCheckFact[]> {
@@ -264,7 +353,11 @@ async function estiFacts(
   }
   if (
     !isDue(
-      estiReminderDueAt(stay.arrivalOn, deps.settings.estiReminderTime),
+      estiReminderDueAt(
+        stay.arrivalOn,
+        deps.settings.estiReminderTime,
+        checkInAt,
+      ),
       now,
     )
   ) {
@@ -283,7 +376,11 @@ async function staysToCheck(
   const { linkUnopenedHours, checkinMissingHours } = deps.settings
   const aheadDays =
     Math.ceil(
-      Math.max(linkUnopenedHours, checkinMissingHours) / HOURS_PER_DAY,
+      Math.max(
+        linkUnopenedHours,
+        checkinMissingHours,
+        deps.linkFailureUrgentHours,
+      ) / HOURS_PER_DAY,
     ) + 1
   const today = sofiaDateOf(now)
   const listed = await listStaysInWindow(deps.db, deps.cipher, {
@@ -304,10 +401,23 @@ async function stayInput(
   now: Date,
 ): Promise<TimeCheckInput> {
   const { checkInAt } = effectiveStayTimes(stay, deps.stayTimes)
+  // From the departure day on, or once check-in is done, there is nothing left to chase before arrival.
+  const arrivalOpen =
+    compareDays(sofiaDateOf(now), stay.departureOn) < 0 &&
+    !(await isCheckInDone(deps.db, stay.id))
   const arrival =
-    checkInAt === null ? [] : await arrivalFacts(stay, checkInAt, deps, now)
+    !arrivalOpen || checkInAt === null
+      ? []
+      : await arrivalFacts(stay, checkInAt, deps, now)
+  const readiness = arrivalOpen
+    ? await readinessFacts(stay, checkInAt, deps, now)
+    : []
   return {
-    facts: [...arrival, ...(await estiFacts(stay, deps, now))],
+    facts: [
+      ...arrival,
+      ...readiness,
+      ...(await estiFacts(stay, checkInAt, deps, now)),
+    ],
     uncheckedKeys: checkInAt === null ? keysOf(stay.id, ARRIVAL_KINDS) : [],
   }
 }

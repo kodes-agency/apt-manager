@@ -23,7 +23,10 @@ afterAll(async () => {
 describe('loadAdminLayout', () => {
   test('counts only open urgent alerts', async () => {
     await raiseDirect({ kind: 'times_not_set' }, NOW)
-    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    await raiseDirect(
+      { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+      NOW,
+    )
     await raiseDirect({ kind: 'code_unconfirmed', stay: fakeStayRef() }, NOW)
 
     const view = await loadAdminLayout(testServices(NOW).services, NOW)

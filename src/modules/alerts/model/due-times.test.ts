@@ -125,6 +125,26 @@ describe('estiReminderDueAt', () => {
     )
   })
 
+  test('is the check-in time when that is before the reminder time', () => {
+    expect(estiReminderDueAt('2026-12-20', '20:00', CHECK_IN_AT)).toEqual(
+      CHECK_IN_AT,
+    )
+  })
+
+  test('stays at the reminder time when check-in is later or not on the arrival day', () => {
+    const lateCheckIn = new Date('2026-12-20T19:00:00Z')
+    expect(estiReminderDueAt('2026-12-20', '20:00', lateCheckIn)).toEqual(
+      new Date('2026-12-20T18:00:00Z'),
+    )
+    const otherDay = new Date('2026-12-19T13:00:00Z')
+    expect(estiReminderDueAt('2026-12-20', '20:00', otherDay)).toEqual(
+      new Date('2026-12-20T18:00:00Z'),
+    )
+    expect(estiReminderDueAt('2026-12-20', '20:00', null)).toEqual(
+      new Date('2026-12-20T18:00:00Z'),
+    )
+  })
+
   test('throws on a setting that is not a time of day', () => {
     expect(() => estiReminderDueAt('2026-12-20', '8pm')).toThrow()
   })

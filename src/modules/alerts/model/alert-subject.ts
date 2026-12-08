@@ -131,6 +131,10 @@ export type AlertSubject =
   | { readonly kind: 'device_missing'; readonly deviceId: string }
   /** The door code could not be sent in the booking chat: the owner sends it by hand. */
   | StayOnly<'code_chat_failed'>
+  /** A confirmed stay arrives soon and has no written guest link (cut-over date, `GUEST_ORIGIN` or the write-back). */
+  | StayOnly<'link_missing'>
+  /** The stay's apartment has no active access point of any kind, so the guest would see no way in. */
+  | StayOnly<'no_access_point'>
   /** A Beds24 booking that was not applied (ids only; the room is null when the reason is not about the room). */
   | {
       readonly kind: 'booking_ignored'

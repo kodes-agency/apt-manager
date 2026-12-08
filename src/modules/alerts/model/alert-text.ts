@@ -197,6 +197,18 @@ const TEXTS: TextTable = {
       'No PIN for the door code',
       'A new PIN could not be made (PIN length setting or a full keypad). Check the keypad.',
     ),
+  link_missing: ({ stay }) =>
+    stayText(
+      stay,
+      'Guest link missing',
+      'The guest has no link and arrives soon. Likely causes: the link cut-over date (links.cutover_on) is not set or is not a valid date; GUEST_ORIGIN is missing, so no link was made; or writing the link to Beds24 is failing. Fix the cause, then send the link by hand from the stay page.',
+    ),
+  no_access_point: ({ stay }) =>
+    stayText(
+      stay,
+      'No way in set up',
+      'The apartment has no active access point (keypad, lockbox or instructions), so the guest would see no way in. Add one in Settings before arrival.',
+    ),
   device_missing: ({ deviceId }) => ({
     title: `Keypad device missing: ${deviceId}`,
     body: `SwitchBot device ${deviceId} has door codes but is not in the device list. Check that it is still bound.`,
