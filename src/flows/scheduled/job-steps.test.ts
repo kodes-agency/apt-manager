@@ -54,6 +54,59 @@ describe('notConfigured', () => {
     },
   )
 
+  describe('the required-integration error line', () => {
+    const missing = (at: Date) => ({ isProduction: true, now: () => at })
+    const T0 = new Date('2027-01-10T08:00:00Z')
+    const after = (minutes: number): Date =>
+      new Date(T0.getTime() + minutes * 60_000)
+
+    test('is logged once an hour per integration, while the step keeps failing every run', () => {
+      const error = vi.spyOn(log, 'logErrorFields').mockReturnValue()
+      const services = { isProduction: true, now: () => clock }
+      let clock = T0
+
+      const statuses = [0, 5, 10, 59].map((minutes) => {
+        clock = after(minutes)
+        return notConfigured(services, 'job', 'step', 'beds24')
+      })
+      expect(statuses).toEqual(['failed', 'failed', 'failed', 'failed'])
+      expect(error).toHaveBeenCalledTimes(1)
+
+      clock = after(60)
+      notConfigured(services, 'job', 'step', 'beds24')
+      expect(error).toHaveBeenCalledTimes(2)
+      error.mockRestore()
+    })
+
+    test('each integration has its own hour, and steps of one integration share it', () => {
+      const error = vi.spyOn(log, 'logErrorFields').mockReturnValue()
+      const services = missing(T0)
+
+      notConfigured(services, 'every-5-minutes', 'write-back-links', 'beds24')
+      notConfigured(services, 'pull-bookings', 'pull-bookings', 'beds24')
+      notConfigured(
+        services,
+        'every-5-minutes',
+        'reconcile-access',
+        'switchbot',
+      )
+
+      expect(error.mock.calls.map(([, fields]) => fields)).toEqual([
+        {
+          job: 'every-5-minutes',
+          step: 'write-back-links',
+          integration: 'beds24',
+        },
+        {
+          job: 'every-5-minutes',
+          step: 'reconcile-access',
+          integration: 'switchbot',
+        },
+      ])
+      error.mockRestore()
+    })
+  })
+
   test('the healthcheck is never a required integration of a step', () => {
     vi.spyOn(log, 'logInfo').mockReturnValue()
     expect(notConfigured(PRODUCTION, 'job', 'ping', 'healthcheck')).toBe(
