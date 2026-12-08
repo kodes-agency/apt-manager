@@ -20,7 +20,7 @@ function content(placeUin: string, lastName = 'Schmidt'): EstiContent {
     room: 'A10',
     checkInDate: '10.01.2027 15:00',
     checkOutDate: '13.01.2027 11:00',
-    touristPackage: '0',
+    touristPackage: 'FALSE',
     avgNightPrice: '120.00',
   }
 }

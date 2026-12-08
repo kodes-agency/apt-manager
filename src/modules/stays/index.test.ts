@@ -19,6 +19,7 @@ describe('stays public API', () => {
       'channelFromApiSourceId',
       'clearLeftEarly',
       'clearOwnerNoShow',
+      'clearStayPurge',
       'clearTimeOverride',
       'decideApply',
       'effectiveStayTimes',

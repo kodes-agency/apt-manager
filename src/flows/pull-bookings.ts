@@ -2,7 +2,10 @@
 // GET /bookings from a cursor kept in integration_state minus an overlap, with departures from yesterday on, each
 // booking applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed
 // booking was applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay)
-// and is returned as a fact for the owner alert. One exception (review D6): a booking whose stay lock stays busy
+// and is returned as a fact for the owner alert. A booking that does not map (the adapter lists it as `invalid`) does
+// not hide the others (review L4-01): the valid ones are applied, but the cursor stays where it was and the pull
+// fails naming the booking ids (no personal data), so a systematic parsing problem stays recoverable by a deploy and
+// the very first pull still imports every readable booking. One exception (review D6): a booking whose stay lock stays busy
 // for 5 s (a Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at
 // that booking's modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
 import { z } from 'zod'
@@ -10,6 +13,7 @@ import type {
   BookingSnapshot,
   BookingSource,
   IgnoreReason,
+  InvalidBooking,
   SourceError,
 } from '#/modules/stays'
 import { logInfo } from '#/platform/log'
@@ -40,6 +44,13 @@ export interface PullBookingsDeps extends ApplyBookingDeps {
 export type PullFailure =
   | { readonly reason: 'source_error'; readonly kind: SourceError['kind'] }
   | { readonly reason: 'apply_conflict'; readonly bookingId: number }
+  | {
+      /** The readable bookings were applied; these did not map. Ids only, never personal data. */
+      readonly reason: 'unreadable_booking'
+      readonly bookingIds: readonly number[]
+      /** Bookings in the list with no readable id, so they cannot be named. */
+      readonly unnamed: number
+    }
 
 /**
  * A booking that needs the owner: in the virtual room, or ignored with an alert (other property, unknown room, a stay
@@ -192,6 +203,19 @@ async function applyAll(
   return { ok: true, bookings, outcomes, facts }
 }
 
+function unreadableFailure(
+  invalid: readonly InvalidBooking[],
+): Extract<PullFailure, { reason: 'unreadable_booking' }> {
+  const ids = invalid.flatMap((b) =>
+    b.bookingId === null ? [] : [b.bookingId],
+  )
+  return {
+    reason: 'unreadable_booking',
+    bookingIds: ids,
+    unnamed: invalid.length - ids.length,
+  }
+}
+
 /**
  * One reconcile pull. Expected failures (Beds24 error, a lost race) are a result; an unexpected error propagates to
  * the job runner. Either way the cursor stays, so the next pull lists the same changes again.
@@ -212,10 +236,22 @@ export async function pullBookings(
       ownerFacts: [],
     }
   }
-  const applied = await applyAll(listed.value, deps)
+  const { snapshots, invalid } = listed.value
+  const applied = await applyAll(snapshots, deps)
   if (!applied.ok) {
     logInfo('beds24_pull_failed', { reason: applied.failure.reason })
     return applied
+  }
+  if (invalid.length > 0) {
+    // The valid bookings are applied above; the cursor stays so the next pull lists the odd booking again.
+    const failure = unreadableFailure(invalid)
+    logInfo('beds24_pull_failed', {
+      reason: failure.reason,
+      bookingIds: failure.bookingIds.join(','),
+      unnamed: failure.unnamed,
+      ...countOf(applied.outcomes),
+    })
+    return { ok: false, failure, ownerFacts: applied.facts }
   }
   await writeStateValue(deps.db, PULL_CURSOR_KEY, {
     at: nextCursor(startedAt, applied.bookings, applied.outcomes).toISOString(),

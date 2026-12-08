@@ -157,7 +157,7 @@ const TEXTS: TextTable = {
   }),
   sync_failing: ({ source }) => ({
     title: `Beds24 sync failing: ${source}`,
-    body: `The Beds24 ${source} keeps failing. Bookings may be out of date.`,
+    body: `The Beds24 ${source} keeps failing. Bookings may be out of date. The server log (beds24_pull_failed) says why, and names any booking that could not be read.`,
   }),
   job_stale: ({ job, minutesSinceSuccess }) => ({
     title: `Job not running: ${job}`,

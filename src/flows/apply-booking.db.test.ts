@@ -1,7 +1,9 @@
 // apply-booking against a real Postgres: Beds24 snapshots in every order the webhook and the pull can deliver them,
 // and the stay, its guest link and the beds24_event rows checked after each.
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { applyBooking, loadRoomMap } from './apply-booking'
+import { purgeStayPersonal } from './purge-expired'
 import {
   A10_ID,
   A11_ID,
@@ -357,6 +359,113 @@ describe('applyBooking: cancellation and the link', () => {
     const links = await linksOf(await stayIdOf(bookingId))
     expect(links.map((l) => l.revokeReason)).toEqual(['cancelled', null])
     expect(links[0]?.tokenHash).not.toBe(links[1]?.tokenHash)
+  })
+})
+
+describe('applyBooking: a purged cancelled stay that is reinstated (review L7-03)', () => {
+  /** A booked stay with a completed check-in and a confirmed lead, then cancelled and purged on the grace period. */
+  async function cancelledAndPurged(bookingId: number) {
+    const deps = applyDeps()
+    await applyBooking(snapshot({ bookingId, modifiedAt: T1 }), 'pull', deps)
+    const stayId = await stayIdOf(bookingId)
+    await db.execute(sql`
+      insert into check_in (id, stay_id, status, completed_at, completed_by, guests_scanned)
+      values ('ci-1', ${stayId}, 'completed', now(), 'guest', 1)`)
+    await db.execute(sql`
+      insert into guest (id, stay_id, check_in_id, position, is_lead, entry_method, status, citizenship_group)
+      values ('g-lead', ${stayId}, 'ci-1', 1, true, 'typed', 'confirmed', 'bg'),
+             ('g-kept', ${stayId}, 'ci-1', 2, false, 'typed', 'confirmed', 'bg')`)
+    await applyBooking(
+      snapshot({ bookingId, modifiedAt: T2, status: 'cancelled' }),
+      'pull',
+      deps,
+    )
+    await db.transaction((tx) => purgeStayPersonal(tx, stayId, T2))
+    return { deps, stayId }
+  }
+
+  async function row(query: ReturnType<typeof sql>) {
+    return (await db.execute(query)).rows
+  }
+
+  test('purged_at is cleared, the purged guests go and the check-in starts over', async () => {
+    const bookingId = newBookingId()
+    const { deps, stayId } = await cancelledAndPurged(bookingId)
+    expect(
+      await row(sql`select purged_at from stay where id = ${stayId}`),
+    ).not.toEqual([{ purged_at: null }])
+
+    const outcome = await applyBooking(
+      snapshot({ bookingId, modifiedAt: T3 }),
+      'pull',
+      deps,
+    )
+
+    expect(outcome).toMatchObject({ kind: 'applied' })
+    expect(outcome.kind === 'applied' && outcome.changes).toContain(
+      'reinstated',
+    )
+    expect(
+      await row(sql`select purged_at from stay where id = ${stayId}`),
+    ).toEqual([{ purged_at: null }])
+    expect(
+      await row(sql`select id from guest where stay_id = ${stayId}`),
+    ).toEqual([])
+    expect(
+      await row(
+        sql`select status, completed_at, completed_by, guests_scanned from check_in where stay_id = ${stayId}`,
+      ),
+    ).toEqual([
+      {
+        status: 'not_started',
+        completed_at: null,
+        completed_by: null,
+        guests_scanned: 0,
+      },
+    ])
+  })
+
+  test('a purged guest that a registration row still refers to stays, but as a draft that is not the lead', async () => {
+    const bookingId = newBookingId()
+    const { deps, stayId } = await cancelledAndPurged(bookingId)
+    await db.execute(sql`
+      insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, void_reason)
+      values ('r-1', ${stayId}, 'g-lead', ${A10_ID}, 'place', 'reg-1', 'NEW', 'void', 'no_longer_needed')`)
+
+    await applyBooking(snapshot({ bookingId, modifiedAt: T3 }), 'pull', deps)
+
+    expect(
+      await row(
+        sql`select id, status, is_lead, purged_at is not null as purged from guest where stay_id = ${stayId}`,
+      ),
+    ).toEqual([{ id: 'g-lead', status: 'draft', is_lead: false, purged: true }])
+  })
+
+  test('a reinstated stay that was never purged is left alone', async () => {
+    const bookingId = newBookingId()
+    const deps = applyDeps()
+    await applyBooking(snapshot({ bookingId, modifiedAt: T1 }), 'pull', deps)
+    const stayId = await stayIdOf(bookingId)
+    await db.execute(sql`
+      insert into check_in (id, stay_id, status, completed_at, completed_by)
+      values ('ci-1', ${stayId}, 'completed', now(), 'guest')`)
+    await db.execute(sql`
+      insert into guest (id, stay_id, check_in_id, position, is_lead, entry_method, status, citizenship_group)
+      values ('g-lead', ${stayId}, 'ci-1', 1, true, 'typed', 'confirmed', 'bg')`)
+    await applyBooking(
+      snapshot({ bookingId, modifiedAt: T2, status: 'cancelled' }),
+      'pull',
+      deps,
+    )
+
+    await applyBooking(snapshot({ bookingId, modifiedAt: T3 }), 'pull', deps)
+
+    expect(
+      await row(sql`select id, status from guest where stay_id = ${stayId}`),
+    ).toEqual([{ id: 'g-lead', status: 'confirmed' }])
+    expect(
+      await row(sql`select status from check_in where stay_id = ${stayId}`),
+    ).toEqual([{ status: 'completed' }])
   })
 })
 

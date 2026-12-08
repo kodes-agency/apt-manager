@@ -151,6 +151,64 @@ describe('stay personal data', () => {
     ])
   })
 
+  test('the owner note of a released access and the OTA reference are cleared too (review L7-08, L2-12)', async () => {
+    const stayId = await insertStay()
+    await checkedIn(stayId)
+    await db.execute(
+      sql`update check_in set released_note = 'Guest phoned from Munich' where stay_id = ${stayId}`,
+    )
+    await db.execute(
+      sql`update stay set ota_reference = 'HMABC12345' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(AFTER_RETENTION))
+
+    expect((await checkInRow(stayId))?.released_note).toBeNull()
+    expect((await stayRow(stayId))?.ota_reference).toBeNull()
+  })
+
+  test('an OTA reference written again after the purge is cleared on the next run', async () => {
+    const stayId = await insertStay()
+    await purgeExpired(depsAt(AFTER_RETENTION))
+    await db.execute(
+      sql`update stay set ota_reference = 'HMABC12345' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(daysAfter(AFTER_RETENTION, 1)))
+
+    expect((await stayRow(stayId))?.ota_reference).toBeNull()
+  })
+
+  test('one unreadable lead name does not stop the purge: the other stays go and the bad value is cleared (review L7-02)', async () => {
+    const bad = await insertStay()
+    const good = await insertStay()
+    await db.execute(
+      sql`update stay set lead_name_enc = 'v1:garbage' where id = ${bad}`,
+    )
+
+    const result = await purgeExpired(depsAt(AFTER_RETENTION))
+
+    expect(step(result.steps, 'stay_personal_data')).toMatchObject({
+      status: 'done',
+      counts: { staysPurged: 2, failedStays: 0 },
+    })
+    expect((await stayRow(bad))?.lead_name_enc).toBeNull()
+    expect((await stayRow(bad))?.purged_at).not.toBeNull()
+    expect((await stayRow(good))?.purged_at).not.toBeNull()
+  })
+
+  test('an already purged stay that still holds an unreadable value is cleaned on the next run', async () => {
+    const stayId = await insertStay()
+    await purgeExpired(depsAt(AFTER_RETENTION))
+    await db.execute(
+      sql`update stay set lead_name_enc = 'v1:garbage' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(daysAfter(AFTER_RETENTION, 1)))
+
+    expect((await stayRow(stayId))?.lead_name_enc).toBeNull()
+  })
+
   test('before retention ends nothing is touched', async () => {
     const stayId = await insertStay()
     await checkedIn(stayId)
@@ -323,19 +381,28 @@ describe('the other steps', () => {
   })
 
   test('one failing step does not stop the others, and is reported', async () => {
-    const stayId = await insertStay()
-    // A lead name that cannot be decrypted makes the stay listing (and so the stay step) fail.
+    await insertStay()
+    // A stay write that fails makes that stay, and so the stay step, fail.
+    await db.execute(sql`
+      create or replace function refuse_stay_update() returns trigger language plpgsql as
+      $$ begin raise exception 'stay update refused for the test'; end $$`)
     await db.execute(
-      sql`update stay set lead_name_enc = 'v1.broken.value' where id = ${stayId}`,
+      sql`create trigger refuse_stay_update before update on stay for each row execute function refuse_stay_update()`,
     )
     await db.execute(sql`
       insert into beds24_event (id, booking_id, modified_at, source, received_at, outcome)
       values ('e-old', 1, now(), 'pull', '2020-01-01T00:00:00Z', 'applied')`)
 
     let result: Awaited<ReturnType<typeof purgeExpired>> | undefined
-    const logs = await captureLogs(async () => {
-      result = await purgeExpired(depsAt(AFTER_RETENTION))
-    })
+    let logs: string
+    try {
+      logs = await captureLogs(async () => {
+        result = await purgeExpired(depsAt(AFTER_RETENTION))
+      })
+    } finally {
+      await db.execute(sql`drop trigger refuse_stay_update on stay`)
+      await db.execute(sql`drop function refuse_stay_update()`)
+    }
 
     expect(step(result?.steps ?? [], 'stay_personal_data')?.status).toBe(
       'failed',
@@ -347,7 +414,6 @@ describe('the other steps', () => {
     })
     expect(result?.failedSteps).toBe(1)
     expect(logs).toContain('purge_step_failed')
-    expect(logs).not.toContain('v1.broken.value')
   })
 })
 

@@ -5,9 +5,11 @@ export { bookingSnapshotSchema } from './booking-source'
 export type {
   Beds24Status,
   BookingChannel,
+  BookingList,
   BookingSnapshot,
   BookingSource,
   GuestLinkItem,
+  InvalidBooking,
   SourceError,
   WebhookError,
 } from './booking-source'
@@ -64,6 +66,7 @@ export type {
 } from './model/times'
 export {
   clearLeftEarly,
+  clearStayPurge,
   clearOwnerNoShow,
   clearTimeOverride,
   getStayRecord,

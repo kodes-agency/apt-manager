@@ -76,6 +76,7 @@ export {
   markCheckInCompleted,
   markCheckInReleased,
   purgeStayGuestIdentities,
+  reopenPurgedCheckIn,
   syncMinorFlags,
   updateGuest,
 } from './repo'

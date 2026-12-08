@@ -130,6 +130,70 @@ describe('pullBookings', () => {
     expect(await storedCursor()).toBe(RUN_1.toISOString())
   })
 
+  test('applies the readable bookings, keeps the cursor and fails naming the booking that does not map (L4-01)', async () => {
+    const a = newBookingId()
+    const odd = newBookingId()
+    const source = fakeSource([snapshot({ bookingId: a })])
+    source.seedInvalid({ bookingId: odd, fields: ['arrival (invalid_format)'] })
+
+    let result: Awaited<ReturnType<typeof pullBookings>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await pullBookings(deps(source, RUN_1))
+    })
+
+    expect(result).toMatchObject({
+      ok: false,
+      failure: { reason: 'unreadable_booking', bookingIds: [odd], unnamed: 0 },
+    })
+    expect(await stayOf(a)).toMatchObject({ status: 'confirmed' })
+    // First pull: the cursor stays empty, so the next pull lists everything again instead of moving past the booking.
+    expect(await storedCursor()).toBeNull()
+    expect(logs).toContain('beds24_pull_failed')
+    expect(logs).toContain(String(odd))
+
+    const next = await pullBookings(deps(source, RUN_2))
+    expect(listQueries(source).at(1)).toMatchObject({
+      modifiedSince: FIRST_PULL_SINCE,
+    })
+    expect(next).toMatchObject({
+      ok: false,
+      failure: { reason: 'unreadable_booking', bookingIds: [odd] },
+    })
+    expect(await eventsOf(a)).toEqual([{ outcome: 'applied', source: 'pull' }])
+  })
+
+  test('the cursor stays where it was while a booking does not map, and moves once it does', async () => {
+    const a = newBookingId()
+    const odd = newBookingId()
+    const source = fakeSource([snapshot({ bookingId: a })])
+    await pullBookings(deps(source, RUN_1))
+    source.seedInvalid({ bookingId: odd, fields: ['departure (invalid_type)'] })
+
+    const failed = await pullBookings(deps(source, RUN_2))
+    expect(failed).toMatchObject({
+      ok: false,
+      failure: { reason: 'unreadable_booking', bookingIds: [odd] },
+    })
+    expect(await storedCursor()).toBe(RUN_1.toISOString())
+
+    const fixed = fakeSource([snapshot({ bookingId: a })])
+    const result = await pullBookings(deps(fixed, minutesAfter(RUN_2, 15)))
+    expect(result).toMatchObject({ ok: true })
+    expect(await storedCursor()).toBe(minutesAfter(RUN_2, 15).toISOString())
+  })
+
+  test('a booking with no readable id is counted, not named', async () => {
+    const source = fakeSource([])
+    source.seedInvalid({ bookingId: null, fields: ['id (invalid_type)'] })
+
+    const result = await pullBookings(deps(source, RUN_1))
+
+    expect(result).toMatchObject({
+      ok: false,
+      failure: { reason: 'unreadable_booking', bookingIds: [], unnamed: 1 },
+    })
+  })
+
   test('an apply that fails part-way leaves the cursor; the next pull applies everything', async () => {
     const a = newBookingId()
     const b = newBookingId()

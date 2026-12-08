@@ -21,7 +21,10 @@ import type {
   LinkStatusPlan,
   StayForLink,
 } from '#/modules/guest-links'
+import { reopenPurgedCheckIn } from '#/modules/check-in'
+import { registeredGuestIds } from '#/modules/registration'
 import {
+  clearStayPurge,
   decideApply,
   getStayRecord,
   isWaitingForApartment,
@@ -247,6 +250,23 @@ async function nearShownChangesOf(
 }
 
 /**
+ * A cancelled stay that the retention purge already cleared (7 days after the cancellation) comes back from Beds24
+ * (review L7-03): it must take check-in again. Clears `purged_at`, removes the purged guest rows (those an ЕСТИ row
+ * refers to stay as non-lead drafts) and starts a completed check-in over, all in the apply's transaction. A stay that
+ * was never purged changes nothing. It takes no check-in lock: the apply already holds the stay's row (a lock order
+ * the purge, which takes the check-in lock first, would deadlock with), and a cancelled stay takes no guest input.
+ */
+async function reopenPurgedStay(tx: AppDb, stayId: string): Promise<void> {
+  if (!(await clearStayPurge(tx, stayId))) return
+  const reopened = await reopenPurgedCheckIn(
+    tx,
+    stayId,
+    await registeredGuestIds(tx, stayId),
+  )
+  logInfo('stay_reopened_after_purge', { stayId, ...reopened })
+}
+
+/**
  * Raises `near_stay_changed` for each change inside the apply's transaction (review WR-1): a failed raise throws and
  * rolls the apply back, so the webhook answers 500 or the pull fails and the next delivery raises it. One open alert
  * per stay and change (the dedupe key).
@@ -380,6 +400,9 @@ async function attempt(
       return skippedOutcome(decision, snapshot)
     }
     const changes = decision.changes.map((c) => c.type)
+    if (changes.includes('reinstated')) {
+      await reopenPurgedStay(tx, decision.stay.id)
+    }
     const nearShownChanges = await nearShownChangesOf(
       tx,
       deps,

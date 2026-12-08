@@ -81,6 +81,7 @@ export {
   createExportBatch,
   discardBatch,
   hasReportedRegistrations,
+  registeredGuestIds,
   listBatchHistory,
   listBatchRegistrations,
   listOpenBatches,

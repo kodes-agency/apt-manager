@@ -24,6 +24,19 @@ export const POOL_MAX = 10
  * stay's lock must never starve the one holding it of a connection (review wave 4, B3).
  */
 export const POOL_CONNECTION_TIMEOUT_MS = 10_000
+/**
+ * Time limits that keep a stuck connection from holding a stay's lock for ever (review L7-04, INT-1).
+ * - A statement running longer than this is cancelled by Postgres. Nothing in the app legitimately runs one for 30 s
+ *   (a few apartments, small tables); migrations use their own connection and are not bound by it.
+ * - `query_timeout` is pg's client-side limit, a little above the server's, for a connection that stopped answering.
+ * - A transaction left open and idle this long is ended by Postgres. The longest legitimate idle stretch is the
+ *   Beds24 link write, which holds the stay's lock across one HTTP call (5 s limit, no retries, about 10 s with the
+ *   token fetch), so 60 s leaves a wide margin.
+ * No global `lock_timeout`: the flows set their own with `withLockTimeout`.
+ */
+export const STATEMENT_TIMEOUT_MS = 30_000
+export const QUERY_TIMEOUT_MS = 45_000
+export const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000
 
 /**
  * The connection pool. An idle connection that drops (Postgres restart, proxy reset) is reported as an `error`
@@ -38,6 +51,11 @@ export function createPool(connectionString: string): pg.Pool {
     max: POOL_MAX,
     connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
     allowExitOnIdle: true,
+    statement_timeout: STATEMENT_TIMEOUT_MS,
+    query_timeout: QUERY_TIMEOUT_MS,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
+    keepAlive: true,
+    application_name: 'apt-manager',
   })
   pool.on('error', (error) => logError('db_idle_connection_lost', error))
   return pool

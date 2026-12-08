@@ -5,6 +5,7 @@
 import type {
   BookingSnapshot,
   BookingSource,
+  InvalidBooking,
   SourceError,
   WebhookError,
 } from '#/modules/stays'
@@ -33,6 +34,8 @@ export interface FakeCall {
 
 export interface FakeBookingSource extends BookingSource {
   readonly seed: (booking: BookingSnapshot) => void
+  /** A booking `listChanged` reports as one that did not map (never a snapshot). */
+  readonly seedInvalid: (booking: InvalidBooking) => void
   readonly bookings: () => ReadonlyArray<BookingSnapshot>
   readonly writtenLinks: () => ReadonlyArray<WrittenLink>
   readonly calls: () => ReadonlyArray<FakeCall>
@@ -52,6 +55,7 @@ export interface FakeBookingSourceOptions {
 
 interface FakeState {
   bookings: ReadonlyMap<number, BookingSnapshot>
+  invalid: ReadonlyArray<InvalidBooking>
   written: ReadonlyArray<WrittenLink>
   calls: ReadonlyArray<FakeCall>
   failures: ReadonlyArray<{
@@ -162,6 +166,7 @@ export function createFakeBookingSource(
   const secret = options.webhookSecret ?? 'fake-secret'
   const state: FakeState = {
     bookings: new Map((options.bookings ?? []).map((b) => [b.bookingId, b])),
+    invalid: [],
     written: [],
     calls: [],
     failures: [],
@@ -172,7 +177,10 @@ export function createFakeBookingSource(
     async listChanged(q) {
       const failure = begin(state, 'listChanged', q)
       if (failure) return err(failure)
-      return ok([...state.bookings.values()].filter((b) => matches(b, q)))
+      return ok({
+        snapshots: [...state.bookings.values()].filter((b) => matches(b, q)),
+        invalid: state.invalid,
+      })
     },
     async getBooking(bookingId) {
       const failure = begin(state, 'getBooking', bookingId)
@@ -184,6 +192,9 @@ export function createFakeBookingSource(
     },
     parseWebhook: (request) => parseFakeWebhook(state, secret, request),
     seed: (booking) => seedInto(state, booking),
+    seedInvalid: (booking) => {
+      state.invalid = [...state.invalid, booking]
+    },
     bookings: () => [...state.bookings.values()],
     writtenLinks: () => state.written,
     calls: () => state.calls,

@@ -268,7 +268,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 | Column | Holds |
 |---|---|
 | `guest.identity_enc` | Names, birth date, sex, citizenship, ЕГН, document type, number, country and date of issue |
-| `stay.lead_name_enc` | Lead guest name from Beds24 |
+| `stay.lead_name_enc` | Lead guest name from Beds24. A value that cannot be decrypted reads as no name (log `stay_lead_name_unreadable`, flag `leadNameUnreadable` on the read model) instead of failing every listing; an update from Beds24 without a name leaves the stored value as it is |
 | `access_grant.pin_enc` | Door PIN |
 | `access_point.static_code_enc` | Lockbox code |
 | `guest_link.url_enc` | Full guest link, only until written to Beds24 |
@@ -290,7 +290,7 @@ the job computes dates from the setting each time.
 
 | Data | Kept until | Then |
 |---|---|---|
-| `guest.identity_enc`, `stay.lead_name_enc`, `registration.row_hash` | Check-out + `retention.id_days` (730 days, provisional; decision 88) | Set to empty, `purged_at` set; rows stay for counts |
+| `guest.identity_enc`, `stay.lead_name_enc` (also when it cannot be decrypted), `stay.ota_reference`, `check_in.released_note`, `registration.row_hash` | Check-out + `retention.id_days` (730 days, provisional; decision 88) | Set to empty, `purged_at` set; rows stay for counts. A late Beds24 update that writes a lead name or OTA reference again is cleared by the next purge. A cancelled stay that Beds24 reinstates after its purge is reopened in the same apply: `stay.purged_at` is cleared, the purged guest rows are deleted (those an ЕСТИ row refers to stay as non-lead drafts) and a completed check-in starts over |
 | The same, for a cancelled or no-show stay with nothing submitted to ЕСТИ ("submitted" here = any registration row with status `exported`, `submitted` or `done_in_portal`) | Cancellation or no-show + `retention.cancelled_grace_days` (decision 102) | Same. If something was submitted, the row above applies, counted from the booked check-out date |
 | `check_in.house_rules_version`, `house_rules_accepted_at` | Same schedule as the stay's ID data (evidence of what was accepted) | Set to empty |
 | `guest` rows with status `draft` of a check-in that was never completed | Same schedule as the stay's ID data | Same |

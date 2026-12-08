@@ -55,11 +55,29 @@ export interface WebhookError {
   readonly detail: string // never personal data
 }
 
+/** A booking in a list that did not map to a snapshot. Names only: never personal data. */
+export interface InvalidBooking {
+  /** The Beds24 booking id when the body had a numeric one. */
+  readonly bookingId: number | null
+  /** Our field names (with the validation code) that failed, for the log. */
+  readonly fields: ReadonlyArray<string>
+}
+
+/**
+ * What a list read returns: the bookings that mapped, and those that did not. One odd booking must not hide all the
+ * others (review L4-01), but it must not be skipped silently either: the caller applies the valid ones, keeps its
+ * cursor where it is while anything is invalid, and reports the ids.
+ */
+export interface BookingList {
+  readonly snapshots: ReadonlyArray<BookingSnapshot>
+  readonly invalid: ReadonlyArray<InvalidBooking>
+}
+
 export interface BookingSource {
   listChanged: (q: {
     readonly modifiedSince: Date
     readonly departureFrom: string
-  }) => Promise<Result<ReadonlyArray<BookingSnapshot>, SourceError>>
+  }) => Promise<Result<BookingList, SourceError>>
   /** Also used by "resend link" to read the GUESTLINK info item back. */
   getBooking: (
     bookingId: number,

@@ -405,9 +405,81 @@ describe('persistApply', () => {
       .update(stay)
       .set({ leadNameEnc: row?.leadNameEnc ?? null })
       .where(eq(stay.id, other.id))
-    await expect(getStayRecord(db, cipher, other.id)).rejects.toThrow(
-      /stay\.lead_name_enc/,
+    // A value copied from another row cannot be read: the stay still loads, with the name marked unreadable.
+    expect(await getStayRecord(db, cipher, other.id)).toMatchObject({
+      leadName: null,
+      leadNameUnreadable: true,
+    })
+  })
+})
+
+describe('an unreadable lead name (review L7-02, L2-05)', () => {
+  const GARBAGE = 'v1:not-a-real-ciphertext'
+
+  async function corruptedStay(index = 0) {
+    const { id } = await createStay(index)
+    await db.update(stay).set({ leadNameEnc: GARBAGE }).where(eq(stay.id, id))
+    return id
+  }
+
+  async function storedName(id: string) {
+    return (
+      await db
+        .select({ enc: stay.leadNameEnc })
+        .from(stay)
+        .where(eq(stay.id, id))
+    ).at(0)?.enc
+  }
+
+  test('lists the stay with no name and the flag, and a readable one with the flag off', async () => {
+    const bad = await corruptedStay(0)
+    const good = await createStay(1)
+
+    const listed = await listStaysInWindow(db, cipher, {
+      fromDay: '2000-01-01',
+      toDay: '2999-12-31',
+    })
+
+    const records = listed.ok ? listed.value : []
+    expect(records.find((r) => r.id === bad)).toMatchObject({
+      leadName: null,
+      leadNameUnreadable: true,
+    })
+    expect(records.find((r) => r.id === good.id)).toMatchObject({
+      leadName: 'Ivana Petrova',
+      leadNameUnreadable: false,
+    })
+  })
+
+  test('an update from Beds24 without a name keeps the stored value instead of wiping it', async () => {
+    const id = await corruptedStay()
+
+    const { result } = await applySnapshot(
+      later(0, { leadName: null, numAdult: 3 }, 5),
     )
+
+    expect(result.ok).toBe(true)
+    expect((await getStayRecord(db, cipher, id))?.numAdult).toBe(3)
+    expect(await storedName(id)).toBe(GARBAGE)
+  })
+
+  test('an update that brings a name writes a fresh value and the stay reads again', async () => {
+    const id = await corruptedStay()
+
+    await applySnapshot(later(0, { leadName: 'Мария Тестова' }, 5))
+
+    expect(await getStayRecord(db, cipher, id)).toMatchObject({
+      leadName: 'Мария Тестова',
+      leadNameUnreadable: false,
+    })
+  })
+
+  test('the retention purge clears the unreadable value', async () => {
+    const id = await corruptedStay()
+
+    expect(await purgeStayPersonalData(db, id, new Date())).toBe(true)
+
+    expect(await storedName(id)).toBeNull()
   })
 })
 

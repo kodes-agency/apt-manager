@@ -104,7 +104,10 @@ describe('listChanged', () => {
       { get: [json(200, bookingsPage([]))] },
       { propertyId: 369898 },
     )
-    expect(await source.listChanged(QUERY)).toEqual({ ok: true, value: [] })
+    expect(await source.listChanged(QUERY)).toEqual({
+      ok: true,
+      value: { snapshots: [], invalid: [] },
+    })
     const call = calls('get').at(0)
     expect(call?.url.origin + (call?.url.pathname ?? '')).toBe(
       'https://beds24.com/api/v2/bookings',
@@ -135,11 +138,11 @@ describe('listChanged', () => {
     const page = bookingsPage([confirmedA10, virtualRoomNoInfo, ownerBlock])
     const { source } = setup({ get: [json(200, page)] })
     const result = await source.listChanged(QUERY)
-    expect(result.ok && result.value.map((s) => s.bookingId)).toEqual([
-      81000001, 81000002, 81000006,
-    ])
-    expect(result.ok && result.value[0]?.guestLinkItem?.id).toBe(5502)
-    expect(result.ok && result.value[1]?.guestLinkItem).toBeNull()
+    expect(result.ok && result.value.snapshots.map((s) => s.bookingId)).toEqual(
+      [81000001, 81000002, 81000006],
+    )
+    expect(result.ok && result.value.snapshots[0]?.guestLinkItem?.id).toBe(5502)
+    expect(result.ok && result.value.snapshots[1]?.guestLinkItem).toBeNull()
   })
 
   test('follows the pages until there is no next one', async () => {
@@ -151,7 +154,7 @@ describe('listChanged', () => {
       ],
     })
     const result = await source.listChanged(QUERY)
-    expect(result.ok && result.value.length).toBe(3)
+    expect(result.ok && result.value.snapshots.length).toBe(3)
     expect(calls('get').map((c) => c.url.searchParams.get('page'))).toEqual([
       null,
       '2',
@@ -172,22 +175,36 @@ describe('listChanged', () => {
     expect(calls('get')).toHaveLength(MAX_PAGES)
   })
 
-  test('one malformed booking fails the whole pull (typed error), logged by id without personal values', async () => {
+  test('one malformed booking comes back as invalid next to the valid ones, logged by id without personal values (L4-01)', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     const page = bookingsPage([confirmedA10, malformed])
     const { source } = setup({ get: [json(200, page)] })
     const result = await source.listChanged(QUERY)
-    expect(result).toMatchObject({
-      ok: false,
-      error: { kind: 'invalid_response' },
-    })
+    expect(result.ok && result.value.snapshots.map((s) => s.bookingId)).toEqual(
+      [81000001],
+    )
+    expect(result.ok && result.value.invalid).toMatchObject([
+      { bookingId: 81000007 },
+    ])
     const logged = stdout.mock.calls.map((c) => String(c[0])).join('')
     stdout.mockRestore()
     expect(logged).toContain('beds24_booking_invalid')
     expect(logged).toContain('81000007')
-    expect(logged + JSON.stringify(result)).not.toMatch(
-      /Secret|Ivana|Petrova|pending-review/,
-    )
+    // The valid snapshot carries its guest's name by design; the log and the invalid entries must not.
+    const invalid = result.ok ? JSON.stringify(result.value.invalid) : ''
+    expect(logged + invalid).not.toMatch(/Secret|Ivana|Petrova|pending-review/)
+  })
+
+  test('invalid bookings on every page are collected', async () => {
+    const { source } = setup({
+      get: [
+        json(200, bookingsPage([confirmedA10, malformed], true)),
+        json(200, bookingsPage([malformed])),
+      ],
+    })
+    const result = await source.listChanged(QUERY)
+    expect(result.ok && result.value.snapshots).toHaveLength(1)
+    expect(result.ok && result.value.invalid).toHaveLength(2)
   })
 
   test('success false is rejected, without vendor text', async () => {
@@ -215,7 +232,7 @@ describe('listChanged', () => {
       get: [json(401, {}), json(200, bookingsPage([confirmedA10]))],
     })
     const result = await source.listChanged(QUERY)
-    expect(result.ok && result.value.length).toBe(1)
+    expect(result.ok && result.value.snapshots.length).toBe(1)
     expect(calls('get').map((c) => tokenOf(c.init))).toEqual([
       tokenReply.token,
       secondTokenReply.token,
@@ -290,7 +307,7 @@ describe('listChanged', () => {
     })
     expect(await recovering.source.listChanged(QUERY)).toEqual({
       ok: true,
-      value: [],
+      value: { snapshots: [], invalid: [] },
     })
     const failing = setup({
       get: [json(500, {}), json(500, {}), json(500, {})],

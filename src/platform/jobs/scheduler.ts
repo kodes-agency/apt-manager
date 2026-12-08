@@ -43,3 +43,21 @@ export function startSchedules(
     for (const job of jobs) job.stop()
   }
 }
+
+/** The part of `process` that `stopOnShutdown` uses, so a test can pass its own emitter. */
+export interface ShutdownSignals {
+  readonly once: (signal: 'SIGTERM', listener: () => void) => unknown
+}
+
+/**
+ * Stops the schedules when the container is told to stop (SIGTERM), so the dying container starts no new run while
+ * the one in flight finishes. It does not release a held lease: the run may still be working until Railway's
+ * SIGKILL, and a released lease would let the new container start a second run next to it. A hard kill is bounded
+ * by the lease's own expiry instead.
+ */
+export function stopOnShutdown(
+  stop: () => void,
+  signals: ShutdownSignals = process,
+): void {
+  signals.once('SIGTERM', stop)
+}

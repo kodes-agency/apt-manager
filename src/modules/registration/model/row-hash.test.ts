@@ -21,7 +21,7 @@ const CONTENT: EstiContent = {
   room: 'A10',
   checkInDate: '10.01.2027 15:00',
   checkOutDate: '13.01.2027 11:00',
-  touristPackage: '0',
+  touristPackage: 'FALSE',
   avgNightPrice: '120.00',
 }
 const hash = (content: EstiContent, key: Uint8Array = KEY): string =>
