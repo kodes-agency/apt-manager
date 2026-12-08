@@ -27,10 +27,12 @@ export type CorrectionIdSource = 'register_uin' | 'esti_registration_id'
 export const CORRECTION_ID_SOURCE: CorrectionIdSource = 'register_uin'
 
 /**
- * How the `TouristPackage` column writes "no". The value ЕСТИ wants is not in the interface notes we have
- * (open question 6, P0.5 step 2): the RegiX field is a flag, so 0 is the best guess.
+ * How the `TouristPackage` column writes "no". The Ministry's interface description for ЕСТИ (13.02.2023, the live
+ * file https://www.tourism.government.bg/sites/default/files/documents/2023-02/opisanie_na_interfeysite_za_komunikaciya_s_esti.pdf)
+ * defines the column as a flag ("Флаг") whose allowed values are TRUE and FALSE. An earlier guess was 0
+ * (review L2-01). Still unproven against the portal itself (P0.5 step 2).
  */
-export const TOURIST_PACKAGE_NO = '0'
+export const TOURIST_PACKAGE_NO = 'FALSE'
 
 /**
  * What "left early" on the guest's own arrival day becomes (review M4; product spec 3.3 "left early (date)" gives

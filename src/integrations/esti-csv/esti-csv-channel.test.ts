@@ -31,7 +31,7 @@ function row(
       room: 'A10',
       checkInDate: '10.01.2027 15:00',
       checkOutDate: '13.01.2027 11:00',
-      touristPackage: '0',
+      touristPackage: 'FALSE',
       avgNightPrice: '120.00',
       ...patch,
     },
@@ -74,7 +74,7 @@ describe('createEstiCsvChannel', () => {
     const lines = text.slice(1).split('\r\n')
     expect(lines).toHaveLength(3)
     expect(lines[1]).toBe(
-      'СФ-3РФ-1Ц9-А0;reg-0001;10.01.2027 15:00;8503070001;Иван;Петров;Иванов;07.03.1985;M;ICA;123456789;BG;3;A10;10.01.2027 15:00;13.01.2027 11:00;0;120.00;NEW',
+      'СФ-3РФ-1Ц9-А0;reg-0001;10.01.2027 15:00;8503070001;Иван;Петров;Иванов;07.03.1985;M;ICA;123456789;BG;3;A10;10.01.2027 15:00;13.01.2027 11:00;FALSE;120.00;NEW',
     )
     expect(lines[2]).toContain(';Мария;')
   })

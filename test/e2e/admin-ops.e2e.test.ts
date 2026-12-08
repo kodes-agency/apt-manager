@@ -373,7 +373,7 @@ async function expectedCsv(): Promise<Buffer> {
     'A10',
     checkIn,
     `${dmy(addDays(today, 2))} 11:00`,
-    '0',
+    'FALSE',
     '120.00',
     'NEW',
   ]
