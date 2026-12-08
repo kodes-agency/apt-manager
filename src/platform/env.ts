@@ -1,5 +1,6 @@
 // Typed environment, checked once at first use. Errors name the variables, never their values.
 import { z } from 'zod'
+import { logWarnFields } from './log'
 
 const MIN_SECRET_LENGTH = 32
 
@@ -54,6 +55,11 @@ const TELEGRAM_CHAT_ID_FORMAT = /^-?[0-9]{1,20}$/
 const RESEND_API_KEY_FORMAT = /^re_[A-Za-z0-9_]{16,}$/
 const ACCESS_CODE_PREFIX_FORMAT = /^[a-z][a-z0-9-]{1,10}-$/
 
+/** The production door-code prefix (architecture 7.3, "Code name"); container-config.ts reuses it. */
+export const PRODUCTION_CODE_PREFIX = 'aptm-p-'
+/** The value Railway injects as RAILWAY_ENVIRONMENT_NAME in the production environment. */
+export const PRODUCTION_ENVIRONMENT_NAME = 'production'
+
 function isHttpsUrl(value: string): boolean {
   try {
     return new URL(value).protocol === 'https:'
@@ -85,7 +91,13 @@ const envSchema = z.object({
   // The AES-256-GCM key for the *_enc columns (openssl rand -hex 32). Losing it makes every stored ID unreadable.
   DATA_KEY_V1: z.string().regex(DATA_KEY_HEX, 'must be 64 hex characters'),
 
-  // Integrations: optional until each one is switched on (container.ts uses a fake or "not configured" without them).
+  // Set by Railway itself in every running service ('production', 'staging'), never by hand; absent locally, in CI and
+  // in the e2e build (which also runs with NODE_ENV=production, so NODE_ENV cannot tell the environments apart).
+  // The safety rules that must not depend on a variable someone can copy or lose are keyed on it (checkedEnvSchema).
+  RAILWAY_ENVIRONMENT_NAME: z.string().optional(),
+
+  // Integrations: optional until each one is switched on. Without its variables an integration is left out (null),
+  // never replaced by a fake: the step that needs it is skipped and logged (container.ts).
   // The long-lived Beds24 refresh token (from the invite code); access tokens are made from it and cached.
   BEDS24_REFRESH_TOKEN: z.string().min(MIN_TOKEN_LENGTH).optional(),
   SWITCHBOT_TOKEN: z.string().min(MIN_TOKEN_LENGTH).optional(),
@@ -125,7 +137,55 @@ const ENV_PAIRS: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
  */
 const ENV_REQUIRES: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
   ['SWITCHBOT_TOKEN', 'ACCESS_CODE_PREFIX'],
+  // Without the guest origin no link can be issued, and a booking imported meanwhile never gets one later.
+  ['BEDS24_REFRESH_TOKEN', 'GUEST_ORIGIN'],
 ]
+
+type CheckedEnv = z.infer<typeof envSchema>
+
+function refuse(
+  context: z.RefinementCtx,
+  variable: EnvKey,
+  message: string,
+): void {
+  context.addIssue({ code: 'custom', path: [variable], message })
+}
+
+/**
+ * The rules that keep one environment from acting as another. Both signals are independent: Railway's own
+ * environment name, and the door-code prefix. `off` is refused in production and wherever the production prefix is.
+ * On Railway the production prefix belongs to the production environment and to nothing else: a staging service with
+ * it would delete production's door codes as orphans, a production one without it never cleans up.
+ */
+function checkEnvironmentSafety(
+  env: CheckedEnv,
+  context: z.RefinementCtx,
+): void {
+  const name = env.RAILWAY_ENVIRONMENT_NAME
+  const isProduction = name === PRODUCTION_ENVIRONMENT_NAME
+  const hasProductionPrefix = env.ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX
+  if (
+    env.OWNER_SECOND_FACTOR === 'off' &&
+    (isProduction || hasProductionPrefix)
+  ) {
+    refuse(
+      context,
+      'OWNER_SECOND_FACTOR',
+      'must not be off in the production environment',
+    )
+  }
+  if (
+    name !== undefined &&
+    env.ACCESS_CODE_PREFIX !== undefined &&
+    hasProductionPrefix !== isProduction
+  ) {
+    refuse(
+      context,
+      'ACCESS_CODE_PREFIX',
+      `${PRODUCTION_CODE_PREFIX} must be used in production only`,
+    )
+  }
+}
 
 const checkedEnvSchema = envSchema.superRefine((env, context) => {
   if (env.BETTER_AUTH_SECRETS !== undefined) {
@@ -135,6 +195,7 @@ const checkedEnvSchema = envSchema.superRefine((env, context) => {
       message: 'must not be set: the app signs with BETTER_AUTH_SECRET',
     })
   }
+  checkEnvironmentSafety(env, context)
   for (const [variable, required] of ENV_REQUIRES) {
     if (env[variable] !== undefined && env[required] === undefined) {
       context.addIssue({
@@ -186,6 +247,14 @@ let cached: Env | null = null
 
 /** The process environment, parsed on first use (not at import, so builds need no secrets). */
 export function getEnv(): Env {
-  cached ??= parseEnv(process.env)
+  if (cached === null) {
+    cached = parseEnv(process.env)
+    // Every start says so, so a forgotten test setting shows in the logs (the admin header says so too).
+    if (cached.OWNER_SECOND_FACTOR === 'off') {
+      logWarnFields('owner_second_factor_off', {
+        environment: cached.RAILWAY_ENVIRONMENT_NAME ?? 'local',
+      })
+    }
+  }
   return cached
 }

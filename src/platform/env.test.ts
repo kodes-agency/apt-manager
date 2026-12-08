@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { parseEnv } from './env'
 
 const VALID = {
@@ -207,5 +207,149 @@ describe('parseEnv: BETTER_AUTH_SECRETS', () => {
 
   test('an empty value counts as unset', () => {
     expect(parseEnv({ ...VALID, BETTER_AUTH_SECRETS: '' })).toEqual(VALID)
+  })
+})
+
+describe('parseEnv: environment safety on Railway', () => {
+  const PRODUCTION = { RAILWAY_ENVIRONMENT_NAME: 'production' }
+  const STAGING = { RAILWAY_ENVIRONMENT_NAME: 'staging' }
+  const SWITCHBOT = {
+    SWITCHBOT_TOKEN: 't'.repeat(96),
+    SWITCHBOT_SECRET: 's'.repeat(32),
+  }
+
+  test('OWNER_SECOND_FACTOR=off is refused in the production environment', () => {
+    expect(() =>
+      parseEnv({ ...VALID, ...PRODUCTION, OWNER_SECOND_FACTOR: 'off' }),
+    ).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('OWNER_SECOND_FACTOR=off is accepted on staging and where there is no Railway name (local, e2e)', () => {
+    expect(
+      parseEnv({ ...VALID, ...STAGING, OWNER_SECOND_FACTOR: 'off' }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'off' })
+    expect(
+      parseEnv({
+        ...VALID,
+        OWNER_SECOND_FACTOR: 'off',
+        NODE_ENV: 'production',
+      }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'off' })
+  })
+
+  test('OWNER_SECOND_FACTOR=on and unset are accepted in production', () => {
+    expect(parseEnv({ ...VALID, ...PRODUCTION })).toMatchObject(PRODUCTION)
+    expect(
+      parseEnv({ ...VALID, ...PRODUCTION, OWNER_SECOND_FACTOR: 'on' }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'on' })
+  })
+
+  test('OWNER_SECOND_FACTOR=off is refused with the production door-code prefix, even without a Railway name', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ACCESS_CODE_PREFIX: 'aptm-p-',
+        OWNER_SECOND_FACTOR: 'off',
+      }),
+    ).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('the production prefix belongs to the production environment and to nothing else', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ...PRODUCTION,
+        ...SWITCHBOT,
+        ACCESS_CODE_PREFIX: 'aptm-s-',
+      }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+    expect(() =>
+      parseEnv({ ...VALID, ...STAGING, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        RAILWAY_ENVIRONMENT_NAME: 'prod',
+        ACCESS_CODE_PREFIX: 'aptm-p-',
+      }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+  })
+
+  test('the matching prefixes are accepted', () => {
+    expect(
+      parseEnv({ ...VALID, ...PRODUCTION, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+    ).toMatchObject({ ACCESS_CODE_PREFIX: 'aptm-p-' })
+    expect(
+      parseEnv({ ...VALID, ...STAGING, ACCESS_CODE_PREFIX: 'aptm-s-' }),
+    ).toMatchObject({ ACCESS_CODE_PREFIX: 'aptm-s-' })
+  })
+
+  test('either prefix is accepted when there is no Railway name (local and e2e)', () => {
+    for (const prefix of ['aptm-p-', 'aptm-d-']) {
+      expect(parseEnv({ ...VALID, ACCESS_CODE_PREFIX: prefix })).toMatchObject({
+        ACCESS_CODE_PREFIX: prefix,
+      })
+    }
+  })
+
+  test('a Railway environment without a prefix and without SwitchBot is accepted', () => {
+    expect(parseEnv({ ...VALID, ...PRODUCTION })).toMatchObject(PRODUCTION)
+    expect(parseEnv({ ...VALID, ...STAGING })).toMatchObject(STAGING)
+  })
+
+  test('SwitchBot in production still needs a prefix', () => {
+    expect(() => parseEnv({ ...VALID, ...PRODUCTION, ...SWITCHBOT })).toThrow(
+      /ACCESS_CODE_PREFIX: invalid/,
+    )
+  })
+})
+
+describe('parseEnv: BEDS24_REFRESH_TOKEN needs GUEST_ORIGIN', () => {
+  const TOKEN = { BEDS24_REFRESH_TOKEN: 'r'.repeat(40) }
+
+  test('is refused without GUEST_ORIGIN, so imported bookings never miss their link', () => {
+    expect(() => parseEnv({ ...VALID, ...TOKEN })).toThrow(
+      /GUEST_ORIGIN: invalid/,
+    )
+  })
+
+  test('is accepted with GUEST_ORIGIN, and GUEST_ORIGIN alone is accepted', () => {
+    const origin = { GUEST_ORIGIN: 'https://stay.example.com' }
+    expect(parseEnv({ ...VALID, ...TOKEN, ...origin })).toMatchObject(TOKEN)
+    expect(parseEnv({ ...VALID, ...origin })).toMatchObject(origin)
+  })
+})
+
+describe('getEnv: warning while the second factor is off', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  async function bootWith(extra: Record<string, string>): Promise<string> {
+    for (const [name, value] of Object.entries({ ...VALID, ...extra })) {
+      vi.stubEnv(name, value)
+    }
+    vi.resetModules()
+    const written: string[] = []
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk))
+      return true
+    })
+    const fresh = await import('./env')
+    fresh.getEnv()
+    fresh.getEnv()
+    return written.join('')
+  }
+
+  test('logs one warning when OWNER_SECOND_FACTOR is off', async () => {
+    const output = await bootWith({ OWNER_SECOND_FACTOR: 'off' })
+    expect(output.match(/owner_second_factor_off/g)).toHaveLength(1)
+    expect(output).toContain('"level":"warn"')
+  })
+
+  test('logs nothing when the second factor is on', async () => {
+    expect(await bootWith({})).not.toContain('owner_second_factor_off')
   })
 })
