@@ -124,9 +124,10 @@ export interface RunAlertChecksDeps extends RaiseAlertsDeps {
   readonly watchSince?: Date
   /**
    * Whether this process can write guest links to Beds24 (writes enabled and a booking source). Where it cannot (staging
-   * and local), a link is never written, so `link_missing` is not judged. Default true.
+   * and local), a link is never written, so `link_missing` is not judged. Required, like the Beds24 writes switch, so
+   * a new caller cannot leave it out and raise urgent alerts that can never clear.
    */
-  readonly linkWritesPossible?: boolean
+  readonly linkWritesPossible: boolean
 }
 
 export interface RunAlertChecksResult {
@@ -247,7 +248,7 @@ async function linkMissingFacts(
   now: Date,
 ): Promise<readonly TimeCheckFact[]> {
   const { cutoverOn } = deps.settings
-  if (deps.linkWritesPossible === false || cutoverOn === null) return []
+  if (!deps.linkWritesPossible || cutoverOn === null) return []
   if (isShadowWeekArrival(stay.arrivalOn, cutoverOn)) return []
   const settledAt =
     stay.beds24ModifiedAt.getTime() +

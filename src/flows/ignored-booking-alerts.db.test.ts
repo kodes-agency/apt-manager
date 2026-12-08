@@ -241,6 +241,7 @@ describe('raiseIgnoredBookingAlerts', () => {
 
     const result = await runAlertChecks({
       ...raise,
+      linkWritesPossible: true,
       settings: {
         linkUnopenedHours: 48,
         checkinMissingHours: 24,

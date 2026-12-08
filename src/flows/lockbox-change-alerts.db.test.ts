@@ -21,6 +21,7 @@ const FALLBACK_AT = new Date('2027-01-10T14:00:00Z')
 const run = (now: Date) =>
   runAlertChecks({
     ...raiseDeps(now),
+    linkWritesPossible: true,
     settings: {
       linkUnopenedHours: 48,
       checkinMissingHours: 24,

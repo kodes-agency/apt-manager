@@ -52,6 +52,7 @@ function deps(
     ...raiseDeps(now),
     settings: SETTINGS,
     stayTimes: { checkInTime: '15:00', checkOutTime: '11:00' },
+    linkWritesPossible: true,
     ...over,
   }
 }
