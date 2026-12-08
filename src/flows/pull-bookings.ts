@@ -1,13 +1,13 @@
-// The reconcile pull (architecture 7.1 step 2), every 15 minutes (assumption until P0.2 measures credit costs): one
-// GET /bookings from a cursor kept in integration_state minus an overlap, with departures from yesterday on, each
-// booking applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed
-// booking was applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay)
-// and is returned as a fact for the owner alert. A booking that does not map (the adapter lists it as `invalid`) does
-// not hide the others (review L4-01): the valid ones are applied, but the cursor stays where it was and the pull
-// fails naming the booking ids (no personal data), so a systematic parsing problem stays recoverable by a deploy and
-// the very first pull still imports every readable booking. One exception (review D6): a booking whose stay lock stays busy
-// for 5 s (a Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at
-// that booking's modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
+// The reconcile pull (architecture 7.1 step 2), every 15 minutes (assumption until P0.2 measures credit costs): one GET
+// /bookings from a cursor kept in integration_state minus an overlap, with departures from yesterday on, each booking
+// applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed booking was
+// applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay) and is
+// returned as a fact for the owner alert. A booking that does not map (the adapter lists it as `invalid`) does not hide
+// the others (review L4-01): the valid ones are applied, but the cursor stays where it was and the pull fails naming
+// the booking ids (no personal data), so a systematic parsing problem stays recoverable by a deploy and the very first
+// pull still imports every readable booking. One exception (review D6): a booking whose stay lock stays busy for 5 s (a
+// Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at that booking's
+// modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
 import { z } from 'zod'
 import type {
   BookingSnapshot,

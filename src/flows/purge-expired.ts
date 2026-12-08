@@ -2,11 +2,12 @@
 // reports counts; a failing step is logged and reported, and the others still run. A second run changes nothing.
 // - stay personal data: for each stay due, in one transaction: guest identities (drafts included, decision 92) set
 //   empty with `purged_at`, `registration.row_hash` cleared, the house-rules evidence cleared, the Beds24 lead name
-//   cleared (also an unreadable one), the OTA reference and the owner's release note cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
-//   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or
-//   no-show stay with nothing reported to ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
-// - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts after 90 days, audit rows after 2
-//   years (all assumptions in data-model.md, so constants here, not settings).
+//   cleared (also an unreadable one), the OTA reference and the owner's release note cleared and `stay.purged_at` set;
+//   one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts, citizenship groups and minor flags
+//   stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
+//   ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
+// - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts
+//   after 90 days, audit rows after 2 years (all assumptions in data-model.md, so constants here, not settings).
 // - access PINs: cleared 7 days after the grant's end (assumption in data-model.md).
 // - problem reports: text and owner note cleared (`purged_at` set, the row stays) once the stay's check-out day +
 //   `retention.problem_days` (Sofia) has come. No photos yet (they come with the media module).
