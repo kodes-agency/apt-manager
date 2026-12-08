@@ -37,6 +37,7 @@ function setup(
     fetchImpl,
     sleep: () => Promise.resolve(),
     now: () => new Date('2026-12-08T10:00:00Z'),
+    writesEnabled: true,
     ...extra,
   })
   const posted = () =>

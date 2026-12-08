@@ -8,6 +8,7 @@ import type { JobWatchServices } from './job-steps'
 const NOT_PRODUCTION: JobWatchServices = {
   access: null,
   bookingSource: null,
+  beds24WritesEnabled: true,
 }
 const PRODUCTION: JobWatchServices = { ...NOT_PRODUCTION, isProduction: true }
 const CONFIGURED: JobWatchServices = {
@@ -22,6 +23,7 @@ const CONFIGURED: JobWatchServices = {
   bookingSource: () => {
     throw new Error('not used')
   },
+  beds24WritesEnabled: true,
 }
 
 describe('notConfigured', () => {
