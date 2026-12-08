@@ -5,6 +5,8 @@ import type { MissingSetupItem } from '#/server/admin/layout-work'
 export const MISSING_SETUP_WORDS: Readonly<Record<MissingSetupItem, string>> = {
   beds24:
     'Beds24 is not connected (BEDS24_REFRESH_TOKEN): no bookings come in and no guest links go out.',
+  link_cutover:
+    'Guest-link cut-over date (links.cutover_on) not set: no guest link is written to Beds24, and a missing link raises no alert. Set it under Settings when the shadow week ends.',
   switchbot:
     'SwitchBot is not connected (SWITCHBOT_TOKEN, SWITCHBOT_SECRET, ACCESS_CODE_PREFIX): no door codes are made.',
   alert_channel: 'No alert channel (Telegram or email): alerts reach nobody.',

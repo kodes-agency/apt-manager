@@ -201,7 +201,7 @@ const TEXTS: TextTable = {
     stayText(
       stay,
       'Guest link missing',
-      'The guest has no link and arrives soon. Likely causes: the link cut-over date (links.cutover_on) is not set or is not a valid date; GUEST_ORIGIN is missing, so no link was made; or writing the link to Beds24 is failing. Fix the cause, then send the link by hand from the stay page.',
+      'The guest has no link and arrives soon. Likely causes: the link cut-over date (links.cutover_on) is not a valid date, or writing the link to Beds24 is failing. Fix the cause, then send the link by hand from the stay page.',
     ),
   no_access_point: ({ stay }) =>
     stayText(
@@ -211,7 +211,7 @@ const TEXTS: TextTable = {
     ),
   device_missing: ({ deviceId }) => ({
     title: `Keypad device missing: ${deviceId}`,
-    body: `SwitchBot device ${deviceId} has door codes but is not in the device list. Check that it is still bound.`,
+    body: `SwitchBot device ${deviceId} has door codes but is not in the device list, or is listed without its list of codes (an unreadable reply). Check that the keypad is still bound to the hub and shows in the SwitchBot app. If it does, this clears by itself on the next good read.`,
   }),
   code_chat_failed: ({ stay }) =>
     stayText(

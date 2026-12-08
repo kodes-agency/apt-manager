@@ -15,6 +15,7 @@ import {
 import {
   addConfirmedGuest,
   addUnreadableGuest,
+  fakeStayRef,
   insertLink,
   insertRegistration,
   openLink,
@@ -38,7 +39,8 @@ const SETTINGS = {
   checkinMissingUrgentHours: 3,
   lateBookingDelayMinutes: 60,
   estiReminderTime: '20:00',
-  cutoverOn: null,
+  // Before every arrival in these tests: the shadow week is over, so links are expected.
+  cutoverOn: '2027-01-01',
   monitorGraceMinutes: 20,
 } as const
 
@@ -318,8 +320,9 @@ describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () =
         body: expect.stringContaining('links.cutover_on') as unknown,
       }),
     ])
-    expect((await linkMissing())[0]?.body).toContain('GUEST_ORIGIN')
     expect((await linkMissing())[0]?.body).toContain('Beds24')
+    expect((await linkMissing())[0]?.body).not.toContain('GUEST_ORIGIN')
+    expect((await linkMissing())[0]?.body).not.toContain('not set')
   })
 
   test('covers a link that exists but was never written, and resolves once it is written', async () => {
@@ -338,7 +341,7 @@ describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () =
     expect(await linkMissing()).toEqual([])
   })
 
-  test('is not raised for a stay before a set cut-over day (the shadow week), but is when it is unset or invalid', async () => {
+  test('is not raised for a stay before a set cut-over day (the shadow week), but is on or after it', async () => {
     await insertStay()
 
     await run(at('2027-01-08T13:00:00Z'), withCutover('2027-01-11'))
@@ -346,11 +349,50 @@ describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () =
 
     await run(at('2027-01-08T13:05:00Z'), withCutover('2027-01-10'))
     expect(await linkMissing()).toHaveLength(1)
+  })
 
-    await resetAlertTables()
-    await insertPoint()
+  test('is not raised while the cut-over date is empty (the deliberate shadow week), and an open one resolves', async () => {
+    await insertStay()
+    await run(at('2027-01-08T13:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+
+    await run(at('2027-01-08T13:05:00Z'), withCutover(null))
+    expect(await linkMissing()).toEqual([])
+  })
+
+  test('is raised for a cut-over value that is not a date', async () => {
     await insertStay()
     await run(at('2027-01-08T13:00:00Z'), withCutover('not a date'))
+    expect(await linkMissing()).toHaveLength(1)
+  })
+
+  test('is not raised, and an open one resolves, where Beds24 writes are not possible', async () => {
+    await insertStay()
+    await run(at('2027-01-08T13:00:00Z'))
+    expect(await linkMissing()).toHaveLength(1)
+
+    await run(at('2027-01-08T13:05:00Z'), { linkWritesPossible: false })
+    expect(await linkMissing()).toEqual([])
+  })
+
+  test('waits while a link_not_written alert is open for the stay, and returns when it closes', async () => {
+    const stay = await insertStay()
+    await raiseDirect(
+      {
+        kind: 'link_not_written',
+        stay: { ...fakeStayRef(), id: stay.id },
+        checkInAt: null,
+      },
+      at('2027-01-08T12:00:00Z'),
+    )
+
+    await run(at('2027-01-08T13:00:00Z'))
+    expect(await linkMissing()).toEqual([])
+
+    await db.execute(
+      sql`update alert set resolved_at = '2027-01-08T13:01:00Z' where kind = 'link_not_written'`,
+    )
+    await run(at('2027-01-08T13:05:00Z'))
     expect(await linkMissing()).toHaveLength(1)
   })
 
