@@ -18,6 +18,7 @@ import {
   TextAreaField,
   TextField,
 } from '#/ui'
+import { defaultShowFrom } from './access-point-defaults'
 import { ActionStatus, useAction } from './use-action'
 
 type Point = AccessPointsView['points'][number]
@@ -52,6 +53,12 @@ function methodOf(value: string): Point['method'] {
     : 'provider_code'
 }
 
+function showFromOf(value: string): Point['showFrom'] {
+  return value === 'always' || value === 'arrival_day'
+    ? value
+    : 'after_check_in'
+}
+
 interface Props {
   readonly point: Point | null
   readonly apartments: readonly ApartmentOption[]
@@ -71,6 +78,11 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
   const [method, setMethod] = useState<Point['method']>(
     point?.method ?? 'provider_code',
   )
+  // A new point starts with the default for its way in, until the owner picks one; an existing point keeps its own.
+  const [showFrom, setShowFrom] = useState<Point['showFrom']>(
+    point?.showFrom ?? defaultShowFrom(point?.method ?? 'provider_code'),
+  )
+  const [isShowFromPicked, setIsShowFromPicked] = useState(point !== null)
   const [apartmentId, setApartmentId] = useState(point?.apartmentId ?? '')
   const [issues, setIssues] = useState<Readonly<Record<string, string>>>({})
   // Only the guides this point's guests can ever see: shared ones and the point's apartment's.
@@ -165,7 +177,11 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
         options={options(METHOD_LABELS)}
         placeholder={false}
         value={method}
-        onChange={(event) => setMethod(methodOf(event.target.value))}
+        onChange={(event) => {
+          const next = methodOf(event.target.value)
+          setMethod(next)
+          if (!isShowFromPicked) setShowFrom(defaultShowFrom(next))
+        }}
       />
       {method === 'provider_code' ? (
         <TextField
@@ -227,9 +243,18 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
         <SelectField
           label="Shown to guests"
           name="showFrom"
+          hint={
+            method === 'instructions'
+              ? "Choose 'Always' so guests see these directions before check-in."
+              : undefined
+          }
           options={options(SHOW_FROM_LABELS)}
           placeholder={false}
-          defaultValue={point?.showFrom ?? 'after_check_in'}
+          value={showFrom}
+          onChange={(event) => {
+            setIsShowFromPicked(true)
+            setShowFrom(showFromOf(event.target.value))
+          }}
         />
       </div>
       <SelectField

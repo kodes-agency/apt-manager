@@ -47,14 +47,24 @@ import {
 import type { SwitchBotCalls } from './integration-state'
 import { saveRunCalls } from './switchbot-calls'
 
-/** After one of these, no more SwitchBot calls this run (architecture 7.3 step 5). */
-const STOP_KINDS: ReadonlySet<ProviderErrorKind> = new Set([
-  'hub_offline',
-  'device_offline',
+/** After one of these, no more SwitchBot calls this run (architecture 7.3 step 5): they hit the whole account. */
+const RUN_STOP_KINDS: ReadonlySet<ProviderErrorKind> = new Set([
   'unauthorized',
   'rate_limited',
   'network',
 ])
+
+/**
+ * After one of these, no more calls for that keypad this run, but the other keypads go on: a hub or keypad that is
+ * offline says nothing about another apartment's (L3-04).
+ */
+const DEVICE_STOP_KINDS: ReadonlySet<ProviderErrorKind> = new Set([
+  'hub_offline',
+  'device_offline',
+])
+
+const isStop = (kind: ProviderErrorKind): boolean =>
+  RUN_STOP_KINDS.has(kind) || DEVICE_STOP_KINDS.has(kind)
 
 export type { SwitchBotCalls }
 
@@ -95,7 +105,10 @@ export interface ReconcileAccessResult {
   readonly signals: readonly AccessSignal[]
   /** A shown PIN changed (decision 67): the owner gets a ready chat message, urgent inside the protection window. */
   readonly codeChanges: readonly CodeChange[]
-  /** The SwitchBot failure that stopped the calls this run (hub offline, unauthorized, ...), else null. */
+  /**
+   * The SwitchBot failure of this run: the one that stopped every call (unauthorized, rate limit, network), else the
+   * first keypad found offline (hub or keypad: only that keypad's calls stop, L3-04), else null.
+   */
   readonly providerError: ProviderErrorKind | null
   /** The keypad whose create or delete hit `providerError`; null when the key list itself failed. */
   readonly providerErrorDeviceId: DeviceId | null
@@ -266,9 +279,17 @@ async function applyTransitions(
   })
 }
 
+interface OfflineDevice {
+  readonly deviceId: DeviceId
+  readonly kind: ProviderErrorKind
+}
+
 interface CallState {
+  /** The failure that stopped every call this run (unauthorized, rate limit, network), else null. */
   readonly stoppedBy: ProviderErrorKind | null
   readonly stoppedOn: DeviceId | null
+  /** Keypads whose hub or keypad was offline: their remaining calls are skipped, the others' go on. */
+  readonly offline: readonly OfflineDevice[]
   readonly answered: readonly DeviceId[]
   readonly creates: number
   readonly createFailures: number
@@ -405,13 +426,35 @@ async function callDelete(
   return { called: true, ok: result.ok, error, recorded: recorded.ok }
 }
 
-function callOne(
+/**
+ * The code name a call would create or delete (a delete is found by the grant's key name). Every code of this
+ * environment starts with its `ACCESS_CODE_PREFIX`; any other name belongs to the owner or to another environment.
+ */
+function codeNameOf(grant: Grant, action: CallAction): string {
+  return action.kind === 'create_code'
+    ? action.code.name
+    : grant.providerKeyName
+}
+
+/**
+ * Defence in depth (L3-09): a create or delete whose code name does not start with this environment's prefix is
+ * refused before it reaches SwitchBot. A restored or cloned database must never let this environment create or delete
+ * codes it does not own; the grant stays as it is and the refusal is logged (names and PINs are not).
+ */
+async function callOne(
   deps: ReconcileAccessDeps,
   grant: Grant,
   action: CallAction,
   now: Date,
   copyDeletes: ReadonlyMap<string, CopyDeletes>,
 ): Promise<CallOutcome> {
+  if (!codeNameOf(grant, action).startsWith(deps.prefix)) {
+    logError('access_call_refused_foreign_name', null, {
+      grantId: grant.id,
+      action: action.kind,
+    })
+    return SKIPPED
+  }
   return action.kind === 'create_code'
     ? callCreate(deps, grant, action, now)
     : callDelete(deps, grant, action, now, copyDeletes)
@@ -426,10 +469,18 @@ function countCall(
   if (!outcome.called) return { ...state, conflicts }
   const isCreate = action.kind === 'create_code'
   const failed = !outcome.ok
-  const stops = outcome.error !== null && STOP_KINDS.has(outcome.error)
+  const stops = outcome.error !== null && isStop(outcome.error)
+  const stopsRun = outcome.error !== null && RUN_STOP_KINDS.has(outcome.error)
+  const wentOffline =
+    outcome.error !== null &&
+    DEVICE_STOP_KINDS.has(outcome.error) &&
+    !state.offline.some((o) => o.deviceId === action.deviceId)
   return {
-    stoppedBy: stops ? outcome.error : state.stoppedBy,
-    stoppedOn: stops ? action.deviceId : state.stoppedOn,
+    stoppedBy: stopsRun ? outcome.error : state.stoppedBy,
+    stoppedOn: stopsRun ? action.deviceId : state.stoppedOn,
+    offline: wentOffline
+      ? [...state.offline, { deviceId: action.deviceId, kind: outcome.error }]
+      : state.offline,
     answered:
       stops || state.answered.includes(action.deviceId)
         ? state.answered
@@ -452,6 +503,7 @@ async function runCalls(
   let state: CallState = {
     stoppedBy: null,
     stoppedOn: null,
+    offline: [],
     answered: [],
     creates: 0,
     createFailures: 0,
@@ -461,6 +513,7 @@ async function runCalls(
   }
   for (const action of actions) {
     if (state.stoppedBy !== null) break
+    if (state.offline.some((o) => o.deviceId === action.deviceId)) continue
     const grant = grants.get(action.grantId)
     if (grant === undefined) continue
     state = countCall(
@@ -512,10 +565,12 @@ async function reconcileListed(
     stored: copyDeletes,
     withCopies: plan.grantsWithCopies,
   })
+  // The failure to report: the one that stopped the run, else the first keypad found offline (alerts: device_offline).
+  const firstOffline = called.offline.at(0)
   return {
     signals: plan.signals,
-    providerError: called.stoppedBy,
-    providerErrorDeviceId: called.stoppedOn,
+    providerError: called.stoppedBy ?? firstOffline?.kind ?? null,
+    providerErrorDeviceId: called.stoppedOn ?? firstOffline?.deviceId ?? null,
     keyListRead: true,
     transitions: moved.done,
     creates: called.creates,

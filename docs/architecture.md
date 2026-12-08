@@ -49,7 +49,7 @@ are in [Open questions](#11-open-questions).
 | Alerts | Telegram Bot API (urgent) and Resend email, behind the `Notifier` port (`integrations/telegram`, `integrations/resend`, built); an external monitor for the jobs (`integrations/healthcheck` pings it) | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; spike in `spikes/mrz-scan`, decision 77) | On the phone, lazy-loaded |
-| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx or no answer within 4 s) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
+| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a copy older than 30 days is pruned) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
 | Field encryption and tokens | AES-256-GCM (`node:crypto`, synchronous) with the key `DATA_KEY_V1`; SHA-256 token hashes as lower-case hex (`src/platform/crypto/`) | [Section 9](#9-security) |
 | Import rules | dependency-cruiser, `pnpm lint:deps` (`.dependency-cruiser.cjs`) | [Section 6](#6-import-rules) |
 | Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI (`.github/workflows/ci.yml`, P0.4 check 11) runs once per commit on pushes to `master` and on pull requests; docs-only commits skip it |
@@ -520,7 +520,7 @@ Settings keys and defaults: [data-model.md, Settings](data-model.md#settings-and
 | Access page | Network-first: online, it always fetches the current code; offline, it shows the cached one. A "your code has changed" banner shows when the code differs from the one the phone last saw. A hint suggests saving the code. The code is also sent in the platform chat through Beds24 once check-in is complete and the code is confirmed (decision 94; mechanism tested in P0.2) |
 | Not confirmed in time | Urgent alert at the later of arrival − `access.alert_hours` and first create + `access.late_alert_minutes`. "Arrival" is the check-in time, and "first create" is when the grant row was created (provisional, phase 1.1 question 13). This is separate from the late-booking delay for link and check-in alerts (7.5) |
 | Fallback | Still not confirmed: the lockbox code shows from the arrival day (Sofia time) to guests who completed check-in or were released, until check-out, plus urgent alert. A Booking.com stay still unplaced (no apartment) shows "we are confirming your apartment; the host will message you", with no code and no lockbox code (decision 82). Right after a check-in, a code still planned or being created (or no code at all yet, when the reconcile has not reached the stay) holds the lockbox back for 3 minutes (`FRESH_CHECK_IN_GRACE_MINUTES`): the run-now reconcile creates it at once and one follow-up about a minute later confirms it, while the page shows "being prepared" and re-checks every 30 seconds |
-| "Code not working?" | From the arrival day, inside the code window: shows the lockbox code and instructions, urgent alert, audit entry. The screen also shows the night contact number (`contact.emergency_phone`), saved on the phone with the access page so it shows offline; revealing the lockbox code still needs a connection (decision 80) |
+| "Code not working?" | From the arrival day, inside the code window: shows the lockbox code and instructions, urgent alert, audit entry. The screen also shows the night contact number (`contact.emergency_phone`), saved on the phone with the access page so it shows offline; revealing the lockbox code still needs a connection (decision 80). From the arrival day the access page also shows the night contact as a call link, and a line about writing to the host in the booking chat, when no door code shows yet (before check-in, or while the code is prepared); before the arrival day nothing is added. A blocked address (decision 121) gets a 429 with `Retry-After: 900` from the guest layout, a dead link a 404 |
 | Protected code | Already shown, and now is between check-in − `access.protect_hours` and check-out. Never revoked automatically: held together with the guest link, urgent alert with a "Revoke now" button (revokes both). Only if its window overlaps another confirmed stay on that door does the alert repeat until resolved and get pinned at the top of "needs attention". A "Revoke now" the owner pressed is not planned again by the reconciler |
 | Code name | `<prefix><stay short id>-<n>`. The stay short id is the Beds24 booking id written in base 36; it is worked out when needed (`stayShortId` in `src/shared/ids.ts`), never stored (decision 104). The prefix comes from `ACCESS_CODE_PREFIX` per environment (production `aptm-p-`, local `aptm-d-`). Only names with this environment's prefix are touched; the owner's manual codes and phase 0 test codes (`spike-`) never are |
 | PIN | Random digits, length from settings (API allows 6–12), unique among live codes on that keypad, no trivial patterns. A grant that replaces a shown one (`replaces_grant_id`) reuses its PIN: always on the other door; on the same door only if P0.1 step 14 shows a listed PIN can be reused |
@@ -538,16 +538,25 @@ Reconciler run (every 5 minutes, and right after check-in, release or a stay cha
    - `planned` → `createKey` → `creating`.
    - `creating` → name on the keypad (and PIN matching, when the keyList PIN decrypts) →
      `confirmed`. Not seen after 10 minutes → resend; after 5 attempts → `failed` + urgent alert
-     (10 minutes and 5 attempts are **assumptions**).
-   - `confirmed` → missing before its end → back to `creating`, logged.
+     (10 minutes and 5 attempts are **assumptions**). A refusal that says the environment is down
+     (hub or keypad offline, unauthorized, rate limit, or a timeout or dropped connection) gives the
+     attempt back, so a SwitchBot outage cannot fail a grant; an unknown refusal still counts.
+   - `confirmed` → missing before its end → back to `creating`, logged. A keypad whose reply
+     carries no `keyList` at all is unknown, not empty: it is left out of the list, no grant of it
+     moves and `device_missing` is raised. A grant sent back to `creating` after it was confirmed
+     keeps showing its PIN on the access page (the re-create uses the same PIN).
+   - Every create or delete is refused, and logged as `access_call_refused_foreign_name`, when its
+     code name does not start with this environment's `ACCESS_CODE_PREFIX` (a restored or cloned
+     database must never touch codes it does not own).
    - `revoking` → absent from the list, or past its end time (even if the list still shows it as `normal`: a time-limited code no longer opens the door) → `revoked`. Otherwise
      `deleteKey`, at most `access.delete_attempts` times with back-off (next run, then 1 h, then
      6 h; **assumption**). Still listed after that and before its end → `revoke_unverified` +
      owner alert to delete it in the SwitchBot app (urgent if its window overlaps another stay on
      that access point).
    - `revoke_unverified` → absent → `revoked`. No more API deletes.
-5. Hub offline (error 171), keypad offline (error 161) or unauthorized → one deduplicated urgent
-   alert; no more calls this run. SwitchBot also answers "Unauthorized" once the daily quota is
+5. Hub offline (error 171) or keypad offline (error 161) → one deduplicated urgent alert; no more
+   calls for that keypad this run, the other keypads go on. Unauthorized, rate limit or network
+   failure → no more calls this run. SwitchBot also answers "Unauthorized" once the daily quota is
    used up, so the call counter (step 7) tells the two apart.
 6. Save changes in one Postgres transaction.
 7. Count SwitchBot calls per day in `integration_state`; alert at half of the 10,000-call limit.

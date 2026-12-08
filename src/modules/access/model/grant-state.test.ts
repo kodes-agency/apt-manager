@@ -116,17 +116,34 @@ describe('creating and confirming', () => {
     })
   })
 
-  test('only the down-environment refusals give the attempt back; the others keep counting (C1)', () => {
+  test('only the down-environment refusals give the attempt back; the others keep counting (C1, L3-05)', () => {
     expect([...ATTEMPT_FREE_REFUSALS].sort()).toEqual([
       'device_offline',
       'hub_offline',
+      'network',
       'rate_limited',
       'unauthorized',
     ])
     const claimed = makeGrant({ status: 'creating', attempts: 1 })
     expect(
-      apply(claimed, { type: 'create_refused', at: NOW, error: 'network' }),
+      apply(claimed, { type: 'create_refused', at: NOW, error: 'unknown' }),
     ).toMatchObject({ ok: false, error: { kind: 'counts_as_attempt' } })
+  })
+
+  test('a network failure gives the attempt back but keeps the send time, so the resend wait still holds (L3-05)', () => {
+    const claimed = makeGrant({
+      status: 'creating',
+      attempts: 2,
+      lastAttemptAt: NOW,
+    })
+    expect(
+      value(claimed, { type: 'create_refused', at: NOW, error: 'network' }),
+    ).toMatchObject({
+      status: 'creating',
+      attempts: 1,
+      lastAttemptAt: NOW,
+      lastError: 'network',
+    })
   })
 
   test('create_refused applies only to a creating grant with an attempt to give back', () => {

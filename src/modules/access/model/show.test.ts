@@ -477,6 +477,46 @@ describe('a confirmed code whose PIN cannot be read (A10)', () => {
   })
 })
 
+describe('a confirmed code that one bad key-list read sent back to creating (L3-03)', () => {
+  // `missing` puts a confirmed grant back to creating and keeps `confirmedAt`; the re-create uses the same PIN.
+  const demoted = makeGrant({
+    status: 'creating',
+    attempts: 0,
+    confirmedAt: at('2027-01-09T12:05:00Z'),
+    providerKeyId: '17',
+  })
+
+  test('the page keeps showing the PIN the guest already has: no "being prepared", no lockbox', () => {
+    const v = view({ checkInStatus: 'completed' }, [demoted], IN_WINDOW)
+    expect(v.items).toContainEqual({
+      accessPointId: A10_DOOR.id,
+      isFallback: false,
+      code: { kind: 'grant', grantId: demoted.id },
+    })
+    expect(v.kind === 'access' && v.fallback).toBeNull()
+    expect(ids(v)).not.toContain(LOCKBOX.id)
+  })
+
+  test('a creating grant that was never confirmed is still "being prepared"', () => {
+    const fresh = makeGrant({ status: 'creating', attempts: 1 })
+    const v = view({ checkInStatus: 'completed' }, [fresh], IN_WINDOW)
+    expect(v.items).toContainEqual({
+      accessPointId: A10_DOOR.id,
+      isFallback: false,
+      code: { kind: 'preparing' },
+    })
+  })
+
+  test('with an unreadable PIN it still waits like any unconfirmed code', () => {
+    const v = view(
+      { checkInStatus: 'completed' },
+      [{ ...demoted, pin: null }],
+      IN_WINDOW,
+    )
+    expect(v.kind === 'access' && v.fallback).toBe('code_not_confirmed')
+  })
+})
+
 describe('a door code still being made right after check-in (GR-2)', () => {
   const COMPLETED = IN_WINDOW
   const minutesAfter = (date: Date, minutes: number) =>

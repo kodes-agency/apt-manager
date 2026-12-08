@@ -6,12 +6,22 @@ import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import type { GuestAccessItem } from '#/flows/load-guest-access'
 import type { GuestAccessScreen } from '#/server/guest/access'
-import { Card, DoorCode, Heading, Notice, Stack, useLocale, useT } from '#/ui'
+import {
+  Button,
+  Card,
+  DoorCode,
+  Heading,
+  Notice,
+  Stack,
+  useLocale,
+  useT,
+} from '#/ui'
 import type { Locale } from '#/ui'
 import { AccessGuides } from '../../-guides/AccessGuides'
 import { accessMessages } from './access-messages'
 import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
+import { HostContact } from './HostContact'
 import { usePreparingRefresh } from './preparing-refresh'
 
 const BACKUP_ID = 'backup-code'
@@ -35,11 +45,29 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
     (item) => item.code.kind === 'pin' || item.code.kind === 'static',
   )
   const hasChangedCode = main.some((item) => item.codeChanged)
+  const showsNotWorking =
+    view.reportWindow !== null || (hasCode && view.emergencyPhone !== null)
   return (
     <Stack gap="xl">
       <Heading level={1} kicker={t('kicker')}>
         {t('title')}
       </Heading>
+      {saved === 'offline-copy' ? (
+        <Notice
+          tone="warning"
+          title={t('savedCopyTitle')}
+          actions={
+            <Button
+              variant="secondary"
+              onClick={() => window.location.reload()}
+            >
+              {t('reloadButton')}
+            </Button>
+          }
+        >
+          {t('savedCopyText')}
+        </Notice>
+      ) : null}
       {view.kind === 'waiting_for_apartment' ? (
         <Notice tone="info" title={t('waitingTitle')} announce="none">
           {t('waitingText')}
@@ -99,7 +127,10 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
         </section>
       ) : null}
       {hasCode ? <SaveHint saved={saved} /> : null}
-      {view.reportWindow !== null || view.emergencyPhone !== null ? (
+      {!showsNotWorking && view.canReportProblem ? (
+        <HostContact emergencyPhone={view.emergencyPhone} />
+      ) : null}
+      {showsNotWorking ? (
         <CodeNotWorking
           token={token}
           emergencyPhone={view.emergencyPhone}

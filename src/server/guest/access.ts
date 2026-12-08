@@ -9,12 +9,16 @@ import type { GuestAccessPage } from '#/flows/load-guest-access'
 import { pressCodeNotWorking } from '#/flows/press-code-not-working'
 import { deliverAlertsNow, startAfterResponse } from '#/flows/scheduled/run-now'
 import type { PressOutcome } from '#/flows/press-code-not-working'
+import { nightContactFor } from './night-contact'
 import { guestTokenInput, openLinkForRequest } from './open-link'
 import { canReportProblem } from './problems-work'
 
 const NOT_FOUND = 404
 
-/** The access page plus the night contact, which only a screen with a door code or the button shows (decision 80). */
+/**
+ * The access page plus the night contact: with a door code or the "Code not working?" button (decision 80), and from
+ * the arrival day also before check-in, when no code shows yet (src/server/guest/night-contact.ts).
+ */
 export interface GuestAccessScreen extends GuestAccessPage {
   readonly emergencyPhone: string | null
   /** The server's clock when the view was made: the page corrects a phone clock that runs late by it (GR-5). */
@@ -26,16 +30,6 @@ export interface GuestAccessScreen extends GuestAccessPage {
 export type GuestAccessAnswer =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'ok'; readonly view: GuestAccessScreen }
-
-/** True when the page shows a code at a door or may offer "Code not working?", so the guest may need the night contact. */
-function showsDoorCode(page: GuestAccessPage): boolean {
-  return (
-    page.reportWindow !== null ||
-    page.items.some(
-      (item) => !item.isFallback && ['pin', 'static'].includes(item.code.kind),
-    )
-  )
-}
 
 export const getGuestAccess = createServerFn({ method: 'GET' })
   .validator(guestTokenInput)
@@ -60,13 +54,19 @@ export const getGuestAccess = createServerFn({ method: 'GET' })
       setResponseStatus(NOT_FOUND)
       return { kind: 'unavailable' }
     }
+    // The same gate as the "Report a problem" link: a booked stay, not held, from the arrival day.
+    const isReportingOpen = await canReportProblem(services, opened)
     return {
       kind: 'ok',
       view: {
         ...page,
-        emergencyPhone: showsDoorCode(page) ? settings.emergencyPhone : null,
+        emergencyPhone: nightContactFor(
+          page,
+          isReportingOpen,
+          settings.emergencyPhone,
+        ),
         serverNow: services.now(),
-        canReportProblem: await canReportProblem(services, opened),
+        canReportProblem: isReportingOpen,
       },
     }
   })

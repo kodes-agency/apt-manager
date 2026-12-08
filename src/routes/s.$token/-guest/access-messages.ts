@@ -28,7 +28,14 @@ export const accessMessages = defineCatalogue({
     saving: 'Saving this page on your phone…',
     saved: 'This page is saved on your phone and opens without internet.',
     offlineCopy:
-      'No connection: this is the copy saved earlier. The code may have changed since.',
+      'Slow or no connection: this is the copy saved earlier. The code may have changed since.',
+    savedCopyTitle: 'Slow or no connection',
+    savedCopyText:
+      'This is the copy saved earlier, so the code may have changed since. Check for a new one.',
+    reloadButton: 'Check for a new code',
+    contactTitle: 'Cannot get in?',
+    contactChatText:
+      'Cannot check in online or get in? You can write to the host in the booking chat at any time.',
     saveFailed:
       'This browser could not save the page. Please take a screenshot of the code.',
     backupTitle: 'Backup code',
@@ -80,7 +87,14 @@ export const accessMessages = defineCatalogue({
     saving: 'Страницата се запазва на телефона Ви…',
     saved: 'Тази страница е запазена на телефона Ви и се отваря без интернет.',
     offlineCopy:
-      'Няма връзка: виждате копието, запазено по-рано. Възможно е кодът да е сменен оттогава.',
+      'Бавна връзка или няма връзка: виждате копието, запазено по-рано. Възможно е кодът да е сменен оттогава.',
+    savedCopyTitle: 'Бавна връзка или няма връзка',
+    savedCopyText:
+      'Виждате копието, запазено по-рано, затова кодът може да е сменен оттогава. Проверете за нов.',
+    reloadButton: 'Провери за нов код',
+    contactTitle: 'Не можете да влезете?',
+    contactChatText:
+      'Не можете да се регистрирате онлайн или да влезете? Пишете на домакина в чата на резервацията по всяко време.',
     saveFailed:
       'Този браузър не успя да запази страницата. Моля, направете екранна снимка на кода.',
     backupTitle: 'Резервен код',

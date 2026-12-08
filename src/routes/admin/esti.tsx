@@ -52,6 +52,10 @@ function Esti() {
           Export a file for each apartment, upload it in the ЕСТИ portal, then
           mark the batch submitted.
         </Lede>
+        <Notice tone="info" announce="none">
+          The file holds the guests' ID data as plain text. Upload it, then
+          delete it from your device, including the Recently Deleted folder.
+        </Notice>
         {view.busy ? null : <EstiApartments apartments={view.apartments} />}
       </Stack>
       {view.busy ? <NotChecked /> : null}

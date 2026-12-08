@@ -8,6 +8,7 @@ import { createRouter as createTanStackRouter } from '@tanstack/react-router'
 import { getGlobalStartContext } from '@tanstack/react-start'
 // First, so it runs before any route file builds its validators (imports run in order).
 import './platform/zod-jitless'
+import { DefaultNotFound, DefaultRouteError } from './router-defaults'
 import { routeTree } from './routeTree.gen'
 
 /** The request's nonce; undefined in the browser, or if the router is made outside a request. */
@@ -32,6 +33,8 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
+    defaultErrorComponent: DefaultRouteError,
+    defaultNotFoundComponent: DefaultNotFound,
   })
 
   return router
