@@ -12,6 +12,7 @@ import { LinkSection } from './-stay/LinkSection'
 import { StayAlerts } from './-stay/StayAlerts'
 import { StayFacts } from './-stay/StayFacts'
 import { StayPills } from './-stay/StayPills'
+import { StayProblems } from './-stay/StayProblems'
 import { stayDates } from './-stay/status-words'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
@@ -69,6 +70,7 @@ function StayPage() {
         <StayPills statuses={detail.statuses} showKind />
       </header>
       <StayAlerts alerts={detail.alerts} />
+      <StayProblems problems={page.problems} today={WITH_YEAR} />
       <div className="stay__grid">
         <div className="stay__main">
           <GuestsSection detail={detail} />

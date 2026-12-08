@@ -36,6 +36,7 @@ export {
   buildAlert,
   classifyAlert,
   dedupeKeyOf,
+  problemReportAlertKey,
   stayAlertKey,
   subjectKey,
 } from './model/build-alert'

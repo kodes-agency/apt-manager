@@ -24,6 +24,8 @@ import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { loadAccessStay } from './access-support'
+import { guideStageOf, visibleGuideLinks } from './guest-guides'
+import type { GuestGuideLink } from './guest-guides'
 
 export interface LoadGuestAccessDeps {
   readonly db: AppDb
@@ -47,6 +49,8 @@ export interface GuestAccessItem {
   readonly code: GuestCode
   /** The guest saw an earlier code for this door and this one differs ("your code has changed"). */
   readonly codeChanged: boolean
+  /** The guide the owner linked to this way in, when the guest may see it now. */
+  readonly guide: GuestGuideLink | null
 }
 
 export interface GuestAccessPage {
@@ -170,6 +174,11 @@ export async function loadGuestAccess(
   for (const grantId of shownGrantIds(view, grants)) {
     await markGrantShown(deps.db, grantId, now)
   }
+  const guides = await visibleGuideLinks(
+    deps.db,
+    guideStageOf(stay, false, now),
+    [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
+  )
   const fallback = view.kind === 'access' ? view.fallback : null
   if (fallback === 'code_not_confirmed' && stay.fallbackShownAt === null)
     await recordFallbackShown(deps.db, stay.id, view, now)
@@ -184,6 +193,7 @@ export async function loadGuestAccess(
         instructions: content?.instructions ?? null,
         code: codeOf(item, content, grants),
         codeChanged: isCodeChanged(item, grants, now),
+        guide: content?.guideId ? (guides.get(content.guideId) ?? null) : null,
       }
     }),
     fallback,

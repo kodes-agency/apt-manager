@@ -1,13 +1,14 @@
 // "Erase guest data now" in the stay detail (decision 101, architecture 7.6, data-model.md "Retention"). The owner's
 // answer to an erasure request:
 // - During retention only the fields the ЕСТИ register duty requires are kept; the rest is erased: the house-rules
-//   record (`house_rules_version`, `house_rules_accepted_at`) and the problem-report text and photos. Problem reports
-//   have no repo yet, so that part reports `not_built` (gap). Guest identities, the lead name and the row hashes stay.
+//   record (`house_rules_version`, `house_rules_accepted_at`) and the problem-report texts and owner notes (no photos
+//   exist yet). Guest identities, the lead name and the row hashes stay.
 // - When the stay is already past its retention (or a cancelled/no-show stay with nothing reported is past its grace,
 //   decision 102) nothing needs keeping, so the stay is purged in full now rather than at the next daily run.
 // Always one `guest_data_erased` audit row (scope owner_request, guestCount = identities erased). Logs ids and counts.
 import { recordAudit } from '#/modules/audit'
 import { clearHouseRulesRecord } from '#/modules/check-in'
+import { eraseStayReportTexts } from '#/modules/problems'
 import { getStayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -31,8 +32,8 @@ export interface EraseSummary {
   readonly houseRulesCleared: number
   readonly guestsErased: number
   readonly rowHashesCleared: number
-  /** Problem-report text and photos: no repo yet. */
-  readonly problemReports: 'not_built'
+  /** Problem reports whose text (and owner note) was cleared now. */
+  readonly problemReportsCleared: number
 }
 
 async function eraseInTx(
@@ -52,7 +53,7 @@ async function eraseInTx(
           houseRulesCleared: await clearHouseRulesRecord(tx, stay.id),
           guestsErased: 0,
           rowHashesCleared: 0,
-          problemReports: 'not_built',
+          problemReportsCleared: await eraseStayReportTexts(tx, stay.id, now),
         }
       : await purgedSummary(tx, stay.id, now)
   await recordAudit(tx, {
@@ -76,7 +77,7 @@ async function purgedSummary(
     houseRulesCleared: counts.houseRulesCleared,
     guestsErased: counts.guestsPurged,
     rowHashesCleared: counts.rowHashesCleared,
-    problemReports: 'not_built',
+    problemReportsCleared: await eraseStayReportTexts(tx, stayId, now),
   }
 }
 

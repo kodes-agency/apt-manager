@@ -2,8 +2,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { getGuestHome } from '#/server/guest/home'
 import type { GuestHomeAnswer } from '#/server/guest/home'
+import { Stack } from '#/ui'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
 import { HomePage } from './-guest/HomePage'
+import { ReportProblemLink } from './-guest/ReportProblemLink'
+import { GuideShelf } from '../-guides/GuideShelf'
 
 const UNAVAILABLE: GuestHomeAnswer = { kind: 'unavailable' }
 
@@ -20,5 +23,20 @@ function GuestHomeRoute() {
   const { lang } = Route.useSearch()
   const answer = Route.useLoaderData()
   if (answer.kind === 'unavailable') return <GuestUnavailable />
-  return <HomePage token={token} lang={lang} result={answer.result} />
+  return (
+    <Stack gap="xl">
+      <HomePage token={token} lang={lang} result={answer.result} />
+      {answer.canReportProblem ? (
+        <ReportProblemLink token={token} lang={lang} />
+      ) : null}
+      <GuideShelf
+        token={token}
+        lang={lang}
+        guides={answer.guides}
+        checkInDone={
+          answer.result.kind === 'home' && answer.result.home.checkInDone
+        }
+      />
+    </Stack>
+  )
 }

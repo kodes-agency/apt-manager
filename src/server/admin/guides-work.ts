@@ -1,0 +1,237 @@
+// The guidebook editor's work (spec 3.7 "Guidebook editor"): the list of guides, one guide with its blocks, and the
+// owner's changes. The checks, the slug and the audit rows are in the guides module; this file shapes plain views
+// (ISO dates, apartment codes) and turns refusals into field messages for the forms.
+import type { AppServices } from '#/flows/services'
+import {
+  addBlock,
+  countBlocksByGuide,
+  createGuide,
+  deleteBlock,
+  deleteGuide,
+  getGuide,
+  listGuides,
+  moveBlock,
+  publishGuide,
+  unpublishGuide,
+  updateBlock,
+  updateGuide,
+} from '#/modules/guides'
+import type {
+  Bilingual,
+  BlockIssue,
+  GuideBlockContent,
+  GuideCategory,
+  GuideIssue,
+  GuideStatus,
+  GuideVisibility,
+  MoveDirection,
+} from '#/modules/guides'
+import { listApartments } from '#/modules/stays'
+import type { ApartmentOption } from './access-points-work'
+
+export interface GuideListItem {
+  readonly id: string
+  readonly slug: string
+  readonly title: Bilingual
+  readonly category: GuideCategory
+  /** The apartment's code; null for a shared guide. */
+  readonly apartmentCode: string | null
+  readonly visibility: GuideVisibility
+  readonly status: GuideStatus
+  readonly sortOrder: number
+  readonly blockCount: number
+  readonly updatedAt: string
+}
+
+export interface GuidesListView {
+  readonly guides: readonly GuideListItem[]
+  readonly apartments: readonly ApartmentOption[]
+}
+
+export async function loadGuidesList(
+  services: AppServices,
+): Promise<GuidesListView> {
+  const [guides, counts, apartments] = await Promise.all([
+    listGuides(services.db),
+    countBlocksByGuide(services.db),
+    listApartments(services.db),
+  ])
+  const codes = new Map(apartments.map((a) => [a.id, a.code]))
+  return {
+    guides: guides.map((guide) => ({
+      id: guide.id,
+      slug: guide.slug,
+      title: guide.title,
+      category: guide.category,
+      apartmentCode:
+        guide.apartmentId === null
+          ? null
+          : (codes.get(guide.apartmentId) ?? null),
+      visibility: guide.visibility,
+      status: guide.status,
+      sortOrder: guide.sortOrder,
+      blockCount: counts.get(guide.id) ?? 0,
+      updatedAt: guide.updatedAt.toISOString(),
+    })),
+    apartments: apartments.map(({ id, code }) => ({ id, code })),
+  }
+}
+
+export interface EditorBlock {
+  readonly id: string
+  readonly type: string
+  /** Null for a block the editor cannot show (a video, coming with the media module). */
+  readonly content: GuideBlockContent | null
+}
+
+export interface GuideEditorView {
+  readonly kind: 'ok'
+  readonly guide: {
+    readonly id: string
+    readonly slug: string
+    readonly title: Bilingual
+    readonly category: GuideCategory
+    readonly apartmentId: string | null
+    readonly visibility: GuideVisibility
+    readonly status: GuideStatus
+    readonly sortOrder: number
+    readonly publishedAt: string | null
+  }
+  readonly blocks: readonly EditorBlock[]
+  readonly apartments: readonly ApartmentOption[]
+}
+
+export async function loadGuideEditor(
+  services: AppServices,
+  guideId: string,
+): Promise<GuideEditorView | { readonly kind: 'not_found' }> {
+  const [record, apartments] = await Promise.all([
+    getGuide(services.db, guideId),
+    listApartments(services.db),
+  ])
+  if (record === null) return { kind: 'not_found' }
+  return {
+    kind: 'ok',
+    guide: {
+      id: record.id,
+      slug: record.slug,
+      title: record.title,
+      category: record.category,
+      apartmentId: record.apartmentId,
+      visibility: record.visibility,
+      status: record.status,
+      sortOrder: record.sortOrder,
+      publishedAt: record.publishedAt?.toISOString() ?? null,
+    },
+    blocks: record.blocks.map(({ id, type, content }) => ({
+      id,
+      type,
+      content,
+    })),
+    apartments: apartments.map(({ id, code }) => ({ id, code })),
+  }
+}
+
+/** A save's answer: done, or refused with a message per field (empty unless the values were invalid). */
+export type SaveOutcome<TDone> =
+  | ({ readonly ok: true } & TDone)
+  | {
+      readonly ok: false
+      readonly kind: string
+      readonly issues: Readonly<Record<string, string>>
+    }
+
+function issuesOf(
+  issues: readonly (GuideIssue | BlockIssue)[],
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(issues.map((i) => [i.field, i.message]))
+}
+
+function refused(
+  error: { readonly kind: string } & {
+    readonly issues?: readonly (GuideIssue | BlockIssue)[]
+  },
+): SaveOutcome<never> {
+  return {
+    ok: false,
+    kind: error.kind,
+    issues: error.issues ? issuesOf(error.issues) : {},
+  }
+}
+
+/** `guideId` set: edit that guide; null: create a draft. */
+export async function saveGuide(
+  services: AppServices,
+  guideId: string | null,
+  values: unknown,
+): Promise<SaveOutcome<{ readonly id: string; readonly changed: boolean }>> {
+  if (guideId === null) {
+    const made = await createGuide(services.db, values)
+    return made.ok
+      ? { ok: true, id: made.value.id, changed: true }
+      : refused(made.error)
+  }
+  const saved = await updateGuide(services.db, guideId, values)
+  return saved.ok
+    ? { ok: true, id: guideId, changed: saved.value.changed }
+    : refused(saved.error)
+}
+
+export async function setGuidePublished(
+  services: AppServices,
+  guideId: string,
+  published: boolean,
+): Promise<SaveOutcome<{ readonly changed: boolean }>> {
+  const result = published
+    ? await publishGuide(services.db, guideId, services.now())
+    : await unpublishGuide(services.db, guideId)
+  return result.ok
+    ? { ok: true, changed: result.value.changed }
+    : refused(result.error)
+}
+
+export async function removeGuide(
+  services: AppServices,
+  guideId: string,
+): Promise<SaveOutcome<object>> {
+  const result = await deleteGuide(services.db, guideId)
+  return result.ok ? { ok: true } : refused(result.error)
+}
+
+/** `blockId` set: edit that block; null: add one at the end. */
+export async function saveBlock(
+  services: AppServices,
+  guideId: string,
+  blockId: string | null,
+  value: unknown,
+): Promise<SaveOutcome<{ readonly changed: boolean }>> {
+  if (blockId === null) {
+    const added = await addBlock(services.db, guideId, value)
+    return added.ok ? { ok: true, changed: true } : refused(added.error)
+  }
+  const saved = await updateBlock(services.db, guideId, blockId, value)
+  return saved.ok
+    ? { ok: true, changed: saved.value.changed }
+    : refused(saved.error)
+}
+
+export async function removeBlock(
+  services: AppServices,
+  guideId: string,
+  blockId: string,
+): Promise<SaveOutcome<object>> {
+  const result = await deleteBlock(services.db, guideId, blockId)
+  return result.ok ? { ok: true } : refused(result.error)
+}
+
+export async function shiftBlock(
+  services: AppServices,
+  guideId: string,
+  blockId: string,
+  direction: MoveDirection,
+): Promise<SaveOutcome<{ readonly moved: boolean }>> {
+  const result = await moveBlock(services.db, guideId, blockId, direction)
+  return result.ok
+    ? { ok: true, moved: result.value.moved }
+    : refused(result.error)
+}

@@ -5,10 +5,12 @@ import { describe, expect, test } from 'vitest'
 import { ACCESS_GRANT_REVOKE_REASONS } from '#/modules/access'
 import { ALERT_KINDS, NOTIFY_ERROR_KINDS } from '#/modules/alerts'
 import { GUEST_LINK_REVOKE_REASONS } from '#/modules/guest-links'
+import { PROBLEM_CATEGORIES } from '#/modules/problems'
 import {
   ALERT_KINDS as ALERT_KINDS_COPY,
   GRANT_REVOKE_REASONS,
   LINK_REVOKE_REASONS,
+  PROBLEM_CATEGORIES as PROBLEM_CATEGORIES_COPY,
   TEST_ALERT_OUTCOMES,
 } from './code-lists'
 
@@ -41,5 +43,11 @@ describe('the test alert outcomes', () => {
         ...NOTIFY_ERROR_KINDS.map((kind) => `failed_${kind}`),
       ].sort(),
     )
+  })
+})
+
+describe('copy of the problem categories', () => {
+  test('the categories are the problems module list', () => {
+    expect([...PROBLEM_CATEGORIES_COPY]).toEqual([...PROBLEM_CATEGORIES])
   })
 })

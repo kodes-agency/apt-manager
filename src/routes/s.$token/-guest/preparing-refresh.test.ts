@@ -9,6 +9,7 @@ const item = (code: Item['code'], isFallback = false): Item => ({
   instructions: null,
   code,
   codeChanged: false,
+  guide: null,
 })
 
 describe('waitsForCode', () => {

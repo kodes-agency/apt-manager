@@ -5,6 +5,7 @@ import { revealStaticCodeFn } from '#/server/admin/access-points'
 import type {
   AccessPointsView,
   ApartmentOption,
+  GuideOption,
 } from '#/server/admin/access-points-work'
 import {
   Button,
@@ -70,12 +71,21 @@ function CodeReveal({ pointId }: { readonly pointId: string }) {
   )
 }
 
+/** The linked guide's title as a fact, when the point links one. */
+function guideFact(point: Point, guides: readonly GuideOption[]) {
+  if (point.guideId === null) return []
+  const guide = guides.find((g) => g.id === point.guideId)
+  return [{ term: 'Guide', value: guide?.title ?? 'Unknown guide' }]
+}
+
 function PointCard({
   point,
   apartments,
+  guides,
 }: {
   readonly point: Point
   readonly apartments: readonly ApartmentOption[]
+  readonly guides: readonly GuideOption[]
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const apartment = apartments.find((a) => a.id === point.apartmentId)
@@ -104,6 +114,7 @@ function PointCard({
           ...(point.providerDeviceId === null
             ? []
             : [{ term: 'Keypad id', value: point.providerDeviceId }]),
+          ...guideFact(point, guides),
         ]}
       />
       {point.hasStaticCode ? <CodeReveal pointId={point.id} /> : null}
@@ -111,6 +122,7 @@ function PointCard({
         <AccessPointForm
           point={point}
           apartments={apartments}
+          guides={guides}
           onDone={() => setIsEditing(false)}
         />
       ) : (
@@ -157,6 +169,7 @@ export function AccessPointsPanel({
               key={point.id}
               point={point}
               apartments={view.apartments}
+              guides={view.guides}
             />
           ))}
         </div>
@@ -166,6 +179,7 @@ export function AccessPointsPanel({
           <AccessPointForm
             point={null}
             apartments={view.apartments}
+            guides={view.guides}
             onDone={() => setIsAdding(false)}
           />
         </Card>

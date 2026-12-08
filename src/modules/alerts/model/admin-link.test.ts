@@ -24,6 +24,24 @@ describe('adminUrlOf', () => {
     expect(adminUrlOf(subject, ORIGIN)).toBe(`${ORIGIN}/admin/stays/${ROW}`)
   })
 
+  test('points a problem report at the problems page (the report id stays out of the link)', () => {
+    const subject: AlertSubject = {
+      kind: 'problem_report',
+      reportId: newId(),
+      category: 'water',
+      stay: {
+        id: ROW,
+        beds24BookingId: 1,
+        apartmentCode: 'A10',
+        arrivalOn: '2026-12-20',
+        departureOn: '2026-12-21',
+      },
+    }
+    const url = adminUrlOf(subject, ORIGIN)
+    expect(url).toBe(`${ORIGIN}/admin/problems`)
+    expect(isAdminUrl(url, ORIGIN)).toBe(true)
+  })
+
   test('points a settings problem at the settings page', () => {
     expect(adminUrlOf({ kind: 'times_not_set' }, ORIGIN)).toBe(
       `${ORIGIN}/admin/settings`,

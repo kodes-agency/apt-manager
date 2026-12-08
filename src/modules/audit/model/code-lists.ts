@@ -93,6 +93,16 @@ export const ACCESS_POINT_FIELDS = [
   'sort_order',
 ] as const
 
+/** What a guide edit can change (`guide_changed`); `blocks` covers adding, editing, moving and deleting blocks. */
+export const GUIDE_FIELDS = [
+  'title',
+  'category',
+  'apartment_id',
+  'visibility',
+  'sort_order',
+  'blocks',
+] as const
+
 export const APARTMENT_FIELDS = [
   'code',
   'name',
@@ -152,3 +162,15 @@ export const TEST_ALERT_OUTCOMES = [
 
 /** The fixed subject ids of the `integration` audit subject type. */
 export const AUDIT_INTEGRATIONS = ['alert_channels'] as const
+
+/** `PROBLEM_CATEGORIES` of the problems module (`problem_resolved` names the report's category). */
+export const PROBLEM_CATEGORIES = [
+  'door_access',
+  'heating_cooling',
+  'water',
+  'electricity',
+  'wifi',
+  'appliance',
+  'cleanliness',
+  'other',
+] as const

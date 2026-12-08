@@ -12,7 +12,9 @@ import {
 } from '#/ui'
 import type { Locale } from '#/ui'
 import { GuestLink } from './-guest/guest-link'
+import { DroppedNotice } from './-guest/DroppedNotice'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { OutboxSync } from './-guest/report-outbox'
 import { shellMessages } from './-guest/shell-messages'
 
 export const PROPERTY_NAME = 'Elegance Expo'
@@ -80,7 +82,16 @@ function GuestLayout() {
       }
       footer={t('footer')}
     >
-      {shell.kind === 'ok' ? <Outlet /> : <GuestUnavailable />}
+      {shell.kind === 'ok' ? (
+        <>
+          {/* Sends problem reports saved on the phone without a connection (src/pwa/problem-outbox.ts). */}
+          <OutboxSync token={token} />
+          <DroppedNotice />
+          <Outlet />
+        </>
+      ) : (
+        <GuestUnavailable />
+      )}
     </PageShell>
   )
 }

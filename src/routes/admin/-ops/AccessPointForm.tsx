@@ -8,6 +8,7 @@ import { saveAccessPointFn } from '#/server/admin/access-points'
 import type {
   AccessPointsView,
   ApartmentOption,
+  GuideOption,
 } from '#/server/admin/access-points-work'
 import {
   Button,
@@ -54,16 +55,28 @@ function methodOf(value: string): Point['method'] {
 interface Props {
   readonly point: Point | null
   readonly apartments: readonly ApartmentOption[]
+  readonly guides: readonly GuideOption[]
   readonly onDone: () => void
 }
 
-export function AccessPointForm({ point, apartments, onDone }: Props) {
+const SAVE_REFUSALS: Readonly<Record<string, string>> = {
+  unknown_apartment: 'That apartment is not known.',
+  unknown_guide: 'That guide no longer exists.',
+  not_found: 'This access point no longer exists.',
+}
+
+export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
   const router = useRouter()
   const { isBusy, result, run, clear } = useAction()
   const [method, setMethod] = useState<Point['method']>(
     point?.method ?? 'provider_code',
   )
+  const [apartmentId, setApartmentId] = useState(point?.apartmentId ?? '')
   const [issues, setIssues] = useState<Readonly<Record<string, string>>>({})
+  // Only the guides this point's guests can ever see: shared ones and the point's apartment's.
+  const guideOptions = guides.filter(
+    (guide) => guide.apartmentId === null || guide.apartmentId === apartmentId,
+  )
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -87,6 +100,7 @@ export function AccessPointForm({ point, apartments, onDone }: Props) {
       showFrom: text('showFrom'),
       active: data.has('active'),
       sortOrder: Number(text('sortOrder')),
+      guideId: text('guideId') === '' ? null : text('guideId'),
     }
     void run(async () => {
       const outcome = await saveAccessPointFn({
@@ -97,11 +111,8 @@ export function AccessPointForm({ point, apartments, onDone }: Props) {
         return {
           tone: 'danger',
           text:
-            outcome.kind === 'unknown_apartment'
-              ? 'That apartment is not known.'
-              : outcome.kind === 'not_found'
-                ? 'This access point no longer exists.'
-                : 'Nothing was saved. Check the marked fields.',
+            SAVE_REFUSALS[outcome.kind] ??
+            'Nothing was saved. Check the marked fields.',
         }
       }
       setIssues({})
@@ -144,6 +155,7 @@ export function AccessPointForm({ point, apartments, onDone }: Props) {
           }))}
           placeholder="Shared by every apartment"
           defaultValue={point?.apartmentId ?? ''}
+          onChange={(event) => setApartmentId(event.target.value)}
           error={issues.apartmentId}
         />
       </div>
@@ -220,6 +232,19 @@ export function AccessPointForm({ point, apartments, onDone }: Props) {
           defaultValue={point?.showFrom ?? 'after_check_in'}
         />
       </div>
+      <SelectField
+        label="Guide for guests"
+        hint="A guide that explains this way in, linked on the guest's access page while they may read it. Shared guides and this apartment's guides are offered."
+        name="guideId"
+        key={apartmentId}
+        options={guideOptions.map((guide) => ({
+          value: guide.id,
+          label: guide.isPublished ? guide.title : `${guide.title} (draft)`,
+        }))}
+        placeholder="No guide"
+        defaultValue={point?.guideId ?? ''}
+        error={issues.guideId}
+      />
       <TextField
         label="Order on the guest page"
         name="sortOrder"

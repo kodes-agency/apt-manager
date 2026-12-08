@@ -19,6 +19,7 @@ import type { CheckInLocale, GuestRecord, Identity } from '#/modules/check-in'
 import { findCurrentLink, linkState } from '#/modules/guest-links'
 import type { LinkState } from '#/modules/guest-links'
 import { listStayRegistrations } from '#/modules/registration'
+import { countOpenStayReports } from '#/modules/problems'
 import { getSetting } from '#/modules/settings'
 import { effectiveStayTimes, getStayRecord } from '#/modules/stays'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
@@ -376,6 +377,7 @@ export async function loadStayDetail(
       apartmentCode(deps.db, record.apartmentId),
       getSetting(deps.db, 'esti.corrections_in_csv'),
     ])
+  const openProblemReports = await countOpenStayReports(deps.db, stayId)
   const accessStay = toAccessStay(
     record,
     checkIn?.status ?? 'not_started',
@@ -431,6 +433,7 @@ export async function loadStayDetail(
       severity,
       repeats,
     })),
+    openProblemReports,
     correctionsInCsv,
     departed: compareDays(record.departureOn, today) < 0,
     purged: record.purgedAt !== null,

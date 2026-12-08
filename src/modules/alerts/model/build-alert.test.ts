@@ -9,6 +9,7 @@ import {
   buildAlert,
   classifyAlert,
   dedupeKeyOf,
+  problemReportAlertKey,
   stayAlertKey,
 } from './build-alert'
 import type { AlertContext } from './build-alert'
@@ -269,6 +270,12 @@ describe('dedupe', () => {
     expect(a.dedupeKey).not.toBe(b.dedupeKey)
   })
 
+  test('problemReportAlertKey is the key a problem report alert gets', () => {
+    const reportId = '0193a1f2-cccc-7ddd-8eee-0123456789a1'
+    const built = build({ ...SAMPLES.problem_report, reportId } as AlertSubject)
+    expect(built.dedupeKey).toBe(problemReportAlertKey(reportId))
+  })
+
   test('does not change with the severity flags: one open alert per subject and kind', () => {
     const subject: AlertSubject = {
       kind: 'link_not_written',
@@ -491,7 +498,7 @@ describe('no personal data', () => {
 describe('the admin link', () => {
   test.each([
     ['a stay alert', SAMPLES.code_unconfirmed, `/admin/stays/${STAY.id}`],
-    ['a problem report', SAMPLES.problem_report, `/admin/stays/${STAY.id}`],
+    ['a problem report', SAMPLES.problem_report, '/admin/problems'],
     ['a device alert', SAMPLES.device_offline, '/admin/alerts'],
     ['a job alert', SAMPLES.job_stale, '/admin/alerts'],
     ['the times alert', SAMPLES.times_not_set, '/admin/settings'],

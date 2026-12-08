@@ -175,3 +175,15 @@
   gap: var(--space-xs) var(--space-sm);
   align-items: end;
 }
+
+/* --- A guest's problem report: the text as a quoted note on the page (ProblemCard.tsx) ------------------- */
+
+.problem__message {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-inline-start: 3px solid var(--ribbon);
+  background: var(--paper-sunk);
+  font-family: var(--font-serif);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

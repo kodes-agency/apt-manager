@@ -17,17 +17,22 @@ import { Route as OfflineCheckRouteImport } from './routes/offline-check'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAlertsRouteImport } from './routes/admin/alerts'
 import { Route as AdminEstiRouteImport } from './routes/admin/esti'
+import { Route as AdminProblemsRouteImport } from './routes/admin/problems'
 import { Route as AdminSecurityRouteImport } from './routes/admin/security'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as AdminLoginRouteImport } from './routes/admin_.login'
 import { Route as AdminUiRouteImport } from './routes/admin_.ui'
 import { Route as STokenRouteRouteImport } from './routes/s.$token/route'
 import { Route as WebhooksBeds24RouteImport } from './routes/webhooks/beds24'
+import { Route as AdminGuidesIndexRouteImport } from './routes/admin/guides.index'
+import { Route as AdminGuidesGuideIdRouteImport } from './routes/admin/guides.$guideId'
 import { Route as AdminStaysStayIdRouteImport } from './routes/admin/stays.$stayId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as STokenIndexRouteImport } from './routes/s.$token/index'
 import { Route as STokenAccessRouteImport } from './routes/s.$token/access'
 import { Route as STokenCheckInRouteImport } from './routes/s.$token/check-in'
+import { Route as STokenReportRouteImport } from './routes/s.$token/report'
+import { Route as STokenGuidesSlugRouteImport } from './routes/s.$token/guides.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -69,6 +74,11 @@ const AdminEstiRoute = AdminEstiRouteImport.update({
   path: '/esti',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminProblemsRoute = AdminProblemsRouteImport.update({
+  id: '/problems',
+  path: '/problems',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSecurityRoute = AdminSecurityRouteImport.update({
   id: '/security',
   path: '/security',
@@ -99,6 +109,16 @@ const WebhooksBeds24Route = WebhooksBeds24RouteImport.update({
   path: '/webhooks/beds24',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminGuidesIndexRoute = AdminGuidesIndexRouteImport.update({
+  id: '/guides/',
+  path: '/guides/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminGuidesGuideIdRoute = AdminGuidesGuideIdRouteImport.update({
+  id: '/guides/$guideId',
+  path: '/guides/$guideId',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminStaysStayIdRoute = AdminStaysStayIdRouteImport.update({
   id: '/stays/$stayId',
   path: '/stays/$stayId',
@@ -124,6 +144,16 @@ const STokenCheckInRoute = STokenCheckInRouteImport.update({
   path: '/check-in',
   getParentRoute: () => STokenRouteRoute,
 } as any)
+const STokenReportRoute = STokenReportRouteImport.update({
+  id: '/report',
+  path: '/report',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
+const STokenGuidesSlugRoute = STokenGuidesSlugRouteImport.update({
+  id: '/guides/$slug',
+  path: '/guides/$slug',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -134,17 +164,22 @@ export interface FileRoutesByFullPath {
   '/s/$token': typeof STokenRouteRouteWithChildren
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin/': typeof AdminIndexRoute
+  '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token/report': typeof STokenReportRoute
+  '/admin/guides/': typeof AdminGuidesIndexRoute
   '/s/$token/': typeof STokenIndexRoute
+  '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -153,17 +188,22 @@ export interface FileRoutesByTo {
   '/offline-check': typeof OfflineCheckRoute
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin': typeof AdminIndexRoute
+  '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token/report': typeof STokenReportRoute
+  '/admin/guides': typeof AdminGuidesIndexRoute
   '/s/$token': typeof STokenIndexRoute
+  '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -175,17 +215,22 @@ export interface FileRoutesById {
   '/s/$token': typeof STokenRouteRouteWithChildren
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin_/login': typeof AdminLoginRoute
   '/admin_/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin/': typeof AdminIndexRoute
+  '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token/report': typeof STokenReportRoute
+  '/admin/guides/': typeof AdminGuidesIndexRoute
   '/s/$token/': typeof STokenIndexRoute
+  '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -198,17 +243,22 @@ export interface FileRouteTypes {
     | '/s/$token'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
     | '/admin/login'
     | '/admin/ui'
     | '/webhooks/beds24'
     | '/admin/'
+    | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
     | '/s/$token/access'
     | '/s/$token/check-in'
+    | '/s/$token/report'
+    | '/admin/guides/'
     | '/s/$token/'
+    | '/s/$token/guides/$slug'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -217,17 +267,22 @@ export interface FileRouteTypes {
     | '/offline-check'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
     | '/admin/login'
     | '/admin/ui'
     | '/webhooks/beds24'
     | '/admin'
+    | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
     | '/s/$token/access'
     | '/s/$token/check-in'
+    | '/s/$token/report'
+    | '/admin/guides'
     | '/s/$token'
+    | '/s/$token/guides/$slug'
   id:
     | '__root__'
     | '/'
@@ -238,17 +293,22 @@ export interface FileRouteTypes {
     | '/s/$token'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
     | '/admin_/login'
     | '/admin_/ui'
     | '/webhooks/beds24'
     | '/admin/'
+    | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
     | '/s/$token/access'
     | '/s/$token/check-in'
+    | '/s/$token/report'
+    | '/admin/guides/'
     | '/s/$token/'
+    | '/s/$token/guides/$slug'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -322,6 +382,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminEstiRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/problems': {
+      id: '/admin/problems'
+      path: '/problems'
+      fullPath: '/admin/problems'
+      preLoaderRoute: typeof AdminProblemsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/security': {
       id: '/admin/security'
       path: '/security'
@@ -364,6 +431,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WebhooksBeds24RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/guides/': {
+      id: '/admin/guides/'
+      path: '/guides'
+      fullPath: '/admin/guides/'
+      preLoaderRoute: typeof AdminGuidesIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/guides/$guideId': {
+      id: '/admin/guides/$guideId'
+      path: '/guides/$guideId'
+      fullPath: '/admin/guides/$guideId'
+      preLoaderRoute: typeof AdminGuidesGuideIdRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/stays/$stayId': {
       id: '/admin/stays/$stayId'
       path: '/stays/$stayId'
@@ -399,25 +480,45 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof STokenCheckInRouteImport
       parentRoute: typeof STokenRouteRoute
     }
+    '/s/$token/report': {
+      id: '/s/$token/report'
+      path: '/report'
+      fullPath: '/s/$token/report'
+      preLoaderRoute: typeof STokenReportRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
+    '/s/$token/guides/$slug': {
+      id: '/s/$token/guides/$slug'
+      path: '/guides/$slug'
+      fullPath: '/s/$token/guides/$slug'
+      preLoaderRoute: typeof STokenGuidesSlugRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
   }
 }
 
 interface AdminRouteRouteChildren {
   AdminAlertsRoute: typeof AdminAlertsRoute
   AdminEstiRoute: typeof AdminEstiRoute
+  AdminProblemsRoute: typeof AdminProblemsRoute
   AdminSecurityRoute: typeof AdminSecurityRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminGuidesGuideIdRoute: typeof AdminGuidesGuideIdRoute
   AdminStaysStayIdRoute: typeof AdminStaysStayIdRoute
+  AdminGuidesIndexRoute: typeof AdminGuidesIndexRoute
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAlertsRoute: AdminAlertsRoute,
   AdminEstiRoute: AdminEstiRoute,
+  AdminProblemsRoute: AdminProblemsRoute,
   AdminSecurityRoute: AdminSecurityRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminGuidesGuideIdRoute: AdminGuidesGuideIdRoute,
   AdminStaysStayIdRoute: AdminStaysStayIdRoute,
+  AdminGuidesIndexRoute: AdminGuidesIndexRoute,
 }
 
 const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
@@ -427,13 +528,17 @@ const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
 interface STokenRouteRouteChildren {
   STokenAccessRoute: typeof STokenAccessRoute
   STokenCheckInRoute: typeof STokenCheckInRoute
+  STokenReportRoute: typeof STokenReportRoute
   STokenIndexRoute: typeof STokenIndexRoute
+  STokenGuidesSlugRoute: typeof STokenGuidesSlugRoute
 }
 
 const STokenRouteRouteChildren: STokenRouteRouteChildren = {
   STokenAccessRoute: STokenAccessRoute,
   STokenCheckInRoute: STokenCheckInRoute,
+  STokenReportRoute: STokenReportRoute,
   STokenIndexRoute: STokenIndexRoute,
+  STokenGuidesSlugRoute: STokenGuidesSlugRoute,
 }
 
 const STokenRouteRouteWithChildren = STokenRouteRoute._addFileChildren(

@@ -1,0 +1,384 @@
+// Guest problem reports in Chromium against the production build: the guest sends one from /s/<token>/report and
+// sees "The host has been told"; the owner sees it on /admin/problems, reads the message (audited) and resolves it,
+// which closes its alert too; a report sent without a connection is saved on the phone and sent exactly once when the
+// phone is back online. Each page at 320 and 1440 px: no CSP violation, no console error, no sideways scroll, axe
+// WCAG 2.2 AA. Made-up text only. Screenshots go to UI_SCREENS_DIR/wave-8-problems when UI_SCREENS_DIR is set.
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import AxeBuilder from '@axe-core/playwright'
+import { sql } from 'drizzle-orm'
+import { chromium } from 'playwright'
+import type { Browser, BrowserContext, Page } from 'playwright'
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import type { CookieJar } from '../support/cookie-jar'
+import {
+  auditActions,
+  clearGuestData,
+  db,
+  putSetting,
+  seedStay,
+} from '../support/guest-pages-seed'
+import type { SeededStay } from '../support/guest-pages-seed'
+import { addSessionCookies, signInOwner } from '../support/owner-session'
+import '../support/locator-matchers'
+
+const server = inject('server')
+const WIDTHS = [320, 1440] as const
+const HEIGHT = 900
+const SCREENS_DIR = process.env.UI_SCREENS_DIR
+  ? join(process.env.UI_SCREENS_DIR, 'wave-8-problems')
+  : undefined
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+const REPORT_TEXT = 'The radiator in the bedroom stays cold since this morning.'
+const OFFLINE_TEXT = 'The kitchen tap drips all the time.'
+/** Chromium's own line when a request fails without a connection: expected in the offline test, nothing else. */
+const OFFLINE_NOISE =
+  /net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED|Failed to fetch/
+
+declare global {
+  interface Window {
+    __cspViolations?: Array<string>
+  }
+}
+
+interface Visit {
+  readonly page: Page
+  readonly context: BrowserContext
+  readonly errors: Array<string>
+}
+
+let browser: Browser
+let jar: CookieJar
+let duringStay: SeededStay
+let offlineStay: SeededStay
+let beforeArrival: SeededStay
+
+beforeAll(async () => {
+  browser = await chromium.launch()
+  jar = await signInOwner(server, '198.51.100.58')
+  await clearGuestData()
+  await putSetting('stay.check_in_time', '15:00')
+  await putSetting('stay.check_out_time', '11:00')
+  duringStay = await seedStay({
+    arrivalIn: -1,
+    departureIn: 2,
+    checkedIn: true,
+  })
+  offlineStay = await seedStay({
+    arrivalIn: 0,
+    departureIn: 3,
+    checkedIn: true,
+  })
+  beforeArrival = await seedStay({
+    arrivalIn: 3,
+    departureIn: 5,
+    checkedIn: false,
+  })
+})
+
+afterAll(async () => {
+  await browser.close()
+  await clearGuestData()
+  await db.$client.end()
+})
+
+interface VisitOptions {
+  readonly owner?: boolean
+  readonly ignore?: RegExp
+}
+
+async function visit(
+  path: string,
+  width: number,
+  options: VisitOptions = {},
+): Promise<Visit> {
+  const context = await browser.newContext({
+    viewport: { width, height: HEIGHT },
+  })
+  if (options.owner) await addSessionCookies(context, server, jar)
+  const page = await context.newPage()
+  page.setDefaultTimeout(5_000)
+  await page.addInitScript(() => {
+    window.__cspViolations = []
+    document.addEventListener('securitypolicyviolation', (event) => {
+      window.__cspViolations?.push(
+        `${event.violatedDirective} ${event.blockedURI}`,
+      )
+    })
+  })
+  const errors: Array<string> = []
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return
+    if (options.ignore?.test(message.text())) return
+    errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  const response = await page.goto(`${server.url}${path}`)
+  expect(response?.status()).toBe(200)
+  await hydrated(page)
+  return { page, context, errors }
+}
+
+async function hydrated(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const main = document.querySelector('main')
+    return (
+      main !== null &&
+      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
+    )
+  })
+  await page.evaluate(() => document.fonts.ready)
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SCREENS_DIR) return
+  await mkdir(SCREENS_DIR, { recursive: true })
+  await page.screenshot({
+    path: join(SCREENS_DIR, `${name}.png`),
+    fullPage: true,
+  })
+}
+
+async function expectClean({ page, errors }: Visit): Promise<void> {
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(0)
+  expect(await page.evaluate(() => window.__cspViolations ?? [])).toEqual([])
+  expect(errors).toEqual([])
+}
+
+async function expectAxeClean(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished)),
+  )
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+  expect(
+    results.violations.map(
+      (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+    ),
+  ).toEqual([])
+}
+
+interface ReportRow {
+  readonly id: string
+  readonly category: string
+  readonly status: string
+  readonly message: string | null
+}
+
+async function reportsOf(stay: SeededStay): Promise<ReportRow[]> {
+  const result = await db.execute(
+    sql`select id, category, status, message from problem_report where stay_id = ${stay.stayId}`,
+  )
+  return result.rows as unknown as ReportRow[]
+}
+
+async function problemAlerts(): Promise<
+  Array<{ title: string; body: string; resolved: boolean }>
+> {
+  const result = await db.execute(
+    sql`select title, body, resolved_at is not null as resolved from alert where kind = 'problem_report' order by created_at`,
+  )
+  return result.rows as unknown as Array<{
+    title: string
+    body: string
+    resolved: boolean
+  }>
+}
+
+async function fillReport(
+  page: Page,
+  category: string,
+  text: string,
+): Promise<void> {
+  await page.getByRole('radio', { name: category }).check()
+  await page.getByRole('textbox', { name: 'What happened?' }).fill(text)
+  await page.getByRole('button', { name: 'Send to the host' }).click()
+}
+
+const reportPath = (stay: SeededStay) => `/s/${stay.token}/report`
+
+describe('a guest reports a problem and the owner resolves it', () => {
+  test('the home page links to the report page during the stay, not before arrival', async () => {
+    const during = await visit(`/s/${duringStay.token}`, 1440)
+    await expect(
+      during.page.getByRole('link', { name: /Report a problem/ }),
+    ).toBeVisible()
+    await during.context.close()
+
+    const early = await visit(`/s/${beforeArrival.token}`, 1440)
+    expect(
+      await early.page.getByRole('link', { name: /Report a problem/ }).count(),
+    ).toBe(0)
+    await early.context.close()
+
+    const closed = await visit(reportPath(beforeArrival), 320)
+    await expect(
+      closed.page.getByText('Reporting opens on your arrival day'),
+    ).toBeVisible()
+    expect(
+      await closed.page
+        .getByRole('button', { name: 'Send to the host' })
+        .count(),
+    ).toBe(0)
+    await shot(closed.page, 'guest-report-closed-320')
+    await expectClean(closed)
+    await expectAxeClean(closed.page)
+    await closed.context.close()
+  })
+
+  test('the guest sends a report and sees "The host has been told"; the alert carries no text', async () => {
+    const visitor = await visit(reportPath(duringStay), 1440)
+    const { page } = visitor
+    await shot(page, 'guest-report-empty-1440')
+    await fillReport(page, 'Heating or cooling', REPORT_TEXT)
+
+    await expect(page.getByText('The host has been told')).toBeVisible()
+    const list = page.getByRole('list', { name: 'Your reports for this stay' })
+    await expect(list.getByText(/Heating or cooling/)).toBeVisible()
+    await expect(list.getByText('Open')).toBeVisible()
+    await shot(page, 'guest-report-sent-1440')
+    await expectClean(visitor)
+    await expectAxeClean(page)
+    await visitor.context.close()
+
+    const rows = await reportsOf(duringStay)
+    expect(rows.map((r) => [r.category, r.status, r.message])).toEqual([
+      ['heating_cooling', 'open', REPORT_TEXT],
+    ])
+    const alerts = await problemAlerts()
+    expect(alerts).toHaveLength(1)
+    expect(JSON.stringify(alerts)).not.toContain('radiator')
+    expect(alerts[0]?.body).toContain('/admin/problems')
+  })
+
+  test('the owner sees it first, reads the message (audited) and resolves it with a note', async () => {
+    const visitor = await visit('/admin/problems', 1440, { owner: true })
+    const { page } = visitor
+    const nav = page.getByRole('link', { name: /^Problems/ })
+    await expect(nav).toBeVisible()
+    expect(await nav.innerText()).toContain('1')
+
+    const open = page.getByRole('list', { name: 'Open problem reports' })
+    await expect(open.getByText('Heating or cooling')).toBeVisible()
+    expect(await page.getByText(REPORT_TEXT).count()).toBe(0)
+    await shot(page, 'admin-problems-open-1440')
+    await expectClean(visitor)
+    await expectAxeClean(page)
+
+    await open.getByRole('button', { name: 'Read the message' }).click()
+    await expect(page.getByText(REPORT_TEXT)).toBeVisible()
+    expect(await auditActions()).toContain('problem_report_viewed')
+
+    await open.getByRole('button', { name: 'Resolve…' }).click()
+    await page
+      .getByRole('textbox', { name: 'Note (optional)' })
+      .fill('Reset the boiler.')
+    await page.getByRole('button', { name: 'Mark resolved' }).click()
+    const resolved = page.getByRole('list', {
+      name: 'Resolved problem reports',
+    })
+    await expect(resolved.getByText('Heating or cooling')).toBeVisible()
+    await shot(page, 'admin-problems-resolved-1440')
+    await expectClean(visitor)
+    await expectAxeClean(page)
+    await visitor.context.close()
+
+    expect((await reportsOf(duringStay)).map((r) => r.status)).toEqual([
+      'resolved',
+    ])
+    expect((await problemAlerts()).map((a) => a.resolved)).toEqual([true])
+    expect(await auditActions()).toContain('problem_resolved')
+    expect(JSON.stringify(await auditActions())).not.toContain('boiler')
+  })
+
+  test('the guest sees the report as resolved', async () => {
+    const visitor = await visit(reportPath(duringStay), 320)
+    const list = visitor.page.getByRole('list', {
+      name: 'Your reports for this stay',
+    })
+    await expect(list.getByText('Resolved')).toBeVisible()
+    await shot(visitor.page, 'guest-report-resolved-320')
+    await expectClean(visitor)
+    await expectAxeClean(visitor.page)
+    await visitor.context.close()
+  })
+})
+
+describe('a report sent without a connection', () => {
+  test('is saved on the phone, then sent exactly once when the phone is online again', async () => {
+    const visitor = await visit(reportPath(offlineStay), 320, {
+      ignore: OFFLINE_NOISE,
+    })
+    const { page, context } = visitor
+
+    await context.setOffline(true)
+    await fillReport(page, 'Water', OFFLINE_TEXT)
+    await expect(page.getByText('Saved on your phone')).toBeVisible()
+    await expect(page.getByText('Waiting on this phone')).toBeVisible()
+    await shot(page, 'guest-report-saved-offline-320')
+    await expectClean(visitor)
+    await expectAxeClean(page)
+    expect(await reportsOf(offlineStay)).toEqual([])
+
+    await context.setOffline(false)
+    await expect.poll(async () => (await reportsOf(offlineStay)).length).toBe(1)
+    await expect(
+      page
+        .getByRole('list', { name: 'Your reports for this stay' })
+        .getByText(/Water/),
+    ).toBeVisible()
+    expect(await page.getByText('Waiting on this phone').count()).toBe(0)
+
+    // Another page load for the stay finds the outbox empty: nothing is sent twice.
+    await page.goto(`${server.url}/s/${offlineStay.token}`)
+    await hydrated(page)
+    await page.goto(`${server.url}${reportPath(offlineStay)}`)
+    await hydrated(page)
+    expect(await page.getByText('Waiting on this phone').count()).toBe(0)
+    const rows = await reportsOf(offlineStay)
+    expect(rows.map((r) => [r.category, r.message])).toEqual([
+      ['water', OFFLINE_TEXT],
+    ])
+    expect((await problemAlerts()).filter((a) => !a.resolved)).toHaveLength(1)
+    await expectClean(visitor)
+    await context.close()
+  })
+})
+
+describe('every problem page at both widths', () => {
+  test.each(WIDTHS)(
+    'the report page and /admin/problems at %i px: clean, no sideways scroll, axe',
+    async (width) => {
+      const guest = await visit(reportPath(offlineStay), width)
+      await expect(
+        guest.page.getByRole('heading', { level: 2, name: 'Report a problem' }),
+      ).toBeVisible()
+      await shot(guest.page, `guest-report-${width}`)
+      await expectClean(guest)
+      await expectAxeClean(guest.page)
+      await guest.context.close()
+
+      const bg = await visit(`${reportPath(offlineStay)}?lang=bg`, width)
+      await shot(bg.page, `guest-report-bg-${width}`)
+      await expectClean(bg)
+      await expectAxeClean(bg.page)
+      await bg.context.close()
+
+      const owner = await visit('/admin/problems', width, { owner: true })
+      await expect(
+        owner.page
+          .getByRole('list', { name: 'Open problem reports' })
+          .getByText('Water'),
+      ).toBeVisible()
+      await shot(owner.page, `admin-problems-${width}`)
+      await expectClean(owner)
+      await expectAxeClean(owner.page)
+      await owner.context.close()
+    },
+  )
+})

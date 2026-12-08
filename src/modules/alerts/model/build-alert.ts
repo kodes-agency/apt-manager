@@ -144,6 +144,11 @@ export function stayAlertKey(kind: StayKeyedKind, stayId: string): string {
   return `${kind}:${stayId}`
 }
 
+/** The dedupe key of the alert about one problem report (its subject is the report, not the stay). */
+export function problemReportAlertKey(reportId: string): string {
+  return `problem_report:${reportId}`
+}
+
 /**
  * Builds the alert for a subject, or says which field was refused (see validate-subject.ts). The admin link is
  * built here from the subject; a caller cannot supply one.

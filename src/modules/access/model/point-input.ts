@@ -44,6 +44,8 @@ const rawSchema = z.strictObject({
   showFrom: z.enum(ACCESS_POINT_SHOW_FROM),
   active: z.boolean(),
   sortOrder: z.number().int().min(0).max(MAX_SORT_ORDER),
+  // The guide that explains this way in (phase 2); left out = none.
+  guideId: z.string().regex(ROW_ID_PATTERN).nullable().optional(),
 })
 
 /** The guest-facing text of an access point, in both languages. */
@@ -67,6 +69,8 @@ export interface AccessPointInput {
   readonly showFrom: (typeof ACCESS_POINT_SHOW_FROM)[number]
   readonly active: boolean
   readonly sortOrder: number
+  /** The guide that explains this way in, or null. */
+  readonly guideId: string | null
 }
 
 /** Which form field an issue belongs to, and what is wrong (never the value). */
@@ -157,5 +161,6 @@ export function parseAccessPointInput(
     showFrom: raw.showFrom,
     active: raw.active,
     sortOrder: raw.sortOrder,
+    guideId: raw.guideId ?? null,
   })
 }

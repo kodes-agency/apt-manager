@@ -1,0 +1,591 @@
+// Postgres queries for the guidebook (data model "Guides and media"). The owner's writes run in one transaction with
+// their audit row (`guide_created`, `guide_changed` with field names only, `guide_published`, `guide_unpublished`,
+// `guide_deleted`); block edits are `guide_changed` with the field `blocks`. Every block is checked by its type's
+// schema on the way in and again on the way out, so a stored row that no longer fits is never shown to a guest.
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  like,
+  or,
+  sql,
+} from 'drizzle-orm'
+import { z } from 'zod'
+import { recordAudit } from '#/modules/audit'
+import type { AuditDb, AuditDetails } from '#/modules/audit'
+import { logErrorFields } from '#/platform/log'
+import { newId } from '#/shared/ids'
+import { err, ok } from '#/shared/result'
+import type { Result } from '#/shared/result'
+import { parseBlockInput, readStoredBlock } from './model/blocks'
+import type { Bilingual, BlockIssue, GuideBlockContent } from './model/blocks'
+import { parseGuideInput, slugFromTitle, uniqueSlug } from './model/guide'
+import type {
+  GuideCategory,
+  GuideInput,
+  GuideIssue,
+  GuideVisibility,
+} from './model/guide'
+import {
+  GUIDE_CATEGORIES,
+  GUIDE_STATUSES,
+  GUIDE_VISIBILITIES,
+  guide,
+  guideBlock,
+} from './schema'
+
+export type GuidesDb = AuditDb
+
+/** More blocks than this in one guide is a sign of a mistake (a double-clicked "Add"), not of a long guide. */
+export const MAX_BLOCKS_PER_GUIDE = 50
+
+const FOREIGN_KEY_VIOLATION = '23503'
+/** The key of the advisory lock that serialises slug picking (any fixed number; no other code uses it). */
+const SLUG_LOCK_KEY = 7_340_001
+const titleSchema = z.object({ en: z.string(), bg: z.string() })
+
+type GuideRow = typeof guide.$inferSelect
+type BlockRow = typeof guideBlock.$inferSelect
+type GuideField = AuditDetails<'guide_changed'>['fields'][number]
+export type GuideStatus = (typeof GUIDE_STATUSES)[number]
+
+/** A guide without its blocks: the lists (admin and guest) and the access page's links. */
+export interface GuideSummary {
+  readonly id: string
+  readonly slug: string
+  readonly title: Bilingual
+  readonly category: GuideCategory
+  readonly apartmentId: string | null
+  readonly visibility: GuideVisibility
+  readonly status: GuideStatus
+  readonly sortOrder: number
+  readonly publishedAt: Date | null
+  readonly updatedAt: Date
+}
+
+/** One stored block. `content` is null for a block this app cannot show (a video, or content that fails its checks). */
+export interface StoredBlock {
+  readonly id: string
+  readonly type: string
+  readonly content: GuideBlockContent | null
+}
+
+export interface GuideRecord extends GuideSummary {
+  readonly blocks: readonly StoredBlock[]
+}
+
+export type SaveGuideError =
+  | { readonly kind: 'invalid'; readonly issues: readonly GuideIssue[] }
+  | { readonly kind: 'unknown_apartment' }
+  | { readonly kind: 'not_found' }
+
+export type SaveBlockError =
+  | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'too_many_blocks' }
+
+/** A published guide keeps at least one block a guest can see: unpublish it first to empty it. */
+export type DeleteBlockError =
+  { readonly kind: 'not_found' } | { readonly kind: 'last_block' }
+
+export type PublishError =
+  { readonly kind: 'not_found' } | { readonly kind: 'no_blocks' }
+
+const NOT_FOUND = { kind: 'not_found' } as const
+
+function oneOf<T extends string>(list: readonly T[], value: string): T {
+  const hit = list.find((item) => item === value)
+  if (hit === undefined) throw new Error('Stored guide value unknown')
+  return hit
+}
+
+function readTitle(row: GuideRow): Bilingual {
+  const parsed = titleSchema.safeParse(row.title)
+  if (parsed.success) return parsed.data
+  logErrorFields('guide_title_invalid', { guideId: row.id })
+  return { en: '', bg: '' }
+}
+
+function summaryOf(row: GuideRow): GuideSummary {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: readTitle(row),
+    category: oneOf(GUIDE_CATEGORIES, row.category),
+    apartmentId: row.apartmentId,
+    visibility: oneOf(GUIDE_VISIBILITIES, row.visibility),
+    status: oneOf(GUIDE_STATUSES, row.status),
+    sortOrder: row.sortOrder,
+    publishedAt: row.publishedAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function blockOf(row: BlockRow): StoredBlock {
+  const content = readStoredBlock(row.type, row.content)
+  if (content === null && row.type !== 'video')
+    logErrorFields('guide_block_invalid', { blockId: row.id, type: row.type })
+  return { id: row.id, type: row.type, content }
+}
+
+const GUIDE_ORDER = [asc(guide.sortOrder), asc(guide.slug)] as const
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reads
+
+/** Every guide, drafts too, in the owner's order. */
+export async function listGuides(
+  db: GuidesDb,
+): Promise<readonly GuideSummary[]> {
+  const rows = await db
+    .select()
+    .from(guide)
+    .orderBy(...GUIDE_ORDER)
+  return rows.map(summaryOf)
+}
+
+/** How many blocks each guide has (guides without blocks are left out). */
+export async function countBlocksByGuide(
+  db: GuidesDb,
+): Promise<ReadonlyMap<string, number>> {
+  const rows = await db
+    .select({ guideId: guideBlock.guideId, blocks: count() })
+    .from(guideBlock)
+    .groupBy(guideBlock.guideId)
+  return new Map(rows.map((row) => [row.guideId, row.blocks]))
+}
+
+async function blocksOf(
+  db: GuidesDb,
+  guideId: string,
+): Promise<readonly StoredBlock[]> {
+  const rows = await db
+    .select()
+    .from(guideBlock)
+    .where(eq(guideBlock.guideId, guideId))
+    .orderBy(asc(guideBlock.sortOrder), asc(guideBlock.id))
+  return rows.map(blockOf)
+}
+
+export async function getGuide(
+  db: GuidesDb,
+  id: string,
+): Promise<GuideRecord | null> {
+  const row = (await db.select().from(guide).where(eq(guide.id, id))).at(0)
+  if (row === undefined) return null
+  return { ...summaryOf(row), blocks: await blocksOf(db, id) }
+}
+
+/** The published guides a stay in `apartmentId` may see by place: the shared ones and that apartment's. */
+export async function listPublishedGuides(
+  db: GuidesDb,
+  apartmentId: string | null,
+): Promise<readonly GuideSummary[]> {
+  const place =
+    apartmentId === null
+      ? isNull(guide.apartmentId)
+      : or(isNull(guide.apartmentId), eq(guide.apartmentId, apartmentId))
+  const rows = await db
+    .select()
+    .from(guide)
+    .where(and(eq(guide.status, 'published'), place))
+    .orderBy(...GUIDE_ORDER)
+  const readable = await readableGuideIds(
+    db,
+    rows.map((row) => row.id),
+  )
+  return rows.filter((row) => readable.has(row.id)).map(summaryOf)
+}
+
+/**
+ * Of these guides, the ones with at least one block a guest can see. A published guide with none (its blocks were
+ * removed by hand, or no longer pass their checks) shows an empty page, so guests are not shown it at all.
+ */
+export async function readableGuideIds(
+  db: GuidesDb,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (ids.length === 0) return new Set()
+  const rows = await db
+    .select()
+    .from(guideBlock)
+    .where(inArray(guideBlock.guideId, [...ids]))
+  return new Set(
+    rows
+      .filter((row) => readStoredBlock(row.type, row.content) !== null)
+      .map((row) => row.guideId),
+  )
+}
+
+/** A published guide with its blocks, by its address; null for a draft, an unknown slug or a guide with nothing to show. */
+export async function getPublishedGuideBySlug(
+  db: GuidesDb,
+  slug: string,
+): Promise<GuideRecord | null> {
+  const row = (
+    await db
+      .select()
+      .from(guide)
+      .where(and(eq(guide.slug, slug), eq(guide.status, 'published')))
+  ).at(0)
+  if (row === undefined) return null
+  const blocks = await blocksOf(db, row.id)
+  if (!blocks.some((block) => block.content !== null)) return null
+  return { ...summaryOf(row), blocks }
+}
+
+/** The guides of the given ids, drafts too (the caller decides what a guest may see). */
+export async function listGuidesByIds(
+  db: GuidesDb,
+  ids: readonly string[],
+): Promise<readonly GuideSummary[]> {
+  if (ids.length === 0) return []
+  const rows = await db
+    .select()
+    .from(guide)
+    .where(inArray(guide.id, [...ids]))
+  return rows.map(summaryOf)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Guide writes
+
+function foreignKeyViolation(error: unknown): boolean {
+  const cause =
+    error instanceof Error && error.cause instanceof Error ? error.cause : error
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'code' in cause &&
+    cause.code === FOREIGN_KEY_VIOLATION
+  )
+}
+
+async function freeSlug(
+  db: GuidesDb,
+  english: string,
+  ownId: string,
+): Promise<string> {
+  // One slug picker at a time: two saves of the same title would both see the slug free and one would then fail on
+  // the unique index. The lock lasts until the transaction ends.
+  await db.execute(sql`select pg_advisory_xact_lock(${SLUG_LOCK_KEY})`)
+  const base = slugFromTitle(english)
+  const rows = await db
+    .select({ id: guide.id, slug: guide.slug })
+    .from(guide)
+    .where(like(guide.slug, `${base}%`))
+  const taken = new Set(
+    rows.filter((row) => row.id !== ownId).map((row) => row.slug),
+  )
+  return uniqueSlug(base, taken)
+}
+
+function columnsOf(input: GuideInput) {
+  return {
+    title: input.title,
+    category: input.category,
+    apartmentId: input.apartmentId,
+    visibility: input.visibility,
+    sortOrder: input.sortOrder,
+  }
+}
+
+async function audit(
+  tx: GuidesDb,
+  guideId: string,
+  entry:
+    | { readonly action: 'guide_created' }
+    | { readonly action: 'guide_published' }
+    | { readonly action: 'guide_unpublished' }
+    | { readonly action: 'guide_deleted' }
+    | {
+        readonly action: 'guide_changed'
+        readonly fields: [GuideField, ...GuideField[]]
+      },
+): Promise<void> {
+  const base = {
+    actor: 'owner',
+    subjectType: 'guide',
+    subjectId: guideId,
+  } as const
+  if (entry.action === 'guide_changed') {
+    await recordAudit(tx, {
+      ...base,
+      action: entry.action,
+      details: { guideId, fields: entry.fields },
+    })
+    return
+  }
+  await recordAudit(tx, { ...base, action: entry.action, details: { guideId } })
+}
+
+/** Creates a draft guide. Its slug comes from the English title, numbered if another guide has it. */
+export async function createGuide(
+  db: GuidesDb,
+  value: unknown,
+): Promise<
+  Result<{ readonly id: string; readonly slug: string }, SaveGuideError>
+> {
+  const parsed = parseGuideInput(value)
+  if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
+  const id = newId()
+  try {
+    const slug = await db.transaction(async (tx) => {
+      const free = await freeSlug(tx, parsed.value.title.en, id)
+      await tx
+        .insert(guide)
+        .values({ id, slug: free, status: 'draft', ...columnsOf(parsed.value) })
+      await audit(tx, id, { action: 'guide_created' })
+      return free
+    })
+    return ok({ id, slug })
+  } catch (error) {
+    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
+    throw error
+  }
+}
+
+function changedFields(row: GuideRow, input: GuideInput): GuideField[] {
+  const title = readTitle(row)
+  const checks: ReadonlyArray<readonly [GuideField, boolean]> = [
+    ['title', title.en !== input.title.en || title.bg !== input.title.bg],
+    ['category', row.category !== input.category],
+    ['apartment_id', row.apartmentId !== input.apartmentId],
+    ['visibility', row.visibility !== input.visibility],
+    ['sort_order', row.sortOrder !== input.sortOrder],
+  ]
+  return checks.filter(([, differs]) => differs).map(([field]) => field)
+}
+
+async function lockGuide(
+  tx: GuidesDb,
+  id: string,
+): Promise<GuideRow | undefined> {
+  return (
+    await tx.select().from(guide).where(eq(guide.id, id)).for('update')
+  ).at(0)
+}
+
+/**
+ * Saves the guide's own fields. A new English title gives a new slug (guests reach guides from the home page, so the
+ * old address only stops working). Nothing changed: no write and no audit row.
+ */
+export async function updateGuide(
+  db: GuidesDb,
+  id: string,
+  value: unknown,
+): Promise<
+  Result<{ readonly changed: boolean; readonly slug: string }, SaveGuideError>
+> {
+  const parsed = parseGuideInput(value)
+  if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
+  const input = parsed.value
+  try {
+    return await db.transaction(async (tx) => {
+      const row = await lockGuide(tx, id)
+      if (row === undefined) return err(NOT_FOUND)
+      const fields = changedFields(row, input)
+      const [first, ...rest] = fields
+      if (fields.length === 0) return ok({ changed: false, slug: row.slug })
+      const slug =
+        readTitle(row).en === input.title.en
+          ? row.slug
+          : await freeSlug(tx, input.title.en, id)
+      await tx
+        .update(guide)
+        .set({ ...columnsOf(input), slug })
+        .where(eq(guide.id, id))
+      await audit(tx, id, { action: 'guide_changed', fields: [first, ...rest] })
+      return ok({ changed: true, slug })
+    })
+  } catch (error) {
+    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
+    throw error
+  }
+}
+
+/** Deletes a guide and its blocks; an access point that linked to it keeps working without the link. */
+export async function deleteGuide(
+  db: GuidesDb,
+  id: string,
+): Promise<Result<void, { readonly kind: 'not_found' }>> {
+  return db.transaction(async (tx) => {
+    const deleted = await tx
+      .delete(guide)
+      .where(eq(guide.id, id))
+      .returning({ id: guide.id })
+    if (deleted.length === 0) return err(NOT_FOUND)
+    await audit(tx, id, { action: 'guide_deleted' })
+    return ok(undefined)
+  })
+}
+
+/** Publishes a guide; it needs at least one block a guest can see. Already published: nothing changes. */
+export async function publishGuide(
+  db: GuidesDb,
+  id: string,
+  now: Date,
+): Promise<Result<{ readonly changed: boolean }, PublishError>> {
+  return db.transaction(async (tx) => {
+    const row = await lockGuide(tx, id)
+    if (row === undefined) return err(NOT_FOUND)
+    if (row.status === 'published') return ok({ changed: false })
+    const blocks = await blocksOf(tx, id)
+    if (!blocks.some((block) => block.content !== null))
+      return err({ kind: 'no_blocks' } as const)
+    await tx
+      .update(guide)
+      .set({ status: 'published', publishedAt: now })
+      .where(eq(guide.id, id))
+    await audit(tx, id, { action: 'guide_published' })
+    return ok({ changed: true })
+  })
+}
+
+/** Takes a guide back to draft: guests stop seeing it at once. */
+export async function unpublishGuide(
+  db: GuidesDb,
+  id: string,
+): Promise<
+  Result<{ readonly changed: boolean }, { readonly kind: 'not_found' }>
+> {
+  return db.transaction(async (tx) => {
+    const row = await lockGuide(tx, id)
+    if (row === undefined) return err(NOT_FOUND)
+    if (row.status === 'draft') return ok({ changed: false })
+    await tx
+      .update(guide)
+      .set({ status: 'draft', publishedAt: null })
+      .where(eq(guide.id, id))
+    await audit(tx, id, { action: 'guide_unpublished' })
+    return ok({ changed: true })
+  })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Block writes: each locks its guide first, so two edits of one guide never interleave.
+
+async function blockRowsOf(
+  tx: GuidesDb,
+  guideId: string,
+): Promise<readonly BlockRow[]> {
+  return tx
+    .select()
+    .from(guideBlock)
+    .where(eq(guideBlock.guideId, guideId))
+    .orderBy(asc(guideBlock.sortOrder), asc(guideBlock.id))
+}
+
+/** Adds a block at the end of the guide. */
+export async function addBlock(
+  db: GuidesDb,
+  guideId: string,
+  value: unknown,
+): Promise<Result<{ readonly id: string }, SaveBlockError>> {
+  const parsed = parseBlockInput(value)
+  if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
+  return db.transaction(async (tx) => {
+    if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
+    const rows = await blockRowsOf(tx, guideId)
+    if (rows.length >= MAX_BLOCKS_PER_GUIDE)
+      return err({ kind: 'too_many_blocks' } as const)
+    const id = newId()
+    await tx.insert(guideBlock).values({
+      id,
+      guideId,
+      sortOrder: (rows.at(-1)?.sortOrder ?? -1) + 1,
+      type: parsed.value.type,
+      content: parsed.value.content,
+    })
+    await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
+    return ok({ id })
+  })
+}
+
+/** Replaces a block's content (its type may change too). Nothing changed: no write and no audit row. */
+export async function updateBlock(
+  db: GuidesDb,
+  guideId: string,
+  blockId: string,
+  value: unknown,
+): Promise<Result<{ readonly changed: boolean }, SaveBlockError>> {
+  const parsed = parseBlockInput(value)
+  if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
+  return db.transaction(async (tx) => {
+    if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
+    const row = (await blockRowsOf(tx, guideId)).find((b) => b.id === blockId)
+    if (row === undefined) return err(NOT_FOUND)
+    const same =
+      row.type === parsed.value.type &&
+      JSON.stringify(readStoredBlock(row.type, row.content)) ===
+        JSON.stringify(parsed.value)
+    if (same) return ok({ changed: false })
+    await tx
+      .update(guideBlock)
+      .set({ type: parsed.value.type, content: parsed.value.content })
+      .where(eq(guideBlock.id, blockId))
+    await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
+    return ok({ changed: true })
+  })
+}
+
+/** Deletes a block. A published guide keeps its last visible block (unpublish it first): it would show an empty page. */
+export async function deleteBlock(
+  db: GuidesDb,
+  guideId: string,
+  blockId: string,
+): Promise<Result<void, DeleteBlockError>> {
+  return db.transaction(async (tx) => {
+    const row = await lockGuide(tx, guideId)
+    if (row === undefined) return err(NOT_FOUND)
+    if (row.status === 'published') {
+      const rest = (await blocksOf(tx, guideId)).filter(
+        (block) => block.id !== blockId,
+      )
+      if (!rest.some((block) => block.content !== null))
+        return err({ kind: 'last_block' } as const)
+    }
+    const deleted = await tx
+      .delete(guideBlock)
+      .where(and(eq(guideBlock.id, blockId), eq(guideBlock.guideId, guideId)))
+      .returning({ id: guideBlock.id })
+    if (deleted.length === 0) return err(NOT_FOUND)
+    await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
+    return ok(undefined)
+  })
+}
+
+export type MoveDirection = 'up' | 'down'
+
+/** Moves a block one place up or down. At the top (or bottom) already: nothing moves. Orders become 0, 1, 2… */
+export async function moveBlock(
+  db: GuidesDb,
+  guideId: string,
+  blockId: string,
+  direction: MoveDirection,
+): Promise<
+  Result<{ readonly moved: boolean }, { readonly kind: 'not_found' }>
+> {
+  return db.transaction(async (tx) => {
+    if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
+    const ids = (await blockRowsOf(tx, guideId)).map((row) => row.id)
+    const from = ids.indexOf(blockId)
+    if (from === -1) return err(NOT_FOUND)
+    const to = direction === 'up' ? from - 1 : from + 1
+    if (to < 0 || to >= ids.length) return ok({ moved: false })
+    const order = ids.map((id, index) =>
+      index === from ? ids[to] : index === to ? ids[from] : id,
+    )
+    for (const [index, id] of order.entries()) {
+      await tx
+        .update(guideBlock)
+        .set({ sortOrder: index })
+        .where(eq(guideBlock.id, id))
+    }
+    await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
+    return ok({ moved: true })
+  })
+}

@@ -4,7 +4,9 @@ import { createFileRoute } from '@tanstack/react-router'
 import { getGuestAccess } from '#/server/guest/access'
 import type { GuestAccessAnswer } from '#/server/guest/access'
 import { AccessPage } from './-guest/AccessPage'
+import { Stack } from '#/ui'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { ReportProblemLink } from './-guest/ReportProblemLink'
 
 const UNAVAILABLE: GuestAccessAnswer = { kind: 'unavailable' }
 
@@ -21,5 +23,12 @@ function GuestAccessRoute() {
   const { lang } = Route.useSearch()
   const answer = Route.useLoaderData()
   if (answer.kind === 'unavailable') return <GuestUnavailable />
-  return <AccessPage token={token} lang={lang} view={answer.view} />
+  return (
+    <Stack gap="xl">
+      <AccessPage token={token} lang={lang} view={answer.view} />
+      {answer.view.canReportProblem ? (
+        <ReportProblemLink token={token} lang={lang} />
+      ) : null}
+    </Stack>
+  )
 }

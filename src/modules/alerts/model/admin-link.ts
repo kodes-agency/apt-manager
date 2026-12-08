@@ -8,12 +8,18 @@ const ADMIN_HOME = '/admin'
 const ALERTS_PAGE = `${ADMIN_HOME}/alerts`
 const SETTINGS_PAGE = `${ADMIN_HOME}/settings`
 const STAYS_PAGE = `${ADMIN_HOME}/stays`
+const PROBLEMS_PAGE = `${ADMIN_HOME}/problems`
 
-/** The admin path an alert about this subject points at: the stay page, the settings page, or the alerts page. */
+/**
+ * The admin path an alert about this subject points at: the stay page, the problems page (a problem report, where the
+ * owner reads and resolves it), the settings page, or the alerts page.
+ */
 export function adminPathOf(subject: AlertSubject): string {
   switch (subject.kind) {
     case 'times_not_set':
       return SETTINGS_PAGE
+    case 'problem_report':
+      return PROBLEMS_PAGE
     case 'device_offline':
     case 'battery_low':
     case 'keypad_nearly_full':
@@ -40,7 +46,8 @@ function isAdminPath(path: string): boolean {
   if (empty !== '' || root !== 'admin') return false
   if (rest.length === 0) return true
   const [page, id] = rest
-  if (rest.length === 1) return page === 'alerts' || page === 'settings'
+  if (rest.length === 1)
+    return page === 'alerts' || page === 'settings' || page === 'problems'
   return rest.length === 2 && page === 'stays' && isRowId(id)
 }
 

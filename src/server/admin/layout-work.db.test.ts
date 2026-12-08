@@ -1,4 +1,5 @@
 // The admin header's data against a real Postgres: urgent count, job health by the stale rule, the alert channel notice.
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { recordJobSuccess } from '#/flows/run-alert-checks'
 import { fakeStayRef, raiseDirect } from '#/flows/alert-flows.test-support'
@@ -28,6 +29,23 @@ describe('loadAdminLayout', () => {
     const view = await loadAdminLayout(testServices(NOW).services, NOW)
 
     expect(view.urgentAlerts).toBe(2)
+  })
+
+  test('counts the open problem reports for the navigation', async () => {
+    const stayId = crypto.randomUUID()
+    await db.execute(sql`
+      insert into stay (id, beds24_booking_id, beds24_room_id, status, beds24_status, channel, arrival_on,
+        departure_on, beds24_modified_at, last_synced_at)
+      values (${stayId}, 88100001, 761494, 'confirmed', 'confirmed', 'airbnb', '2027-01-09', '2027-01-11', now(), now())`)
+    for (const status of ['open', 'open', 'resolved']) {
+      await db.execute(sql`
+        insert into problem_report (id, stay_id, client_id, category, message, status)
+        values (${crypto.randomUUID()}, ${stayId}, ${crypto.randomUUID()}, 'wifi', 'x', ${status})`)
+    }
+
+    const view = await loadAdminLayout(testServices(NOW).services, NOW)
+
+    expect(view.openProblems).toBe(2)
   })
 
   test('marks a job stale only past its interval plus the grace', async () => {

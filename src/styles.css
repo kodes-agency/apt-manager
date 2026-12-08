@@ -4,3 +4,6 @@
 @import './routes/admin/-ops/ops.css';
 @import './routes/s.$token/-guest/guest.css';
 @import './routes/admin/-stay/stay.css';
+@import './routes/s.$token/-guest/report.css';
+@import './routes/-guides/guides.css';
+@import './routes/admin/-guides/guides-admin.css';

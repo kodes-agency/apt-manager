@@ -10,6 +10,7 @@ import { pressCodeNotWorking } from '#/flows/press-code-not-working'
 import { deliverAlertsNow, startAfterResponse } from '#/flows/scheduled/run-now'
 import type { PressOutcome } from '#/flows/press-code-not-working'
 import { guestTokenInput, openLinkForRequest } from './open-link'
+import { canReportProblem } from './problems-work'
 
 const NOT_FOUND = 404
 
@@ -18,6 +19,8 @@ export interface GuestAccessScreen extends GuestAccessPage {
   readonly emergencyPhone: string | null
   /** The server's clock when the view was made: the page corrects a phone clock that runs late by it (GR-5). */
   readonly serverNow: Date
+  /** The page links "Report a problem" (arrival day until the link expires, booked stay). */
+  readonly canReportProblem: boolean
 }
 
 export type GuestAccessAnswer =
@@ -63,6 +66,7 @@ export const getGuestAccess = createServerFn({ method: 'GET' })
         ...page,
         emergencyPhone: showsDoorCode(page) ? settings.emergencyPhone : null,
         serverNow: services.now(),
+        canReportProblem: await canReportProblem(services, opened),
       },
     }
   })
@@ -95,6 +99,8 @@ export const pressCodeNotWorkingFn = createServerFn({ method: 'POST' })
     // The new alert goes out now, not on the next 5-minute run, so "The host has been told" holds (GST-6). After
     // the answer and under the job's lease (src/flows/scheduled/run-now.ts): skipped while the job runs, which sends it.
     if (outcome.kind === 'reported')
-      startAfterResponse(() => deliverAlertsNow(services))
+      startAfterResponse(() =>
+        deliverAlertsNow(services, undefined, 'code_not_working'),
+      )
     return { kind: 'ok', outcome: outcome.kind }
   })

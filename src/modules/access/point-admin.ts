@@ -55,11 +55,13 @@ export interface AccessPointAdminRecord {
   readonly showFrom: AccessPointShowFrom
   readonly active: boolean
   readonly sortOrder: number
+  readonly guideId: string | null
 }
 
 export type SaveAccessPointError =
   | { readonly kind: 'invalid'; readonly issues: readonly AccessPointIssue[] }
   | { readonly kind: 'unknown_apartment' }
+  | { readonly kind: 'unknown_guide' }
   | { readonly kind: 'not_found' }
 
 function locationOf(id: string): FieldLocation {
@@ -109,6 +111,7 @@ function recordOf(row: PointRow): AccessPointAdminRecord {
     showFrom: found(['always', 'after_check_in', 'arrival_day'], row.showFrom),
     active: row.active,
     sortOrder: row.sortOrder,
+    guideId: row.guideId,
   }
 }
 
@@ -149,6 +152,19 @@ function foreignKeyViolation(error: unknown): boolean {
   )
 }
 
+/** Which reference a foreign key refusal is about: the guide (its constraint names `guide_id`) or the apartment. */
+function unknownReference(error: unknown): SaveAccessPointError {
+  const cause =
+    error instanceof Error && error.cause instanceof Error ? error.cause : error
+  const constraint =
+    typeof cause === 'object' && cause !== null && 'constraint' in cause
+      ? String(cause.constraint)
+      : ''
+  return constraint.includes('guide_id')
+    ? { kind: 'unknown_guide' }
+    : { kind: 'unknown_apartment' }
+}
+
 function columnsOf(input: AccessPointInput) {
   return {
     apartmentId: input.apartmentId,
@@ -162,6 +178,7 @@ function columnsOf(input: AccessPointInput) {
     showFrom: input.showFrom,
     active: input.active,
     sortOrder: input.sortOrder,
+    guideId: input.guideId,
   }
 }
 
@@ -201,7 +218,7 @@ export async function createAccessPoint(
       })
     })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
+    if (foreignKeyViolation(error)) return err(unknownReference(error))
     throw error
   }
   return ok({ id })
@@ -216,6 +233,7 @@ function createdFields(
     ['provider_device_id', input.providerDeviceId !== null],
     ['static_code', Boolean(input.staticCode)],
     ['instructions', input.instructions !== null],
+    ['guide_id', input.guideId !== null],
   ]
   return [
     'name',
@@ -262,6 +280,7 @@ function changedFields(
     ['show_from', row.showFrom !== next.showFrom],
     ['active', row.active !== next.active],
     ['sort_order', row.sortOrder !== next.sortOrder],
+    ['guide_id', row.guideId !== next.guideId],
   ]
   return checks.filter(([, differs]) => differs).map(([field]) => field)
 }
@@ -318,7 +337,7 @@ export async function updateAccessPoint(
       return ok({ changed: true })
     })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
+    if (foreignKeyViolation(error)) return err(unknownReference(error))
     throw error
   }
 }

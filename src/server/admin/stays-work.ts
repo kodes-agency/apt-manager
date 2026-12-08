@@ -14,6 +14,8 @@ import type {
   RegisterGuest,
   StayDetail,
 } from '#/flows/load-stay-detail'
+import { listStayProblemsForAdmin } from '#/flows/problem-admin'
+import type { AdminProblemItem } from '#/flows/problem-admin'
 import type { AppServices } from '#/flows/services'
 import { beds24WebhookEvents } from '#/platform/db/schema'
 
@@ -55,6 +57,8 @@ export type StayPage =
       readonly defaults: StayPageDefaults
       /** SwitchBot is set up: without it the page hides the code actions and says why (final admin review ADM-13). */
       readonly accessConfigured: boolean
+      /** The stay's problem reports, open first; never their text. */
+      readonly problems: readonly AdminProblemItem[]
     }
   | { readonly kind: 'not_found' }
 
@@ -79,6 +83,7 @@ export async function loadStayPage(
       checkOutTime: settings.stayTimes.checkOutTime,
     },
     accessConfigured: services.access !== null,
+    problems: await listStayProblemsForAdmin(services.db, stayId),
   }
 }
 

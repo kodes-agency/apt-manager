@@ -116,11 +116,12 @@ const rowSchema = z.object({
       repeats: z.coerce.number().int(),
     }),
   ),
+  open_problems: z.coerce.number().int(),
 })
 type Row = z.infer<typeof rowSchema>
 
 /**
- * Departed stays that may still need the owner (final review ADM-2): an open alert, a pending ЕСТИ row, a code that
+ * Departed stays that may still need the owner (final review ADM-2): an open alert or problem report, a pending ЕСТИ row, a code that
  * is still on the keypad (held, or its removal not confirmed), or guests never entered with nothing reported to ЕСТИ
  * (AR-5; the same rule as `stayAdminStatus`). They join the current list's "needs attention" only.
  */
@@ -135,6 +136,7 @@ const GUESTS_STILL_OWED = sql`(
 
 const STILL_OPEN_AFTER_DEPARTURE = sql`(
   exists (select 1 from alert al where al.subject_type = 'stay' and al.subject_id = s.id and al.resolved_at is null)
+  or exists (select 1 from problem_report pr where pr.stay_id = s.id and pr.status = 'open')
   or exists (select 1 from registration r where r.stay_id = s.id and r.status = 'pending')
   or exists (select 1 from access_grant ag where ag.stay_id = s.id
     and (ag.status = 'revoke_unverified' or (ag.revoke_held and ag.status <> 'revoked')))
@@ -172,7 +174,8 @@ function selectStays(db: AppDb, filter: StayListFilter, today: string) {
         from registration r where r.stay_id = s.id and r.status <> 'void') as registrations,
       (select coalesce(json_agg(json_build_object('kind', al.kind, 'severity', al.severity, 'repeats', al.repeats)),
           '[]'::json)
-        from alert al where al.subject_type = 'stay' and al.subject_id = s.id and al.resolved_at is null) as alerts
+        from alert al where al.subject_type = 'stay' and al.subject_id = s.id and al.resolved_at is null) as alerts,
+      (select count(*) from problem_report pr where pr.stay_id = s.id and pr.status = 'open') as open_problems
     from stay s
     left join apartment a on a.id = s.apartment_id
     left join check_in ci on ci.stay_id = s.id
@@ -233,6 +236,7 @@ export function statusFactsOf(
       severity: a.severity,
       repeats: a.repeats,
     })),
+    openProblemReports: row.open_problems,
     correctionsInCsv: context.correctionsInCsv,
     departed: compareDays(row.departure_on, context.today) < 0,
     purged: row.purged,

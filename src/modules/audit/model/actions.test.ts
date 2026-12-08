@@ -452,3 +452,34 @@ describe('test_alert_sent (go-live gate 6)', () => {
     ).toBe(false)
   })
 })
+
+describe('problem reports (wave 8)', () => {
+  const REPORT = '0193a1f2-cccc-7ddd-8eee-0123456789a1'
+
+  test('opening a report’s text carries nothing but its subject, the report', () => {
+    const schema = auditDetailsSchema('problem_report_viewed')
+    expect(schema.safeParse({}).success).toBe(true)
+    expect(schema.safeParse({ message: 'No hot water' }).success).toBe(false)
+    expect(auditSubjectTypeOf('problem_report_viewed')).toBe('problem_report')
+    expect(isAuditSubjectId('problem_report', REPORT)).toBe(true)
+    expect(isAuditSubjectId('problem_report', 'no hot water')).toBe(false)
+  })
+
+  test('resolving carries the category and whether a note was written, never the note', () => {
+    const schema = auditDetailsSchema('problem_resolved')
+    expect(
+      schema.safeParse({ category: 'water', withNote: true }).success,
+    ).toBe(true)
+    expect(
+      schema.safeParse({ category: 'Ivan says hi', withNote: false }).success,
+    ).toBe(false)
+    expect(
+      schema.safeParse({
+        category: 'water',
+        withNote: true,
+        note: 'Plumber came',
+      }).success,
+    ).toBe(false)
+    expect(auditSubjectTypeOf('problem_resolved')).toBe('problem_report')
+  })
+})

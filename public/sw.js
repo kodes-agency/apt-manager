@@ -5,7 +5,7 @@
 // - Saveable pages: network first. A page answered online is saved (keyed without its query string). With no
 //   connection, a server error (a 502 during a redeploy) or no answer within NETWORK_TIMEOUT_MS, the saved copy
 //   is shown; a slow answer still refreshes the saved copy in the background. A 403, 404 or 410 deletes it (link
-//   replaced or stay over).
+//   replaced or stay over); for a stay's home or access page that is every saved page of that stay (/s/<token>/…).
 // - Built files (/assets/*.js, .css, .woff2; names change with every build): cache first.
 // - Never saved: redirected responses, responses from other origins, and `Cache-Control: no-store`.
 // - Not touched: other paths, other origins, anything but GET, and byte-range requests (videos need 206 from the
@@ -46,6 +46,29 @@ function isAsset(url) {
 /** One saved copy per page, whatever its query string. @param {URL} url */
 function pageKey(url) {
   return `${url.origin}${url.pathname}`
+}
+
+// The stay's home page and its access page: both answer 404 only when the link itself is dead.
+const STAY_ENTRY_PATH = /^(\/s\/[^/]+)(?:\/access)?\/?$/
+
+/**
+ * A dead link: forgets every saved page of that stay (home, access, check-in, guides, problem pages), so nothing
+ * of it stays readable offline. Only that link's own `/s/<token>` pages go; other stays on the phone keep theirs.
+ * @param {string} stayPath `/s/<token>`
+ */
+async function forgetStay(stayPath) {
+  const cache = await caches.open(PAGES)
+  const prefix = `${self.location.origin}${stayPath}`
+  await Promise.all(
+    (await cache.keys())
+      .filter((request) => {
+        const rest = request.url.slice(prefix.length)
+        return (
+          request.url.startsWith(prefix) && (rest === '' || rest[0] === '/')
+        )
+      })
+      .map((request) => cache.delete(request)),
+  )
 }
 
 /** @param {Response} response */
@@ -112,6 +135,8 @@ function refreshSavedCopy(event, network, key) {
           return caches.open(PAGES).then((cache) => cache.put(key, copy))
         }
         if (GONE.has(response.status)) {
+          const entry = STAY_ENTRY_PATH.exec(new URL(key).pathname)
+          if (entry) return forgetStay(entry[1])
           return caches.open(PAGES).then((cache) => cache.delete(key))
         }
         return undefined

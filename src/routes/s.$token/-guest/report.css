@@ -1,0 +1,81 @@
+/* The report page's own rules: the door hint under the form and this stay's reports as entries in a ledger, each
+   with a stamped status. Everything else comes from the design system (src/ui). */
+
+.report-door-hint {
+  margin: 0;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--paper-rule);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.report-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--paper-rule);
+}
+
+.report-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-3xs) var(--space-md);
+  align-items: baseline;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.report-item--waiting {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.report-item__category {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+/* A stamp, not a button: caps, a ruled border, the colour of the state. */
+.report-item__status {
+  padding: var(--space-3xs) var(--space-xs);
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-sheet);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.report-item[data-status='open'] .report-item__status {
+  color: var(--ribbon-ink);
+}
+
+.report-item[data-status='resolved'] .report-item__status {
+  color: var(--success);
+}
+
+.report-item__time {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+/* The link on the home and access pages: a quiet, ruled call to act. */
+.report-link {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-md);
+  border: 1px dashed var(--paper-edge);
+  border-radius: var(--radius-sheet);
+}
+
+.report-link__hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}

@@ -1,0 +1,231 @@
+/* The owner's guidebook pages (the ledger): the list of guides, the block editor and the preview on guest paper. */
+
+.guides-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent-strong);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+/* --- The list --------------------------------------------------------------------------------------- */
+
+.guides-group__title {
+  margin: 0;
+}
+
+.guides-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--paper-rule);
+}
+
+.guides-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.guides-row__main {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.guides-row__title {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  text-decoration-color: var(--ribbon);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.guides-row__title:hover {
+  color: var(--accent-strong);
+}
+
+.guides-row__bg {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.guides-row__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guides-chip {
+  padding: var(--space-3xs) var(--space-xs);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Draft or published: the status pill's look, with its own two tones. */
+.guides-pill {
+  display: inline-flex;
+  gap: var(--space-2xs);
+  align-items: center;
+  min-height: 1.75rem;
+  padding: var(--space-3xs) var(--space-xs) var(--space-3xs) var(--space-2xs);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-pill);
+  background: var(--paper-sunk);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.guides-pill .ui-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.guides-pill[data-status='published'] {
+  border-color: var(--success-edge);
+  background: var(--success-tint);
+  color: var(--success);
+}
+
+/* --- The editor: work on the left, the preview on the right on wide screens ------------------------- */
+
+.guides-editor {
+  display: grid;
+  gap: var(--space-xl);
+  align-items: start;
+}
+
+@media (min-width: 72rem) {
+  .guides-editor {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+
+.guides-blocks {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guides-block__head {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+}
+
+.guides-block__place {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 50%;
+  background: var(--paper-sunk);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.guides-block__about {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.guides-block__about p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.guides-block__type {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.guides-block-form {
+  padding-top: var(--space-sm);
+  border-top: 1px dashed var(--paper-edge);
+}
+
+/* --- The preview: a sheet of the guest's paper ----------------------------------------------------- */
+
+.guides-preview {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.guides-preview__switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--paper-edge);
+  border-radius: var(--radius-pill);
+  background: var(--paper-sunk);
+}
+
+.guides-preview__lang {
+  min-height: 2.5rem;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.guides-preview__lang:hover:not([aria-pressed='true']) {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+
+.guides-preview__lang[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.guides-preview__lang:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}
+
+.guides-preview__page {
+  padding: clamp(var(--space-md), 4vw, var(--space-xl));
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  background: var(--paper);
+  box-shadow: var(--shadow-sheet);
+}

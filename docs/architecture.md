@@ -16,8 +16,8 @@ archived in [archive/saas-plan-2026-11-21/](archive/saas-plan-2026-11-21/).
 > the guest and owner screens built so far (sections 4 and 7), including the live document scanner on the check-in page.
 > CI is written (`.github/workflows/ci.yml`) but has never run: there is no GitHub remote yet. **Planned, not built:**
 > the Railway bucket and `sharp` (P0.4 check 4), the external job monitor (check 13; the
-> adapter `integrations/healthcheck` exists) and backups (check 14); problem reports, guides and
-> media have only their tables.
+> adapter `integrations/healthcheck` exists) and backups (check 14); problem photos and media have only
+> their tables. Problem reports are built without photos (section 7.5), and the guidebook without media (section 7.7).
 
 **Assumption** marks a choice not yet confirmed by the owner or a test. Uncertain outside facts
 are in [Open questions](#11-open-questions).
@@ -116,9 +116,11 @@ apt-manager/
 │   │   │   ├── index.tsx         (built) Home: the next step for this stage of the stay
 │   │   │   ├── check-in.tsx      (built) Guests (lead guest first, others added later), house rules, privacy notice, the live document scan (`-check-in/scanner/`)
 │   │   │   ├── access.tsx        (built) Door code, "code not working?" with night contact number, lockbox fallback, entrance instructions
-│   │   │   ├── guides.index.tsx  Planned: guides visible at this stage
-│   │   │   ├── guides.$slug.tsx  Planned: one guide
-│   │   │   ├── report.tsx        Planned: report a problem
+│   │   │   ├── guides.$slug.tsx  (built) One guide in the welcome-book design, saved for offline. The guides open at
+│   │   │   │                     this stage are listed on the home page and linked from the access page, so there is no
+│   │   │   │                     guides index page
+│   │   │   ├── report.tsx        (built) Report a problem (no photo yet): category tiles, text, send; this stay's
+│   │   │   │                     reports; the phone's waiting outbox (`-guest/ReportPage.tsx`, `report-outbox.ts`)
 │   │   │   └── m.$mediaId.ts     Planned: server route, media for this stay (checks visibility, byte ranges)
 │   │   ├── admin/                Owner app (path /admin; sign-in at admin_.login.tsx)
 │   │   │   ├── route.tsx         (built) Layout; requires a Better Auth session; job health in the header (phase 1)
@@ -127,14 +129,18 @@ apt-manager/
 │   │   │   ├── stays.$stayId.tsx (built) Stay detail: guests (enter, edit), link (resend, replace), codes,
 │   │   │   │                     release access, revoke now, new door code, erase guest data now, did not arrive,
 │   │   │   │                     left early, time override
-│   │   │   ├── guides.index.tsx  Planned: guide library
-│   │   │   ├── guides.$guideId.tsx  Planned: block editor with preview
+│   │   │   ├── guides.index.tsx  (built) Guide library by category, with apartment, stage, status; "New guide"
+│   │   │   ├── guides.$guideId.tsx  (built) Details, blocks (add, edit, move up/down, delete), EN/BG preview drawn by
+│   │   │   │                     the guest components, publish/unpublish, delete (`-guides/`)
 │   │   │   ├── esti.tsx          (built) Pending rows, export, mark submitted, corrections due
-│   │   │   ├── problems.tsx      Planned: problem reports
+│   │   │   ├── problems.tsx      (built) Problem reports: open first, then resolved; "Read the message"
+│   │   │   │                     (audited), resolve with an optional note (`-ops/ProblemCard.tsx`)
 │   │   │   ├── alerts.tsx        (built) Open alerts
 │   │   │   ├── settings.tsx      (built) Lockbox code, access points and instructions, house rules, ЕСТИ ids
 │   │   │   │                     and prices, connections, retention, times, cut-over date
 │   │   │   └── media.$mediaId.ts Planned: server route, any media, owner only
+│   │   ├── -guides/              (built) The guest guide components (GuideView, blocks, home shelf, access links,
+│   │   │                         EN/BG messages), shared by the guest page and the admin preview
 │   │   └── webhooks/
 │   │       └── beds24.ts         (built) Server route: Beds24 booking webhook
 │   ├── server/                   (built) Server functions the pages call (decision 122): guest/ (opens the link first) and
@@ -146,12 +152,14 @@ apt-manager/
 │   │                             resolve-alert, lockbox-change-alerts, send-test-alert, esti-due-rule (a NEW row goes in
 │   │                             a file from its arrival day; assumption, [data-model.md](data-model.md) open question 17), beds24-owner-alerts (incl. near-stay-changed, raised from apply-booking's
 │   │                             result), and the admin and guest loaders; scheduled/ lists each cron with its flows and
-│   │                             starts them (5-minute, pull and daily jobs, Nitro plugin; `run-now.ts` runs the door-code reconcile and the alert delivery at once after a guest action, under the 5-minute job's lease). Planned: report-problem
+│   │                             starts them (5-minute, pull and daily jobs, Nitro plugin; `run-now.ts` runs the door-code reconcile and the alert delivery at once after a guest action, under the 5-minute job's lease). `report-problem` (guest
+│   │                             report + its urgent alert, one transaction) and `problem-admin` (list, audited read, resolve).
+│   │                             `guest-guides` (the stage of a stay, the guides open at it, one guide by its address)
 │   ├── modules/                  Business areas; each exposes index.ts only. Each area owns its tables in
 │   │                             <area>/schema.ts (built for all areas listed here that have tables). Built:
 │   │                             index.ts, model/ (pure rules), schema.ts and repo.ts in access, alerts, audit, check-in,
-│   │                             guest-links, registration, settings and stays. Guides and media have a schema
-│   │                             only; problems has a schema and an index
+│   │                             guest-links, guides, problems, registration, settings and stays. Media has a
+│   │                             schema only
 │   │   ├── stays/                Stays from Beds24 bookings, room mapping, stay phase; BookingSource port
 │   │   ├── guest-links/          Token create, replace, resolve, expire, hold
 │   │   ├── check-in/             Form schema, required fields per citizenship group, house-rules
@@ -162,7 +170,8 @@ apt-manager/
 │   │   │                         them only when the guest taps Scan
 │   │   ├── registration/         ЕСТИ rows (NEW/UPD/DEL), batches, corrections due; RegistrationChannel port
 │   │   ├── access/               Access points, grants, PINs, timing, reconciler; AccessProvider port
-│   │   ├── guides/               Guides, blocks, visibility, block renderers
+│   │   ├── guides/               (built) Guides and blocks: EN/BG block schemas, link safety, slugs, the stage rule
+│   │   │                         (model/), audited writes (repo.ts). The renderers are in routes/-guides
 │   │   ├── problems/             Problem reports
 │   │   ├── alerts/               Alert kinds, dedupe, delivery, job health; Notifier port
 │   │   ├── media/                Media rows, upload rules; MediaStore port
@@ -196,7 +205,8 @@ apt-manager/
 │   ├── ui/                       (built) Design system: tokens, fonts, components, the EN/BG message helper
 │   │                             (i18n.ts: one typed catalogue per page, pickLocale), Sofia date formatting. Presentation
 │   │                             only: imports no routes, flows, modules or platform. Gallery at /admin/ui
-│   └── pwa/                      (built) saveForOffline (registers the worker, saves the page). Planned: manifest, IndexedDB outbox
+│   └── pwa/                      (built) saveForOffline (registers the worker, saves the page); the problem-report
+│                                 outbox (`problem-outbox.ts` rules, `problem-outbox-idb.ts` IndexedDB store). Planned: manifest
 ├── public/
 │   ├── sw.js                     The service worker, plain JavaScript served as-is
 │   ├── ocr/                      (built) Self-hosted tesseract worker, core and mrz.traineddata in versioned folders
@@ -578,10 +588,32 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 
 ### 7.5 Problem reports and alerts
 
-- Guests can report from the arrival day until the link expires (before that, the platform chat):
-  category, text, optional photo. The photo is uploaded through the app to a private key in the
-  Railway bucket; the server makes the thumbnail with `sharp` (decision 78). Offline reports wait in an
-  IndexedDB outbox and replay on the `online` event or at app start; a client id stops duplicates.
+- Guests can report from the arrival day (Sofia) until the link expires (before that, the platform chat):
+  category and text (1–2000 characters). **Built without photos**; the photo (uploaded through the app to a
+  private key in the Railway bucket, thumbnail by `sharp`, decision 78) comes with media. Only a booked stay
+  that is not a no-show and whose link is not held can report; the home and access pages link to
+  `/s/$token/report` while that holds.
+- **Sending** (`server/guest/problems.ts` → `flows/report-problem.ts`): the link is opened first
+  (`openLinkForRequest`); a POST with a zod validator. One transaction takes a per-stay advisory lock, replays a
+  known `client_id` as "already sent" (no second row, no second alert), counts the stay's reports since Sofia
+  midnight (at most 10 a day, counted in the database), creates the report and raises the urgent `problem_report`
+  alert (category, stay short id, apartment, dates and the `/admin/problems` link; never the text). After the
+  response, `deliverAlertsNow` sends it at once under the 5-minute job's lease. The guest sees "The host has been
+  told" with the category and time, and their own stay's reports (category, time, open or resolved) only.
+- **Offline outbox** (`src/pwa/problem-outbox.ts`, IndexedDB `guest-outbox` / `problem-reports`; no Background
+  Sync): each report gets `client_id = crypto.randomUUID()`, is stored, then sent, and is cleared once the server
+  answers. An entry holds only the category, text, client id and a SHA-256 hash of the link token (never the
+  token). Without a connection the page says "Saved on your phone; it will be sent when you are online". The
+  outbox is sent again on the `online` event and on every guest page load for that stay (`OutboxSync` in
+  `s.$token/route.tsx`), one flush at a time per store, stopping at the first network failure. A refusal (daily
+  cap, reporting closed, dead link, invalid) drops the entry and tells the guest to use the booking chat.
+- **Owner** (`/admin/problems`, adminAuth, zod, POST for writes): open reports first, then resolved, with
+  apartment, stay short id and dates, category and time. The text is not in the list; "Read the message" fetches
+  it and is audited as `problem_report_viewed` every time. "Resolve" (optional owner note, 1000 characters) closes
+  the report and its alert, audited as `problem_resolved` (category and whether a note was written, never the
+  note). The alert can still be resolved on its own from the alerts page. "Problems" in the admin nav shows the
+  open count; the stay page lists the stay's reports; an open report counts as "needs attention", also after
+  departure.
 - One open alert per dedupe key. Urgent kinds (decision 70): code unconfirmed or failed, "code not
   working?", revoke unverified overlapping another stay, hub or keypad offline, problem reports,
   held protected code, unassigned stay, check-in missing on the arrival day, no code can be made
@@ -640,7 +672,8 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 ### 7.6 Purge (daily) and erasure
 
 Clears guest identities (including the date of issue), lead names, PINs, `registration.row_hash`,
-old links, problem photos and old events by [data-model.md, Retention](data-model.md#retention).
+old links, problem-report texts and owner notes (`purged_at` set; the row stays) after check-out +
+`retention.problem_days`, problem photos (later) and old events by [data-model.md, Retention](data-model.md#retention).
 ID data is kept 2 years from check-out (`retention.id_days` = 730, provisional; decision 88). Until
 the owner confirms it, admin shows the setting as provisional; the accountant (O7) or ЕСТИ's answer
 (O5) can still change it.
@@ -652,11 +685,32 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 - **Guests entered but never completed** (decision 92) are purged on the normal schedule.
 - **Erase guest data now** (decision 101): an action in the stay detail (`erase-guest-data` flow,
   logged in the audit log). During retention it keeps only the fields the ЕСТИ register duty
-  requires and erases the rest (problem-report text and photos, house-rules records). The owner
+  requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The owner
   has a short written procedure for erasure requests.
 - The controller is „Ел енд Ди“ ООД, which holds the Railway, Beds24, Resend and Telegram
   accounts (decision 90). Data sits in Railway's EU region (Postgres, bucket); whether database
   backups stay in the EU is an open question for Railway support.
+
+### 7.7 Guidebook (no media yet)
+
+- **Editing** (owner only, `/admin/guides`): a guide has an English title (required; its address, the slug, is made
+  from it and changes with it), an optional Bulgarian title, a category, an apartment or "shared", when guests see it
+  (`before_check_in` or `after_check_in`) and an order. Blocks are text, steps, checklist, info card (with a copy
+  button) and link button, each in English and Bulgarian; at most 50 per guide. Every block is checked against its
+  Zod schema in `modules/guides/model/blocks.ts` on the server; a stored block that no longer passes (or a video) is
+  left out of the guest page and the preview. A link may only be `https:`, `tel:` or `geo:`; anything else
+  (`javascript:`, `data:`, `http:`) is refused. A step's photo id stays empty until media ships. Publishing needs at
+  least one readable block. Writes are audited (`guide_created`, `guide_changed` with field names only,
+  `guide_published`, `guide_unpublished`, `guide_deleted`). Deleting a guide clears any access point's link to it.
+- **Who sees what** (`flows/guest-guides.ts`, `modules/guides/model/visibility.ts`): published guides only; a shared
+  guide for every stay and an apartment's guide for its stays; `before_check_in` from the first visit,
+  `after_check_in` once check-in is completed or access released. A held, cancelled or no-show stay sees none. A
+  guide not open yet answers 404 with a plain "not available" page.
+- **Guest pages:** the home page lists the open guides by category in the guest's language (English when the
+  Bulgarian text is empty, marked `lang="en"`); the access page links the guide an access point names. A guide page
+  saves itself for offline like home and access (`sw.js` already keeps every `/s/` page network-first). A link
+  button opens in a new tab with `rel="noopener noreferrer"`; the copy button uses the clipboard API and says
+  "Copied".
 
 ## 8. Environments, secrets, CI
 

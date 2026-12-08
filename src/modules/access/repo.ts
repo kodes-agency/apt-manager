@@ -371,6 +371,8 @@ export interface AccessPointContent {
   /** The lockbox or other static code, decrypted. */
   readonly staticCode: string | null
   readonly instructions: { readonly en: string; readonly bg: string } | null
+  /** The guide that explains this way in, if the owner linked one (the guest sees it only when it is visible). */
+  readonly guideId: string | null
 }
 
 function readStaticCode(cipher: FieldCipher, row: PointRow): string | null {
@@ -411,6 +413,7 @@ export async function loadAccessPointContent(
         name: row.name,
         staticCode: readStaticCode(cipher, row),
         instructions: readInstructions(row),
+        guideId: row.guideId,
       },
     ]),
   )

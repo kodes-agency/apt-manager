@@ -8,8 +8,8 @@
 // - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts after 90 days, audit rows after 2
 //   years (all assumptions in data-model.md, so constants here, not settings).
 // - access PINs: cleared 7 days after the grant's end (assumption in data-model.md).
-// - problem reports (`retention.problem_days`) have no repo function yet: that step reports `not_built` so the gap
-//   stays visible.
+// - problem reports: text and owner note cleared (`purged_at` set, the row stays) once the stay's check-out day +
+//   `retention.problem_days` (Sofia) has come. No photos yet (they come with the media module).
 // Logs: step names, counts and stay ids only.
 import { lt } from 'drizzle-orm'
 import { purgeGrantPinsEndedBefore } from '#/modules/access'
@@ -19,6 +19,7 @@ import {
   purgeStayGuestIdentities,
 } from '#/modules/check-in'
 import { purgeLinksExpiredBefore } from '#/modules/guest-links'
+import { purgeReportTextsDepartedBy } from '#/modules/problems'
 import { purgeResolvedAlertsBefore } from '#/modules/alerts'
 import {
   hasReportedRegistrations,
@@ -54,7 +55,7 @@ export interface RetentionSettings {
   readonly idDays: number
   /** `retention.cancelled_grace_days` (proposal 7; decision 102). */
   readonly cancelledGraceDays: number
-  /** `retention.problem_days`: used once problem reports have a repo. */
+  /** `retention.problem_days`: problem-report text is kept this many days after check-out. */
   readonly problemDays: number
 }
 
@@ -80,7 +81,7 @@ export type PurgeStep = (typeof PURGE_STEPS)[number]
 export interface PurgeStepReport {
   readonly step: PurgeStep
   /** `failed`: the step threw, or (stay step) at least one stay failed; counts then show what was done. */
-  readonly status: 'done' | 'failed' | 'not_built'
+  readonly status: 'done' | 'failed'
   readonly counts: Readonly<Record<string, number>>
 }
 export interface PurgeExpiredResult {
@@ -272,11 +273,6 @@ async function runStep(
   }
 }
 
-function notBuilt(step: PurgeStep): PurgeStepReport {
-  logInfo('purge_step_not_built', { step })
-  return { step, status: 'not_built', counts: {} }
-}
-
 /** The phase-0 webhook summaries (`beds24_webhook_event`, P0.2 diagnostics; dropped after P0.2): kept 30 days. */
 async function purgeWebhookSummariesBefore(
   db: AppDb,
@@ -337,7 +333,15 @@ export async function purgeExpired(
         ),
       ),
     ),
-    notBuilt('problem_reports'),
+    await runStep('problem_reports', async () => ({
+      cleared: await purgeReportTextsDepartedBy(db, {
+        departedOnOrBefore: addDays(
+          sofiaDateOf(now),
+          -deps.retention.problemDays,
+        ),
+        at: now,
+      }),
+    })),
     await runStep('access_pins', async () => ({
       cleared: await purgeGrantPinsEndedBefore(
         db,

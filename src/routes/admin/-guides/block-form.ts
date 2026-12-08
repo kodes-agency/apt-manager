@@ -1,0 +1,159 @@
+// The block editor's form: the field names per block type, the block the server checks (built from the form), the form
+// values of a stored block, and the server's field messages placed on the form's fields. Steps and checklist items are
+// typed one per line, line n in Bulgarian translating line n in English; a line empty in both languages is dropped.
+import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
+
+/** The form's field names, in order; the first one takes a message that belongs to no field. */
+export const BLOCK_FIELDS = {
+  text: ['bodyEn', 'bodyBg'],
+  steps: ['stepsEn', 'stepsBg'],
+  checklist: ['itemsEn', 'itemsBg'],
+  info_card: ['labelEn', 'labelBg', 'value'],
+  link_button: ['labelEn', 'labelBg', 'url'],
+} as const satisfies Record<EditableBlockType, readonly string[]>
+
+type Read = (name: string) => string
+
+/** The block as the server takes it: its type and content, before the server's checks. */
+export interface BlockValue {
+  readonly type: EditableBlockType
+  readonly content: Record<string, unknown>
+}
+
+const linesOf = (text: string): string[] =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+
+function pairedLines(en: string, bg: string): { en: string; bg: string }[] {
+  const left = linesOf(en)
+  const right = linesOf(bg)
+  return Array.from(
+    { length: Math.max(left.length, right.length) },
+    (_, i) => ({
+      en: left[i] ?? '',
+      bg: right[i] ?? '',
+    }),
+  ).filter((pair) => pair.en !== '' || pair.bg !== '')
+}
+
+export function blockFromForm(type: EditableBlockType, read: Read): BlockValue {
+  const label = { en: read('labelEn'), bg: read('labelBg') }
+  switch (type) {
+    case 'text':
+      return {
+        type,
+        content: { body: { en: read('bodyEn'), bg: read('bodyBg') } },
+      }
+    case 'steps':
+      return {
+        type,
+        content: {
+          steps: pairedLines(read('stepsEn'), read('stepsBg')).map((text) => ({
+            text,
+          })),
+        },
+      }
+    case 'checklist':
+      return {
+        type,
+        content: { items: pairedLines(read('itemsEn'), read('itemsBg')) },
+      }
+    case 'info_card':
+      return { type, content: { label, value: read('value') } }
+    case 'link_button':
+      return { type, content: { label, url: read('url').trim() } }
+  }
+}
+
+const joined = (
+  texts: readonly { readonly en: string; readonly bg: string }[],
+) => ({
+  en: texts.map((t) => t.en).join('\n'),
+  bg: texts.map((t) => t.bg).join('\n'),
+})
+
+/** A stored block's values for the form's fields; empty for a new block. */
+export function formValuesOf(
+  block: GuideBlockContent | null,
+): Readonly<Record<string, string>> {
+  if (block === null) return {}
+  switch (block.type) {
+    case 'text':
+      return { bodyEn: block.content.body.en, bodyBg: block.content.body.bg }
+    case 'steps': {
+      const lines = joined(block.content.steps.map((step) => step.text))
+      return { stepsEn: lines.en, stepsBg: lines.bg }
+    }
+    case 'checklist': {
+      const lines = joined(block.content.items)
+      return { itemsEn: lines.en, itemsBg: lines.bg }
+    }
+    case 'info_card':
+      return {
+        labelEn: block.content.label.en,
+        labelBg: block.content.label.bg,
+        value: block.content.value,
+      }
+    case 'link_button':
+      return {
+        labelEn: block.content.label.en,
+        labelBg: block.content.label.bg,
+        url: block.content.url,
+      }
+  }
+}
+
+const SERVER_FIELDS: Readonly<Partial<Record<string, string>>> = {
+  body: 'bodyEn',
+  steps: 'stepsEn',
+  items: 'itemsEn',
+  label: 'labelEn',
+  value: 'value',
+  url: 'url',
+}
+
+/** The server's messages (by its field names) on the form's fields; one message per field. */
+export function formIssues(
+  type: EditableBlockType,
+  issues: Readonly<Record<string, string>>,
+): Readonly<Partial<Record<string, string>>> {
+  const fields: readonly string[] = BLOCK_FIELDS[type]
+  const placed: Partial<Record<string, string>> = {}
+  for (const [field, message] of Object.entries(issues)) {
+    const mapped = SERVER_FIELDS[field]
+    const target =
+      mapped !== undefined && fields.includes(mapped) ? mapped : fields.at(0)
+    if (target !== undefined && !(target in placed)) placed[target] = message
+  }
+  return placed
+}
+
+const SUMMARY_LENGTH = 140
+
+const shorten = (text: string): string =>
+  text.length > SUMMARY_LENGTH ? `${text.slice(0, SUMMARY_LENGTH - 1)}…` : text
+
+const either = (text: { readonly en: string; readonly bg: string }) =>
+  text.en.trim() === '' ? text.bg : text.en
+
+/** One line about a block for the editor's list: its first words, or what it holds. */
+export function blockSummary(block: GuideBlockContent): string {
+  switch (block.type) {
+    case 'text':
+      return shorten(either(block.content.body).replace(/\s+/g, ' '))
+    case 'steps':
+      return shorten(
+        `${block.content.steps.length} steps: ${block.content.steps.map((s) => either(s.text)).join(' · ')}`,
+      )
+    case 'checklist':
+      return shorten(
+        `${block.content.items.length} items: ${block.content.items.map(either).join(' · ')}`,
+      )
+    case 'info_card':
+      return shorten(`${either(block.content.label)}: ${block.content.value}`)
+    case 'link_button':
+      return shorten(`${either(block.content.label)} → ${block.content.url}`)
+  }
+}

@@ -2,6 +2,7 @@
 // after), the one next step for that stage, the stay's dates, the apartment, and the directions and entrance
 // instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
 // that. Nothing personal: no names, no ID data.
+import type { AccessStay } from '#/modules/access'
 import {
   codeWindow,
   guestAccessView,
@@ -144,6 +145,19 @@ export async function loadGuestHome(
   input: { readonly stayId: string; readonly held: boolean },
   deps: LoadGuestHomeDeps,
 ): Promise<GuestHomeResult | null> {
+  return (await loadGuestHomePage(input, deps))?.result ?? null
+}
+
+/** The home page and the stay it was built from, so the page's other lists need not load the stay again. */
+export interface GuestHomePage {
+  readonly result: GuestHomeResult
+  readonly stay: AccessStay
+}
+
+export async function loadGuestHomePage(
+  input: { readonly stayId: string; readonly held: boolean },
+  deps: LoadGuestHomeDeps,
+): Promise<GuestHomePage | null> {
   const now = deps.now()
   const loaded = await loadAccessStay(
     deps.db,
@@ -154,25 +168,23 @@ export async function loadGuestHome(
   if (loaded === null) return null
   const { stay } = loaded
   const isBooked = stay.status === 'confirmed' && stay.noShowAt === null
-  if (input.held || !isBooked) return { kind: 'notice' }
+  if (input.held || !isBooked) return { result: { kind: 'notice' }, stay }
   const stage = homeStage(stay, now)
   const checkInDone =
     stay.checkInStatus === 'completed' || stay.checkInStatus === 'released'
   const waitingForApartment = isWaitingForApartment(stay)
-  return {
-    kind: 'home',
-    home: {
-      stage,
-      nextStep: homeNextStep({ stage, checkInDone, waitingForApartment }),
-      arrivalOn: stay.arrivalOn,
-      departureOn: stay.departureOn,
-      checkInAt: stay.checkInAt?.toISOString() ?? null,
-      checkOutAt: stay.checkOutAt?.toISOString() ?? null,
-      apartmentName: await apartmentNameOf(deps.db, stay.apartmentId),
-      waitingForApartment,
-      checkInDone,
-      directions:
-        stage === 'after_stay' ? [] : await directionsOf(deps, loaded, now),
-    },
+  const home: GuestHome = {
+    stage,
+    nextStep: homeNextStep({ stage, checkInDone, waitingForApartment }),
+    arrivalOn: stay.arrivalOn,
+    departureOn: stay.departureOn,
+    checkInAt: stay.checkInAt?.toISOString() ?? null,
+    checkOutAt: stay.checkOutAt?.toISOString() ?? null,
+    apartmentName: await apartmentNameOf(deps.db, stay.apartmentId),
+    waitingForApartment,
+    checkInDone,
+    directions:
+      stage === 'after_stay' ? [] : await directionsOf(deps, loaded, now),
   }
+  return { result: { kind: 'home', home }, stay }
 }

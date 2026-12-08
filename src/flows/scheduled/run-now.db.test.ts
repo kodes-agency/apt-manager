@@ -2,7 +2,15 @@
 // reconcile after check-in and the alert delivery after "Code not working?", both only under the 5-minute job's
 // lease, never while the job holds it, and the reconcile not near SwitchBot's daily call limit.
 import { sql } from 'drizzle-orm'
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest'
 import { createJobLease } from '#/platform/jobs/lease'
 import {
   completeCheckIn,
@@ -213,6 +221,27 @@ describe('deliverAlertsNow', () => {
 
     expect(t.email.sent).toHaveLength(1)
     expect(await leaseRows()).toBe(0)
+  })
+
+  test('logs the reason it was asked for: the code report by default, a problem report when told', async () => {
+    const lines: string[] = []
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: unknown) => {
+        lines.push(String(chunk))
+        return true
+      })
+    try {
+      const t = testServices(NOW)
+      await deliverAlertsNow(t.services, heldLater().later)
+      await deliverAlertsNow(t.services, heldLater().later, 'problem_report')
+    } finally {
+      write.mockRestore()
+    }
+    const reasons = lines
+      .filter((line) => line.includes('run_now_done'))
+      .map((line) => (JSON.parse(line) as { reason: string }).reason)
+    expect(reasons).toEqual(['code_not_working', 'problem_report'])
   })
 
   test('sends nothing while the 5-minute job holds its lease (no overlapping deliveries)', async () => {

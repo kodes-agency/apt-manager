@@ -62,7 +62,17 @@ function AdminLayout() {
               </span>
             ) : null}
           </Link>
+          <Link to="/admin/problems">
+            Problems
+            {layout && layout.openProblems > 0 ? (
+              <span className="ops-badge">
+                {layout.openProblems}
+                <VisuallyHidden> open</VisuallyHidden>
+              </span>
+            ) : null}
+          </Link>
           <Link to="/admin/esti">ЕСТИ</Link>
+          <Link to="/admin/guides">Guides</Link>
           <Link to="/admin/settings">Settings</Link>
           <Link to="/admin/security">Security</Link>
           <SignOutButton />

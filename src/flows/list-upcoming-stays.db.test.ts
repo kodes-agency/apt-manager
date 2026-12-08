@@ -332,6 +332,37 @@ describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
     expect(list.needsAttention.map((s) => s.id)).not.toContain(failedPast.id)
   })
 
+  test('an open problem report puts a stay, current or departed, on the list; a resolved one does not (spec 3.7)', async () => {
+    const report = async (stayId: string, status: 'open' | 'resolved') =>
+      db.execute(sql`
+        insert into problem_report (id, stay_id, client_id, category, message, status)
+        values (${crypto.randomUUID()}, ${stayId}, ${crypto.randomUUID()}, 'wifi', 'x', ${status})`)
+    const departedOpen = await insertStay({
+      arrivalOn: '2027-01-04',
+      departureOn: '2027-01-06',
+    })
+    await report(departedOpen.id, 'open')
+    const departedResolved = await insertStay({
+      arrivalOn: '2027-01-04',
+      departureOn: '2027-01-06',
+    })
+    await report(departedResolved.id, 'resolved')
+    const current = await insertStay({ arrivalOn: '2027-01-08' })
+    await completeCheckIn(current.id, NOW)
+    await addConfirmedGuest(current.id)
+    await addConfirmedGuest(current.id)
+    await report(current.id, 'open')
+
+    const list = await listStaysForAdmin('current', deps)
+
+    const reasons = new Map(
+      list.needsAttention.map((s) => [s.id, s.statuses.attention]),
+    )
+    expect(reasons.get(departedOpen.id)).toEqual(['open_problem'])
+    expect(reasons.get(current.id)).toContain('open_problem')
+    expect(reasons.has(departedResolved.id)).toBe(false)
+  })
+
   test('a departed stay whose guests were never entered stays on the list until ЕСТИ has rows reported, or the data is purged (AR-5)', async () => {
     const departedStay = async () => {
       const stay = await insertStay({

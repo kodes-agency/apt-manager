@@ -290,7 +290,7 @@ describe('the other steps', () => {
       ['beds24_events', 'done', { deleted: 1 }],
       ['webhook_summaries', 'done', { deleted: 1 }],
       ['resolved_alerts', 'done', { deleted: 1 }],
-      ['problem_reports', 'not_built', {}],
+      ['problem_reports', 'done', { cleared: 0 }],
       ['access_pins', 'done', { cleared: 1 }],
     ])
     expect(
@@ -363,4 +363,59 @@ test('no personal value reaches stdout or stderr during a purge', async () => {
 
   expect(logs).toContain('purge_expired_done')
   expect(personalValuesIn(logs)).toEqual([])
+})
+
+describe('problem reports (retention.problem_days)', () => {
+  async function insertReport(stayId: string): Promise<string> {
+    const id = crypto.randomUUID()
+    await db.execute(sql`
+      insert into problem_report (id, stay_id, client_id, category, message, status, owner_note)
+      values (${id}, ${stayId}, ${crypto.randomUUID()}, 'water', 'Tap drips', 'resolved', 'Washer replaced')`)
+    return id
+  }
+  const reportRow = async (id: string) =>
+    (
+      await rawRows(
+        sql`select message, owner_note, purged_at is not null as purged, category, status from problem_report where id = ${id}`,
+      )
+    ).at(0)
+
+  test('the text and note go on check-out day + 90 (Sofia), not the day before; the row stays', async () => {
+    // Check-out 2027-01-12 + 90 days = 2027-04-12.
+    const stayId = await insertStay()
+    const id = await insertReport(stayId)
+
+    const before = await purgeExpired(depsAt(new Date('2027-04-11T12:00:00Z')))
+    expect(step(before.steps, 'problem_reports')?.counts).toEqual({
+      cleared: 0,
+    })
+    expect((await reportRow(id))?.message).toBe('Tap drips')
+
+    // 2027-04-11 22:30 UTC is already 2027-04-12 in Sofia.
+    const due = await purgeExpired(depsAt(new Date('2027-04-11T22:30:00Z')))
+    expect(step(due.steps, 'problem_reports')).toEqual({
+      step: 'problem_reports',
+      status: 'done',
+      counts: { cleared: 1 },
+    })
+    expect(await reportRow(id)).toEqual({
+      message: null,
+      owner_note: null,
+      purged: true,
+      category: 'water',
+      status: 'resolved',
+    })
+    const again = await purgeExpired(depsAt(new Date('2027-04-13T12:00:00Z')))
+    expect(step(again.steps, 'problem_reports')?.counts).toEqual({ cleared: 0 })
+  })
+
+  test('follows the setting: a shorter retention clears earlier', async () => {
+    const stayId = await insertStay()
+    const id = await insertReport(stayId)
+    await purgeExpired({
+      ...depsAt(new Date('2027-01-20T12:00:00Z')),
+      retention: { ...RETENTION, problemDays: 7 },
+    })
+    expect((await reportRow(id))?.purged).toBe(true)
+  })
 })

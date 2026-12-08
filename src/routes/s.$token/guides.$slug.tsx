@@ -1,0 +1,91 @@
+// One guide of the stay (/s/<token>/guides/<slug>), in the welcome-book design (src/routes/-guides/). The page saves
+// itself on the phone, like home and access (public/sw.js), so a guide opened once reads without a connection.
+import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { saveForOffline } from '#/pwa/save-for-offline'
+import type { OfflineSaveResult } from '#/pwa/save-for-offline'
+import { getGuestGuide } from '#/server/guest/guides'
+import type { GuestGuideAnswer } from '#/server/guest/guides'
+import { Heading, Notice, Stack, useT } from '#/ui'
+import type { Locale } from '#/ui'
+import { guideMessages } from '../-guides/guide-messages'
+import { GuideView } from '../-guides/GuideView'
+import { GuestLink } from './-guest/guest-link'
+import { GuestUnavailable } from './-guest/GuestUnavailable'
+
+const UNAVAILABLE: GuestGuideAnswer = { kind: 'unavailable' }
+
+export const Route = createFileRoute('/s/$token/guides/$slug')({
+  loader: ({ context, params }) =>
+    context.shell.kind === 'ok'
+      ? getGuestGuide({ data: { token: params.token, slug: params.slug } })
+      : UNAVAILABLE,
+  component: GuestGuideRoute,
+})
+
+function GuestGuideRoute() {
+  const { token } = Route.useParams()
+  const { lang } = Route.useSearch()
+  const answer = Route.useLoaderData()
+  if (answer.kind === 'unavailable') return <GuestUnavailable />
+  return (
+    <Stack gap="xl">
+      {answer.kind === 'ok' ? <SavedGuide guide={answer.guide} /> : <NotOpen />}
+      <BackHome token={token} lang={lang} />
+    </Stack>
+  )
+}
+
+function SavedGuide({
+  guide,
+}: {
+  readonly guide: Extract<GuestGuideAnswer, { kind: 'ok' }>['guide']
+}) {
+  const t = useT(guideMessages)
+  const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
+  useEffect(() => {
+    void saveForOffline().then(setSaved)
+  }, [])
+  return (
+    <Stack gap="lg">
+      <GuideView guide={guide} />
+      <p className="guide-saved" role="status">
+        {saved === 'saved' || saved === 'offline-copy' ? t('savedOffline') : ''}
+      </p>
+    </Stack>
+  )
+}
+
+function NotOpen() {
+  const t = useT(guideMessages)
+  return (
+    <Stack gap="md">
+      <Heading level={1}>{t('notFoundTitle')}</Heading>
+      <Notice tone="info" announce="none">
+        {t('notFoundText')}
+      </Notice>
+    </Stack>
+  )
+}
+
+function BackHome({
+  token,
+  lang,
+}: {
+  readonly token: string
+  readonly lang: Locale | undefined
+}) {
+  const t = useT(guideMessages)
+  return (
+    <p>
+      <GuestLink
+        to="/s/$token"
+        token={token}
+        lang={lang}
+        look={{ variant: 'quiet' }}
+      >
+        ← {t('backHome')}
+      </GuestLink>
+    </p>
+  )
+}

@@ -8,6 +8,7 @@ import { watchedJobs } from '#/flows/scheduled/job-steps'
 import type { AppServices } from '#/flows/services'
 import { countOpenUrgentAlerts, countUndeliveredAlerts } from '#/modules/alerts'
 import type { JobName } from '#/modules/alerts'
+import { countOpenReports } from '#/modules/problems'
 import { getSetting } from '#/modules/settings'
 
 const MS_PER_MINUTE = 60_000
@@ -41,6 +42,8 @@ export interface JobHealthItem {
 
 export interface AdminLayoutView {
   readonly urgentAlerts: number
+  /** Problem reports not resolved yet (the "Problems" navigation badge). */
+  readonly openProblems: number
   /** Open alerts that no channel ever reached after a failed send. */
   readonly undeliveredAlerts: number
   readonly jobs: readonly JobHealthItem[]
@@ -106,15 +109,18 @@ export async function loadAdminLayout(
   now: Date,
 ): Promise<AdminLayoutView> {
   const grace = await getSetting(services.db, 'jobs.monitor_grace_minutes')
-  const [urgentAlerts, undeliveredAlerts, jobs] = await Promise.all([
-    countOpenUrgentAlerts(services.db),
-    countUndeliveredAlerts(services.db),
-    Promise.all(
-      watchedJobs(services).map((job) => jobItem(services, job, now, grace)),
-    ),
-  ])
+  const [urgentAlerts, undeliveredAlerts, openProblems, jobs] =
+    await Promise.all([
+      countOpenUrgentAlerts(services.db),
+      countUndeliveredAlerts(services.db),
+      countOpenReports(services.db),
+      Promise.all(
+        watchedJobs(services).map((job) => jobItem(services, job, now, grace)),
+      ),
+    ])
   return {
     urgentAlerts,
+    openProblems,
     undeliveredAlerts,
     jobs,
     staleJobs: jobs.filter((job) => job.state === 'stale').length,

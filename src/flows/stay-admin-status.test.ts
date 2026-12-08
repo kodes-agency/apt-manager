@@ -13,6 +13,7 @@ const BASE: StayStatusFacts = {
   grants: [],
   registrations: [],
   openAlerts: [],
+  openProblemReports: 0,
   correctionsInCsv: false,
   departed: false,
   purged: false,
@@ -490,5 +491,31 @@ describe('a departed stay whose guests were never entered stays on the list (AR-
         confirmedGuests: 0,
       }),
     ).toEqual([])
+  })
+})
+
+describe('open problem reports (spec 3.7)', () => {
+  test('an open problem report needs attention, also after departure; a cancelled stay’s too', () => {
+    expect(
+      stayAdminStatus(
+        facts({
+          confirmedGuests: 2,
+          checkInStatus: 'completed',
+          openProblemReports: 2,
+        }),
+      ).attention,
+    ).toContain('open_problem')
+    expect(
+      stayAdminStatus(facts({ departed: true, openProblemReports: 1 }))
+        .attention,
+    ).toEqual(['open_problem'])
+    expect(
+      stayAdminStatus(facts({ status: 'cancelled', openProblemReports: 1 }))
+        .attention,
+    ).toContain('open_problem')
+  })
+
+  test('none open: no problem reason', () => {
+    expect(stayAdminStatus(facts({})).attention).not.toContain('open_problem')
   })
 })

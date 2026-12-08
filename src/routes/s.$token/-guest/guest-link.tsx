@@ -6,7 +6,8 @@ import type { ReactNode } from 'react'
 import { buttonClassName } from '#/ui'
 import type { ButtonLook, Locale } from '#/ui'
 
-export type GuestPath = '/s/$token' | '/s/$token/access' | '/s/$token/check-in'
+export type GuestPath =
+  '/s/$token' | '/s/$token/access' | '/s/$token/check-in' | '/s/$token/report'
 
 export interface GuestLinkProps {
   readonly to: GuestPath

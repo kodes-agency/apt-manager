@@ -812,6 +812,7 @@ describe('access points and the guest page read', () => {
       name: 'Lockbox',
       staticCode: '4711',
       instructions: { en: 'Behind the gate', bg: 'Зад портата' },
+      guideId: null,
     })
     expect(await loadAccessPointContent(db, cipher, [])).toEqual(new Map())
   })

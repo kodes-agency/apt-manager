@@ -8,6 +8,7 @@ import type { GuestAccessItem } from '#/flows/load-guest-access'
 import type { GuestAccessScreen } from '#/server/guest/access'
 import { Card, DoorCode, Heading, Notice, Stack, useLocale, useT } from '#/ui'
 import type { Locale } from '#/ui'
+import { AccessGuides } from '../../-guides/AccessGuides'
 import { accessMessages } from './access-messages'
 import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
@@ -74,6 +75,7 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
       {main.map((item) => (
         <AccessItem key={item.accessPointId} item={item} view={view} />
       ))}
+      <AccessGuides token={token} lang={lang} items={view.items} />
       {backup.length > 0 ? (
         <section
           id={BACKUP_ID}

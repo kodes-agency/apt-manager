@@ -1,5 +1,5 @@
 // "Erase guest data now" (decision 101, architecture 7.6) against a real Postgres. During retention the ID fields the
-// ЕСТИ register duty needs stay and only the rest goes (house-rules records; problem reports have no repo yet); once
+// ЕСТИ register duty needs stay and only the rest goes (house-rules records, problem-report texts); once
 // retention is over (or a cancelled stay's grace, decision 102) the stay is purged in full. Always audited.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
@@ -67,11 +67,29 @@ async function checkedIn(stayId: string): Promise<string> {
   return lead.value.guest.id
 }
 
+async function insertProblemReport(stayId: string): Promise<string> {
+  const id = crypto.randomUUID()
+  await db.execute(sql`
+    insert into problem_report (id, stay_id, client_id, category, message, owner_note)
+    values (${id}, ${stayId}, ${crypto.randomUUID()}, 'water', 'Tap drips', 'Washer ordered')`)
+  return id
+}
+
+const problemText = async (id: string) =>
+  (
+    await rawRows(
+      sql`select message, owner_note, purged_at is not null as purged from problem_report where id = ${id}`,
+    )
+  ).at(0)
+
 describe('eraseGuestData', () => {
   test('during retention: ID fields, lead name and row hash stay; only the house-rules record goes', async () => {
     const stayId = await insertStay()
     const leadId = await checkedIn(stayId)
     await insertRegistration(stayId, leadId, 'submitted')
+    const reportId = await insertProblemReport(stayId)
+    const otherStay = await insertStay()
+    const otherReport = await insertProblemReport(otherStay)
     const guestsBefore = await guestRows(stayId)
 
     const result = await eraseGuestData({ stayId }, depsAt(daysAfter(NOW, 5)))
@@ -83,9 +101,15 @@ describe('eraseGuestData', () => {
         houseRulesCleared: 1,
         guestsErased: 0,
         rowHashesCleared: 0,
-        problemReports: 'not_built',
+        problemReportsCleared: 1,
       },
     })
+    expect(await problemText(reportId)).toEqual({
+      message: null,
+      owner_note: null,
+      purged: true,
+    })
+    expect((await problemText(otherReport))?.message).toBe('Tap drips')
     expect(await guestRows(stayId)).toEqual(guestsBefore)
     expect(
       (await listGuests(db, cipher, stayId)).map((g) => g.identity?.lastName),
@@ -130,7 +154,7 @@ describe('eraseGuestData', () => {
         houseRulesCleared: 1,
         guestsErased: 2,
         rowHashesCleared: 1,
-        problemReports: 'not_built',
+        problemReportsCleared: 0,
       },
     })
     expect((await guestRows(stayId)).map((g) => g.identity_enc)).toEqual([

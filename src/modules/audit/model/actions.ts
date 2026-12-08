@@ -17,8 +17,10 @@ import {
   ERASE_SCOPES,
   GRANT_REVOKE_REASONS,
   GUEST_FIELDS,
+  GUIDE_FIELDS,
   LINK_REVOKE_REASONS,
   OVERRIDDEN_TIMES,
+  PROBLEM_CATEGORIES,
   TEST_ALERT_OUTCOMES,
 } from './code-lists'
 
@@ -124,6 +126,22 @@ const ACTIONS = {
     telegram: testAlertOutcome,
     email: testAlertOutcome,
   }),
+  // The guidebook (wave 8): the guide's row id; an edit names the changed fields only, never a title or a block's text.
+  guide_created: z.strictObject({ guideId: id }),
+  guide_changed: z.strictObject({
+    guideId: id,
+    fields: fieldList(GUIDE_FIELDS),
+  }),
+  guide_published: z.strictObject({ guideId: id }),
+  guide_unpublished: z.strictObject({ guideId: id }),
+  guide_deleted: z.strictObject({ guideId: id }),
+  // Problem reports (wave 8): the subject is the report. Opening its text carries nothing more; resolving names the
+  // category and whether the owner wrote a note, never the guest's text or the note.
+  problem_report_viewed: z.strictObject({}),
+  problem_resolved: z.strictObject({
+    category: z.enum(PROBLEM_CATEGORIES),
+    withNote: z.boolean(),
+  }),
 } as const
 
 export type AuditAction = keyof typeof ACTIONS
@@ -154,6 +172,8 @@ export const AUDIT_SUBJECT_TYPES = [
   'setting',
   // An outside service as a whole; the subject id is a fixed name (AUDIT_INTEGRATIONS).
   'integration',
+  'guide',
+  'problem_report',
 ] as const
 export type AuditSubjectType = (typeof AUDIT_SUBJECT_TYPES)[number]
 
@@ -197,6 +217,13 @@ const ACTION_SUBJECTS = {
   lockbox_code_revealed: 'access_point',
   code_message_viewed: 'stay',
   test_alert_sent: 'integration',
+  guide_created: 'guide',
+  guide_changed: 'guide',
+  guide_published: 'guide',
+  guide_unpublished: 'guide',
+  guide_deleted: 'guide',
+  problem_report_viewed: 'problem_report',
+  problem_resolved: 'problem_report',
 } as const satisfies Record<AuditAction, AuditSubjectType>
 
 /** The subject type an action's rows must carry. */

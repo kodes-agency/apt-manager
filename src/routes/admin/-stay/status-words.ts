@@ -57,6 +57,7 @@ export const ATTENTION_WORDS: Readonly<Record<AttentionReason, string>> = {
   door_code: 'Door code needs you',
   esti_correction: 'ЕСТИ correction due',
   esti_waiting: 'ЕСТИ rows waiting for export',
+  open_problem: 'Open problem report',
 }
 
 export const STAY_STATUS_WORDS = {

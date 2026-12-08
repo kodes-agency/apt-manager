@@ -170,16 +170,16 @@ async function reconcileNow(
   return stepUnderJobLease(services, 'reconcile-access', reason)
 }
 
-/** The alert delivery right after a guest reported "Code not working?", retried once if the lease was held. */
+/** What made the alert delivery run now; it is only logged. */
+export type DeliverReason = 'code_not_working' | 'problem_report'
+
+/** The alert delivery right after a guest reported something, retried once if the lease was held. */
 export async function deliverAlertsNow(
   services: AppServices,
   startLater: StartLater = startAfterResponse,
+  reason: DeliverReason = 'code_not_working',
 ): Promise<NowOutcome> {
-  const outcome = await stepUnderJobLease(
-    services,
-    'deliver-alerts',
-    'code_not_working',
-  )
+  const outcome = await stepUnderJobLease(services, 'deliver-alerts', reason)
   if (outcome === 'lease_held') {
     startLater(
       () => stepUnderJobLease(services, 'deliver-alerts', 'deliver_retry'),

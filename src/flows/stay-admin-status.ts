@@ -53,6 +53,8 @@ export type AttentionReason =
   | 'esti_correction'
   /** ЕСТИ rows the next export carries (a NEW row from its arrival day; corrections when they go in the CSV). */
   | 'esti_waiting'
+  /** A guest's problem report the owner has not resolved yet (spec 3.7). */
+  | 'open_problem'
 
 export interface StayStatusFacts {
   readonly status: 'pending' | 'confirmed' | 'cancelled'
@@ -88,6 +90,8 @@ export interface StayStatusFacts {
     readonly severity: 'urgent' | 'normal'
     readonly repeats: number
   }[]
+  /** The stay's problem reports still open. */
+  readonly openProblemReports: number
   /** `esti.corrections_in_csv`: pending UPD and DEL rows go in the CSV instead of the corrections-due list. */
   readonly correctionsInCsv: boolean
   /** The departure day is before today (Sofia): only what is still open (alerts, ЕСТИ, a code on the keypad) counts. */
@@ -255,9 +259,10 @@ function hasRowsWaiting(facts: StayStatusFacts): boolean {
   )
 }
 
-/** What still needs the owner after departure: an open alert, ЕСТИ work, a code left on the keypad. */
+/** What still needs the owner after departure: an open alert or problem report, ЕСТИ work, a code left on the keypad. */
 const AFTER_DEPARTURE: ReadonlySet<AttentionReason> = new Set([
   'open_alert',
+  'open_problem',
   'esti_correction',
   'esti_waiting',
 ])
@@ -298,6 +303,7 @@ function attentionOf(
     ],
     [derived.esti.value === 'correction_due', 'esti_correction'],
     [hasRowsWaiting(facts), 'esti_waiting'],
+    [facts.openProblemReports > 0, 'open_problem'],
   ]
   const reasons = checks.filter(([applies]) => applies).map(([, r]) => r)
   if (!facts.departed) return reasons
