@@ -274,6 +274,12 @@ async function linkDeps(services: AppServices): Promise<LinkDeps> {
         'The guest address (GUEST_ORIGIN) is not set, so no link can be made.',
     }
   const writer = services.linkWriter ?? null
+  if (services.beds24WritesEnabled === false && job.cutoverOn !== null)
+    return {
+      kind: 'refused',
+      message:
+        'Beds24 writes are switched off in this environment (they run in production only), so the link cannot be written.',
+    }
   if (writer === null && job.cutoverOn !== null)
     return {
       kind: 'refused',

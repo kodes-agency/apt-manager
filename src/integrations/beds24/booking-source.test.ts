@@ -24,7 +24,10 @@ import {
   SHORT_CALL_BUDGET,
   createBeds24BookingSource,
 } from './booking-source'
-import { CREATE_OUTCOME_UNKNOWN_DETAIL } from './write-guest-link'
+import {
+  CREATE_OUTCOME_UNKNOWN_DETAIL,
+  WRITES_DISABLED_DETAIL,
+} from './write-guest-link'
 import type { Beds24Credits } from './booking-source'
 import { createMemoryTokenStore } from './token-store'
 import { WEBHOOK_SECRET_HEADER } from './webhook'
@@ -62,6 +65,7 @@ function setup(
     onCredits?: (c: Beds24Credits) => void | Promise<void>
     http?: { retries?: number; timeoutMs?: number }
     sleep?: (ms: number) => Promise<void>
+    writesEnabled?: boolean
   } = {},
 ) {
   const queues: Record<RouteName, Array<Reply>> = {
@@ -813,6 +817,31 @@ describe('parseWebhook', () => {
       ok: false,
       error: { kind: 'unauthorized' },
     })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('createBeds24BookingSource: writes off outside production', () => {
+  test('writeGuestLink makes no HTTP call at all and answers with the fixed disabled outcome', async () => {
+    const { source, fetchImpl } = setup({}, { writesEnabled: false })
+
+    const create = await source.writeGuestLink({
+      bookingId: 81000001,
+      infoItemId: null,
+      url: URL_TEXT,
+    })
+    const update = await source.writeGuestLink({
+      bookingId: 81000001,
+      infoItemId: 55,
+      url: URL_TEXT,
+    })
+
+    for (const result of [create, update]) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'rejected', detail: WRITES_DISABLED_DETAIL },
+      })
+    }
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })

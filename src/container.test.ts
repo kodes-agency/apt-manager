@@ -20,6 +20,7 @@ const CONFIG: ContainerConfig = {
   telegram: null,
   email: null,
   healthcheckUrl: null,
+  isProduction: false,
 }
 
 // Never connected: building the services makes no query.
@@ -46,5 +47,54 @@ describe('buildServices: SwitchBot', () => {
     expect(
       buildServices({ ...CONFIG, switchbot: null }, db, cipher).access,
     ).toBeNull()
+  })
+})
+
+describe('buildServices: Beds24 writes', () => {
+  const withBeds24 = (writesEnabled: boolean): ContainerConfig => ({
+    ...CONFIG,
+    isProduction: writesEnabled,
+    beds24: { refreshToken: 'r'.repeat(40), writesEnabled },
+  })
+
+  test('carry the environment into the services', () => {
+    const on = buildServices(withBeds24(true), db, cipher)
+    const off = buildServices(withBeds24(false), db, cipher)
+    expect([on.isProduction, on.beds24WritesEnabled]).toEqual([true, true])
+    expect([off.isProduction, off.beds24WritesEnabled]).toEqual([false, false])
+  })
+
+  test('outside production the writers make no HTTP call', async () => {
+    const calls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (input) => {
+      calls.push(String(input))
+      return Promise.reject(new Error('no network in tests'))
+    }
+    try {
+      const services = buildServices(withBeds24(false), db, cipher)
+      const write = {
+        bookingId: 81000001,
+        infoItemId: null,
+        url: 'https://stay.example.test/s/abc',
+      }
+      const results = [
+        await services.bookingSource?.(369898).writeGuestLink(write),
+        await services.linkWriter?.(369898).writeGuestLink(write),
+        await services.guestMessenger?.sendGuestMessage({
+          bookingId: 81000001,
+          text: 'code 123456',
+        }),
+      ]
+      for (const result of results) {
+        expect(result).toMatchObject({
+          ok: false,
+          error: { kind: 'rejected' },
+        })
+      }
+      expect(calls).toEqual([])
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })

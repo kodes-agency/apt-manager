@@ -18,7 +18,11 @@ import { readBookings } from './read-bookings'
 import type { Query } from './read-bookings'
 import { createTokenCache } from './token-cache'
 import type { TokenStore } from './token-store'
-import { INVALID_REQUEST, writeGuestLink } from './write-guest-link'
+import {
+  INVALID_REQUEST,
+  WRITES_DISABLED,
+  writeGuestLink,
+} from './write-guest-link'
 
 export { MAX_PAGES } from './read-bookings'
 export { SHORT_CALL_BUDGET } from './client'
@@ -37,6 +41,11 @@ export interface Beds24BookingSourceConfig extends Beds24HttpDeps {
   readonly onCredits?: CreditsListener
   /** Time limit and retries of each call; SHORT_CALL_BUDGET for a source used under the stay's link lock. */
   readonly http?: Beds24CallBudget
+  /**
+   * Default true. False (every environment but production, see container-config.ts): `writeGuestLink` makes no
+   * HTTP call and answers WRITES_DISABLED. Reads are not affected.
+   */
+  readonly writesEnabled?: boolean
 }
 
 /** The pull asks for every status a stay can be in; owner blocks (`black`) are not stays. */
@@ -103,6 +112,7 @@ export function createBeds24BookingSource(
     onCredits: config.onCredits,
     budget: config.http,
   })
+  const writesEnabled = config.writesEnabled ?? true
   const getBooking = (bookingId: number) => readOne(client, bookingId)
   const property: Query =
     config.propertyId === undefined
@@ -115,6 +125,8 @@ export function createBeds24BookingSource(
     parseWebhook: (request: Request) =>
       parseBeds24Webhook(request, config.webhookSecret),
     writeGuestLink: (input: Parameters<BookingSource['writeGuestLink']>[0]) =>
-      writeGuestLink(client, getBooking, input),
+      writesEnabled
+        ? writeGuestLink(client, getBooking, input)
+        : Promise.resolve(err(WRITES_DISABLED)),
   })
 }

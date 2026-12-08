@@ -16,6 +16,7 @@ import type { Beds24Client } from './client'
 import type { Beds24Credits } from './credits'
 import { createTokenCache } from './token-cache'
 import type { TokenStore } from './token-store'
+import { WRITES_DISABLED_DETAIL } from './write-guest-link'
 
 /** guessed: Beds24 does not document a message length limit; long enough for the door-code message in two languages. */
 export const MAX_MESSAGE_LENGTH = 5_000
@@ -33,12 +34,16 @@ export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
   readonly tokenStore: TokenStore
   readonly now?: () => Date
   readonly onCredits?: (credits: Beds24Credits) => void
+  /** Default true. False (every environment but production): no HTTP call, the answer is WRITES_DISABLED. */
+  readonly writesEnabled?: boolean
 }
 
 const messengerError = (
   kind: GuestMessengerError['kind'],
   detail: string,
 ): GuestMessengerError => Object.freeze({ kind, detail })
+
+const WRITES_DISABLED = messengerError('rejected', WRITES_DISABLED_DETAIL)
 
 const NOT_SENT = messengerError(
   'rejected',
@@ -84,9 +89,13 @@ export function createBeds24GuestMessenger(
     sleep: config.sleep,
     onCredits: config.onCredits,
   })
+  const writesEnabled = config.writesEnabled ?? true
   return Object.freeze({
     sendGuestMessage: (
       message: Parameters<GuestMessenger['sendGuestMessage']>[0],
-    ) => sendBeds24Message(client, message),
+    ) =>
+      writesEnabled
+        ? sendBeds24Message(client, message)
+        : Promise.resolve(err(WRITES_DISABLED)),
   })
 }

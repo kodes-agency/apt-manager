@@ -34,7 +34,7 @@ async function pullOnce(
 export async function pullJob(services: AppServices): Promise<StepStatus> {
   const { bookingSource } = services
   if (bookingSource === null)
-    return notConfigured(PULL_BOOKINGS, 'pull-bookings', 'beds24')
+    return notConfigured(services, PULL_BOOKINGS, 'pull-bookings', 'beds24')
   const settings = await readSyncSettings(
     services.db,
     services.guestOrigin,

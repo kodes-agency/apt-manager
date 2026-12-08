@@ -35,7 +35,7 @@ export interface DailyJobResult {
 async function accessChecksStep(services: AppServices): Promise<StepStatus> {
   const { access } = services
   if (access === null)
-    return notConfigured(JOB, 'daily-access-checks', 'switchbot')
+    return notConfigured(services, JOB, 'daily-access-checks', 'switchbot')
   const settings = await readJobSettings(services.db)
   const { provider, callCount } = access.openRun()
   const result = await runDailyAccessChecks({

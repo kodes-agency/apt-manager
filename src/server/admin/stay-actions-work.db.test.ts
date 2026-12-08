@@ -139,6 +139,29 @@ describe('resend and replace', () => {
     })
   })
 
+  test('after the cut-over they are refused where Beds24 writes are off, and the writer is not called', async () => {
+    await putSetting('links.cutover_on', CUTOVER_ON)
+    const stayId = await bookedStay()
+    const writer = createFakeBookingSource({ webhookSecret: WEBHOOK_SECRET })
+    const { services } = testServices(NOW, {
+      cipher: beds24Cipher,
+      linkWriter: () => writer,
+      beds24WritesEnabled: false,
+    })
+
+    const replaced = await replaceLinkAction(services, stayId)
+    const resent = await resendLinkAction(services, stayId)
+
+    for (const result of [replaced, resent]) {
+      expect(result).toEqual({
+        ok: false,
+        message:
+          'Beds24 writes are switched off in this environment (they run in production only), so the link cannot be written.',
+      })
+    }
+    expect(writer.calls().map((c) => c.method)).not.toContain('writeGuestLink')
+  })
+
   test('a held lock answers busy', async () => {
     const stayId = await bookedStay()
     const lock = await holdStayLock(stayId)

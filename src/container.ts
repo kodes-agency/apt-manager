@@ -1,7 +1,8 @@
 // The composition root (server only: imported by the Nitro schedule plugin and the webhook route's server handler).
 // Builds the adapters from env once per process, on first use, and hands them out typed as their ports. An
 // integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
-// and logs `integration_not_configured`. Which ones are on is decided by container-config.ts (pure, unit-tested).
+// and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`). Which ones
+// are on, and whether Beds24 may be written to, is decided by container-config.ts (pure, unit-tested).
 import type { BookingSource } from '#/modules/stays'
 import {
   SHORT_CALL_BUDGET,
@@ -31,8 +32,12 @@ import {
 import type { AppDb } from '#/platform/db/client'
 import { getDb } from '#/platform/db/client'
 import { getEnv } from '#/platform/env'
-import { logInfo } from '#/platform/log'
-import { containerConfig, integrationSwitches } from './container-config'
+import { logErrorFields, logInfo } from '#/platform/log'
+import {
+  containerConfig,
+  integrationSwitches,
+  missingRequiredIntegrations,
+} from './container-config'
 import type { ContainerConfig, SwitchBotSetup } from './container-config'
 
 /** `{ remaining?, resetsInSeconds?, requestCost?, at }`: Beds24's credit headers of the last call (plain numbers). */
@@ -59,6 +64,7 @@ function bookingSources(
   webhookSecret: string,
   tokenStore: TokenStore,
   onCredits: (credits: Beds24Credits) => Promise<void>,
+  writesEnabled: boolean,
   http?: Beds24CallBudget,
 ): (propertyId: number) => BookingSource {
   const built = new Map<number, BookingSource>()
@@ -72,6 +78,7 @@ function bookingSources(
       propertyId,
       onCredits,
       http,
+      writesEnabled,
     })
     built.set(propertyId, source)
     return source
@@ -133,6 +140,7 @@ export function buildServices(
             webhookSecret,
             tokenStore,
             onCredits,
+            beds24.writesEnabled,
           ),
     linkWriter:
       beds24 === null
@@ -142,6 +150,7 @@ export function buildServices(
             webhookSecret,
             tokenStore,
             onCredits,
+            beds24.writesEnabled,
             SHORT_CALL_BUDGET,
           ),
     guestMessenger:
@@ -151,6 +160,7 @@ export function buildServices(
             refreshToken: beds24.refreshToken,
             tokenStore,
             onCredits,
+            writesEnabled: beds24.writesEnabled,
           }),
     access: accessOf(config.switchbot),
     notifiers: notifiersOf(config),
@@ -158,6 +168,9 @@ export function buildServices(
       healthcheckUrl === null
         ? null
         : () => pingHealthcheck({ url: healthcheckUrl }),
+    isProduction: config.isProduction,
+    // Without a Beds24 token there is no adapter to write with, so this only matters when there is one.
+    beds24WritesEnabled: beds24?.writesEnabled ?? config.isProduction,
   }
 }
 
@@ -174,5 +187,11 @@ export function getServices(): AppServices {
     createFieldCipher(keyRingFromEnv(env)),
   )
   logInfo('integrations_configured', integrationSwitches(config))
+  for (const integration of missingRequiredIntegrations(config)) {
+    logErrorFields('required_integration_missing', {
+      integration,
+      environment: 'production',
+    })
+  }
   return services
 }

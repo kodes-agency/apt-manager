@@ -114,4 +114,15 @@ describe('the pull job', () => {
     expect(logs).toMatch(/integration_not_configured.*"integration":"beds24"/)
     expect(await lastSuccess('pull-bookings')).toBeNull()
   })
+
+  test('in production a missing Beds24 token fails the pull, with its own log event', async () => {
+    const t = testServices(NOW, { bookingSource: null, isProduction: true })
+    let status: string | undefined
+    const logs = await captureLogs(async () => {
+      status = await pullJob(t.services)
+    })
+    expect(status).toBe('failed')
+    expect(logs).toMatch(/required_integration_missing.*"integration":"beds24"/)
+    expect(await lastSuccess('pull-bookings')).toBeNull()
+  })
 })

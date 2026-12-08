@@ -151,6 +151,19 @@ describe('the daily job', () => {
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
   })
 
+  test('in production a missing SwitchBot fails the access checks and the daily run does not count', async () => {
+    const t = testServices(NOW, { access: null, isProduction: true })
+    let result: Awaited<ReturnType<typeof dailyJob>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await dailyJob(t.services)
+    })
+    expect(result?.steps.dailyAccessChecks).toBe('failed')
+    expect(logs).toMatch(
+      /required_integration_missing.*"integration":"switchbot"/,
+    )
+    expect(await lastSuccess('daily-checks')).toBeNull()
+  })
+
   test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls (C2)', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()

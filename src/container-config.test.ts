@@ -37,13 +37,17 @@ describe('containerConfig', () => {
       telegram: null,
       email: null,
       healthcheckUrl: null,
+      isProduction: false,
     })
   })
 
   test('with every variable set, every integration is on', () => {
     const config = containerConfig(parseEnv(ALL))
     expect(config.guestOrigin).toBe('https://stay.example.test')
-    expect(config.beds24).toEqual({ refreshToken: ALL.BEDS24_REFRESH_TOKEN })
+    expect(config.beds24).toEqual({
+      refreshToken: ALL.BEDS24_REFRESH_TOKEN,
+      writesEnabled: false,
+    })
     expect(config.switchbot).toEqual({
       token: ALL.SWITCHBOT_TOKEN,
       secret: ALL.SWITCHBOT_SECRET,
@@ -83,5 +87,33 @@ describe('containerConfig', () => {
       parseEnv({ ...BASE, ACCESS_CODE_PREFIX: 'aptm-d-' }),
     )
     expect(config.switchbot).toBeNull()
+  })
+
+  test('production is told by the Railway environment name alone', () => {
+    const named = (name: string | undefined) =>
+      containerConfig(
+        parseEnv({
+          ...BASE,
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).isProduction
+    expect(named('production')).toBe(true)
+    expect(named('staging')).toBe(false)
+    expect(named('Production')).toBe(false)
+    expect(named(undefined)).toBe(false)
+  })
+
+  test('Beds24 writes are on in production only: staging, local and the e2e build cannot write', () => {
+    const writes = (name: string | undefined) =>
+      containerConfig(
+        parseEnv({
+          ...ALL,
+          ACCESS_CODE_PREFIX: name === 'production' ? 'aptm-p-' : 'aptm-s-',
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).beds24?.writesEnabled
+    expect(writes('production')).toBe(true)
+    expect(writes('staging')).toBe(false)
+    expect(writes(undefined)).toBe(false)
   })
 })

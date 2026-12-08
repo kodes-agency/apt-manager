@@ -2,7 +2,8 @@
 // fails is logged and the next still runs; deliver-alerts always runs): reconcile door codes → send door codes in
 // the chat → write guest links back to Beds24 → time and job-health alert checks → deliver alerts. Each step records
 // its own `last_success`; only a run with no failed step records `every-5-minutes` and pings the external monitor.
-// Settings are read once per run. A step whose integration has no env vars is skipped and logged.
+// Settings are read once per run. A step whose integration has no env vars is skipped and logged (in production it
+// fails instead); the two steps that write to Beds24 are skipped wherever writes are off (everywhere but production).
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -24,11 +25,13 @@ import type { AppServices } from '../services'
 import { writeBackLinks } from '../write-back-links'
 import {
   allClean,
+  beds24WritesOff,
   isCleanProviderOutcome,
   notConfigured,
   raiseDepsOf,
   runStep,
   watchedJobs,
+  writesOff,
 } from './job-steps'
 import type { StepStatus } from './job-steps'
 
@@ -60,7 +63,7 @@ async function reconcileStep({
 }: Run): Promise<StepStatus> {
   const { access } = services
   if (access === null)
-    return notConfigured(JOB, 'reconcile-access', 'switchbot')
+    return notConfigured(services, JOB, 'reconcile-access', 'switchbot')
   const { provider, callCount } = access.openRun()
   const result = await reconcileAccess({
     db: services.db,
@@ -99,7 +102,8 @@ async function codeMessagesStep({
 }: Run): Promise<StepStatus> {
   const { guestMessenger } = services
   if (guestMessenger === null)
-    return notConfigured(JOB, 'send-code-messages', 'beds24')
+    return notConfigured(services, JOB, 'send-code-messages', 'beds24')
+  if (writesOff(services)) return beds24WritesOff(JOB, 'send-code-messages')
   const result = await sendCodeMessages({
     db: services.db,
     cipher: services.cipher,
@@ -119,7 +123,8 @@ async function writeBackStep({
 }: Run): Promise<StepStatus> {
   const { bookingSource } = services
   if (bookingSource === null)
-    return notConfigured(JOB, 'write-back-links', 'beds24')
+    return notConfigured(services, JOB, 'write-back-links', 'beds24')
+  if (writesOff(services)) return beds24WritesOff(JOB, 'write-back-links')
   const result = await writeBackLinks({
     db: services.db,
     cipher: services.cipher,
@@ -167,7 +172,7 @@ async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
 async function finishCleanRun(services: AppServices): Promise<boolean> {
   await recordJobSuccess(services.db, 'every-5-minutes', services.now())
   if (services.pingHealthcheck === null) {
-    notConfigured(JOB, 'healthcheck-ping', 'healthcheck')
+    notConfigured(services, JOB, 'healthcheck-ping', 'healthcheck')
     return false
   }
   const pinged = await services.pingHealthcheck()

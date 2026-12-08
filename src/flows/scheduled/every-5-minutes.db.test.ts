@@ -226,6 +226,77 @@ describe('the 5-minute job', () => {
     expect(t.ping.urls()).toEqual([PING_URL])
   })
 
+  test('in production a missing Beds24 or SwitchBot fails its steps, the job is unclean and the monitor is not pinged', async () => {
+    await bookedStayWithKeypad()
+    const t = testServices(NOW, {
+      isProduction: true,
+      access: null,
+      bookingSource: null,
+      guestMessenger: null,
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toMatchObject({
+      reconcileAccess: 'failed',
+      sendCodeMessages: 'failed',
+      writeBackLinks: 'failed',
+      runAlertChecks: 'ok',
+      deliverAlerts: 'ok',
+    })
+    expect(result?.pinged).toBe(false)
+    expect(t.ping.urls()).toEqual([])
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    for (const integration of ['switchbot', 'beds24']) {
+      expect(logs).toMatch(
+        new RegExp(
+          `required_integration_missing.*"integration":"${integration}"`,
+        ),
+      )
+    }
+  })
+
+  test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {
+    const t = testServices(NOW, {
+      isProduction: true,
+      access: null,
+      bookingSource: null,
+      guestMessenger: null,
+      startedAt: new Date(NOW.getTime() - 120 * 60_000),
+    })
+
+    await every5Minutes(t.services)
+
+    const stale = (await openRows()).filter((r) => r.kind === 'job_stale')
+    expect(stale.length).toBeGreaterThan(0)
+  })
+
+  test('with Beds24 writes off the link write-back and the chat messages make no call and the run still counts', async () => {
+    await bookedStayWithKeypad()
+    const t = testServices(NOW, { beds24WritesEnabled: false })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toMatchObject({
+      sendCodeMessages: 'skipped',
+      writeBackLinks: 'skipped',
+    })
+    expect(t.messenger.attempts).toBe(0)
+    expect(t.source.calls().map((c) => c.method)).not.toContain(
+      'writeGuestLink',
+    )
+    expect(logs).toMatch(/beds24_writes_off.*write-back-links/)
+    expect(await lastSuccess('write-back-links')).toBeNull()
+    expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
+    expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
   test('a failed ping is a log line only, without the ping URL', async () => {
     const refused = recordingFetch(500)
     const t = testServices(NOW, {

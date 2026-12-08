@@ -64,6 +64,19 @@ const BOOKING_NOT_FOUND = sourceError(
   'Beds24 does not have the booking',
 )
 
+/**
+ * `rejected` with this detail: Beds24 writes are switched off in this environment (only production writes, so a
+ * staging or local run can never reach a real guest). Nothing was sent. Flows never get here (they skip the step
+ * first); it is the adapters' own hard stop. `rejected` is the nearest kind of the port: no new kind, so no stored
+ * value changes.
+ */
+export const WRITES_DISABLED_DETAIL =
+  'Beds24 writes are off in this environment'
+export const WRITES_DISABLED: SourceError = sourceError(
+  'rejected',
+  WRITES_DISABLED_DETAIL,
+)
+
 export const INVALID_REQUEST: SourceError = sourceError(
   'unknown',
   'The request was invalid and was not sent',

@@ -60,6 +60,17 @@ export interface AppServices {
     readonly email?: Notifier
   }
   readonly pingHealthcheck: HealthcheckPing | null
+  /**
+   * True in the production environment only (`RAILWAY_ENVIRONMENT_NAME`, see container-config.ts). There a missing
+   * Beds24 or SwitchBot is a failed step, not a skipped one (job-steps.ts). Absent means false.
+   */
+  readonly isProduction?: boolean
+  /**
+   * Whether Beds24 may be written to (guest links and door-code messages): production only. When false the steps
+   * that write are skipped and the adapters make no call either. The container always sets it; absent means true
+   * (tests build services with fakes).
+   */
+  readonly beds24WritesEnabled?: boolean
   /** When this process started; a watched job that never recorded a success is judged from here. */
   readonly startedAt?: Date
 }
