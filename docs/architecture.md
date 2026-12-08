@@ -52,7 +52,7 @@ are in [Open questions](#11-open-questions).
 | Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx or no answer within 4 s) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
 | Field encryption and tokens | AES-256-GCM (`node:crypto`, synchronous) with the key `DATA_KEY_V1`; SHA-256 token hashes as lower-case hex (`src/platform/crypto/`) | [Section 9](#9-security) |
 | Import rules | dependency-cruiser, `pnpm lint:deps` (`.dependency-cruiser.cjs`) | [Section 6](#6-import-rules) |
-| Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI on every push is written (`.github/workflows/ci.yml`, P0.4 check 11) but has not run: no GitHub remote yet |
+| Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI (`.github/workflows/ci.yml`, P0.4 check 11) runs once per commit on pushes to `master` and on pull requests; docs-only commits skip it |
 
 ## 3. System overview
 
@@ -749,14 +749,16 @@ required ones the first time they are read (not at build time) and names the mis
   outside Railway is the one that counts (O20). `pnpm owner:create` writes the owner's login material (password,
   authenticator key, recovery codes) to a file under `.secrets/` once; move it to the password manager too and
   delete the file.
-- **CI (written, not yet run; P0.4 check 11):** `.github/workflows/ci.yml` runs on every push and pull request, with
-  no secrets and no deploy. Job `checks`: frozen install, `typecheck`, `lint`, `lint:deps`, `prettier --check .`,
+- **CI (P0.4 check 11):** `.github/workflows/ci.yml` runs once per commit, on pushes to `master` and on pull
+  requests (not on every branch push, so the same commit is not tested two or three times: the account's free
+  private-repo minutes are shared, about 12 job-minutes per run). Commits that only change `docs/` skip it. No
+  secrets and no deploy. Job `checks`: frozen install, `typecheck`, `lint`, `lint:deps`, `prettier --check .`,
   `pnpm test`, `pnpm build`. Job `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`. Job
   `e2e`: the same service, Chromium and WebKit from Playwright, then `pnpm test:e2e` (it builds first). The suites
-  create their own throwaway databases and random keys and use fakes; no integration variable is set. There is no
-  GitHub remote yet, so it has not run on GitHub; until the first push, run the same commands by hand before a
-  deploy. **Owner action once the repository is on GitHub:** turn on "Wait for CI" in the Railway `web` service
-  settings, so Railway deploys a commit only after its CI run is green and a red run blocks the deploy.
+  create their own throwaway databases and random keys and use fakes; no integration variable is set. Railway's
+  `web` service has "Wait for CI" on in production and staging: it deploys a commit only after its run is green, a
+  red run blocks the deploy, and a commit with no run (docs only) is skipped. Branch pushes without a pull request
+  get no CI run, so run the same commands locally before pushing.
 - Production: a deploy applies migrations, then replaces the container. Rollback: redeploy the previous Railway
   deployment. Migrations only move forward, so a rollback after a destructive migration needs a database restore;
   keep migrations additive where possible.
