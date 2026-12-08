@@ -5,6 +5,7 @@ import { recordJobSuccess } from '#/flows/run-alert-checks'
 import { fakeStayRef, raiseDirect } from '#/flows/alert-flows.test-support'
 import { db } from '#/flows/access-flows.test-support'
 import {
+  putSetting,
   resetJobTables,
   testServices,
 } from '#/flows/scheduled/jobs.test-support'
@@ -130,6 +131,7 @@ describe('loadAdminLayout', () => {
   })
 
   test('a complete production server lists nothing, and one channel is enough', async () => {
+    await putSetting('links.cutover_on', '2027-01-01')
     const complete = await loadAdminLayout(
       testServices(NOW, { isProduction: true }).services,
       NOW,
@@ -144,5 +146,27 @@ describe('loadAdminLayout', () => {
 
     expect(complete.missingSetup).toEqual([])
     expect(emailOnly.missingSetup).toEqual([])
+  })
+
+  test('lists the unset cut-over date in production once Beds24 is connected, and not before or elsewhere', async () => {
+    const production = await loadAdminLayout(
+      testServices(NOW, { isProduction: true }).services,
+      NOW,
+    )
+    const noBeds24 = await loadAdminLayout(
+      testServices(NOW, { isProduction: true, bookingSource: null }).services,
+      NOW,
+    )
+    const elsewhere = await loadAdminLayout(testServices(NOW).services, NOW)
+    await putSetting('links.cutover_on', '2027-01-01')
+    const set = await loadAdminLayout(
+      testServices(NOW, { isProduction: true }).services,
+      NOW,
+    )
+
+    expect(production.missingSetup).toEqual(['link_cutover'])
+    expect(noBeds24.missingSetup).toEqual(['beds24'])
+    expect(elsewhere.missingSetup).toEqual([])
+    expect(set.missingSetup).toEqual([])
   })
 })

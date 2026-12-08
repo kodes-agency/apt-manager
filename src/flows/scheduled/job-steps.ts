@@ -30,13 +30,37 @@ const REQUIRED_IN_PRODUCTION: ReadonlySet<Integration> = new Set([
   'switchbot',
 ])
 
+/** How often the same missing integration is logged as an error (the step still fails on every run). */
+export const REQUIRED_MISSING_LOG_INTERVAL_MS = 60 * 60_000
+
+/** When each missing required integration was last logged, per process (the services object lives as long as it). */
+const lastMissingLogged = new WeakMap<object, Map<Integration, number>>()
+
+/** True (and remembered) when this integration has not been logged as missing within the last hour. */
+function isMissingLogDue(
+  services: object,
+  integration: Integration,
+  at: number,
+): boolean {
+  const logged = lastMissingLogged.get(services) ?? new Map()
+  const last = logged.get(integration)
+  if (last !== undefined && at - last < REQUIRED_MISSING_LOG_INTERVAL_MS) {
+    return false
+  }
+  lastMissingLogged.set(services, logged.set(integration, at))
+  return true
+}
+
 /**
  * The step needs an integration that has no env vars in this environment. Outside production that is normal (staging
  * has no Beds24 on purpose): skipped, said once per run. In production it means a lost or reset variable, which must
  * not look like a clean run: the step fails, so the run is unclean, the monitor is not pinged and the job goes stale.
+ * That failure is logged as `required_integration_missing` at most once an hour per integration (not on every run of
+ * every job: the start-up line and the header notice say the same).
  */
 export function notConfigured(
-  services: Pick<AppServices, 'isProduction'>,
+  services: Pick<AppServices, 'isProduction'> &
+    Partial<Pick<AppServices, 'now'>>,
   job: string,
   step: string,
   integration: Integration,
@@ -45,7 +69,10 @@ export function notConfigured(
     services.isProduction === true &&
     REQUIRED_IN_PRODUCTION.has(integration)
   ) {
-    logErrorFields('required_integration_missing', { job, step, integration })
+    const at = (services.now?.() ?? new Date()).getTime()
+    if (isMissingLogDue(services, integration, at)) {
+      logErrorFields('required_integration_missing', { job, step, integration })
+    }
     return 'failed'
   }
   logInfo('integration_not_configured', { job, step, integration })
@@ -83,7 +110,7 @@ export type JobWatchServices = Pick<
 >
 
 /**
- * The jobs scheduled and able to succeed in this environment (purge-expired is not scheduled yet). In production the
+ * The jobs scheduled and able to succeed in this environment (purge-expired runs inside the daily job). In production the
  * jobs of Beds24 and SwitchBot are watched even when the integration is missing: they never record a success, so the
  * stale-job alert is what tells the owner (`required_integration_missing` in the log says why).
  */

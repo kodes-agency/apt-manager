@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import { parseEnv } from '#/platform/env'
-import { PRODUCTION_CODE_PREFIX, containerConfig } from './container-config'
+import {
+  PRODUCTION_CODE_PREFIX,
+  containerConfig,
+  integrationSwitches,
+} from './container-config'
 
 const BASE = {
   DATABASE_URL: 'postgres://localhost:5432/app',
@@ -38,6 +42,7 @@ describe('containerConfig', () => {
       email: null,
       healthcheckUrl: null,
       isProduction: false,
+      environmentName: 'local',
     })
   })
 
@@ -66,11 +71,20 @@ describe('containerConfig', () => {
     expect(config.healthcheckUrl).toBe(ALL.HEALTHCHECK_PING_URL)
   })
 
-  test('daily code cleanup is on only with the production code prefix', () => {
-    const config = containerConfig(
-      parseEnv({ ...ALL, ACCESS_CODE_PREFIX: PRODUCTION_CODE_PREFIX }),
-    )
-    expect(config.switchbot?.cleanupEnabled).toBe(true)
+  test('daily code cleanup is on only in the production environment with the production code prefix', () => {
+    const cleanup = (name: string | undefined, prefix: string) =>
+      containerConfig(
+        parseEnv({
+          ...ALL,
+          ACCESS_CODE_PREFIX: prefix,
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).switchbot?.cleanupEnabled
+    expect(cleanup('production', PRODUCTION_CODE_PREFIX)).toBe(true)
+    // Production keys and prefix on a laptop or a one-off run: never clean up.
+    expect(cleanup(undefined, PRODUCTION_CODE_PREFIX)).toBe(false)
+    expect(cleanup('staging', 'aptm-s-')).toBe(false)
+    expect(cleanup(undefined, 'aptm-d-')).toBe(false)
   })
 
   test('an empty variable counts as unset: clearing it in Railway switches the integration off', () => {
@@ -115,5 +129,34 @@ describe('containerConfig', () => {
     expect(writes('production')).toBe(true)
     expect(writes('staging')).toBe(false)
     expect(writes(undefined)).toBe(false)
+  })
+
+  test('the start-up switches name the environment and whether Beds24 writes are on, never a value', () => {
+    const switches = (name: string | undefined, prefix: string) =>
+      integrationSwitches(
+        containerConfig(
+          parseEnv({
+            ...ALL,
+            ACCESS_CODE_PREFIX: prefix,
+            ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+          }),
+        ),
+      )
+    expect(switches('production', 'aptm-p-')).toMatchObject({
+      environment: 'production',
+      beds24Writes: true,
+      beds24: true,
+    })
+    expect(switches(undefined, 'aptm-d-')).toMatchObject({
+      environment: 'local',
+      beds24Writes: false,
+    })
+    expect(integrationSwitches(containerConfig(parseEnv(BASE)))).toMatchObject({
+      beds24: false,
+      beds24Writes: false,
+    })
+    expect(JSON.stringify(switches('staging', 'aptm-s-'))).not.toContain(
+      ALL.BEDS24_REFRESH_TOKEN,
+    )
   })
 })

@@ -149,6 +149,8 @@ async function alertChecksStep({
     settings: settings.alertChecks,
     stayTimes: settings.stayTimes,
     jobs: watchedJobs(services),
+    // Staging and local never write links (writes off, or no Beds24): a missing link is not a fault there.
+    linkWritesPossible: services.bookingSource !== null && !writesOff(services),
     ...(services.startedAt === undefined
       ? {}
       : { watchSince: services.startedAt }),

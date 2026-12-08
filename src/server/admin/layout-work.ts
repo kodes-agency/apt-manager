@@ -42,7 +42,7 @@ export interface JobHealthItem {
 
 /** Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice). */
 export type MissingSetupItem =
-  'beds24' | 'switchbot' | 'alert_channel' | 'healthcheck'
+  'beds24' | 'link_cutover' | 'switchbot' | 'alert_channel' | 'healthcheck'
 
 export interface AdminLayoutView {
   readonly urgentAlerts: number
@@ -58,12 +58,22 @@ export interface AdminLayoutView {
   readonly missingSetup: readonly MissingSetupItem[]
 }
 
-/** Only production is held to this: staging has no Beds24 on purpose, a laptop has no SwitchBot. */
-function missingSetupOf(services: AppServices): readonly MissingSetupItem[] {
+/**
+ * Only production is held to this: staging has no Beds24 on purpose, a laptop has no SwitchBot. The cut-over date is
+ * listed because an empty one is the shadow week (no link is written, and `link_missing` stays silent), which must end
+ * on purpose; it matters only once Beds24 is connected.
+ */
+async function missingSetupOf(
+  services: AppServices,
+): Promise<readonly MissingSetupItem[]> {
   if (services.isProduction !== true) return []
   const { notifiers } = services
+  const cutoverEmpty =
+    services.bookingSource !== null &&
+    (await getSetting(services.db, 'links.cutover_on')) === ''
   const missing: ReadonlyArray<readonly [MissingSetupItem, boolean]> = [
     ['beds24', services.bookingSource === null],
+    ['link_cutover', cutoverEmpty],
     ['switchbot', services.access === null],
     [
       'alert_channel',
@@ -131,7 +141,7 @@ export async function loadAdminLayout(
   now: Date,
 ): Promise<AdminLayoutView> {
   const grace = await getSetting(services.db, 'jobs.monitor_grace_minutes')
-  const [urgentAlerts, undeliveredAlerts, openProblems, jobs] =
+  const [urgentAlerts, undeliveredAlerts, openProblems, jobs, missingSetup] =
     await Promise.all([
       countOpenUrgentAlerts(services.db),
       countUndeliveredAlerts(services.db),
@@ -139,6 +149,7 @@ export async function loadAdminLayout(
       Promise.all(
         watchedJobs(services).map((job) => jobItem(services, job, now, grace)),
       ),
+      missingSetupOf(services),
     ])
   return {
     urgentAlerts,
@@ -149,6 +160,6 @@ export async function loadAdminLayout(
     hasAlertChannel:
       services.notifiers.telegram !== undefined ||
       services.notifiers.email !== undefined,
-    missingSetup: missingSetupOf(services),
+    missingSetup,
   }
 }

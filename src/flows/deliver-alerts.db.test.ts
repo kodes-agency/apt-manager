@@ -137,32 +137,50 @@ describe('deliverAlerts', () => {
     expect(fakes.telegram.sent).toHaveLength(2)
   })
 
-  test('an urgent alert repeats by email every repeatMinutes when only email is configured, and stops on acknowledge', async () => {
+  test('an urgent alert repeats by email at most every 30 minutes when only email is configured, and stops on acknowledge', async () => {
     const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
     const email = createFakeNotifier('email')
 
     await deliverAlerts(deps(T0, { email }))
     expect(email.sent).toHaveLength(1)
 
-    await deliverAlerts(deps(minutesAfter(9), { email }))
+    await deliverAlerts(deps(minutesAfter(10), { email }))
+    await deliverAlerts(deps(minutesAfter(29), { email }))
     expect(email.sent).toHaveLength(1)
 
-    const repeat = await deliverAlerts(deps(minutesAfter(10), { email }))
+    const repeat = await deliverAlerts(deps(minutesAfter(30), { email }))
     expect(repeat).toMatchObject({ sent: 1, repeated: 1 })
     expect(email.sent).toHaveLength(2)
     expect(email.sent[1]?.idempotencyKey).not.toBe(
       email.sent[0]?.idempotencyKey,
     )
 
-    await deliverAlerts(deps(minutesAfter(20), { email }))
+    await deliverAlerts(deps(minutesAfter(55), { email }))
+    expect(email.sent).toHaveLength(2)
+    await deliverAlerts(deps(minutesAfter(60), { email }))
     expect(email.sent).toHaveLength(3)
 
     await acknowledgeAlertByOwner(alert.id, {
       db,
-      now: () => minutesAfter(22),
+      now: () => minutesAfter(62),
     })
-    await deliverAlerts(deps(minutesAfter(30), { email }))
+    await deliverAlerts(deps(minutesAfter(90), { email }))
     expect(email.sent).toHaveLength(3)
+  })
+
+  test('a repeat setting above 30 minutes is kept for email repeats', async () => {
+    await raiseDirect({ kind: 'times_not_set' }, T0)
+    const email = createFakeNotifier('email')
+    await deliverAlerts(deps(T0, { email }, { repeatMinutes: 45 }))
+
+    await deliverAlerts(
+      deps(minutesAfter(30), { email }, { repeatMinutes: 45 }),
+    )
+    expect(email.sent).toHaveLength(1)
+    await deliverAlerts(
+      deps(minutesAfter(45), { email }, { repeatMinutes: 45 }),
+    )
+    expect(email.sent).toHaveLength(2)
   })
 
   test('mode 2 repeats until resolved; acknowledging does not stop it', async () => {
@@ -332,6 +350,21 @@ describe('deliverAlerts', () => {
       fakes.telegram.succeedAgain()
       await deliverAlerts(deps(minutesAfter(5), fakes))
       expect(fakes.telegram.sent).toHaveLength(2)
+    })
+
+    test('a rate-limited channel is not tried again in the same run', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      await raiseDirect(
+        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+        T0,
+      )
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rate_limited', detail: 'daily quota' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(fakes.email.attempts).toBe(1)
+      expect(result).toMatchObject({ failed: 1, skippedChannelDown: 1 })
     })
 
     test.each(['acknowledged', 'resolved'] as const)(

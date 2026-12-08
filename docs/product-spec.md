@@ -460,12 +460,12 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
 | A keypad that holds our codes is missing from SwitchBot's device list | Yes | Yes |
 | Check-in not complete on the arrival day, about 3 h before check-in time (`alerts.checkin_missing_urgent_hours`) | Yes | Yes |
 | Guest link not written to Beds24 after three tries | If arrival is within 72 h (`alerts.link_failure_urgent_hours`) | Yes |
-| A confirmed stay within 72 h of check-in has no guest link written to Beds24 (`link_missing`: cut-over date not set, `GUEST_ORIGIN` missing or write-back failing; repeated until acknowledged) | Yes | Yes |
+| A confirmed stay within 72 h of check-in has no guest link written to Beds24 (`link_missing`: the link was not made or its write is failing; not raised during the shadow week, where Beds24 writes are off, or while the link-write alert is open; repeated until acknowledged) | Yes | Yes |
 | A confirmed stay within 72 h of check-in whose apartment has no active access point (`no_access_point`; repeated until acknowledged) | Yes | Yes |
 | Link not opened 48 h before arrival (`alerts.link_unopened_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | Check-in not complete 24 h before arrival (`alerts.checkin_missing_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | A guest who has seen the code gets a new PIN (date change or room move) | No (yes if near: see above) | Yes |
-| Beds24 sync failing (webhook, pull or token) | Yes, once (decision 126) | Yes |
+| Beds24 sync failing (webhook, pull or token; for the pull, only once no pull has succeeded for 30 minutes) | Yes, once (decision 126) | Yes |
 | A booking for a room or property the app does not know | No | Yes |
 | A scheduled job has not succeeded for longer than its interval plus `jobs.monitor_grace_minutes` | No | Yes |
 | ЕСТИ: at 20:00 on the arrival day (or at check-in time if earlier), guests not in a submitted batch | No | Yes |

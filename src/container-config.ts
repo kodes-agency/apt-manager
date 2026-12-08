@@ -8,14 +8,17 @@ import type { Env } from '#/platform/env'
 
 export { PRODUCTION_CODE_PREFIX }
 
+const LOCAL_ENVIRONMENT_NAME = 'local'
+
 export interface SwitchBotSetup {
   readonly token: string
   readonly secret: string
   /** `ACCESS_CODE_PREFIX`: only codes with this prefix are ever changed. */
   readonly prefix: string
   /**
-   * The daily delete of expired and orphan codes runs in production only (decision 75). The app has no other clean
-   * production signal (NODE_ENV is also 'production' in the e2e build), so it is derived from the prefix.
+   * The daily delete of expired and orphan codes runs in production only (decision 75): the Railway production
+   * environment (`isProduction`) with the production code prefix. A local or one-off run that holds the production
+   * SwitchBot keys and prefix has no grants of its own, so every real code would look like an orphan to it.
    */
   readonly cleanupEnabled: boolean
 }
@@ -52,16 +55,19 @@ export interface ContainerConfig {
    * platform, so a copied or reset variable cannot change it). NODE_ENV cannot tell: the e2e build is 'production' too.
    */
   readonly isProduction: boolean
+  /** `RAILWAY_ENVIRONMENT_NAME`, or 'local' when it is not set; for the start-up log line. */
+  readonly environmentName: string
 }
 
-function switchbotOf(env: Env): SwitchBotSetup | null {
+function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
   const { SWITCHBOT_TOKEN, SWITCHBOT_SECRET, ACCESS_CODE_PREFIX } = env
   if (!SWITCHBOT_TOKEN || !SWITCHBOT_SECRET || !ACCESS_CODE_PREFIX) return null
   return {
     token: SWITCHBOT_TOKEN,
     secret: SWITCHBOT_SECRET,
     prefix: ACCESS_CODE_PREFIX,
-    cleanupEnabled: ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX,
+    cleanupEnabled:
+      isProduction && ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX,
   }
 }
 
@@ -90,11 +96,12 @@ export function containerConfig(env: Env): ContainerConfig {
           writesEnabled: isProduction,
         }
       : null,
-    switchbot: switchbotOf(env),
+    switchbot: switchbotOf(env, isProduction),
     telegram: telegramOf(env),
     email: emailOf(env),
     healthcheckUrl: env.HEALTHCHECK_PING_URL ?? null,
     isProduction,
+    environmentName: env.RAILWAY_ENVIRONMENT_NAME ?? LOCAL_ENVIRONMENT_NAME,
   }
 }
 
@@ -109,11 +116,16 @@ export function missingRequiredIntegrations(
   ]
 }
 
-/** For the start-up log line: which integrations are on (names and booleans only, never a value). */
+/**
+ * For the start-up log line: the environment name and which integrations are on (names and booleans only, never a
+ * value). `beds24Writes` says whether guest links and door-code messages may be written to Beds24 here.
+ */
 export function integrationSwitches(
   config: ContainerConfig,
-): Readonly<Record<string, boolean>> {
+): Readonly<Record<string, boolean | string>> {
   return {
+    environment: config.environmentName,
+    beds24Writes: config.beds24?.writesEnabled ?? false,
     beds24: config.beds24 !== null,
     switchbot: config.switchbot !== null,
     telegram: config.telegram !== null,

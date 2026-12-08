@@ -242,6 +242,19 @@ export async function raiseAlert(
   })
 }
 
+/** Whether an alert with this key is open (not resolved; acknowledged still counts). */
+export async function hasOpenAlert(
+  db: AlertsDb,
+  dedupeKey: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: alert.id })
+    .from(alert)
+    .where(openWithKey(dedupeKey))
+    .limit(1)
+  return rows.length > 0
+}
+
 /** Closes the open alert with this key. Returns how many were closed (0 or 1). */
 export async function resolveAlertsByDedupeKey(
   db: AlertsDb,

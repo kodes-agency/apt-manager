@@ -1,6 +1,7 @@
 // The Beds24 reconcile pull job (architecture section 7, `*/15`, its own lease, job `pull-bookings`). A failed pull
-// raises `sync_failing` (source pull); a good one resolves it, turns its owner facts into alerts and records
-// `last_success`. An unexpected error also raises `sync_failing`, then fails the run. Settings are read once per run.
+// raises `sync_failing` (source pull) once pulls keep failing (pull-failures.ts: two missed pulls, not one blip); a
+// good one resolves it, turns its owner facts into alerts and records `last_success`. An unexpected error counts as a
+// failed pull, then fails the run. Settings are read once per run.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -15,8 +16,16 @@ import { recordJobSuccess } from '../run-alert-checks'
 import type { AppServices } from '../services'
 import { notConfigured, raiseDepsOf } from './job-steps'
 import type { StepStatus } from './job-steps'
+import { pullFailureIsLasting } from './pull-failures'
 
 export const PULL_BOOKINGS = 'pull-bookings'
+
+/** A failed pull: `sync_failing` only when the failure has lasted (a single blip heals by itself). */
+async function reportFailedPull(raise: RaiseAlertsDeps): Promise<void> {
+  if (await pullFailureIsLasting(raise.db, raise.now())) {
+    await raiseAlertsFrom('pull', [{ kind: 'sync_failing' }], raise)
+  }
+}
 
 async function pullOnce(
   raise: RaiseAlertsDeps,
@@ -25,7 +34,7 @@ async function pullOnce(
   try {
     return await run()
   } catch (error: unknown) {
-    await raiseAlertsFrom('pull', [{ kind: 'sync_failing' }], raise)
+    await reportFailedPull(raise)
     throw error
   }
 }
@@ -53,7 +62,7 @@ export async function pullJob(services: AppServices): Promise<StepStatus> {
   // A failed pull still reports the facts of the bookings it applied before the failure (review B4).
   await raiseBeds24OwnerAlerts(result.ownerFacts, raise)
   if (!result.ok) {
-    await raiseAlertsFrom('pull', [{ kind: 'sync_failing' }], raise)
+    await reportFailedPull(raise)
     return 'failed'
   }
   await raiseAlertsFrom('pull', [], raise)

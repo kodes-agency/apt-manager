@@ -22,6 +22,7 @@ import {
   KEYPAD_A10,
   PING_URL,
   lastSuccess,
+  putSetting,
   putStayTimes,
   recordingFetch,
   resetJobTables,
@@ -301,6 +302,29 @@ describe('the 5-minute job', () => {
     expect(await lastSuccess('write-back-links')).toBeNull()
     expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
     expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
+  test('a stay with no written link raises link_missing where Beds24 writes are possible, and not where they are off or there is no Beds24', async () => {
+    await putSetting('links.cutover_on', '2000-01-01')
+    await insertPoint({ deviceId: KEYPAD_A10 })
+    await insertStay()
+    const kinds = async () => (await openRows()).map((r) => r.kind)
+
+    await every5Minutes(
+      testServices(NOW, { beds24WritesEnabled: false }).services,
+    )
+    expect(await kinds()).not.toContain('link_missing')
+
+    await every5Minutes(testServices(NOW, { bookingSource: null }).services)
+    expect(await kinds()).not.toContain('link_missing')
+
+    await every5Minutes(testServices(NOW).services)
+    expect(await kinds()).toContain('link_missing')
+
+    await every5Minutes(
+      testServices(NOW, { beds24WritesEnabled: false }).services,
+    )
+    expect(await kinds()).not.toContain('link_missing')
   })
 
   test('a failed ping is a log line only, without the ping URL', async () => {

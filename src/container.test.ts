@@ -21,6 +21,7 @@ const CONFIG: ContainerConfig = {
   email: null,
   healthcheckUrl: null,
   isProduction: false,
+  environmentName: 'local',
 }
 
 // Never connected: building the services makes no query.

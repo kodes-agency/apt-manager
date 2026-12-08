@@ -1,11 +1,12 @@
 // The delivery step of the 5-minute job (architecture 7.5): sends the open alerts that still have a channel to reach
-// (urgent → Telegram and email, normal → email) and the urgent repeats that are due (Telegram, or email when Telegram
-// is not configured). Each channel is
+// (urgent → Telegram and email, normal → email) and the urgent repeats that are due (Telegram every
+// `alerts.repeat_minutes`, or email when Telegram is not configured, then at most every 30 minutes). Each channel is
 // sent and recorded on its own: a send happens outside any transaction, and its outcome is saved right after with
 // `recordDelivery` (one short transaction), so a failure on one channel never holds back or re-sends the other.
 // A channel without its env vars is passed as absent: counted and logged once per run; no channel at all while alerts
 // are due is an error (and in the result). A run stops starting sends after its time budget, skips a channel that is
-// down for the rest of the run, and re-reads an alert right before a repeat. Logs ids, channels and error kinds only.
+// down (network, unauthorized, rate limited) for the rest of the run, and re-reads an alert right before a repeat.
+// Logs ids, channels and error kinds only.
 import {
   channelsToSend,
   findAlert,
@@ -13,6 +14,7 @@ import {
   listAlertsDueForSend,
   recordDelivery,
   repeatChannels,
+  repeatIntervalMinutes,
   stopsRepeating,
   toNotifyMessage,
 } from '#/modules/alerts'
@@ -29,10 +31,14 @@ import { logError, logErrorFields, logInfo } from '#/platform/log'
 const MS_PER_MINUTE = 60_000
 /** How long one run may keep starting sends; with the 10-minute job lease this keeps two runs from overlapping. */
 export const DEFAULT_BUDGET_MS = 3 * MS_PER_MINUTE
-/** After one of these, the channel is not tried again in the same run. */
+/**
+ * After one of these, the channel is not tried again in the same run. `rate_limited` is a spent quota (Resend's daily
+ * limit): every further send in the run would be refused too, and would only add load.
+ */
 const CHANNEL_DOWN_KINDS: ReadonlySet<NotifyError['kind']> = new Set([
   'network',
   'unauthorized',
+  'rate_limited',
 ])
 const CHANNEL_ORDER: readonly NotifyChannel[] = ['telegram', 'email']
 const UNEXPECTED: NotifyError = {
@@ -65,7 +71,7 @@ export interface DeliverAlertsResult {
   readonly notConfigured: number
   /** Sends left for the next run because the time budget was spent. */
   readonly deferred: number
-  /** Sends skipped because their channel failed with `network` or `unauthorized` earlier in this run. */
+  /** Sends skipped because their channel failed with `network`, `unauthorized` or `rate_limited` earlier in this run. */
   readonly skippedChannelDown: number
   /** Repeats dropped because the alert, re-read right before the send, was resolved or acknowledged (mode 1). */
   readonly repeatsStopped: number
@@ -291,7 +297,7 @@ function reportUnconfigured(
 
 /**
  * Sends every due alert and repeat once, channel by channel, until the time budget is spent (the rest wait for the
- * next run). A channel that fails with `network` or `unauthorized` is not tried again in this run.
+ * next run). A channel that fails with `network`, `unauthorized` or `rate_limited` is not tried again in this run.
  */
 export async function deliverAlerts(
   deps: DeliverAlertsDeps,
@@ -299,15 +305,16 @@ export async function deliverAlerts(
   const started = deps.now()
   const budgetMs = deps.budgetMs ?? DEFAULT_BUDGET_MS
   const due = await listAlertsDueForSend(deps.db)
-  const repeats = await listAlertsDueForRepeat(
-    deps.db,
-    started,
-    deps.repeatMinutes,
-  )
   const configured = CHANNEL_ORDER.filter(
     (c) => deps.notifiers[c] !== undefined,
   )
-  const sends = sendsOf(plan(due, repeats, repeatChannels(configured)))
+  const repeatVia = repeatChannels(configured)
+  const repeats = await listAlertsDueForRepeat(
+    deps.db,
+    started,
+    repeatIntervalMinutes(repeatVia, deps.repeatMinutes),
+  )
+  const sends = sendsOf(plan(due, repeats, repeatVia))
   let state: RunState = {
     result: EMPTY_RESULT,
     down: [],

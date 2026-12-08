@@ -413,6 +413,19 @@ describe('text', () => {
     expect(build(SAMPLES.device_missing).body).toContain('E7A1F0A2B3C4')
   })
 
+  test('a missing device alert covers both causes: not in the device list, or listed without its codes', () => {
+    const { body } = build(SAMPLES.device_missing)
+    expect(body).toContain('not in the device list')
+    expect(body).toContain('without its list of codes')
+  })
+
+  test('a missing link alert no longer blames GUEST_ORIGIN or an unset cut-over date', () => {
+    const { body } = build(SAMPLES.link_missing)
+    expect(body).not.toContain('GUEST_ORIGIN')
+    expect(body).not.toContain('is not set')
+    expect(body).toContain('links.cutover_on')
+  })
+
   test('a chat send that failed tells the owner to send the code by hand', () => {
     const alert = build(SAMPLES.code_chat_failed)
     expect(alert.body).toContain('A10')

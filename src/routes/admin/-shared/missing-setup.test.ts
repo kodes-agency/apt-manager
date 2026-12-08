@@ -12,4 +12,12 @@ describe('missingSetupLines', () => {
     expect(lines[0]).toContain('HEALTHCHECK_PING_URL')
     expect(lines[1]).toContain('BEDS24_REFRESH_TOKEN')
   })
+
+  test('names the cut-over setting when it is not set', () => {
+    expect(missingSetupLines(['link_cutover'])).toEqual([
+      expect.stringContaining(
+        'Guest-link cut-over date (links.cutover_on) not set',
+      ),
+    ])
+  })
 })

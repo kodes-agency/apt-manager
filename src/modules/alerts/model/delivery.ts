@@ -49,6 +49,19 @@ export function repeatChannels(
   return configured.includes('telegram') ? ['telegram'] : ['email']
 }
 
+/** Email repeats are at most this often: a mailbox is not a pager, and a mail plan has a daily quota. */
+export const EMAIL_REPEAT_MIN_MINUTES = 30
+
+/** How long to wait between repeats on these channels: `alerts.repeat_minutes`, but never under 30 by email. */
+export function repeatIntervalMinutes(
+  via: readonly NotifyChannel[],
+  repeatMinutes: number,
+): number {
+  return via.includes('telegram')
+    ? repeatMinutes
+    : Math.max(repeatMinutes, EMAIL_REPEAT_MIN_MINUTES)
+}
+
 const FAILURE_SEPARATOR = '; '
 const CHANNEL_ORDER: readonly NotifyChannel[] = ['telegram', 'email']
 

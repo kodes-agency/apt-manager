@@ -52,6 +52,7 @@ export {
   channelsToSend,
   needsDeliveryBanner,
   repeatChannels,
+  repeatIntervalMinutes,
 } from './model/delivery'
 export type { ChannelOutcome, DeliveryState } from './model/delivery'
 export {
@@ -88,6 +89,7 @@ export {
   countOpenUrgentAlerts,
   countUndeliveredAlerts,
   findAlert,
+  hasOpenAlert,
   listAlertsDueForRepeat,
   listAlertsDueForSend,
   listResolvedAlertsSince,

@@ -15,6 +15,7 @@ import {
   checkinMissingUrgentDueAt,
   estiReminderDueAt,
   isDue,
+  hasOpenAlert,
   linkFailureIsUrgent,
   linkUnopenedDueAt,
   needsEstiReminder,
@@ -104,7 +105,7 @@ export interface AlertCheckSettings extends LinkAlertSettings {
   readonly checkinMissingUrgentHours: number
   /** `esti.reminder_time`, 'HH:MM' Sofia. */
   readonly estiReminderTime: string
-  /** `links.cutover_on`; null while empty (shadow week: links are made, none written, so none is missing). */
+  /** `links.cutover_on`; null while empty (the shadow week: links are made, none written, so none is missing). */
   readonly cutoverOn: string | null
   /** `jobs.monitor_grace_minutes`. */
   readonly monitorGraceMinutes: number
@@ -121,6 +122,11 @@ export interface RunAlertChecksDeps extends RaiseAlertsDeps {
    * judged as if it last succeeded then; without it, such a job is not judged.
    */
   readonly watchSince?: Date
+  /**
+   * Whether this process can write guest links to Beds24 (writes enabled and a booking source). Where it cannot (staging
+   * and local), a link is never written, so `link_missing` is not judged. Default true.
+   */
+  readonly linkWritesPossible?: boolean
 }
 
 export interface RunAlertChecksResult {
@@ -223,21 +229,16 @@ async function arrivalFacts(
 }
 
 /** Arrivals before the cut-over day are the deliberate shadow week: no link is meant to be written for them. */
-function isShadowWeekArrival(
-  arrivalOn: string,
-  cutoverOn: string | null,
-): boolean {
-  return (
-    cutoverOn !== null &&
-    isCalendarDay(cutoverOn) &&
-    compareDays(arrivalOn, cutoverOn) < 0
-  )
+function isShadowWeekArrival(arrivalOn: string, cutoverOn: string): boolean {
+  return isCalendarDay(cutoverOn) && compareDays(arrivalOn, cutoverOn) < 0
 }
 
 /**
  * `link_missing`: the stay arrives within `alerts.link_failure_urgent_hours` and has no written link. This does not
  * wait for a written link, as the other arrival checks do, and not for three failed writes (`link_not_written`):
- * it also covers a link that was never made (`GUEST_ORIGIN` missing) and a cut-over date that is not set. A booking
+ * it also covers a link that was never made. Not judged (no fact, so an open alert resolves) while the cut-over date
+ * is empty (the deliberate shadow week: no link is written), where Beds24 writes are not possible (`linkWritesPossible`),
+ * and while a `link_not_written` alert is open for the stay (that one already says the write is failing). A booking
  * that changed within the late-booking delay is given time for the link to be made and written.
  */
 async function linkMissingFacts(
@@ -245,15 +246,19 @@ async function linkMissingFacts(
   deps: RunAlertChecksDeps,
   now: Date,
 ): Promise<readonly TimeCheckFact[]> {
-  if (isShadowWeekArrival(stay.arrivalOn, deps.settings.cutoverOn)) return []
+  const { cutoverOn } = deps.settings
+  if (deps.linkWritesPossible === false || cutoverOn === null) return []
+  if (isShadowWeekArrival(stay.arrivalOn, cutoverOn)) return []
   const settledAt =
     stay.beds24ModifiedAt.getTime() +
     deps.settings.lateBookingDelayMinutes * MS_PER_MINUTE
   if (now.getTime() < settledAt) return []
   const link = await activeLinkOf(deps.db, stay.id)
-  return link.writtenAt === null
-    ? [{ kind: 'link_missing', stayId: stay.id }]
-    : []
+  if (link.writtenAt !== null) return []
+  if (await hasOpenAlert(deps.db, stayAlertKey('link_not_written', stay.id))) {
+    return []
+  }
+  return [{ kind: 'link_missing', stayId: stay.id }]
 }
 
 /**
