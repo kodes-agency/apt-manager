@@ -527,16 +527,25 @@ Reconciler run (every 5 minutes, and right after check-in, release or a stay cha
    - `planned` → `createKey` → `creating`.
    - `creating` → name on the keypad (and PIN matching, when the keyList PIN decrypts) →
      `confirmed`. Not seen after 10 minutes → resend; after 5 attempts → `failed` + urgent alert
-     (10 minutes and 5 attempts are **assumptions**).
-   - `confirmed` → missing before its end → back to `creating`, logged.
+     (10 minutes and 5 attempts are **assumptions**). A refusal that says the environment is down
+     (hub or keypad offline, unauthorized, rate limit, or a timeout or dropped connection) gives the
+     attempt back, so a SwitchBot outage cannot fail a grant; an unknown refusal still counts.
+   - `confirmed` → missing before its end → back to `creating`, logged. A keypad whose reply
+     carries no `keyList` at all is unknown, not empty: it is left out of the list, no grant of it
+     moves and `device_missing` is raised. A grant sent back to `creating` after it was confirmed
+     keeps showing its PIN on the access page (the re-create uses the same PIN).
+   - Every create or delete is refused, and logged as `access_call_refused_foreign_name`, when its
+     code name does not start with this environment's `ACCESS_CODE_PREFIX` (a restored or cloned
+     database must never touch codes it does not own).
    - `revoking` → absent from the list, or past its end time (even if the list still shows it as `normal`: a time-limited code no longer opens the door) → `revoked`. Otherwise
      `deleteKey`, at most `access.delete_attempts` times with back-off (next run, then 1 h, then
      6 h; **assumption**). Still listed after that and before its end → `revoke_unverified` +
      owner alert to delete it in the SwitchBot app (urgent if its window overlaps another stay on
      that access point).
    - `revoke_unverified` → absent → `revoked`. No more API deletes.
-5. Hub offline (error 171), keypad offline (error 161) or unauthorized → one deduplicated urgent
-   alert; no more calls this run. SwitchBot also answers "Unauthorized" once the daily quota is
+5. Hub offline (error 171) or keypad offline (error 161) → one deduplicated urgent alert; no more
+   calls for that keypad this run, the other keypads go on. Unauthorized, rate limit or network
+   failure → no more calls this run. SwitchBot also answers "Unauthorized" once the daily quota is
    used up, so the call counter (step 7) tells the two apart.
 6. Save changes in one Postgres transaction.
 7. Count SwitchBot calls per day in `integration_state`; alert at half of the 10,000-call limit.
