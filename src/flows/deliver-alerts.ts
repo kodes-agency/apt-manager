@@ -1,5 +1,6 @@
 // The delivery step of the 5-minute job (architecture 7.5): sends the open alerts that still have a channel to reach
-// (urgent → Telegram and email, normal → email) and the urgent repeats that are due (Telegram only). Each channel is
+// (urgent → Telegram and email, normal → email) and the urgent repeats that are due (Telegram, or email when Telegram
+// is not configured). Each channel is
 // sent and recorded on its own: a send happens outside any transaction, and its outcome is saved right after with
 // `recordDelivery` (one short transaction), so a failure on one channel never holds back or re-sends the other.
 // A channel without its env vars is passed as absent: counted and logged once per run; no channel at all while alerts
@@ -23,7 +24,7 @@ import type {
   Notifier,
 } from '#/modules/alerts'
 import type { AppDb } from '#/platform/db/client'
-import { logError, logInfo } from '#/platform/log'
+import { logError, logErrorFields, logInfo } from '#/platform/log'
 
 const MS_PER_MINUTE = 60_000
 /** How long one run may keep starting sends; with the 10-minute job lease this keeps two runs from overlapping. */
@@ -58,7 +59,7 @@ export interface DeliverAlertsDeps {
 export interface DeliverAlertsResult {
   readonly sent: number
   readonly failed: number
-  /** Of `sent`: Telegram repeats. */
+  /** Of `sent`: repeats (Telegram, or email when Telegram is not configured). */
   readonly repeated: number
   /** Sends skipped because the channel is not configured. */
   readonly notConfigured: number
@@ -94,33 +95,31 @@ export function attemptNumber(alert: Alert, now: Date): number {
 interface Planned {
   readonly alert: Alert
   readonly channels: readonly NotifyChannel[]
-  readonly repeat: boolean
+  /** The channels of `channels` that are repeats (empty for a plain first send). */
+  readonly repeatOn: readonly NotifyChannel[]
 }
 
 /** First sends and repeats, one entry per alert (an urgent alert may need its email retried and a Telegram repeat). */
 function plan(
   due: readonly Alert[],
   repeats: readonly Alert[],
+  repeatVia: readonly NotifyChannel[],
 ): readonly Planned[] {
   const repeatIds = new Set(repeats.map((a) => a.id))
   const fromDue = due.map((alert): Planned => {
     const first = channelsToSend(alert.severity, alert)
     const extra = repeatIds.has(alert.id)
-      ? repeatChannels().filter((c) => !first.includes(c))
+      ? repeatVia.filter((c) => !first.includes(c))
       : []
-    return {
-      alert,
-      channels: [...first, ...extra],
-      repeat: extra.length > 0,
-    }
+    return { alert, channels: [...first, ...extra], repeatOn: extra }
   })
   const dueIds = new Set(due.map((a) => a.id))
   const onlyRepeats = repeats
     .filter((a) => !dueIds.has(a.id))
     .map((alert): Planned => ({
       alert,
-      channels: repeatChannels(),
-      repeat: true,
+      channels: repeatVia,
+      repeatOn: repeatVia,
     }))
   return [...fromDue, ...onlyRepeats]
 }
@@ -152,7 +151,7 @@ async function sendOn(
 interface Send {
   readonly alert: Alert
   readonly channel: NotifyChannel
-  /** A Telegram repeat (re-read right before the send). */
+  /** A repeat (re-read right before the send). */
   readonly isRepeat: boolean
 }
 
@@ -263,11 +262,11 @@ async function deliverOne(
 }
 
 function sendsOf(planned: readonly Planned[]): readonly Send[] {
-  return planned.flatMap(({ alert, channels, repeat }) =>
+  return planned.flatMap(({ alert, channels, repeatOn }) =>
     channels.map((channel): Send => ({
       alert,
       channel,
-      isRepeat: repeat && channel === 'telegram',
+      isRepeat: repeatOn.includes(channel),
     })),
   )
 }
@@ -286,7 +285,7 @@ function reportUnconfigured(
   }
   const none =
     sends > 0 && CHANNEL_ORDER.every((c) => deps.notifiers[c] === undefined)
-  if (none) logError('alerts_no_channel_configured', null, { sends })
+  if (none) logErrorFields('alerts_no_channel_configured', { sends })
   return { ...state, result: { ...state.result, noChannelConfigured: none } }
 }
 
@@ -305,7 +304,10 @@ export async function deliverAlerts(
     started,
     deps.repeatMinutes,
   )
-  const sends = sendsOf(plan(due, repeats))
+  const configured = CHANNEL_ORDER.filter(
+    (c) => deps.notifiers[c] !== undefined,
+  )
+  const sends = sendsOf(plan(due, repeats, repeatChannels(configured)))
   let state: RunState = {
     result: EMPTY_RESULT,
     down: [],

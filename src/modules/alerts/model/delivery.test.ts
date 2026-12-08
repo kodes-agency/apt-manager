@@ -41,8 +41,13 @@ describe('channelsToSend', () => {
 })
 
 describe('repeatChannels', () => {
-  test('repeats go to Telegram only', () => {
-    expect(repeatChannels()).toEqual(['telegram'])
+  test('repeats go to Telegram when it is configured', () => {
+    expect(repeatChannels(['telegram', 'email'])).toEqual(['telegram'])
+    expect(repeatChannels(['telegram'])).toEqual(['telegram'])
+  })
+
+  test('repeats go by email when Telegram is not configured', () => {
+    expect(repeatChannels(['email'])).toEqual(['email'])
   })
 })
 

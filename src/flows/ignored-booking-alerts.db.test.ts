@@ -247,6 +247,7 @@ describe('raiseIgnoredBookingAlerts', () => {
         checkinMissingUrgentHours: 3,
         lateBookingDelayMinutes: 60,
         estiReminderTime: '20:00',
+        cutoverOn: null,
         monitorGraceMinutes: 20,
       },
       stayTimes: SETTINGS.stayTimes,

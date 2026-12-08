@@ -50,6 +50,8 @@ export const ALERT_KINDS = [
   'device_missing',
   'code_chat_failed',
   'booking_ignored',
+  'link_missing',
+  'no_access_point',
 ] as const
 
 /** The scopes of `guest_data_erased`. */

@@ -27,6 +27,7 @@ const run = (now: Date) =>
       checkinMissingUrgentHours: 3,
       lateBookingDelayMinutes: 60,
       estiReminderTime: '20:00',
+      cutoverOn: null,
       monitorGraceMinutes: 20,
     },
     stayTimes: { checkInTime: '15:00', checkOutTime: '11:00' },

@@ -23,6 +23,7 @@ const SETTINGS_KINDS: ReadonlySet<AlertKind> = new Set([
   'battery_low',
   'keypad_nearly_full',
   'device_missing',
+  'no_access_point',
 ])
 
 /** Where the owner goes for this alert, or null when the alert says it all (a job, a sync, an unknown room). */

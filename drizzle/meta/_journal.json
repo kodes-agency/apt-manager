@@ -64,6 +64,13 @@
       "when": 1796687050750,
       "tag": "0008_alert_kinds_chat_failed_booking_ignored",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796770133504,
+      "tag": "0009_alert_kinds_link_missing_no_access_point",
+      "breakpoints": true
     }
   ]
 }

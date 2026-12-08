@@ -28,18 +28,24 @@ afterAll(async () => {
 
 describe('loadAlertsView', () => {
   test('lists urgent alerts first, then normal ones, newest first inside each', async () => {
-    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, daysAgo(3))
+    await raiseDirect(
+      { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+      daysAgo(3),
+    )
     await raiseDirect({ kind: 'times_not_set' }, daysAgo(2))
-    await raiseDirect({ kind: 'sync_failing', source: 'webhook' }, daysAgo(1))
+    await raiseDirect(
+      { kind: 'job_stale', job: 'purge-expired', minutesSinceSuccess: 1500 },
+      daysAgo(1),
+    )
 
     const view = await loadAlertsView(testServices(NOW).services, NOW)
 
     expect(view.open.map((a) => [a.severity, a.kind])).toEqual([
       ['urgent', 'times_not_set'],
-      ['normal', 'sync_failing'],
-      ['normal', 'sync_failing'],
+      ['normal', 'job_stale'],
+      ['normal', 'job_stale'],
     ])
-    expect(view.open[1]?.title).toContain('webhook')
+    expect(view.open[1]?.title).toContain('purge-expired')
   })
 
   test('shows alerts resolved within 30 days and not older ones', async () => {

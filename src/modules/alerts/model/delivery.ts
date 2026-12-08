@@ -25,8 +25,6 @@ const CHANNELS_BY_SEVERITY: Readonly<
   normal: ['email'],
 }
 
-const REPEAT_CHANNELS: readonly NotifyChannel[] = ['telegram']
-
 function sentAtOf(state: DeliveryState, channel: NotifyChannel): Date | null {
   return channel === 'telegram' ? state.telegramSentAt : state.emailSentAt
 }
@@ -41,9 +39,14 @@ export function channelsToSend(
   )
 }
 
-/** Repeats go to Telegram only. */
-export function repeatChannels(): readonly NotifyChannel[] {
-  return REPEAT_CHANNELS
+/**
+ * Where an urgent repeat goes: Telegram when it is configured, email when it is the only channel, so an urgent alert
+ * is never a single email. Never both: email every few minutes next to a working Telegram would be spam.
+ */
+export function repeatChannels(
+  configured: readonly NotifyChannel[],
+): readonly NotifyChannel[] {
+  return configured.includes('telegram') ? ['telegram'] : ['email']
 }
 
 const FAILURE_SEPARATOR = '; '

@@ -17,6 +17,7 @@ const PROBLEMS_PAGE = `${ADMIN_HOME}/problems`
 export function adminPathOf(subject: AlertSubject): string {
   switch (subject.kind) {
     case 'times_not_set':
+    case 'no_access_point':
       return SETTINGS_PAGE
     case 'problem_report':
       return PROBLEMS_PAGE

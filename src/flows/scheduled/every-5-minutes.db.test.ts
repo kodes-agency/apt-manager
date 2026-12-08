@@ -16,7 +16,7 @@ import {
   minutesAfter,
   updateStay,
 } from '../access-flows.test-support'
-import { openRows, raiseDirect } from '../alert-flows.test-support'
+import { insertLink, openRows, raiseDirect } from '../alert-flows.test-support'
 import { every5Minutes, runEvery5Minutes } from './every-5-minutes'
 import {
   KEYPAD_A10,
@@ -44,13 +44,19 @@ afterAll(async () => {
 /** A booked stay in A10 inside the lead time (its code is due), with the A10 keypad. */
 async function bookedStayWithKeypad(): Promise<string> {
   await insertPoint({ deviceId: KEYPAD_A10 })
-  return (await insertStay()).id
+  const { id } = await insertStay()
+  // A written link, so the arrival is not also a "guest link missing" alert.
+  await insertLink(id, { writtenAt: NOW })
+  return id
 }
 
 describe('the 5-minute job', () => {
   test('a clean run: code created, alert raised and delivered, last_success written, monitor pinged', async () => {
     await bookedStayWithKeypad()
-    await insertStay({ apartmentId: null }) // Booking.com virtual room: urgent "unassigned"
+    // Booking.com virtual room: urgent "unassigned".
+    await insertLink((await insertStay({ apartmentId: null })).id, {
+      writtenAt: NOW,
+    })
     const t = testServices(NOW)
 
     const outcome = await runEvery5Minutes(t.services)

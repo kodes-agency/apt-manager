@@ -39,7 +39,7 @@ export const ALERT_CATALOGUE: Readonly<Record<AlertKind, KindDefaults>> = {
   battery_low: NORMAL,
   keypad_nearly_full: NORMAL,
   switchbot_calls_high: NORMAL,
-  sync_failing: NORMAL,
+  sync_failing: URGENT_ONCE, // new bookings and guest links stop while it lasts
   job_stale: NORMAL,
   esti_reminder: NORMAL,
   lockbox_code_change: NORMAL,
@@ -52,4 +52,7 @@ export const ALERT_CATALOGUE: Readonly<Record<AlertKind, KindDefaults>> = {
   device_missing: URGENT_ONCE,
   code_chat_failed: NORMAL,
   booking_ignored: NORMAL,
+  // A stay arrives soon and the guest has no link, or no way in: the owner must act before the guest does.
+  link_missing: URGENT_WAY_IN,
+  no_access_point: URGENT_WAY_IN,
 }

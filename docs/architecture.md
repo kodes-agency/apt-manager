@@ -585,7 +585,7 @@ grant and plans a new one with a new name, reusing the PIN where possible.
    these rows stay out of the CSV and are listed as **corrections due**; the owner makes them in
    the portal and marks them done. If ЕСТИ matches by an id it assigns, the owner can paste that id
    on the registration (`esti_registration_id`).
-7. At `esti.reminder_time` (20:00 Sofia) on the arrival day, any stay whose guests are not in a
+7. At `esti.reminder_time` (20:00 Sofia) on the arrival day, or at the stay's check-in time when that is earlier, any stay whose guests are not in a
    submitted batch raises an alert: pending or exported rows, a stay that shows "guests missing"
    (decision 81), or a released stay with no guests entered. The law says "immediately".
 8. Later, a RegiX channel implements the same interface in an `automatic` mode.
@@ -622,13 +622,16 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   working?", revoke unverified overlapping another stay, hub or keypad offline, problem reports,
   held protected code, unassigned stay, check-in missing on the arrival day, no code can be made
   (`times_not_set`, `window_invalid`, `pin_unavailable`), keypad missing from the device list
-  (`device_missing`), link write-back failing within `alerts.link_failure_urgent_hours` (72) of arrival → Telegram and email. Normal → email. An urgent alert goes
+  (`device_missing`), link write-back failing within `alerts.link_failure_urgent_hours` (72) of arrival, a Beds24 sync that
+  keeps failing (`sync_failing`, once), a stay arriving within that time with no written guest link (`link_missing`) and
+  an apartment with no active access point for such a stay (`no_access_point`) → Telegram and email. Normal → email. An urgent alert goes
   to both channels at once; each channel is retried on its own, so a Telegram failure does not hold back the
   email. If both fail, admin shows a banner. The alerts module alone decides severity from the facts other
   modules report (decision 105); `access` and `guest-links` carry no urgency of their own. **Repeats**, both every
-  `alerts.repeat_minutes` (10–15) on Telegram: (a) the "way in" kinds (code unconfirmed or
+  `alerts.repeat_minutes` (10–15) on Telegram, or by email when Telegram is not configured (never on both, so a
+  working Telegram is not joined by an email every few minutes): (a) the "way in" kinds (code unconfirmed or
   failed, "Code not working?", check-in missing on the arrival day; decision 84; plus the three
-  "no code can be made" kinds, decision 105) repeat until the
+  "no code can be made" kinds, decision 105; plus `link_missing` and `no_access_point`) repeat until the
   owner taps "acknowledge" in admin or the cause is resolved; the open alert stores
   `acknowledged_at`; (b) a held code, or a revoke-unverified code, whose window overlaps another
   stay repeats until resolved; acknowledging does not stop it. A held code that overlaps nothing is
@@ -639,9 +642,22 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   `alerts.checkin_missing_urgent_hours` before check-in time on the arrival day (urgent). For a stay whose link is written after the normal alert point has passed, the "link
   not opened" and "check-in not complete" alerts fire `alerts.late_booking_delay_minutes` (60,
   **assumption**) after the link is written, instead of at once. Both wait for the link to be written: during
-  the shadow week, before the cut-over or while write-back fails, only the urgent arrival-day check-in alert
-  and the link write-back alert can fire. Each links to an admin page with a ready
+  the shadow week, before the cut-over or while write-back fails, only the urgent arrival-day check-in alert,
+  the link write-back alert and (outside the shadow week) `link_missing` can fire. Each links to an admin page with a ready
   English and Bulgarian chat message and "release access".
+- **Arrival readiness** (urgent, "way in" repeat; run-alert-checks, stays whose check-in is not done and that have not
+  departed, from `alerts.link_failure_urgent_hours` (72) before check-in, or from arrival-day midnight Sofia when no
+  check-in time is set): `link_missing` when the stay has no written guest link. It does not wait for a written link
+  and does not count failed writes (that is `link_not_written`), so it also covers a link that was never made
+  (`GUEST_ORIGIN` missing) and an unset or invalid `links.cutover_on`; its text names those causes. A stay arriving
+  before a valid cut-over day (the shadow week) never raises it, and a booking that changed less than
+  `alerts.late_booking_delay_minutes` ago is given that time first. `no_access_point` when the stay's apartment has no
+  active access point at all (its own or a shared one: keypad, lockbox, instructions), so the guest would see no way in;
+  it links to Settings. Both are keyed per stay (`<kind>:<stay id>`), owned by the `time_checks` source, and clear when
+  the cause is fixed or the stay is cancelled, checked in or departed.
+- **ЕСТИ reminder** (normal): from `esti.reminder_time` (20:00 Sofia) on the arrival day, or from the stay's check-in
+  time on the arrival day when that is earlier, while guests are not in a submitted batch (7-day look-back). The month
+  lock (data for a month locks 7 days after its end, research/esti-2026-update.md) has no alert of its own yet.
 - **No personal data in alerts:** the stay's short id, apartment, dates, category and an admin
   link only. A unit test checks every alert kind. Alert subjects and audit details accept only
   fixed shapes: row ids must look like UUIDs, a short id like a base-36 number, a job name must be a

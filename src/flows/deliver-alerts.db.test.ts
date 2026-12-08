@@ -88,6 +88,19 @@ describe('deliverAlerts', () => {
     expect(third.sent).toBe(0)
   })
 
+  test('a failing Beds24 sync goes to Telegram and email, once', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+    const fakes = channels()
+
+    await deliverAlerts(deps(T0, fakes))
+    await deliverAlerts(deps(minutesAfter(30), fakes))
+
+    expect(fakes.telegram.sent).toHaveLength(1)
+    expect(fakes.email.sent).toEqual([
+      expect.objectContaining({ urgency: 'urgent' }),
+    ])
+  })
+
   test('a normal alert goes by email only', async () => {
     await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
@@ -122,6 +135,34 @@ describe('deliverAlerts', () => {
     })
     await deliverAlerts(deps(minutesAfter(20), fakes))
     expect(fakes.telegram.sent).toHaveLength(2)
+  })
+
+  test('an urgent alert repeats by email every repeatMinutes when only email is configured, and stops on acknowledge', async () => {
+    const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
+    const email = createFakeNotifier('email')
+
+    await deliverAlerts(deps(T0, { email }))
+    expect(email.sent).toHaveLength(1)
+
+    await deliverAlerts(deps(minutesAfter(9), { email }))
+    expect(email.sent).toHaveLength(1)
+
+    const repeat = await deliverAlerts(deps(minutesAfter(10), { email }))
+    expect(repeat).toMatchObject({ sent: 1, repeated: 1 })
+    expect(email.sent).toHaveLength(2)
+    expect(email.sent[1]?.idempotencyKey).not.toBe(
+      email.sent[0]?.idempotencyKey,
+    )
+
+    await deliverAlerts(deps(minutesAfter(20), { email }))
+    expect(email.sent).toHaveLength(3)
+
+    await acknowledgeAlertByOwner(alert.id, {
+      db,
+      now: () => minutesAfter(22),
+    })
+    await deliverAlerts(deps(minutesAfter(30), { email }))
+    expect(email.sent).toHaveLength(3)
   })
 
   test('mode 2 repeats until resolved; acknowledging does not stop it', async () => {
@@ -407,6 +448,27 @@ describe('deliverAlerts', () => {
       const due = await deliverAlerts(deps(T0, {}))
 
       expect(due).toMatchObject({ sent: 0, noChannelConfigured: true })
+    })
+
+    test('the no-channel error line names the sends and carries no message field', async () => {
+      await raiseDirect(
+        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+        T0,
+      )
+
+      const logs = await captureLogs(async () => {
+        await deliverAlerts(deps(T0, {}))
+      })
+
+      const line = logs
+        .split('\n')
+        .find((l) => l.includes('"event":"alerts_no_channel_configured"'))
+      expect(line).toBeDefined()
+      expect(JSON.parse(line ?? '{}')).toMatchObject({
+        level: 'error',
+        sends: 1,
+      })
+      expect(line).not.toContain('"message"')
     })
   })
 })

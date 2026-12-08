@@ -310,6 +310,8 @@ describe('new snapshot and source columns', () => {
       'device_missing',
       'code_chat_failed',
       'booking_ignored',
+      'link_missing',
+      'no_access_point',
     ]) {
       await db.update(alert).set({ kind })
     }
