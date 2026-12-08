@@ -268,7 +268,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 | Column | Holds |
 |---|---|
 | `guest.identity_enc` | Names, birth date, sex, citizenship, ЕГН, document type, number, country and date of issue |
-| `stay.lead_name_enc` | Lead guest name from Beds24 |
+| `stay.lead_name_enc` | Lead guest name from Beds24. A value that cannot be decrypted reads as no name (log `stay_lead_name_unreadable`, flag `leadNameUnreadable` on the read model) instead of failing every listing; an update from Beds24 without a name leaves the stored value as it is |
 | `access_grant.pin_enc` | Door PIN |
 | `access_point.static_code_enc` | Lockbox code |
 | `guest_link.url_enc` | Full guest link, only until written to Beds24 |

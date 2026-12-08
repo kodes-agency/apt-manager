@@ -3,11 +3,7 @@
 // L4-01), so one odd booking cannot hide the others, and the caller can keep its cursor in front of it (a skipped
 // booking could be a guest's stay). The log names the booking id and our field names only.
 import { z } from 'zod'
-import type {
-  BookingList,
-  InvalidBooking,
-  SourceError,
-} from '#/modules/stays'
+import type { BookingList, InvalidBooking, SourceError } from '#/modules/stays'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
