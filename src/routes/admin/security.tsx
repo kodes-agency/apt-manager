@@ -24,22 +24,40 @@ export const Route = createFileRoute('/admin/security')({
 })
 
 function Security() {
-  const { secondFactorReady } = Route.useRouteContext()
+  const { secondFactorReady, secondFactorOff } = Route.useRouteContext()
   return (
     <Stack as="section" gap="lg" labelledBy="security-heading">
       <Heading level={1} id="security-heading" kicker="Owner account">
         Security
       </Heading>
-      <AuthenticatorSection isReady={secondFactorReady} />
-      <PasskeySection />
+      <AuthenticatorSection
+        isReady={secondFactorReady}
+        isSwitchedOff={secondFactorOff}
+      />
+      <PasskeySection canAdd={!secondFactorOff} />
     </Stack>
   )
 }
 
-function AuthenticatorSection({ isReady }: { isReady: boolean }) {
+interface AuthenticatorSectionProps {
+  readonly isReady: boolean
+  readonly isSwitchedOff: boolean
+}
+
+function AuthenticatorSection({
+  isReady,
+  isSwitchedOff,
+}: AuthenticatorSectionProps) {
   return (
     <Card as="article" title="Authenticator app">
-      {isReady ? (
+      {isSwitchedOff ? (
+        <Notice tone="warning" announce="none">
+          Switched off on this server for testing (OWNER_SECOND_FACTOR is off):
+          the password alone signs in, and adding a passkey is off. The app and
+          the recovery codes stay set up, so removing the variable switches it
+          back on with nothing to set up again. Each change signs you out.
+        </Notice>
+      ) : isReady ? (
         <Text>
           On. Signing in with the password asks for a code from the app, or a
           recovery code. It was set up with the owner account and stays on.
@@ -60,7 +78,12 @@ interface PasskeyRow {
   readonly createdAt?: Date | string | null
 }
 
-function PasskeySection() {
+interface PasskeySectionProps {
+  /** False while the second factor is switched off: the server refuses new passkeys then. */
+  readonly canAdd: boolean
+}
+
+function PasskeySection({ canAdd }: PasskeySectionProps) {
   const [passkeys, setPasskeys] = useState<readonly PasskeyRow[] | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [isAdded, setIsAdded] = useState(false)
@@ -109,7 +132,9 @@ function PasskeySection() {
         <LoadingText />
       ) : passkeys.length === 0 ? (
         <EmptyState title="None yet" titleLevel={3}>
-          Add one on this device below.
+          {canAdd
+            ? 'Add one on this device below.'
+            : 'Add one once the authenticator app is back on.'}
         </EmptyState>
       ) : (
         <ul className="ui-list">
@@ -118,19 +143,26 @@ function PasskeySection() {
           ))}
         </ul>
       )}
-      <form className="ui-stack ui-gap-md" onSubmit={add}>
-        <TextField
-          label="Name for this device"
-          name="name"
-          defaultValue="Owner phone"
-          maxLength={40}
-        />
-        <div>
-          <Button type="submit" variant="primary" isLoading={isBusy}>
-            Add a passkey on this device
-          </Button>
-        </div>
-      </form>
+      {canAdd ? (
+        <form className="ui-stack ui-gap-md" onSubmit={add}>
+          <TextField
+            label="Name for this device"
+            name="name"
+            defaultValue="Owner phone"
+            maxLength={40}
+          />
+          <div>
+            <Button type="submit" variant="primary" isLoading={isBusy}>
+              Add a passkey on this device
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Text>
+          Adding a passkey is off while the authenticator app is switched off,
+          so no passkey can skip the code once it is back on.
+        </Text>
+      )}
       <div role="status">
         {message ? (
           <Notice tone={isAdded ? 'success' : 'danger'} announce="none">

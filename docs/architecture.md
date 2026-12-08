@@ -737,10 +737,11 @@ required ones the first time they are read (not at build time) and names the mis
 |---|---|---|
 | `DATABASE_URL` | Postgres; a reference to the Railway Postgres service in production | Set |
 | `BEDS24_WEBHOOK_SECRET` | Secret header on `/webhooks/beds24` (at least 32 characters) | Set |
-| `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes | Set |
+| `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes. `BETTER_AUTH_SECRETS` (plural) is refused at start: Better Auth would use it instead | Set |
 | `BETTER_AUTH_URL` | The public origin the owner signs in on; also what the CSRF check compares with | Set (Railway domain for now) |
 | `GUEST_ORIGIN` | The guest link host (decision 79); also trusted by the CSRF check. Guest links cannot be issued without it | Optional until guest links are issued |
 | `DATA_KEY_V1` | Key for field encryption of ID data and door codes, 64 hex characters (`openssl rand -hex 32`); the ЕСТИ row-hash key is derived from it | **Required** by `src/platform/env.ts` since phase 1.1 (decision 103): the app does not start without it. **Must be set on Railway before the next deploy** |
+| `OWNER_SECOND_FACTOR` | `off` lets the owner's password alone open the admin, for testing; unset or `on` asks for the authenticator app or a recovery code. Only these two values are accepted | Unset (on); `off` on staging only |
 | `BEDS24_REFRESH_TOKEN`, `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `RESEND_API_KEY`, `HEALTHCHECK_PING_URL`, `ACCESS_CODE_PREFIX`, bucket credentials | Integrations | Planned, added with each integration |
 
 - `DATA_KEY_V1` is also kept in the owner's password manager. Railway variables can be read in the dashboard, but a
@@ -788,7 +789,13 @@ SHA-256 as 64 lower-case hex characters. A failed decryption's message names the
   password then a code from an authenticator app (TOTP), or a recovery code, as backup.
 - The owner account is created by `pnpm owner:create` with the authenticator app already on, so the
   password never opens a session by itself, and turning the app off is disabled. Adding a passkey needs a
-  sign-in from the last 10 minutes. Sign-in tries are rate-limited per client address (`X-Real-IP` from
+  sign-in from the last 10 minutes.
+- **Testing switch:** `OWNER_SECOND_FACTOR=off` on a server leaves the authenticator app out of Better Auth, so
+  the password alone signs in, and the admin shows a danger banner on every page. Nothing made meanwhile outlives
+  the switch: sessions are signed with a secret derived from `BETTER_AUTH_SECRET` (so they fail the check once it
+  is back on, and each change signs the owner out), and adding a passkey is refused (a passkey would skip the code
+  later). The app's secret and the recovery codes stay stored, so removing the variable switches it back on with
+  nothing to set up again. Meant for staging; production keeps it unset. Sign-in tries are rate-limited per client address (`X-Real-IP` from
   Railway's edge).
 - `/api/auth/*` serves only the endpoints the owner screens use (`src/platform/auth/http-allowlist.ts`);
   the rest, such as sign-up, change password or new recovery codes, answer 404. "Trust this device" is

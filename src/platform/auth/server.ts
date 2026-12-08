@@ -6,12 +6,18 @@ import type { Auth } from './auth'
 
 let auth: Auth | null = null
 
+/** False while OWNER_SECOND_FACTOR=off: the password alone signs the owner in (testing only). */
+export function isSecondFactorRequired(): boolean {
+  return getEnv().OWNER_SECOND_FACTOR !== 'off'
+}
+
 export function getAuth(): Auth {
   if (!auth) {
     const env = getEnv()
     auth = createAuth(getDb(), {
       secret: env.BETTER_AUTH_SECRET,
       baseURL: env.BETTER_AUTH_URL,
+      requireSecondFactor: isSecondFactorRequired(),
     })
   }
   return auth

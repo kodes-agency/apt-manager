@@ -1,5 +1,6 @@
 // Who may use the admin: the owner's session, and only once the authenticator app is set up, so a stolen
-// password alone opens nothing. Pure; the middleware in owner-middleware.ts applies it.
+// password alone opens nothing. OWNER_SECOND_FACTOR=off (testing only) lets the password alone in. Pure; adminAuth
+// (admin-auth.ts) and requireOwner (routes/admin/-owner-status.ts) apply it.
 
 export type OwnerAccessRefusal = 'no_session' | 'second_factor_missing'
 
@@ -20,12 +21,39 @@ interface SessionLike {
   }
 }
 
-export function checkOwnerAccess(session: SessionLike | null): OwnerAccess {
+export interface OwnerAccessPolicy {
+  /** False while OWNER_SECOND_FACTOR=off: a password-only session is let in. */
+  readonly requireSecondFactor: boolean
+}
+
+const SECOND_FACTOR_REQUIRED: OwnerAccessPolicy = { requireSecondFactor: true }
+
+export function checkOwnerAccess(
+  session: SessionLike | null,
+  policy: OwnerAccessPolicy = SECOND_FACTOR_REQUIRED,
+): OwnerAccess {
   if (!session) return { ok: false, reason: 'no_session' }
-  if (session.user.twoFactorEnabled !== true) {
+  if (policy.requireSecondFactor && session.user.twoFactorEnabled !== true) {
     return { ok: false, reason: 'second_factor_missing' }
   }
   return { ok: true, owner: { id: session.user.id, email: session.user.email } }
+}
+
+export interface OwnerStatus {
+  readonly signedIn: boolean
+  /** The authenticator app is on for the account. */
+  readonly secondFactorReady: boolean
+  /** OWNER_SECOND_FACTOR=off on this server: the password alone opens the admin. */
+  readonly secondFactorOff: boolean
+}
+
+/** Where the admin pages send the owner: sign-in, only the Security page, or anywhere. */
+export type OwnerPageGate = 'sign_in' | 'security_only' | 'open'
+
+export function ownerPageGate(status: OwnerStatus): OwnerPageGate {
+  if (!status.signedIn) return 'sign_in'
+  if (status.secondFactorReady || status.secondFactorOff) return 'open'
+  return 'security_only'
 }
 
 const REFUSALS: Readonly<

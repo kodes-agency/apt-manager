@@ -50,7 +50,7 @@ export async function signInOwner(
 /** Puts the jar's cookies into a browser context for the test server's address (localhost counts as secure). */
 export async function addSessionCookies(
   context: BrowserContext,
-  server: E2eServer,
+  server: Pick<E2eServer, 'url'>,
   jar: CookieJar,
 ): Promise<void> {
   const cookies = jar

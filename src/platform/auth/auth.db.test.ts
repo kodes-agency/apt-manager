@@ -221,3 +221,66 @@ describe('signing in', () => {
     expect(stale.status).toBe(403)
   })
 })
+
+describe('with the second factor switched off (OWNER_SECOND_FACTOR=off)', () => {
+  const passwordOnly = createAuth(db, {
+    ...SETTINGS,
+    requireSecondFactor: false,
+  })
+
+  async function signInPasswordOnly(): Promise<CookieJar> {
+    const jar = createCookieJar()
+    const result = await call(passwordOnly, '/sign-in/email', jar, OWNER)
+    expect(result.status).toBe(200)
+    expect(result.data).not.toHaveProperty('twoFactorRedirect')
+    return jar
+  }
+
+  test('the password alone signs in, and switching it back on needs no new set-up', async () => {
+    const jar = await signInPasswordOnly()
+    const session = await passwordOnly.api.getSession({
+      headers: new Headers({ cookie: jar.header() }),
+    })
+    expect(checkOwnerAccess(session, { requireSecondFactor: false }).ok).toBe(
+      true,
+    )
+
+    // The authenticator app and the recovery codes are left as they were, so the app asks for the code again.
+    const [owner] = await db.select().from(authSchema.user)
+    expect(owner.twoFactorEnabled).toBe(true)
+    const again = await call(app, '/sign-in/email', createCookieJar(), OWNER)
+    expect(again.data).toMatchObject({ twoFactorRedirect: true })
+  })
+
+  test('a session made with the password alone is refused once it is switched back on', async () => {
+    const jar = await signInPasswordOnly()
+    expect(await currentSession(jar)).toBeNull()
+  })
+
+  test('a session made with the second factor does not carry over to the switched-off server', async () => {
+    const jar = await signInWithRecoveryCode(secondFactor.recoveryCodes[2])
+    const session = await passwordOnly.api.getSession({
+      headers: new Headers({ cookie: jar.header() }),
+    })
+    expect(session).toBeNull()
+  })
+
+  test('no passkey can be added, so none can skip the code once it is back on', async () => {
+    const jar = await signInPasswordOnly()
+    const options = await call(
+      passwordOnly,
+      '/passkey/generate-register-options',
+      jar,
+    )
+    expect(options.status).toBe(404)
+    const registration = await call(
+      passwordOnly,
+      '/passkey/verify-registration',
+      jar,
+      { response: {} },
+    )
+    expect(registration.status).toBe(404)
+    const [row] = await db.select({ rows: count() }).from(authSchema.passkey)
+    expect(row.rows).toBe(0)
+  })
+})

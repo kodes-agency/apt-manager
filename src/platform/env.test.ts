@@ -176,3 +176,36 @@ describe('parseEnv: optional integration variables', () => {
     )
   })
 })
+
+describe('parseEnv: OWNER_SECOND_FACTOR', () => {
+  test.each(['on', 'off'])('accepts %s', (value) => {
+    expect(parseEnv({ ...VALID, OWNER_SECOND_FACTOR: value })).toMatchObject({
+      OWNER_SECOND_FACTOR: value,
+    })
+  })
+
+  test('is unset by default, which keeps the second factor on', () => {
+    expect(parseEnv(VALID).OWNER_SECOND_FACTOR).toBeUndefined()
+  })
+
+  test.each(['false', 'OFF', '0', 'no'])(
+    'refuses %s, so a typo cannot switch it off',
+    (value) => {
+      expect(() => parseEnv({ ...VALID, OWNER_SECOND_FACTOR: value })).toThrow(
+        /OWNER_SECOND_FACTOR: invalid/,
+      )
+    },
+  )
+})
+
+describe('parseEnv: BETTER_AUTH_SECRETS', () => {
+  test('is refused, because Better Auth would use it instead of BETTER_AUTH_SECRET', () => {
+    expect(() =>
+      parseEnv({ ...VALID, BETTER_AUTH_SECRETS: `1:${'b'.repeat(64)}` }),
+    ).toThrow(/BETTER_AUTH_SECRETS: invalid/)
+  })
+
+  test('an empty value counts as unset', () => {
+    expect(parseEnv({ ...VALID, BETTER_AUTH_SECRETS: '' })).toEqual(VALID)
+  })
+})

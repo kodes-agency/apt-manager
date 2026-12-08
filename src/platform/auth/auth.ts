@@ -1,5 +1,6 @@
 // Owner login (decision 78): one account, passkey first, an authenticator app (TOTP) or a recovery code as the
-// backup after the password, sign-up closed. Server-only.
+// backup after the password, sign-up closed. OWNER_SECOND_FACTOR=off (testing only) drops the code step. Server-only.
+import { hkdfSync } from 'node:crypto'
 import { passkey } from '@better-auth/passkey'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
@@ -24,6 +25,14 @@ const SESSION = {
 } as const
 // The authenticator app stays on: turning it off would let the password alone open a session.
 const DISABLED_PATHS = ['/two-factor/disable']
+// While the second factor is switched off a passkey added with the password alone would still skip the code once it
+// is back on, so adding one is refused.
+const PASSKEY_REGISTRATION_PATHS = [
+  '/passkey/generate-register-options',
+  '/passkey/verify-registration',
+]
+const SECRET_BYTES = 32
+const PASSWORD_ONLY_SECRET_PURPOSE = 'auth.password_only_sessions'
 const SECOND_FACTOR_PATHS: ReadonlySet<string> = new Set([
   '/two-factor/verify-totp',
   '/two-factor/verify-backup-code',
@@ -58,9 +67,33 @@ export interface AuthSettings {
    * soon as it is set up, so the password never opens a session on its own. The app always runs without it.
    */
   readonly ownerBootstrap?: boolean
+  /**
+   * False while OWNER_SECOND_FACTOR=off (testing only): the authenticator app is left out, so the password alone
+   * signs in; sessions are signed with a derived secret and adding a passkey is refused, so nothing made meanwhile
+   * outlives the switch. The app's secret and the recovery codes stay stored, so switching it back on needs no new
+   * set-up. Default true; the bootstrap always has it, because it sets the app up.
+   */
+  readonly requireSecondFactor?: boolean
 }
 
 export type AuthDatabase = NodePgDatabase<Record<string, unknown>>
+
+/**
+ * The signing secret while the second factor is switched off, derived from the real one. Session cookies made with
+ * the password alone then fail the signature check once it is back on, so none outlives the switch; the owner signs
+ * in again after each change. Nothing else signed or encrypted with the secret is used while it is off.
+ */
+function passwordOnlySecret(secret: string): string {
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      secret,
+      Buffer.alloc(0),
+      PASSWORD_ONLY_SECRET_PURPOSE,
+      SECRET_BYTES,
+    ),
+  ).toString('hex')
+}
 
 /** Refuses a second account, whatever path tries to create it (the database refuses it too). */
 async function assertNoUserYet(db: AuthDatabase): Promise<void> {
@@ -73,9 +106,16 @@ async function assertNoUserYet(db: AuthDatabase): Promise<void> {
 export function createAuth(db: AuthDatabase, settings: AuthSettings) {
   const { hostname } = new URL(settings.baseURL)
   const isBootstrap = settings.ownerBootstrap === true
+  const requiresSecondFactor =
+    isBootstrap || settings.requireSecondFactor !== false
+  const secondFactorPlugins = requiresSecondFactor
+    ? [twoFactor({ issuer: APP_NAME, skipVerificationOnEnable: isBootstrap })]
+    : []
   return betterAuth({
     appName: APP_NAME,
-    secret: settings.secret,
+    secret: requiresSecondFactor
+      ? settings.secret
+      : passwordOnlySecret(settings.secret),
     baseURL: settings.baseURL,
     database: drizzleAdapter(db, { provider: 'pg', schema: authSchema }),
     emailAndPassword: {
@@ -84,7 +124,9 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
       minPasswordLength: MIN_PASSWORD_LENGTH,
     },
     session: SESSION,
-    disabledPaths: DISABLED_PATHS,
+    disabledPaths: requiresSecondFactor
+      ? DISABLED_PATHS
+      : [...DISABLED_PATHS, ...PASSKEY_REGISTRATION_PATHS],
     hooks: { before: refuseTrustedDevices },
     databaseHooks: {
       user: { create: { before: async () => assertNoUserYet(db) } },
@@ -92,7 +134,7 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
     plugins: [
-      twoFactor({ issuer: APP_NAME, skipVerificationOnEnable: isBootstrap }),
+      ...secondFactorPlugins,
       passkey({
         rpID: hostname,
         rpName: APP_NAME,

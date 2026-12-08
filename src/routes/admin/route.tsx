@@ -1,5 +1,6 @@
 // Owner app layout. Redirects to sign-in without a session, and to Security if the authenticator app is off (it is
-// on from the owner set-up). This only steers the pages: each admin server function checks the session (adminAuth).
+// on from the owner set-up) unless OWNER_SECOND_FACTOR=off, which a banner then points out on every page. This only
+// steers the pages: each admin server function checks the session (adminAuth).
 // The header carries the navigation, the open urgent alert count, job health, and a banner while no alert channel
 // is set up (alerts review A10), all from one admin server function that runs on every navigation.
 import {
@@ -28,7 +29,7 @@ export const Route = createFileRoute('/admin')({
   beforeLoad: ({ location }) => requireOwner(location.pathname),
   // Without the authenticator app the admin functions refuse everything, so the layout has no data to show.
   loader: ({ context }): Promise<AdminLayoutView | null> =>
-    context.secondFactorReady ? getAdminLayout() : Promise.resolve(null),
+    context.canUseAdmin ? getAdminLayout() : Promise.resolve(null),
   head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
   component: AdminLayout,
   errorComponent: AdminRouteError,
@@ -37,6 +38,7 @@ export const Route = createFileRoute('/admin')({
 
 function AdminLayout() {
   const layout = Route.useLoaderData()
+  const { secondFactorOff } = Route.useRouteContext()
   return (
     <PageShell
       variant="admin"
@@ -80,10 +82,25 @@ function AdminLayout() {
       }
     >
       <Stack gap="lg">
+        {secondFactorOff ? <SecondFactorOffNotice /> : null}
         <LayoutNotices layout={layout} />
         <Outlet />
       </Stack>
     </PageShell>
+  )
+}
+
+function SecondFactorOffNotice() {
+  return (
+    <Notice
+      tone="danger"
+      title="Sign-in asks for the password only"
+      announce="none"
+    >
+      The authenticator app is switched off on this server (OWNER_SECOND_FACTOR
+      is off), so the password alone opens the admin. Use it for testing only:
+      remove the variable to switch the app back on.
+    </Notice>
   )
 }
 

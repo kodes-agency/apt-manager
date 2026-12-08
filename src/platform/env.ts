@@ -103,6 +103,12 @@ const envSchema = z.object({
   ACCESS_CODE_PREFIX: z.string().regex(ACCESS_CODE_PREFIX_FORMAT).optional(),
   // The property-branded origin guest links use (decision 79), e.g. https://stay.example.com.
   GUEST_ORIGIN: z.string().refine(isBareOrigin).optional(),
+  // 'off' lets the owner's password alone open the admin, for testing only (staging). Unset or 'on' asks for the
+  // authenticator app or a recovery code after the password. Only these two values, so a typo cannot switch it off.
+  OWNER_SECOND_FACTOR: z.enum(['on', 'off']).optional(),
+  // Read only to refuse it (see checkedEnvSchema): Better Auth reads it on its own and then ignores the secret the app
+  // passes, BETTER_AUTH_SECRET (and the derived one while OWNER_SECOND_FACTOR=off).
+  BETTER_AUTH_SECRETS: z.string().optional(),
 })
 
 /** Variables that only work together: either all set or none. */
@@ -122,6 +128,13 @@ const ENV_REQUIRES: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
 ]
 
 const checkedEnvSchema = envSchema.superRefine((env, context) => {
+  if (env.BETTER_AUTH_SECRETS !== undefined) {
+    context.addIssue({
+      code: 'custom',
+      path: ['BETTER_AUTH_SECRETS'],
+      message: 'must not be set: the app signs with BETTER_AUTH_SECRET',
+    })
+  }
   for (const [variable, required] of ENV_REQUIRES) {
     if (env[variable] !== undefined && env[required] === undefined) {
       context.addIssue({

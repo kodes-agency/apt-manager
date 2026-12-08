@@ -6,14 +6,16 @@ import {
   setResponseStatus,
 } from '@tanstack/react-start/server'
 import { OwnerAccessError, checkOwnerAccess } from './owner-access'
-import { getAuth } from './server'
+import { getAuth, isSecondFactorRequired } from './server'
 
 export const adminAuth = createMiddleware({ type: 'function' }).server(
   async ({ next }) => {
     const session = await getAuth().api.getSession({
       headers: getRequestHeaders(),
     })
-    const access = checkOwnerAccess(session)
+    const access = checkOwnerAccess(session, {
+      requireSecondFactor: isSecondFactorRequired(),
+    })
     if (!access.ok) {
       const error = new OwnerAccessError(access.reason)
       // Errors thrown inside a server function travel in the body; without this the reply would be a 200.
