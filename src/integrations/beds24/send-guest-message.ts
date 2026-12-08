@@ -34,8 +34,11 @@ export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
   readonly tokenStore: TokenStore
   readonly now?: () => Date
   readonly onCredits?: (credits: Beds24Credits) => void
-  /** Default true. False (every environment but production): no HTTP call, the answer is WRITES_DISABLED. */
-  readonly writesEnabled?: boolean
+  /**
+   * Required, with no default, so a new construction site cannot message real guests by forgetting it. False (every
+   * environment but production): no HTTP call, the answer is WRITES_DISABLED.
+   */
+  readonly writesEnabled: boolean
 }
 
 const messengerError = (
@@ -89,7 +92,7 @@ export function createBeds24GuestMessenger(
     sleep: config.sleep,
     onCredits: config.onCredits,
   })
-  const writesEnabled = config.writesEnabled ?? true
+  const { writesEnabled } = config
   return Object.freeze({
     sendGuestMessage: (
       message: Parameters<GuestMessenger['sendGuestMessage']>[0],

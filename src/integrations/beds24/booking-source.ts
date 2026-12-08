@@ -44,10 +44,11 @@ export interface Beds24BookingSourceConfig extends Beds24HttpDeps {
   /** Time limit and retries of each call; SHORT_CALL_BUDGET for a source used under the stay's link lock. */
   readonly http?: Beds24CallBudget
   /**
-   * Default true. False (every environment but production, see container-config.ts): `writeGuestLink` makes no
-   * HTTP call and answers WRITES_DISABLED. Reads are not affected.
+   * Required, with no default, so a new construction site cannot write to real guests by forgetting it. False (every
+   * environment but production, see container-config.ts): `writeGuestLink` makes no HTTP call and answers
+   * WRITES_DISABLED. Reads are not affected.
    */
-  readonly writesEnabled?: boolean
+  readonly writesEnabled: boolean
 }
 
 /** The pull asks for every status a stay can be in; owner blocks (`black`) are not stays. */
@@ -117,7 +118,7 @@ export function createBeds24BookingSource(
     onCredits: config.onCredits,
     budget: config.http,
   })
-  const writesEnabled = config.writesEnabled ?? true
+  const { writesEnabled } = config
   const getBooking = (bookingId: number) => readOne(client, bookingId)
   const property: Query =
     config.propertyId === undefined

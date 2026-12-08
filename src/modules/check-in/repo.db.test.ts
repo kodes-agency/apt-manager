@@ -22,6 +22,7 @@ import {
   markCheckInCompleted,
   markCheckInReleased,
   purgeStayGuestIdentities,
+  reopenPurgedCheckIn,
   syncMinorFlags,
   updateGuest,
 } from './repo'
@@ -565,5 +566,42 @@ describe('syncMinorFlags (review L3: the stored minor flag follows the arrival d
         arrivalOn: '2027-01-20',
       }),
     ).toBe(0)
+  })
+})
+
+describe('reopenPurgedCheckIn', () => {
+  test('a reinstated stay is asked for the privacy confirmation again, whatever the check-in status', async () => {
+    const completed = await newCheckIn()
+    const notStarted = await newCheckIn()
+    for (const record of [completed, notStarted]) {
+      await confirmPrivacy(db, record.id, AT)
+    }
+    await markCheckInCompleted(db, completed.id, {
+      completedBy: 'guest',
+      at: AT,
+    })
+
+    await reopenPurgedCheckIn(db, completed.stayId, [])
+    await reopenPurgedCheckIn(db, notStarted.stayId, [])
+
+    expect(await getCheckIn(db, completed.stayId)).toMatchObject({
+      status: 'not_started',
+      privacyConfirmedAt: null,
+    })
+    expect(await getCheckIn(db, notStarted.stayId)).toMatchObject({
+      status: 'not_started',
+      privacyConfirmedAt: null,
+    })
+  })
+
+  test('another stay keeps its privacy confirmation', async () => {
+    const one = await newCheckIn()
+    const two = await newCheckIn()
+    await confirmPrivacy(db, one.id, AT)
+    await confirmPrivacy(db, two.id, AT)
+
+    await reopenPurgedCheckIn(db, one.stayId, [])
+
+    expect((await getCheckIn(db, two.stayId))?.privacyConfirmedAt).toEqual(AT)
   })
 })

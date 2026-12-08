@@ -86,6 +86,7 @@ function setup(
     fetchImpl,
     sleep: () => Promise.resolve(),
     now: () => new Date('2026-12-08T10:00:00Z'),
+    writesEnabled: true,
     ...extra,
   })
   const calls = (name: RouteName) =>
@@ -619,6 +620,7 @@ describe('writeGuestLink', () => {
       refreshToken: 'R'.repeat(160),
       tokenStore: createMemoryTokenStore(),
       webhookSecret: SECRET,
+      writesEnabled: true,
       fetchImpl,
       sleep: () => Promise.resolve(),
       http: { retries: 0, timeoutMs: 50 },
@@ -758,6 +760,7 @@ describe('writeGuestLink', () => {
       refreshToken: 'R'.repeat(160),
       tokenStore: createMemoryTokenStore(),
       webhookSecret: SECRET,
+      writesEnabled: true,
       fetchImpl,
       sleep: () => Promise.resolve(),
       now: () => new Date('2026-12-08T10:00:00Z'),

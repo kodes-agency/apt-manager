@@ -8,6 +8,7 @@ import {
   applyDiffActions,
   cryptoPinRandom,
   diffGrants,
+  isOwnCode,
   listAccessPoints,
   loadGrantsForStay,
   loadReconcilerGrants,
@@ -106,12 +107,21 @@ export interface ReconcileAccessResult {
   /** A shown PIN changed (decision 67): the owner gets a ready chat message, urgent inside the protection window. */
   readonly codeChanges: readonly CodeChange[]
   /**
-   * The SwitchBot failure of this run: the one that stopped every call (unauthorized, rate limit, network), else the
-   * first keypad found offline (hub or keypad: only that keypad's calls stop, L3-04), else null.
+   * The SwitchBot failure of this run: the one that stopped every call (unauthorized, rate limit, network), else
+   * `unknown` when calls were refused for a foreign code name (`refusedForeignNames`; the run is unclean and the job
+   * watch reacts), else the first keypad found offline (hub or keypad: only that keypad's calls stop, L3-04), else
+   * null.
    */
   readonly providerError: ProviderErrorKind | null
-  /** The keypad whose create or delete hit `providerError`; null when the key list itself failed. */
+  /** The keypad whose create or delete hit `providerError`; null when the key list itself failed or for a refusal. */
   readonly providerErrorDeviceId: DeviceId | null
+  /** Every keypad found offline this run (hub or keypad), one entry each: each gets its `device_offline` alert. */
+  readonly offlineDevices: readonly OfflineDevice[]
+  /**
+   * Creates and deletes refused because the code's name does not start with this environment's prefix (L3-09). Logged
+   * as one line per run; any makes the run unclean.
+   */
+  readonly refusedForeignNames: number
   /** Whether the key list was read (false: skipped because nothing needed it, or it failed). */
   readonly keyListRead: boolean
   /** The diff could not be applied (a concurrent owner action); the keypad step ran on fresh rows. */
@@ -225,6 +235,8 @@ interface KeypadOutcome {
   readonly signals: readonly AccessSignal[]
   readonly providerError: ProviderErrorKind | null
   readonly providerErrorDeviceId: DeviceId | null
+  readonly offlineDevices: readonly OfflineDevice[]
+  readonly refusedForeignNames: number
   readonly keyListRead: boolean
   readonly transitions: number
   readonly creates: number
@@ -239,6 +251,8 @@ const NO_KEYPAD_WORK: KeypadOutcome = {
   signals: [],
   providerError: null,
   providerErrorDeviceId: null,
+  offlineDevices: [],
+  refusedForeignNames: 0,
   keyListRead: false,
   transitions: 0,
   creates: 0,
@@ -279,10 +293,15 @@ async function applyTransitions(
   })
 }
 
-interface OfflineDevice {
+export interface OfflineDevice {
   readonly deviceId: DeviceId
-  readonly kind: ProviderErrorKind
+  readonly kind: 'hub_offline' | 'device_offline'
 }
+
+const isOfflineKind = (
+  kind: ProviderErrorKind | null,
+): kind is OfflineDevice['kind'] =>
+  kind === 'hub_offline' || kind === 'device_offline'
 
 interface CallState {
   /** The failure that stopped every call this run (unauthorized, rate limit, network), else null. */
@@ -296,6 +315,8 @@ interface CallState {
   readonly deletes: number
   readonly deleteFailures: number
   readonly conflicts: number
+  /** Calls refused for a foreign code name (L3-09). */
+  readonly refusals: number
 }
 
 interface CallOutcome {
@@ -304,6 +325,8 @@ interface CallOutcome {
   readonly ok: boolean
   readonly error: ProviderErrorKind | null
   readonly recorded: boolean
+  /** The call was refused before it left: its code name is not this environment's (L3-09). */
+  readonly refused?: boolean
 }
 
 const SKIPPED: CallOutcome = {
@@ -311,6 +334,15 @@ const SKIPPED: CallOutcome = {
   ok: false,
   error: null,
   recorded: false,
+}
+
+/** Nothing to record: the grant stays as it is. Counted in `refusals`, not as a conflict. */
+const REFUSED: CallOutcome = {
+  called: false,
+  ok: false,
+  error: null,
+  recorded: true,
+  refused: true,
 }
 
 async function record(
@@ -437,9 +469,10 @@ function codeNameOf(grant: Grant, action: CallAction): string {
 }
 
 /**
- * Defence in depth (L3-09): a create or delete whose code name does not start with this environment's prefix is
- * refused before it reaches SwitchBot. A restored or cloned database must never let this environment create or delete
- * codes it does not own; the grant stays as it is and the refusal is logged (names and PINs are not).
+ * Defence in depth (L3-09): a create or delete whose code name is not this environment's (`isOwnCode`: it starts with
+ * the prefix, and an empty prefix claims nothing) is refused before it reaches SwitchBot. A restored or cloned
+ * database must never let this environment create or delete codes it does not own; the grant stays as it is. The
+ * caller counts the refusals and logs one line per run (names and PINs are not logged).
  */
 async function callOne(
   deps: ReconcileAccessDeps,
@@ -448,13 +481,7 @@ async function callOne(
   now: Date,
   copyDeletes: ReadonlyMap<string, CopyDeletes>,
 ): Promise<CallOutcome> {
-  if (!codeNameOf(grant, action).startsWith(deps.prefix)) {
-    logError('access_call_refused_foreign_name', null, {
-      grantId: grant.id,
-      action: action.kind,
-    })
-    return SKIPPED
-  }
+  if (!isOwnCode(codeNameOf(grant, action), deps.prefix)) return REFUSED
   return action.kind === 'create_code'
     ? callCreate(deps, grant, action, now)
     : callDelete(deps, grant, action, now, copyDeletes)
@@ -466,21 +493,24 @@ function countCall(
   outcome: CallOutcome,
 ): CallState {
   const conflicts = state.conflicts + (outcome.recorded ? 0 : 1)
+  if (outcome.refused === true) {
+    return { ...state, refusals: state.refusals + 1 }
+  }
   if (!outcome.called) return { ...state, conflicts }
   const isCreate = action.kind === 'create_code'
   const failed = !outcome.ok
   const stops = outcome.error !== null && isStop(outcome.error)
   const stopsRun = outcome.error !== null && RUN_STOP_KINDS.has(outcome.error)
   const wentOffline =
-    outcome.error !== null &&
-    DEVICE_STOP_KINDS.has(outcome.error) &&
+    isOfflineKind(outcome.error) &&
     !state.offline.some((o) => o.deviceId === action.deviceId)
   return {
     stoppedBy: stopsRun ? outcome.error : state.stoppedBy,
     stoppedOn: stopsRun ? action.deviceId : state.stoppedOn,
-    offline: wentOffline
-      ? [...state.offline, { deviceId: action.deviceId, kind: outcome.error }]
-      : state.offline,
+    offline:
+      wentOffline && isOfflineKind(outcome.error)
+        ? [...state.offline, { deviceId: action.deviceId, kind: outcome.error }]
+        : state.offline,
     answered:
       stops || state.answered.includes(action.deviceId)
         ? state.answered
@@ -490,6 +520,7 @@ function countCall(
     deletes: state.deletes + (!isCreate && !failed ? 1 : 0),
     deleteFailures: state.deleteFailures + (!isCreate && failed ? 1 : 0),
     conflicts,
+    refusals: state.refusals,
   }
 }
 
@@ -510,6 +541,7 @@ async function runCalls(
     deletes: 0,
     deleteFailures: 0,
     conflicts: 0,
+    refusals: 0,
   }
   for (const action of actions) {
     if (state.stoppedBy !== null) break
@@ -543,6 +575,40 @@ async function keypadStep(
   return reconcileListed(deps, grants, listed.value, now)
 }
 
+/**
+ * One line per run, however many grants were refused (a cloned database could refuse every one of them, every run).
+ * The grant ids stay out: the count is the signal, and the run is reported as failed (`failureOf`).
+ */
+function logRefusals(count: number): void {
+  if (count === 0) return
+  logError('access_calls_refused_foreign_name', null, { count })
+}
+
+/**
+ * The failure to report: the one that stopped the run, else `unknown` when calls were refused for a foreign code name
+ * (not a clean run: the job watch and the health ping react), else the first keypad found offline. Every offline
+ * keypad is in `offlineDevices` for its own alert.
+ */
+function failureOf(called: CallState): {
+  readonly providerError: ProviderErrorKind | null
+  readonly providerErrorDeviceId: DeviceId | null
+} {
+  if (called.stoppedBy !== null) {
+    return {
+      providerError: called.stoppedBy,
+      providerErrorDeviceId: called.stoppedOn,
+    }
+  }
+  if (called.refusals > 0) {
+    return { providerError: 'unknown', providerErrorDeviceId: null }
+  }
+  const firstOffline = called.offline.at(0)
+  return {
+    providerError: firstOffline?.kind ?? null,
+    providerErrorDeviceId: firstOffline?.deviceId ?? null,
+  }
+}
+
 async function reconcileListed(
   deps: ReconcileAccessDeps,
   grants: readonly Grant[],
@@ -565,12 +631,14 @@ async function reconcileListed(
     stored: copyDeletes,
     withCopies: plan.grantsWithCopies,
   })
-  // The failure to report: the one that stopped the run, else the first keypad found offline (alerts: device_offline).
-  const firstOffline = called.offline.at(0)
+  logRefusals(called.refusals)
+  const { providerError, providerErrorDeviceId } = failureOf(called)
   return {
     signals: plan.signals,
-    providerError: called.stoppedBy ?? firstOffline?.kind ?? null,
-    providerErrorDeviceId: called.stoppedOn ?? firstOffline?.deviceId ?? null,
+    providerError,
+    providerErrorDeviceId,
+    offlineDevices: called.offline,
+    refusedForeignNames: called.refusals,
     keyListRead: true,
     transitions: moved.done,
     creates: called.creates,
@@ -647,6 +715,7 @@ export async function reconcileAccess(
     ...counts,
     keyListRead: keypad.keyListRead,
     providerError: keypad.providerError ?? 'none',
+    refusedForeignNames: keypad.refusedForeignNames,
     diffConflict: diff.conflict,
   })
   return {
@@ -654,6 +723,8 @@ export async function reconcileAccess(
     codeChanges: diff.codeChanges,
     providerError: keypad.providerError,
     providerErrorDeviceId: keypad.providerErrorDeviceId,
+    offlineDevices: keypad.offlineDevices,
+    refusedForeignNames: keypad.refusedForeignNames,
     keyListRead: keypad.keyListRead,
     diffConflict: diff.conflict,
     counts,

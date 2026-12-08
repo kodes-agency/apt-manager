@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { applyBooking, loadRoomMap } from './apply-booking'
+import { lockStayCheckIn } from './check-in-support'
 import { purgeStayPersonal } from './purge-expired'
 import {
   A10_ID,
@@ -31,6 +32,18 @@ afterAll(async () => {
   await resetTables()
   await db.$client.end()
 })
+
+/** Polls until a transaction waits for an advisory lock (no sleeping on a guess). */
+async function waitForAdvisoryWaiter(): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    const result = await db.execute(
+      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
+    )
+    if (Number(result.rows[0]?.n) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error('no transaction is waiting for the check-in lock')
+}
 
 const T1 = at('2027-01-01T10:00:00Z')
 const T2 = at('2027-01-01T11:00:00Z')
@@ -439,6 +452,108 @@ describe('applyBooking: a purged cancelled stay that is reinstated (review L7-03
         sql`select id, status, is_lead, purged_at is not null as purged from guest where stay_id = ${stayId}`,
       ),
     ).toEqual([{ id: 'g-lead', status: 'draft', is_lead: false, purged: true }])
+  })
+
+  test('a purged cancelled stay does not get its lead name or OTA reference back from a later message', async () => {
+    const bookingId = newBookingId()
+    const { deps, stayId } = await cancelledAndPurged(bookingId)
+    const purgedAt = await row(
+      sql`select purged_at from stay where id = ${stayId}`,
+    )
+
+    // The pull re-applies the valid bookings each run while an unreadable one holds its cursor: the same message
+    // again, and a later one, both cancelled and both carrying the personal data.
+    const again = await applyBooking(
+      snapshot({
+        bookingId,
+        modifiedAt: T2,
+        status: 'cancelled',
+        otaReference: 'HMABC123',
+      }),
+      'pull',
+      deps,
+    )
+    const later = await applyBooking(
+      snapshot({
+        bookingId,
+        modifiedAt: T3,
+        status: 'cancelled',
+        otaReference: 'HMABC123',
+      }),
+      'pull',
+      deps,
+    )
+
+    expect(again).toMatchObject({ kind: 'already_recorded' })
+    expect(later.kind === 'applied' && later.changes).toEqual([])
+    expect(
+      await row(
+        sql`select lead_name_enc is null as no_name, ota_reference, purged_at from stay where id = ${stayId}`,
+      ),
+    ).toEqual([
+      {
+        no_name: true,
+        ota_reference: null,
+        purged_at: purgedAt[0]?.purged_at,
+      },
+    ])
+  })
+
+  test('the lead name and OTA reference of a reinstated purged stay are written again', async () => {
+    const bookingId = newBookingId()
+    const { deps, stayId } = await cancelledAndPurged(bookingId)
+
+    await applyBooking(
+      snapshot({ bookingId, modifiedAt: T3, otaReference: 'HMABC123' }),
+      'pull',
+      deps,
+    )
+
+    expect(
+      await row(
+        sql`select lead_name_enc is not null as has_name, ota_reference, purged_at from stay where id = ${stayId}`,
+      ),
+    ).toEqual([{ has_name: true, ota_reference: 'HMABC123', purged_at: null }])
+  })
+
+  test('a reinstatement waits for a purge of the same stay and locks in the purge order, so neither is aborted', async () => {
+    const bookingId = newBookingId()
+    const { deps, stayId } = await cancelledAndPurged(bookingId)
+    let purged: () => void = () => undefined
+    const purgeIsInside = new Promise<void>((resolve) => {
+      purged = resolve
+    })
+    let finish: () => void = () => undefined
+    const purgeMayFinish = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    // A purge's lock order: the stay's check-in lock, its guest rows, and only then the stay row.
+    const purge = db.transaction(async (tx) => {
+      await lockStayCheckIn(tx, stayId)
+      await tx.execute(
+        sql`update guest set updated_at = now() where stay_id = ${stayId}`,
+      )
+      purged()
+      await purgeMayFinish
+      await tx.execute(
+        sql`update stay set last_synced_at = now() where id = ${stayId}`,
+      )
+    })
+    await purgeIsInside
+
+    const reinstating = applyBooking(
+      snapshot({ bookingId, modifiedAt: T3 }),
+      'pull',
+      deps,
+    )
+    await waitForAdvisoryWaiter()
+    finish()
+
+    await purge
+    expect(await reinstating).toMatchObject({ kind: 'applied' })
+    expect(
+      await row(sql`select purged_at from stay where id = ${stayId}`),
+    ).toEqual([{ purged_at: null }])
   })
 
   test('a reinstated stay that was never purged is left alone', async () => {

@@ -188,11 +188,15 @@ export async function completeIfReady(
   return { status: 'completed', blockers: [], newlyCompleted: marked }
 }
 
-/** Why a new guest cannot be added to the stay, or null: the abuse cap, or a second lead guest. */
+/**
+ * Why a new guest cannot be added to the stay, or null: the abuse cap, or a second lead guest. A purged guest row kept
+ * only because an ЕСТИ row refers to it (a reinstated stay) is not a guest of the stay any more and does not count.
+ */
 export function newGuestRefusal(
   guests: readonly GuestRecord[],
   isLead: boolean,
 ): 'lead_exists' | 'too_many_guests' | null {
-  if (guests.length >= MAX_GUESTS_PER_STAY) return 'too_many_guests'
-  return isLead && guests.some((g) => g.isLead) ? 'lead_exists' : null
+  const present = guests.filter((g) => g.purgedAt === null)
+  if (present.length >= MAX_GUESTS_PER_STAY) return 'too_many_guests'
+  return isLead && present.some((g) => g.isLead) ? 'lead_exists' : null
 }

@@ -19,8 +19,8 @@ export function showsDoorCode(page: GuestAccessPage): boolean {
  */
 export function nightContactFor(
   page: GuestAccessPage,
-  isArrivalDayOn: boolean,
+  isReportingOpen: boolean,
   emergencyPhone: string | null,
 ): string | null {
-  return showsDoorCode(page) || isArrivalDayOn ? emergencyPhone : null
+  return showsDoorCode(page) || isReportingOpen ? emergencyPhone : null
 }

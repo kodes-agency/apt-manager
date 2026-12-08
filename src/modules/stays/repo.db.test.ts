@@ -123,7 +123,11 @@ async function eventsOf(bookingId: number) {
 describe('loadApplyBasis', () => {
   test('is empty for a booking never seen', async () => {
     const basis = await loadApplyBasis(db, cipher, FIRST_BOOKING)
-    expect(basis).toEqual({ existing: null, highestSeenModifiedAt: null })
+    expect(basis).toEqual({
+      existing: null,
+      highestSeenModifiedAt: null,
+      existingPurged: false,
+    })
   })
 
   test('returns the stored stay as the apply input, lead name decrypted', async () => {
@@ -132,6 +136,17 @@ describe('loadApplyBasis', () => {
     expect(basis.existing).toEqual(facts)
     expect(basis.existing?.leadName).toBe('Ivana Petrova')
     expect(basis.highestSeenModifiedAt).toEqual(SNAPSHOT.modifiedAt)
+  })
+
+  test('says whether the stored stay was purged', async () => {
+    const { facts } = await createStay()
+    expect(
+      (await loadApplyBasis(db, cipher, FIRST_BOOKING)).existingPurged,
+    ).toBe(false)
+    await purgeStayPersonalData(db, facts.id, new Date('2027-02-01T00:00:00Z'))
+    expect(
+      (await loadApplyBasis(db, cipher, FIRST_BOOKING)).existingPurged,
+    ).toBe(true)
   })
 
   test('the highest modified_at counts ignored and stale events too', async () => {

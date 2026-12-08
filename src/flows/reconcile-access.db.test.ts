@@ -34,6 +34,7 @@ import {
   updateStay,
 } from './access-flows.test-support'
 import { readStateValue, SWITCHBOT_CALLS_KEY } from './integration-state'
+import { reconcileAlertInput } from './access-alert-facts'
 import { newDoorCodeFlow } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 import type { ReconcileAccessDeps } from './reconcile-access'
@@ -194,6 +195,41 @@ describe('reconcileAccess', () => {
     expect(grants.map((g) => g.status)).toEqual(['creating', 'creating'])
     expect(grants.filter((g) => g.attempts === 0)).toEqual([
       expect.objectContaining({ lastError: 'hub_offline' }),
+    ])
+  })
+
+  test('two offline keypads in one run are both reported (L3-04)', async () => {
+    await insertPoint()
+    await insertPoint({
+      apartmentId: A11_ID,
+      name: 'A11 door',
+      deviceId: DEV_A11,
+    })
+    await insertStay()
+    await insertStay({ apartmentId: A11_ID })
+    const provider = keypads(DEV_A10, DEV_A11)
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.hubOffline)
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.deviceOffline)
+
+    const result = await reconcileAccess(depsAt(provider, DAY_BEFORE))
+
+    const created = provider.calls.filter((c) => c.method === 'createCode')
+    expect(created).toHaveLength(2)
+    expect(result.offlineDevices).toEqual([
+      { deviceId: created[0]?.device, kind: 'hub_offline' },
+      { deviceId: created[1]?.device, kind: 'device_offline' },
+    ])
+    expect(reconcileAlertInput(result).facts).toEqual([
+      expect.objectContaining({
+        kind: 'device_offline',
+        deviceId: created[0]?.device,
+        device: 'hub',
+      }),
+      expect.objectContaining({
+        kind: 'device_offline',
+        deviceId: created[1]?.device,
+        device: 'keypad',
+      }),
     ])
   })
 
@@ -908,8 +944,58 @@ describe("only this environment's codes (L3-09)", () => {
       status: 'planned',
       attempts: 0,
     })
-    expect(result).toMatchObject({ counts: { creates: 0, conflicts: 1 } })
-    expect(logs).toContain('access_call_refused_foreign_name')
+    expect(result).toMatchObject({
+      counts: { creates: 0, conflicts: 0 },
+      refusedForeignNames: 1,
+      // Not a clean run: the stale-job watch and the health ping must react.
+      providerError: 'unknown',
+    })
+    expect(logs).toContain('access_calls_refused_foreign_name')
+  })
+
+  test('refusals are logged as one line per run, not one per grant', async () => {
+    await insertPoint()
+    await insertPoint({
+      apartmentId: A11_ID,
+      name: 'A11 door',
+      deviceId: DEV_A11,
+    })
+    await insertStay()
+    await insertStay({ apartmentId: A11_ID })
+    const provider = keypads(DEV_A10, DEV_A11)
+    provider.failNext('listCodes', FAKE_PROVIDER_ERRORS.hubOffline)
+    await reconcileAccess(depsAt(provider, DAY_BEFORE, { prefix: FOREIGN }))
+
+    let result: Awaited<ReturnType<typeof reconcileAccess>> | null = null
+    const logs = await captureLogs(async () => {
+      result = await reconcileAccess(
+        depsAt(provider, minutesAfter(DAY_BEFORE, 10)),
+      )
+    })
+
+    expect(result).toMatchObject({
+      refusedForeignNames: 2,
+      providerError: 'unknown',
+    })
+    expect(logs.match(/access_calls_refused_foreign_name/g)).toHaveLength(1)
+    expect(logs).not.toContain('access_call_refused_foreign_name')
+  })
+
+  test('an empty prefix owns no code: every call is refused', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    const provider = keypads(DEV_A10)
+
+    const result = await reconcileAccess(
+      depsAt(provider, DAY_BEFORE, { prefix: '' }),
+    )
+
+    expect(provider.calls.filter((c) => c.method === 'createCode')).toEqual([])
+    expect(result).toMatchObject({
+      refusedForeignNames: 1,
+      providerError: 'unknown',
+    })
+    expect((await onlyGrant(stay.id)).status).toBe('planned')
   })
 
   test('a delete for a code with another prefix is refused: the keypad keeps it', async () => {
@@ -933,7 +1019,7 @@ describe("only this environment's codes (L3-09)", () => {
 
     expect(provider.calls.filter((c) => c.method === 'deleteCode')).toEqual([])
     expect(await keypadNames(provider)).toEqual([foreignName])
-    expect(logs).toContain('access_call_refused_foreign_name')
+    expect(logs).toContain('access_calls_refused_foreign_name')
   })
 
   test("this environment's own codes are sent and deleted as before", async () => {

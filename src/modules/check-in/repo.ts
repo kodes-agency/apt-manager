@@ -481,9 +481,10 @@ export interface ReopenedCheckIn {
 /**
  * A stay whose personal data was purged is reinstated (review L7-03): the guest enters their data again. The purged
  * guest rows hold no identity, so they are deleted, except those in `keepGuestIds` (an ЕСТИ registration row still
- * refers to them): these stay as purged drafts that are not the lead, so they count for nothing and block no one.
- * A completed check-in starts over (`not_started`); a released one stays released (the owner's decision). Rows
- * that were not purged are not touched.
+ * refers to them): these stay as purged drafts that are not the lead, so they count for nothing and block no one
+ * (the guest cap skips them). A completed check-in starts over (`not_started`); a released one stays released (the owner's decision). The
+ * privacy confirmation is cleared in every case, so the guest confirms the notice again. Rows that were not purged
+ * are not touched.
  */
 export async function reopenPurgedCheckIn(
   db: CheckInDb,
@@ -504,6 +505,11 @@ export async function reopenPurgedCheckIn(
     .set({ status: 'draft', isLead: false, updatedAt: new Date() })
     .where(purged)
     .returning({ id: guest.id })
+  // The privacy confirmation belongs to the data that was purged: the guest is asked for it again.
+  await db
+    .update(checkIn)
+    .set({ privacyConfirmedAt: null, updatedAt: new Date() })
+    .where(eq(checkIn.stayId, stayId))
   await db
     .update(checkIn)
     .set({

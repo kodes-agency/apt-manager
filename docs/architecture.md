@@ -49,7 +49,7 @@ are in [Open questions](#11-open-questions).
 | Alerts | Telegram Bot API (urgent) and Resend email, behind the `Notifier` port (`integrations/telegram`, `integrations/resend`, built); an external monitor for the jobs (`integrations/healthcheck` pings it) | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; spike in `spikes/mrz-scan`, decision 77) | On the phone, lazy-loaded |
-| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a copy older than 30 days is pruned) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
+| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a stay's saved pages are pruned together, 30 days after the last refresh of any of them from the network, by an explicit `x-saved-at` stamp) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
 | Field encryption and tokens | AES-256-GCM (`node:crypto`, synchronous) with the key `DATA_KEY_V1`; SHA-256 token hashes as lower-case hex (`src/platform/crypto/`) | [Section 9](#9-security) |
 | Import rules | dependency-cruiser, `pnpm lint:deps` (`.dependency-cruiser.cjs`) | [Section 6](#6-import-rules) |
 | Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI (`.github/workflows/ci.yml`, P0.4 check 11) runs once per commit on pushes to `master` and on pull requests; docs-only commits skip it |
@@ -415,7 +415,7 @@ time the process started, so a job that never runs after a deploy still raises `
 | Sub-status `noShow` | ЕСТИ rows void, or DEL if exported. When Beds24 later clears the no-show, only a no-show it set itself (`no_show_by` = `beds24`) is cleared; the owner's "did not arrive" mark stays (decision 112) |
 | Dates changed | New check-in/out times; codes replaced (7.3: same PIN where possible, protected rule applies); ЕСТИ UPD if exported; link expiry moves |
 | Room changed (761531 → A10/A11, A10 ↔ A11) | Codes follow the real room: old room's code revoked or held, new room's code planned; ЕСТИ: DEL for the old place and NEW for the new one if exported, otherwise void + NEW (**assumption**) |
-| Cancelled → confirmed | Stay confirmed; new link |
+| Cancelled → confirmed | Stay confirmed; new link. A stay whose personal data was purged takes its lead name and OTA reference back only here: any other message leaves a purged stay's lead name and OTA reference empty (the pull re-applies readable bookings while an unreadable one holds its cursor). The reinstatement also reopens the check-in, including the privacy confirmation, and takes the stay's check-in lock before the stay row, the same order as the purge |
 
 **Link write-back** (after apply, retried every 5 minutes): `writeGuestLink` adds the `GUESTLINK`
 info item, or updates the existing one by id so there is never a second one. With no stored item id it
@@ -545,9 +545,12 @@ Reconciler run (every 5 minutes, and right after check-in, release or a stay cha
      carries no `keyList` at all is unknown, not empty: it is left out of the list, no grant of it
      moves and `device_missing` is raised. A grant sent back to `creating` after it was confirmed
      keeps showing its PIN on the access page (the re-create uses the same PIN).
-   - Every create or delete is refused, and logged as `access_call_refused_foreign_name`, when its
-     code name does not start with this environment's `ACCESS_CODE_PREFIX` (a restored or cloned
-     database must never touch codes it does not own).
+   - Every create or delete is refused when its code name is not this environment's (`isOwnCode`:
+     it starts with `ACCESS_CODE_PREFIX`, and an empty prefix claims nothing; a restored or cloned
+     database must never touch codes it does not own). Refusals are counted, logged as ONE
+     `access_calls_refused_foreign_name` line per run (a count, no grant ids), and make the run
+     unclean (`providerError: 'unknown'`), so the stale-job watch and the health ping react. Every
+     keypad found offline in a run gets its own `device_offline` fact.
    - `revoking` → absent from the list, or past its end time (even if the list still shows it as `normal`: a time-limited code no longer opens the door) → `revoked`. Otherwise
      `deleteKey`, at most `access.delete_attempts` times with back-off (next run, then 1 h, then
      6 h; **assumption**). Still listed after that and before its end → `revoke_unverified` +
@@ -777,7 +780,7 @@ A refused start keeps the previous deployment on Railway (`/healthz` reads the e
 `RAILWAY_ENVIRONMENT_NAME === 'production'` (`container-config.ts`, `isProduction`):
 
 - **Beds24 writes** (the guest-link write-back and the door-code messages) happen in production only. Elsewhere the
-  adapters make no HTTP call (`writesEnabled`; the answer is `rejected` with a fixed "writes are off" detail), the two
+  adapters make no HTTP call (`writesEnabled` and `AppServices.beds24WritesEnabled` are required, with no default; the answer is `rejected` with a fixed "writes are off" detail), the two
   steps are skipped with `beds24_writes_off`, and Resend or Replace after the cut-over are refused in plain words.
   Reads (the pull, the webhook) are not affected, so a staging server with the token imports bookings but cannot
   reach a guest.
