@@ -31,6 +31,18 @@ describe('createPool', () => {
     await pool.end()
   })
 
+  test('every statement, every client wait and every idle transaction has a time limit (review L7-04)', async () => {
+    const pool = createPool('postgres://localhost/unused')
+    expect(pool.options).toMatchObject({
+      statement_timeout: 30_000,
+      query_timeout: 45_000,
+      idle_in_transaction_session_timeout: 60_000,
+      application_name: 'apt-manager',
+      keepAlive: true,
+    })
+    await pool.end()
+  })
+
   test('idle connections do not keep the process alive after SIGTERM', async () => {
     // Without this, a stopped server lingered for pg's 10 s idle timeout, longer when a job ran meanwhile.
     const pool = createPool('postgres://localhost/unused')

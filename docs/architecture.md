@@ -42,7 +42,7 @@ are in [Open questions](#11-open-questions).
 | Hosting | Railway: project `apt-manager`, environment `production`, region `europe-west4` (Netherlands). Service `web` is TanStack Start built for Node (Nitro), built by Railpack on Node 22 with pnpm pinned in `packageManager`; one replica, always on | Decision 78. Start `pnpm start`; health check `/healthz` (200 when Postgres answers). Service settings live in Railway: `railway.json` is no longer read |
 | Database | Railway Postgres 18 with a volume, same project and region; the app reaches it over the private network (`DATABASE_URL`) | `src/platform/env.ts` refuses a database URL that is not local, not Railway-private and without an encrypting `sslmode` |
 | Files | **Planned (P0.4 check 4):** a Railway bucket (S3-compatible, EU); photo thumbnails made with `sharp` on the server | Uploads go through the app, no presigned URLs. Videos are served with byte ranges. Not built yet |
-| Database access | Drizzle (`drizzle-orm/node-postgres`, exact version pinned) over a `pg` pool (`src/platform/db/client.ts`); multi-row writes in a real `db.transaction()` | Postgres has real transactions, so the D1 batch workaround is gone. Tables live next to their module (section 4) |
+| Database access | Drizzle (`drizzle-orm/node-postgres`, exact version pinned) over a `pg` pool (`src/platform/db/client.ts`); multi-row writes in a real `db.transaction()`. The pool sets `statement_timeout` 30 s, `query_timeout` 45 s, `idle_in_transaction_session_timeout` 60 s (the longest legitimate idle stretch is the Beds24 link write under the stay's lock, about 10 s), TCP keep-alive and `application_name`; no global `lock_timeout` (flows set their own) | Postgres has real transactions, so the D1 batch workaround is gone. Tables live next to their module (section 4) |
 | Migrations | `drizzle-kit generate`, SQL committed in `drizzle/`; `pnpm db:migrate` runs as Railway's **pre-deploy command** | A failed migration stops the deploy, and the old container keeps serving |
 | Scheduled work | croner 10 in the web service (UTC), started by a Nitro plugin, each run behind a Postgres lease in `job_lease` (P0.4 check 3, done) | `src/flows/scheduled/schedules.ts` lists each cron and its flows |
 | Admin login | Better Auth in the app: one owner account, passkey first, authenticator app (TOTP) backup, sign-up closed (decision 78) | [Section 9](#9-security) |
@@ -350,7 +350,11 @@ Conventions (checked in review, not by tooling):
 
 Scheduled jobs run in the always-on web service: croner, started by a Nitro plugin, with every cron listed in
 `src/flows/scheduled/schedules.ts`. Its timers do not keep the process alive, so a container stopped by a
-deploy (SIGTERM) still exits once in-flight work is done (Nitro's own task runner did not). Every run goes through `runJob`
+deploy (SIGTERM) still exits once in-flight work is done (Nitro's own task runner did not). On SIGTERM the plugin also stops
+the schedules, so the dying container starts no new run; it does not release a held lease (a released lease would let
+the new container start a second run beside one that is still working, and a hard kill is bounded by the lease's
+expiry). Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to about 60 in Railway so a run in flight can finish (an owner
+setting, not code). Every run goes through `runJob`
 (`src/platform/jobs/`): it takes the job's lease in `job_lease` first and is skipped while another run holds it,
 also across containers (Railway runs the old and the new one side by side during a deploy). Runs log `job_done`,
 `job_skipped` or `job_failed`. Each job writes `last_success` to `integration_state` when it finishes cleanly
