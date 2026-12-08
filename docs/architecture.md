@@ -364,7 +364,11 @@ also across containers (Railway runs the old and the new one side by side during
 
 Each step runs on its own: a step that throws is logged (`job_step_failed`) and the later steps still run, but the
 job then counts as failed and the monitor is not pinged. A step whose integration is not configured (no
-`BEDS24_REFRESH_TOKEN`, no SwitchBot keys) is skipped with a log line and does not fail the run. The jobs get their
+`BEDS24_REFRESH_TOKEN`, no SwitchBot keys) is skipped with a log line (`integration_not_configured`) and does not fail
+the run, except in the production environment (section 8): there a missing Beds24 or SwitchBot fails the step
+(`required_integration_missing`), so the run is unclean, the monitor is not pinged, and the jobs that integration
+carries stay on the stale-job watch and raise `job_stale`. The two steps that write to Beds24 (write-back-links,
+send-code-messages) are skipped wherever Beds24 writes are off (`beds24_writes_off`, everywhere but production). The jobs get their
 adapters from `src/container.ts`, the composition root: it reads the environment once (`container-config.ts`, pure)
 and builds the real adapters, or none for an integration that is not configured. Tests build the same `AppServices`
 from the fakes (`src/flows/scheduled/jobs.test-support.ts`). A job that never recorded a success is judged from the
@@ -719,7 +723,32 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 | Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet | Fakes; real SwitchBot only with an explicit flag, prefix `aptm-d-`, no orphan cleanup |
 | Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; the bucket is planned (P0.4 check 4) | Real |
 
-There is no staging environment: it would run the same fakes as local (Beds24 has no sandbox).
+There is a Railway environment `staging` as well, for rehearsals: password-only owner login (`OWNER_SECOND_FACTOR=off`),
+door-code prefix `aptm-s-` and no Beds24 token.
+
+**Environment safety.** Railway injects `RAILWAY_ENVIRONMENT_NAME` (`production` or `staging`) into every running
+service; nobody sets it, and a copied or reset variable block cannot drop it. It is absent locally, in CI and in the
+e2e build (which runs with `NODE_ENV=production`, so `NODE_ENV` is never used for these rules). `src/platform/env.ts`
+refuses to start when:
+
+- `OWNER_SECOND_FACTOR=off` is set in the `production` environment, or anywhere with the production prefix `aptm-p-`;
+- `ACCESS_CODE_PREFIX` is set on Railway and is `aptm-p-` in any environment but `production`, or is not `aptm-p-`
+  in `production` (a staging service with the production prefix would delete production's door codes as orphans; a
+  production one without it never cleans up);
+- `BEDS24_REFRESH_TOKEN` is set without `GUEST_ORIGIN` (bookings imported meanwhile would never get a link);
+- `OWNER_SECOND_FACTOR=off` starts the app: it still boots, with a `warn` log line `owner_second_factor_off`.
+
+A refused start keeps the previous deployment on Railway (`/healthz` reads the environment). Rules that also depend on
+`RAILWAY_ENVIRONMENT_NAME === 'production'` (`container-config.ts`, `isProduction`):
+
+- **Beds24 writes** (the guest-link write-back and the door-code messages) happen in production only. Elsewhere the
+  adapters make no HTTP call (`writesEnabled`; the answer is `rejected` with a fixed "writes are off" detail), the two
+  steps are skipped with `beds24_writes_off`, and Resend or Replace after the cut-over are refused in plain words.
+  Reads (the pull, the webhook) are not affected, so a staging server with the token imports bookings but cannot
+  reach a guest.
+- **Required integrations:** a missing Beds24 or SwitchBot fails its steps (section 7), is logged as
+  `required_integration_missing` at start-up and on every run, and the admin header lists what is missing (Beds24,
+  SwitchBot, an alert channel, `HEALTHCHECK_PING_URL`) in one danger notice.
 
 **Deploy.** Railway builds the repository with Railpack (Node 22, pnpm from `packageManager`). The pre-deploy
 command `pnpm db:migrate` applies new migrations first; if it fails, the deploy stops. Then `pnpm start` runs
@@ -739,10 +768,12 @@ required ones the first time they are read (not at build time) and names the mis
 | `BEDS24_WEBHOOK_SECRET` | Secret header on `/webhooks/beds24` (at least 32 characters) | Set |
 | `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes. `BETTER_AUTH_SECRETS` (plural) is refused at start: Better Auth would use it instead | Set |
 | `BETTER_AUTH_URL` | The public origin the owner signs in on; also what the CSRF check compares with | Set (Railway domain for now) |
-| `GUEST_ORIGIN` | The guest link host (decision 79); also trusted by the CSRF check. Guest links cannot be issued without it | Optional until guest links are issued |
+| `GUEST_ORIGIN` | The guest link host (decision 79); also trusted by the CSRF check. Guest links cannot be issued without it | **Required** when `BEDS24_REFRESH_TOKEN` is set; set in production |
+| `RAILWAY_ENVIRONMENT_NAME` | `production` or `staging`, set by Railway itself, never by hand. Keys the environment-safety rules above; unset locally, in CI and in the e2e build | System-set |
 | `DATA_KEY_V1` | Key for field encryption of ID data and door codes, 64 hex characters (`openssl rand -hex 32`); the ЕСТИ row-hash key is derived from it | **Required** by `src/platform/env.ts` since phase 1.1 (decision 103): the app does not start without it. **Must be set on Railway before the next deploy** |
-| `OWNER_SECOND_FACTOR` | `off` lets the owner's password alone open the admin, for testing; unset or `on` asks for the authenticator app or a recovery code. Only these two values are accepted | Unset (on); `off` on staging only |
-| `BEDS24_REFRESH_TOKEN`, `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `RESEND_API_KEY`, `HEALTHCHECK_PING_URL`, `ACCESS_CODE_PREFIX`, bucket credentials | Integrations | Planned, added with each integration |
+| `OWNER_SECOND_FACTOR` | `off` lets the owner's password alone open the admin, for testing; unset or `on` asks for the authenticator app or a recovery code. Only these two values are accepted. Refused in `production` and with the prefix `aptm-p-` | Unset (on) in production; `off` on staging only |
+| `ACCESS_CODE_PREFIX` | Prefix of the door-code names this environment owns: `aptm-p-` production, `aptm-s-` staging, `aptm-d-` local. Required with `SWITCHBOT_TOKEN`. On Railway it must be `aptm-p-` exactly in `production` | Set on both |
+| `BEDS24_REFRESH_TOKEN`, `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `RESEND_API_KEY`, `HEALTHCHECK_PING_URL`, bucket credentials | Integrations; an unset one is left out (null), never replaced by a fake. Missing in production, Beds24 and SwitchBot fail their steps | Planned, added with each integration |
 
 - `DATA_KEY_V1` is also kept in the owner's password manager. Railway variables can be read in the dashboard, but a
   lost or rotated key makes every stored ID unreadable, including data needed for ЕСТИ corrections, so the copy
