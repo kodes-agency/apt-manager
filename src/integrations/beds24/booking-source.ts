@@ -2,6 +2,7 @@
 // port's error kinds; Beds24's own text, the tokens and guest data never reach errors or logs. Never reads env: the
 // container passes the refresh token, the webhook secret and the token store.
 import type {
+  BookingList,
   BookingSnapshot,
   BookingSource,
   SourceError,
@@ -10,6 +11,7 @@ import { BEDS24_STATUSES } from '#/modules/stays'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { isCalendarDay } from '#/shared/sofia-time'
+import { sourceError } from './api'
 import type { Beds24HttpDeps } from './api'
 import { createBeds24Client } from './client'
 import type { Beds24CallBudget, Beds24Client, CreditsListener } from './client'
@@ -52,13 +54,12 @@ const isValidDate = (date: Date): boolean => !Number.isNaN(date.getTime())
 const isBookingId = (id: number): boolean => Number.isInteger(id) && id > 0
 
 type ListQuery = Parameters<BookingSource['listChanged']>[0]
-type Snapshots = ReadonlyArray<BookingSnapshot>
 
 async function listChanged(
   client: Beds24Client,
   property: Query,
   q: ListQuery,
-): Promise<Result<Snapshots, SourceError>> {
+): Promise<Result<BookingList, SourceError>> {
   if (!isValidDate(q.modifiedSince) || !isCalendarDay(q.departureFrom)) {
     return err(INVALID_REQUEST)
   }
@@ -82,7 +83,11 @@ async function readOne(
     ['includeInfoItems', 'true'],
   ])
   if (!read.ok) return read
-  return ok(read.value.find((b) => b.bookingId === bookingId) ?? null)
+  // A single booking that does not map is an error here (the webhook and "resend link" need that one booking).
+  if (read.value.invalid.length > 0) {
+    return err(sourceError('invalid_response', 'A booking did not map'))
+  }
+  return ok(read.value.snapshots.find((b) => b.bookingId === bookingId) ?? null)
 }
 
 export function createBeds24BookingSource(

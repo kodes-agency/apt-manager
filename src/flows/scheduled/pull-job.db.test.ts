@@ -49,6 +49,22 @@ describe('the pull job', () => {
     expect(await lastSuccess('pull-bookings')).toBe(LATER.toISOString())
   })
 
+  test('a booking that does not map raises sync_failing and records no success, yet the readable bookings are applied (L4-01)', async () => {
+    const booking = bookingSnapshot()
+    const t = testServices(NOW)
+    t.source.seed(booking)
+    t.source.seedInvalid({
+      bookingId: 9_999_001,
+      fields: ['arrival (invalid)'],
+    })
+
+    expect(await pullJob(t.services)).toBe('failed')
+
+    expect(await stayIdOfBooking(booking.bookingId)).not.toBeNull()
+    expect((await openRows()).map((r) => r.kind)).toEqual(['sync_failing'])
+    expect(await lastSuccess('pull-bookings')).toBeNull()
+  })
+
   test('owner facts: the unassigned stay alerts at once; ignored bookings are logged (their alert is derived later)', async () => {
     const t = testServices(NOW)
     t.source.seed(bookingSnapshot({ roomId: 4242 }))

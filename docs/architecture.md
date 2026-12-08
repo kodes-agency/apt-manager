@@ -389,8 +389,11 @@ time the process started, so a job that never runs after a deploy still raises `
    an overlap, `departureFrom` = yesterday, every status listed (confirmed, new, request,
    inquiry, cancelled) and `includeInfoItems=true`. Same `apply-booking`. The overlap is 12 hours
    (the time zone of `modifiedFrom` is unconfirmed). The cursor moves to the pull's start time only
-   when every booking was applied; one booking that cannot be read fails the whole pull, keeps the
-   cursor and raises the "Beds24 sync failing" alert (safer than skipping it). It also keeps the refresh token alive (it dies after 30 days
+   when every booking was applied. A booking that cannot be read does not hide the others: the readable
+   ones are applied, the cursor stays where it was (so the odd booking is listed again, and the very first
+   pull still imports everything readable) and the pull fails with the "Beds24 sync failing" alert; the
+   `beds24_pull_failed` and `beds24_booking_invalid` log lines name the booking ids and our field names, never
+   personal data. It also keeps the refresh token alive (it dies after 30 days
    unused). The access token is cached until `expiresIn`.
 
 `apply-booking` rules (pure core, tested first):
