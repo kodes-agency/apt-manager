@@ -232,7 +232,7 @@ setting can switch scanning off (`checkin.scan_enabled`).
   - A sex field of `<` (German ID cards always have it) means the guest is asked for M or F.
   - The century of the birth date comes from the ЕГН for Bulgarians. For others it is guessed, and
     the guest confirms.
-  - Special issuing codes (Kosovo `RKS`, EU laissez-passer, UN documents) are typed in by hand.
+  - Kosovo is accepted as `XK` (the MRZ codes `RKS` and `XKK` map to it; what ЕСТИ wants for Kosovo is open, O5). Other special issuing codes (EU laissez-passer, UN documents) are typed in by hand.
 - **Limits:** driving licences have no standard MRZ, so they are typed. The document chip (NFC)
   cannot be read from a web page.
 
@@ -349,7 +349,7 @@ Rules:
   stop it.
 - **Failures:**
   - A code still unconfirmed alerts the owner at the later of 24 hours before arrival
-    (`access.alert_hours`) and 15 minutes after it was first created
+    (`access.alert_hours`; arrival means the check-in time) and 15 minutes after it was first created
     (`access.late_alert_minutes`, *assumption*). So a code created less than 24 hours before arrival
     alerts 15 minutes after creation. Urgent alerts about a guest's way in repeat until acknowledged
     (3.8).
@@ -455,15 +455,21 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
 | Cancellation, date change or room move of a near stay whose code was shown | Yes | Yes |
 | A code that should be gone is still on the keypad ("revoke unverified") | If its window overlaps another stay on that door (repeated until resolved) | Yes |
 | Booking.com stay left without an apartment | Yes, at once | Yes |
+| No door code can be made: check-in or check-out time not set, a stay's check-out not after its check-in, or no free PIN on the keypad (repeated until acknowledged) | Yes | Yes |
+| A keypad that holds our codes is missing from SwitchBot's device list | Yes | Yes |
 | Check-in not complete on the arrival day, about 3 h before check-in time (`alerts.checkin_missing_urgent_hours`) | Yes | Yes |
 | Guest link not written to Beds24 after three tries | If arrival is within 72 h (`alerts.link_failure_urgent_hours`) | Yes |
 | Link not opened 48 h before arrival (`alerts.link_unopened_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | Check-in not complete 24 h before arrival (`alerts.checkin_missing_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | A guest who has seen the code gets a new PIN (date change or room move) | No (yes if near: see above) | Yes |
 | Beds24 sync failing (webhook, pull or token) | No | Yes |
+| A booking for a room or property the app does not know | No | Yes |
+| A scheduled job has not succeeded for longer than its interval plus `jobs.monitor_grace_minutes` | No | Yes |
 | ЕСТИ: at 20:00 on the arrival day, guests not in a submitted batch | No | Yes |
 | Low lock or keypad battery before an arrival | No | Yes |
-| SwitchBot calls above half the daily limit, or a keypad near its code limit | No | Yes |
+| SwitchBot calls above half the daily limit | No | Yes |
+| A keypad near its code limit (80%, checked daily) | No | Yes |
+| A stay with a shown lockbox code has ended: "change the lockbox code" | No | Yes (provisional, phase 1.1 question 11) |
 
 - **Repeats** come every `alerts.repeat_minutes` (10 to 15), in two modes:
   - Urgent alerts about a guest's way in (code unconfirmed or failed, "Code not working?", and

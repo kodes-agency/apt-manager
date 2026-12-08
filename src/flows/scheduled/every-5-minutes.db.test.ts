@@ -1,0 +1,247 @@
+// The 5-minute job against a real Postgres with fake adapters and a fixed clock: the steps in order, each isolated,
+// the alerts delivered, `last_success` per job and the healthcheck ping only after a clean run.
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import {
+  FAKE_PROVIDER_ERRORS,
+  createFakeAccessProvider,
+} from '#/integrations/fakes/access-provider'
+import { createFakeGuestMessenger } from '#/integrations/fakes/guest-messenger'
+import {
+  DAY_BEFORE,
+  captureLogs,
+  completeCheckIn,
+  db,
+  insertPoint,
+  insertStay,
+  minutesAfter,
+  updateStay,
+} from '../access-flows.test-support'
+import { openRows, raiseDirect } from '../alert-flows.test-support'
+import { every5Minutes, runEvery5Minutes } from './every-5-minutes'
+import {
+  KEYPAD_A10,
+  PING_URL,
+  lastSuccess,
+  putStayTimes,
+  recordingFetch,
+  resetJobTables,
+  testServices,
+} from './jobs.test-support'
+import { pingHealthcheck } from '#/integrations/healthcheck'
+
+const NOW = DAY_BEFORE
+const NOW_ISO = NOW.toISOString()
+
+beforeEach(async () => {
+  await resetJobTables()
+  await putStayTimes()
+})
+afterAll(async () => {
+  await resetJobTables()
+  await db.$client.end()
+})
+
+/** A booked stay in A10 inside the lead time (its code is due), with the A10 keypad. */
+async function bookedStayWithKeypad(): Promise<string> {
+  await insertPoint({ deviceId: KEYPAD_A10 })
+  return (await insertStay()).id
+}
+
+describe('the 5-minute job', () => {
+  test('a clean run: code created, alert raised and delivered, last_success written, monitor pinged', async () => {
+    await bookedStayWithKeypad()
+    await insertStay({ apartmentId: null }) // Booking.com virtual room: urgent "unassigned"
+    const t = testServices(NOW)
+
+    const outcome = await runEvery5Minutes(t.services)
+
+    expect(outcome.status).toBe('done')
+    expect(t.provider.calls.map((c) => c.method)).toEqual([
+      'listCodes',
+      'createCode',
+    ])
+    expect(t.provider.calls[1]).toMatchObject({ device: KEYPAD_A10 })
+    const open = await openRows()
+    expect(open.map((r) => [r.kind, r.severity])).toEqual([
+      ['stay_unassigned', 'urgent'],
+    ])
+    expect(t.telegram.sent).toHaveLength(1)
+    expect(t.email.sent).toHaveLength(1)
+    for (const job of [
+      'reconcile-access',
+      'write-back-links',
+      'run-alert-checks',
+      'every-5-minutes',
+    ] as const) {
+      expect(await lastSuccess(job)).toBe(NOW_ISO)
+    }
+    expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
+  test('a step that throws is logged, the later steps still run, and there is no ping', async () => {
+    await bookedStayWithKeypad()
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    const broken = createFakeAccessProvider({ keypads: { [KEYPAD_A10]: [] } })
+    const t = testServices(
+      NOW,
+      {},
+      {
+        ...broken,
+        listCodes: () => Promise.reject(new Error('keypad adapter bug')),
+      },
+    )
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toMatchObject({
+      reconcileAccess: 'failed',
+      writeBackLinks: 'ok',
+      runAlertChecks: 'ok',
+      deliverAlerts: 'ok',
+    })
+    expect(logs).toContain('job_step_failed')
+    expect(t.email.sent).toHaveLength(1)
+    expect(await lastSuccess('reconcile-access')).toBeNull()
+    expect(await lastSuccess('run-alert-checks')).toBe(NOW_ISO)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(t.ping.urls()).toEqual([])
+  })
+
+  test('SwitchBot unauthorized: no reconcile-access success, so a lasting failure ends in job_stale', async () => {
+    await bookedStayWithKeypad()
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
+    const t = testServices(NOW, {}, provider)
+
+    const result = await every5Minutes(t.services)
+
+    expect(result.steps.reconcileAccess).toBe('failed')
+    expect(await lastSuccess('reconcile-access')).toBeNull()
+    expect(await lastSuccess('write-back-links')).toBe(NOW_ISO)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(t.ping.urls()).toEqual([])
+  })
+
+  test('a job that never succeeded since the process started is judged from the start time (job_stale)', async () => {
+    await bookedStayWithKeypad()
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
+    const startedAt = new Date(NOW.getTime() - 60 * 60_000)
+    const t = testServices(NOW, { startedAt }, provider)
+
+    await every5Minutes(t.services)
+
+    expect(
+      (await openRows())
+        .filter((r) => r.kind === 'job_stale')
+        .map((r) => r.dedupeKey),
+    ).toContain('job_stale:reconcile-access')
+  })
+
+  test('a hub offline still counts as a reconcile success (it has its own alert)', async () => {
+    await bookedStayWithKeypad()
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.hubOffline)
+    const t = testServices(NOW, {}, provider)
+
+    const result = await every5Minutes(t.services)
+
+    expect(result.steps.reconcileAccess).toBe('ok')
+    expect(await lastSuccess('reconcile-access')).toBe(NOW_ISO)
+    expect((await openRows()).map((r) => r.kind)).toContain('device_offline')
+  })
+
+  test('the chat step gives up on a code: code_chat_failed opens, and resolves once the stay no longer wants it (A6)', async () => {
+    const stayId = await bookedStayWithKeypad()
+    await completeCheckIn(stayId, NOW)
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    const messenger = createFakeGuestMessenger()
+    messenger.failAlways({ kind: 'rejected', detail: 'fake refusal' })
+    const runAt = (minutes: number) =>
+      every5Minutes(
+        testServices(
+          minutesAfter(NOW, minutes),
+          { guestMessenger: messenger },
+          provider,
+        ).services,
+      )
+
+    for (const minutes of [0, 5, 10, 15]) await runAt(minutes)
+
+    expect(messenger.attempts).toBe(3)
+    const open = await openRows()
+    expect(
+      open.filter((r) => r.kind === 'code_chat_failed').map((r) => r.severity),
+    ).toEqual(['normal'])
+
+    await updateStay(stayId, { status: 'cancelled' })
+    await runAt(20)
+
+    expect((await openRows()).map((r) => r.kind)).not.toContain(
+      'code_chat_failed',
+    )
+  })
+
+  test('integrations that are not configured are skipped and logged, and the run still counts', async () => {
+    await bookedStayWithKeypad()
+    const t = testServices(NOW, {
+      access: null,
+      bookingSource: null,
+      guestMessenger: null,
+      notifiers: {},
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toEqual({
+      reconcileAccess: 'skipped',
+      sendCodeMessages: 'skipped',
+      writeBackLinks: 'skipped',
+      runAlertChecks: 'ok',
+      deliverAlerts: 'ok',
+    })
+    for (const integration of ['switchbot', 'beds24']) {
+      expect(logs).toMatch(
+        new RegExp(
+          `integration_not_configured.*"integration":"${integration}"`,
+        ),
+      )
+    }
+    expect(await lastSuccess('reconcile-access')).toBeNull()
+    expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
+    expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
+  test('a failed ping is a log line only, without the ping URL', async () => {
+    const refused = recordingFetch(500)
+    const t = testServices(NOW, {
+      pingHealthcheck: () =>
+        pingHealthcheck({ url: PING_URL, fetchImpl: refused.fetchImpl }),
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.pinged).toBe(false)
+    expect(refused.urls()).toEqual([PING_URL])
+    expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
+    expect(logs).toContain('healthcheck_ping_failed')
+    expect(logs).not.toContain('check-id')
+  })
+})

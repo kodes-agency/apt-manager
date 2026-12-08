@@ -1,0 +1,92 @@
+// GuestMessenger over the Beds24 message API (decision 94): POST /bookings/messages posts one text into the booking's
+// chat; where the channel supports it, Beds24 delivers it through the platform's own messaging (research
+// integrations-market.md, "OTA bookings only"). guessed: the request body `[{ bookingId, message }]` and the reply
+// `[{ success, ... }]` follow the shape of POST /bookings; to verify in P0.2 step 15 on the real account. The text
+// holds the door code: it is never logged (http.ts logs host, path and status only) and never put in an error. A POST
+// is sent once (requestJson does not retry it); a 401 refreshes the token and sends once more (the first was refused).
+import { z } from 'zod'
+import type { GuestMessenger, GuestMessengerError } from '#/modules/access'
+import type { SourceError } from '#/modules/stays'
+import { err, ok } from '#/shared/result'
+import type { Result } from '#/shared/result'
+import { apiUrl } from './api'
+import type { Beds24HttpDeps } from './api'
+import { createBeds24Client } from './client'
+import type { Beds24Client } from './client'
+import type { Beds24Credits } from './credits'
+import { createTokenCache } from './token-cache'
+import type { TokenStore } from './token-store'
+
+/** guessed: Beds24 does not document a message length limit; long enough for the door-code message in two languages. */
+export const MAX_MESSAGE_LENGTH = 5_000
+
+const MESSAGES_PATH = '/bookings/messages'
+
+const inputSchema = z.object({
+  bookingId: z.number().int().positive(),
+  text: z.string().min(1).max(MAX_MESSAGE_LENGTH),
+})
+const replySchema = z.array(z.looseObject({ success: z.boolean() })).min(1)
+
+export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
+  readonly refreshToken: string
+  readonly tokenStore: TokenStore
+  readonly now?: () => Date
+  readonly onCredits?: (credits: Beds24Credits) => void
+}
+
+const messengerError = (
+  kind: GuestMessengerError['kind'],
+  detail: string,
+): GuestMessengerError => Object.freeze({ kind, detail })
+
+const NOT_SENT = messengerError(
+  'rejected',
+  'The message was invalid and was not sent',
+)
+
+/** The stays port's error kinds are the same list; the detail is already a fixed phrase of ours. */
+const fromSourceError = (error: SourceError): GuestMessengerError =>
+  messengerError(error.kind, error.detail)
+
+/** Posts one message with an existing client (the booking source's, or the messenger's own). */
+export async function sendBeds24Message(
+  client: Beds24Client,
+  message: { readonly bookingId: number; readonly text: string },
+): Promise<Result<void, GuestMessengerError>> {
+  if (!inputSchema.safeParse(message).success) return err(NOT_SENT)
+  const reply = await client.send('POST', apiUrl(MESSAGES_PATH), [
+    { bookingId: message.bookingId, message: message.text },
+  ])
+  if (!reply.ok) return err(fromSourceError(reply.error))
+  const parsed = replySchema.safeParse(reply.value.body)
+  if (!parsed.success) {
+    return err(messengerError('invalid_response', 'Unexpected message reply'))
+  }
+  return parsed.data.at(0)?.success === true
+    ? ok(undefined)
+    : err(messengerError('rejected', 'Beds24 refused the message'))
+}
+
+export function createBeds24GuestMessenger(
+  config: Beds24GuestMessengerConfig,
+): GuestMessenger {
+  const tokens = createTokenCache({
+    refreshToken: config.refreshToken,
+    store: config.tokenStore,
+    fetchImpl: config.fetchImpl,
+    sleep: config.sleep,
+    now: config.now ?? (() => new Date()),
+  })
+  const client = createBeds24Client({
+    tokens,
+    fetchImpl: config.fetchImpl,
+    sleep: config.sleep,
+    onCredits: config.onCredits,
+  })
+  return Object.freeze({
+    sendGuestMessage: (
+      message: Parameters<GuestMessenger['sendGuestMessage']>[0],
+    ) => sendBeds24Message(client, message),
+  })
+}

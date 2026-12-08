@@ -1,0 +1,32 @@
+/* Empty state. */
+
+.ui-empty {
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: center;
+  padding: var(--space-xl) var(--space-lg);
+  border: 1.5px dashed var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  text-align: center;
+}
+
+.ui-empty__art {
+  width: 7.5rem;
+  height: auto;
+  color: var(--ink-faint);
+}
+
+.ui-empty__ribbon {
+  color: var(--ribbon);
+  stroke: var(--ribbon);
+  fill: var(--ribbon);
+}
+
+.ui-empty__text {
+  max-width: 30rem;
+  color: var(--ink-soft);
+}
+
+.ui-empty__action {
+  margin-top: var(--space-xs);
+}

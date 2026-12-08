@@ -24,3 +24,13 @@ export function logError(
   const message = cause instanceof Error ? cause.message : 'unknown error'
   write(process.stderr, { level: 'error', event, ...fields, message })
 }
+
+/** An error event with no message at all, for errors whose message, even the cause's, may carry input. */
+export function logErrorFields(event: string, fields: LogFields): void {
+  write(process.stderr, { level: 'error', event, ...fields })
+}
+
+/** A warning with names only, for input the caller got wrong (not a bug on our side). */
+export function logWarnFields(event: string, fields: LogFields): void {
+  write(process.stderr, { level: 'warn', event, ...fields })
+}

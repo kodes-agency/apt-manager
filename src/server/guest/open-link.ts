@@ -1,0 +1,45 @@
+// The first step of every guest server function (decision 122): open the link in the request's path for this
+// request's client. One failure counter per process (decision 121), shared by every guest server function, so a
+// scanner cannot spread its guesses over several endpoints.
+import { getRequestHeader } from '@tanstack/react-start/server'
+import { z } from 'zod'
+import { GUEST_LINK_LIMITS, openGuestLink } from '#/flows/open-guest-link'
+import type { OpenGuestLinkOutcome } from '#/flows/open-guest-link'
+import type { AppServices } from '#/flows/services'
+import { createFailureLimiter } from '#/platform/rate-limit'
+import type { FailureLimiter } from '#/platform/rate-limit'
+
+// Made on first use, not at import: pages import `guestTokenInput` from this file, so nothing here may run when the
+// browser loads it (a module-level call would keep the server-only imports in the page bundle).
+let limiter: FailureLimiter | undefined
+
+function guestLinkLimiter(): FailureLimiter {
+  limiter ??= createFailureLimiter(GUEST_LINK_LIMITS)
+  return limiter
+}
+
+// Railway's edge puts the client address here (the owner sign-in limits key on it too).
+const CLIENT_ADDRESS_HEADER = 'x-real-ip'
+// Longer than any token (43 characters) but short, so a huge path is refused before anything else.
+const MAX_TOKEN_LENGTH = 64
+
+/** The input every guest server function starts with; extend it for more fields. */
+export const guestTokenInput = z.object({
+  token: z.string().max(MAX_TOKEN_LENGTH),
+})
+
+function clientAddress(): string | null {
+  const value = getRequestHeader(CLIENT_ADDRESS_HEADER)
+  return value === undefined || value === '' ? null : value
+}
+
+/** Opens the guest link for this request. Call it inside a server function handler only (it reads the request). */
+export function openLinkForRequest(
+  services: AppServices,
+  token: string,
+): Promise<OpenGuestLinkOutcome> {
+  return openGuestLink(
+    { db: services.db, now: services.now, limiter: guestLinkLimiter() },
+    { token, clientKey: clientAddress() },
+  )
+}

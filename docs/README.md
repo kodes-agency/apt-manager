@@ -25,7 +25,7 @@ Update, 2026-12-07 ([decision 77](decisions.md#changes-after-the-mrz-spike-2026-
 
 Update, 2026-12-07 (decisions 78–102):
 - Hosting moved to Railway, EU region ([decision 78](decisions.md#hosting-change-2026-12-07)): an always-on TanStack
-  Start app, Railway Postgres, a bucket for photos and videos, Railway cron and Better Auth for the admin. It
+  Start app, Railway Postgres, a bucket for photos and videos, scheduled jobs inside the app and Better Auth for the admin. It
   replaced the Cloudflare Workers plan. The first deploy and its results are in
   [research/phase-0-results.md](research/phase-0-results.md).
 - The owner went through the guest journey review and took 24 decisions
@@ -38,7 +38,7 @@ Update, 2026-12-07 (decisions 78–102):
 | Doc | What it answers |
 |---|---|
 | [product-spec.md](product-spec.md) | What v1 does: guest link, check-in with MRZ scan, ЕСТИ export, door codes, guidebook, problem reports, admin, alerts. Platform rules, non-goals, success criteria, open questions |
-| [architecture.md](architecture.md) | Stack (since decision 78: Railway, EU region; the doc is rewritten during P0.4), folder layout, interfaces at the external seams, main flows, scheduled jobs, security, testing |
+| [architecture.md](architecture.md) | Stack (since decision 78: Railway, EU region), folder layout, interfaces at the external seams, main flows, scheduled jobs, security, testing |
 | [data-model.md](data-model.md) | Tables, states and retention |
 | [pricing-strategy.md](pricing-strategy.md) | Price tiers (€85/€105/€125, €70 long-stay floor), 2026–27 event calendar, which Airbnb and Booking.com promotions stay on or off, how prices are pushed through Beds24 |
 | [roadmap.md](roadmap.md) | Phase 0 proof tests with pass/fail criteria, phases 1–3 with estimates, the interim manual process, owner actions, open questions |
@@ -74,7 +74,7 @@ Each note marks what could not be confirmed. Newer notes win where they disagree
 | [cloudflare-stack.md](research/cloudflare-stack.md) | TanStack Start on Workers, D1, R2, cron, admin login with Cloudflare Access or Better Auth, Telegram and Resend, offline PWA | 2026-11-22 | No: superseded by [decision 78](decisions.md#hosting-change-2026-12-07) (Railway). Background only |
 | [esti-2026-update.md](research/esti-2026-update.md) | ЕСТИ re-checked: the 01.10.2025 law change (document issue date), what each guest must give and what the code strip covers, no home address, the RegiX application process and questions for the authorities | 2026-11-22 | Yes. Supersedes parts of the two files below |
 | [guest-journey-review.md](research/guest-journey-review.md) | The guest's path from booking to after the stay, checked against all docs: what is missing per stage, owner decisions G1–G26, doc fixes, content to write | 2026-12-07 | Yes |
-| [phase-0-results.md](research/phase-0-results.md) | Results of the phase 0 proof tests, newest first. P0.4 part 1: the app skeleton on Railway | 2026-12-07 | Yes |
+| [phase-0-results.md](research/phase-0-results.md) | Results of the phase 0 proof tests, newest first: P0.3 (MRZ scan), and P0.4 parts 1 to 4 (app skeleton on Railway, admin login and CSRF, scheduled jobs, service worker) | 2026-12-07 | Yes |
 | [bg-document-validity.md](research/bg-document-validity.md) | Bulgarian ID card and passport validity by age and issue date (ЗБЛД чл. 30 and 36), used to work out the date of issue from the MRZ expiry date; open points (cards without an end date) | 2026-12-07 | Yes |
 | [mrz-esti.md](research/mrz-esti.md) | MRZ scanning in a phone browser, Bulgarian ID card and passport layouts, mapping MRZ fields to ЕСТИ | 2026-11-22 | Yes |
 | [esti-switchbot.md](research/esti-switchbot.md) | ЕСТИ legal duty, fields, CSV and RegiX channels; SwitchBot Open API keypad codes and their reliability | 2026-11-21 | Yes. Written for the earlier Next.js plan, but the facts still apply |

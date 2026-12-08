@@ -136,9 +136,25 @@ before any owner account exists:
 | Webhook from a cross-site page | **Pass**: judged by its secret (wrong secret → 401) |
 | Railway's edge overwrites `X-Real-IP` | **Pass**: four wrong passwords, each with a different made-up `X-Real-IP` and `X-Forwarded-For`, gave 401, 401, 401, 429, so the limit keyed on the real address |
 
-Still to do for check 5 in production: create the owner (`pnpm owner:create` through a temporary Railway TCP
-proxy on Postgres), then on the owner's iPhone add the setup key to the authenticator app, sign in with the
-password and a code, and add a passkey.
+Owner created in production on 2026-12-07 at about 20:31 UTC: `pnpm owner:create` from a laptop through a
+temporary Railway TCP proxy on Postgres (`sslmode=no-verify`), with the proxy removed straight after. With the
+proxy gone, a Postgres login on the old port is reset. The sign-in file is in the gitignored `.secrets/` folder,
+readable only by the owner. One sign-in against the live site, scripted from the setup key:
+
+| Check | Production result |
+|---|---|
+| 5. Password, then authenticator code | **Pass**: the password gives only the second-factor cookie, no session; the code gives a session for the owner, with the authenticator app on |
+| Sign-out | **Pass**: no session afterwards |
+
+Still to do for check 5 (owner, on the iPhone): add the setup key to the authenticator app, sign in at
+`/admin/login` with the password and a code, and add a passkey on the Security page. Then move the file to the
+password manager and delete it (O20). The recovery codes were shown once in an agent session's output while
+being checked. The password step still guards them, but replace them when a way to make new ones exists
+(the endpoint is not served; it would need a script against the database).
+
+Note for later database access from this laptop: the local DNS (through Tailscale) answers
+`monorail.proxy.rlwy.net` with a private address, so the proxy looks dead. Resolve it with a public resolver
+(`dig @1.1.1.1`) and connect to that IP.
 
 ## P0.4 part 1: app skeleton on Railway (2026-12-07)
 

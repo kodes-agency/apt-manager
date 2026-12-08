@@ -1,0 +1,437 @@
+/* The document scanner: the "Scan your document" panel inside a guest card (paper, like the rest of the welcome
+   book), and the camera screen (dark, so the guide frame and the document stand out). No inline styles: the shape of
+   the guide comes from data-shape, its state from data-state. */
+
+/* ---- The panel ---- */
+
+.scan-panel {
+  padding: var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-inline-start: 3px solid var(--ribbon);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-sunk);
+}
+
+.scan-panel__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+
+.scan-panel__choices {
+  display: grid;
+  /* Side by side when there is room; one under the other on a phone or with large text (never wider than the card). */
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: var(--space-sm);
+}
+
+.scan-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 3.5rem;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sheet);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.scan-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-lifted);
+}
+
+.scan-choice:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.scan-choice:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}
+
+.scan-choice:disabled {
+  cursor: progress;
+}
+
+.scan-choice:disabled:not([aria-busy='true']) {
+  opacity: 0.6;
+}
+
+.scan-choice__glyph {
+  flex: none;
+  width: 3.5rem;
+  height: auto;
+}
+
+.scan-choice__paper {
+  fill: var(--paper-deep);
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+}
+
+.scan-choice__mrz {
+  fill: var(--accent);
+}
+
+.scan-choice__photo {
+  fill: var(--paper-rule);
+}
+
+.scan-choice__text {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scan-choice__title {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+
+.scan-choice__hint {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.scan-panel__privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.scan-panel__privacy svg {
+  flex: none;
+  width: 0.9rem;
+  height: 1rem;
+  margin-block-start: 0.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.scan-panel__copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.scan-panel__result:focus {
+  outline: none;
+}
+
+.scan-panel__notices {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding-inline-start: var(--space-md);
+}
+
+/* ---- The camera screen ---- */
+
+.scan-camera {
+  --scan-ink: oklch(98.8% 0.008 85);
+  --scan-glass: oklch(98.8% 0.008 85 / 0.14);
+  --scan-glass-line: oklch(98.8% 0.008 85 / 0.3);
+  --scan-scrim: oklch(18% 0.02 50 / 0.68);
+  --scan-ready: oklch(80% 0.11 75);
+  --scan-success: oklch(80% 0.13 150);
+  --guide-w: min(86vw, 32.5rem);
+  --guide-ratio: 1.586;
+  --guide-h: calc(var(--guide-w) / var(--guide-ratio));
+
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: oklch(16% 0.015 50);
+  color: var(--scan-ink);
+}
+
+.scan-camera[data-shape='page'] {
+  --guide-ratio: 1.42;
+}
+
+.scan-camera::backdrop {
+  background: oklch(16% 0.015 50);
+}
+
+.scan-camera__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-camera__guide {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--guide-w);
+  height: var(--guide-h);
+  border-radius: 1rem;
+  box-shadow: 0 0 0 200vmax var(--scan-scrim);
+  transform: translate(-50%, -50%);
+  transition: box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.scan-camera__guide[data-state='success'] {
+  box-shadow: 0 0 0 200vmax oklch(25% 0.05 150 / 0.6);
+}
+
+.scan-camera__corner {
+  position: absolute;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 0 solid var(--scan-ink);
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.scan-camera__guide[data-state='ready'] .scan-camera__corner {
+  border-color: var(--scan-ready);
+}
+
+.scan-camera__guide[data-state='success'] .scan-camera__corner {
+  border-color: var(--scan-success);
+}
+
+.scan-camera__corner--tl {
+  top: -3px;
+  left: -3px;
+  border-top-width: 4px;
+  border-left-width: 4px;
+  border-top-left-radius: 1.1rem;
+}
+
+.scan-camera__corner--tr {
+  top: -3px;
+  right: -3px;
+  border-top-width: 4px;
+  border-right-width: 4px;
+  border-top-right-radius: 1.1rem;
+}
+
+.scan-camera__corner--bl {
+  bottom: -3px;
+  left: -3px;
+  border-bottom-width: 4px;
+  border-left-width: 4px;
+  border-bottom-left-radius: 1.1rem;
+}
+
+.scan-camera__corner--br {
+  right: -3px;
+  bottom: -3px;
+  border-right-width: 4px;
+  border-bottom-width: 4px;
+  border-bottom-right-radius: 1.1rem;
+}
+
+/* Where the code lines go: the bottom of the document. */
+.scan-camera__zone {
+  position: absolute;
+  right: 6%;
+  bottom: 7%;
+  left: 6%;
+  display: grid;
+  place-items: center;
+  height: 24%;
+  border: 1.5px dashed var(--scan-glass-line);
+  border-radius: 0.5rem;
+  color: oklch(98.8% 0.008 85 / 0.6);
+  font:
+    600 0.72rem/1 ui-monospace,
+    Menlo,
+    monospace;
+  letter-spacing: 0.25em;
+  white-space: nowrap;
+}
+
+.scan-camera[data-shape='page'] .scan-camera__zone {
+  bottom: 5%;
+  height: 20%;
+}
+
+.scan-camera__done {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  background: var(--scan-success);
+  color: oklch(25% 0.05 150);
+  font-size: 2.2rem;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.6);
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.scan-camera__guide[data-state='success'] .scan-camera__done {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.scan-camera__top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: max(var(--space-sm), env(safe-area-inset-top)) var(--space-md)
+    var(--space-sm);
+}
+
+.scan-camera__step {
+  margin: 0;
+  padding: var(--space-xs) var(--space-md);
+  border: 1px solid var(--scan-glass-line);
+  border-radius: var(--radius-pill);
+  background: var(--scan-glass);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  backdrop-filter: blur(10px);
+}
+
+.scan-camera__icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--scan-glass-line);
+  border-radius: 50%;
+  background: var(--scan-glass);
+  color: var(--scan-ink);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+
+.scan-camera__icon-button svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.scan-camera__icon-button[aria-pressed='true'] {
+  background: var(--scan-ink);
+  color: var(--ink);
+}
+
+.scan-camera__icon-button:focus-visible,
+.scan-camera__pill:focus-visible {
+  outline: var(--focus-width) solid var(--scan-ready);
+  outline-offset: var(--focus-offset);
+}
+
+.scan-camera__hint {
+  position: absolute;
+  top: calc(50% - var(--guide-h) / 2 - 1.4rem);
+  left: 50%;
+  width: max-content;
+  max-width: min(90vw, 32.5rem);
+  margin: 0;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-pill);
+  background: oklch(98.8% 0.008 85 / 0.95);
+  box-shadow: var(--shadow-lifted);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+  transform: translate(-50%, -100%);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.scan-camera__hint[data-tone='warn'] {
+  background: var(--warning-tint);
+  color: var(--warning);
+}
+
+.scan-camera__hint[data-tone='ok'] {
+  background: var(--success-tint);
+  color: var(--success);
+}
+
+.scan-camera__bottom {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-md)
+    max(var(--space-lg), env(safe-area-inset-bottom));
+}
+
+.scan-camera__pill {
+  min-height: 3rem;
+  padding: var(--space-sm) var(--space-lg);
+  border: 1px solid var(--scan-ink);
+  border-radius: var(--radius-pill);
+  background: var(--scan-ink);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.scan-camera__pill:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-choice,
+  .scan-camera__guide,
+  .scan-camera__corner,
+  .scan-camera__done,
+  .scan-camera__hint,
+  .scan-camera__pill {
+    transition: none;
+  }
+}
+
+/* ---- The page footer line ---- */
+
+.scan-licences {
+  margin-block-start: var(--space-xl);
+  padding-block-start: var(--space-sm);
+  border-block-start: 1px solid var(--paper-rule);
+}

@@ -1,0 +1,67 @@
+/* Loading: ink drying on the page. */
+
+.ui-loading {
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-style: italic;
+}
+
+.ui-skeleton {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.ui-skeleton__bar {
+  position: relative;
+  display: block;
+  height: 0.85rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--paper-deep);
+}
+
+.ui-skeleton__bar:nth-child(3n) {
+  width: 92%;
+}
+
+.ui-skeleton__bar:nth-child(3n + 1) {
+  width: 97%;
+}
+
+.ui-skeleton__bar--heading {
+  width: 45% !important;
+  height: 1.6rem;
+  margin-bottom: var(--space-xs);
+}
+
+.ui-skeleton__bar--last {
+  width: 60% !important;
+}
+
+/* A soft light passes over, moved with transform only. */
+.ui-skeleton__bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    oklch(98.8% 0.008 85 / 0.7),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: ui-sheen 1.6s var(--ease-in-out) infinite;
+}
+
+@keyframes ui-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton__bar::after {
+    display: none;
+  }
+}

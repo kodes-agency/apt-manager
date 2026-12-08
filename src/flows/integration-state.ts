@@ -1,0 +1,147 @@
+// Small plain facts in `integration_state` (platform table, one row per key) that the access flows keep between runs:
+// the SwitchBot call count of the day, the time of the last daily keypad cleanup, the chat send attempts per grant and
+// the deletes of a grant's same-name keypad copies. Values are plain JSON, never a secret (secrets go in `value_enc`
+// through their own stores). No module owns this table, so flows use it directly.
+import { and, eq, like, notInArray, sql } from 'drizzle-orm'
+import type { z } from 'zod'
+import type { AppDb } from '#/platform/db/client'
+import { integrationState } from '#/platform/db/schema'
+import { logError } from '#/platform/log'
+
+/** `{ day: 'YYYY-MM-DD' (UTC), calls }`: SwitchBot calls made that day (architecture 7.3 step 7). */
+export const SWITCHBOT_CALLS_KEY = 'switchbot.calls'
+
+export interface SwitchBotCalls {
+  /** UTC day, YYYY-MM-DD. */
+  readonly day: string
+  readonly calls: number
+}
+/** `{ at: ISO instant }`: the last daily cleanup of expired and orphan codes (at most once per Sofia day). */
+export const ACCESS_CLEANUP_KEY = 'access.daily_cleanup_at'
+
+/** A stored value: found, missing, or there but not of the expected shape. */
+export type StateEntry<T> =
+  | { readonly kind: 'found'; readonly value: T }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable' }
+
+/** The stored value under `key`, telling a missing value from one of the wrong shape (logged by key only). */
+export async function readStateEntry<T>(
+  db: AppDb,
+  key: string,
+  schema: z.ZodType<T>,
+): Promise<StateEntry<T>> {
+  const rows = await db
+    .select({ value: integrationState.value })
+    .from(integrationState)
+    .where(eq(integrationState.key, key))
+  const row = rows.at(0)
+  if (row === undefined || row.value === null) return { kind: 'missing' }
+  const parsed = schema.safeParse(row.value)
+  if (parsed.success) return { kind: 'found', value: parsed.data }
+  logError('integration_state_unreadable', null, { key })
+  return { kind: 'unreadable' }
+}
+
+/** The stored value under `key`, or null when missing or not of the expected shape (logged by key only). */
+export async function readStateValue<T>(
+  db: AppDb,
+  key: string,
+  schema: z.ZodType<T>,
+): Promise<T | null> {
+  const entry = await readStateEntry(db, key, schema)
+  return entry.kind === 'found' ? entry.value : null
+}
+
+/** Every readable value whose key starts with `prefix`, by key (a value of the wrong shape is logged and left out). */
+export async function readStateValuesWithPrefix<T>(
+  db: AppDb,
+  prefix: string,
+  schema: z.ZodType<T>,
+): Promise<ReadonlyMap<string, T>> {
+  const rows = await db
+    .select({ key: integrationState.key, value: integrationState.value })
+    .from(integrationState)
+    .where(like(integrationState.key, `${prefix}%`))
+  return new Map(
+    rows.flatMap((row) => {
+      const parsed = schema.safeParse(row.value)
+      if (parsed.success) return [[row.key, parsed.data] as const]
+      logError('integration_state_unreadable', null, { key: row.key })
+      return []
+    }),
+  )
+}
+
+/** Stores a plain JSON value under `key`, replacing the old one. */
+export async function writeStateValue(
+  db: AppDb,
+  key: string,
+  value: Readonly<Record<string, string | number>>,
+): Promise<void> {
+  await db
+    .insert(integrationState)
+    .values({ key, value })
+    .onConflictDoUpdate({
+      target: integrationState.key,
+      set: { value, updatedAt: new Date() },
+    })
+}
+
+/**
+ * Adds one run's SwitchBot calls to the stored count of `day`, in one atomic upsert: added when the stored day is the
+ * same, started again when it is not (a new UTC day, or a value of the wrong shape). Every process and adapter adds
+ * its own deltas, so a restart or two containers at once never overwrite each other. Returns the stored total.
+ */
+export async function addSwitchBotCalls(
+  db: AppDb,
+  day: string,
+  delta: number,
+): Promise<SwitchBotCalls> {
+  const stored = integrationState.value
+  const rows = await db
+    .insert(integrationState)
+    .values({ key: SWITCHBOT_CALLS_KEY, value: { day, calls: delta } })
+    .onConflictDoUpdate({
+      target: integrationState.key,
+      set: {
+        value: sql`jsonb_build_object('day', ${day}::text, 'calls',
+          case when ${stored}->>'day' = ${day}::text and jsonb_typeof(${stored}->'calls') = 'number'
+            then (${stored}->>'calls')::numeric::bigint + ${delta}::bigint
+            else ${delta}::bigint end)`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ value: integrationState.value })
+  const value: unknown = rows.at(0)?.value
+  const calls =
+    typeof value === 'object' && value !== null && 'calls' in value
+      ? Number(value.calls)
+      : delta
+  return { day, calls }
+}
+
+/** Removes the values under `prefix` whose key is not in `keep` (state no longer needed). Returns how many. */
+export async function deleteStateValuesExcept(
+  db: AppDb,
+  prefix: string,
+  keep: readonly string[],
+): Promise<number> {
+  const rows = await db
+    .delete(integrationState)
+    .where(
+      and(
+        like(integrationState.key, `${prefix}%`),
+        keep.length > 0
+          ? notInArray(integrationState.key, [...keep])
+          : undefined,
+      ),
+    )
+    .returning({ key: integrationState.key })
+  return rows.length
+}
+
+/** Removes the value under `key`, if any. */
+export async function deleteStateValue(db: AppDb, key: string): Promise<void> {
+  await db.delete(integrationState).where(eq(integrationState.key, key))
+}

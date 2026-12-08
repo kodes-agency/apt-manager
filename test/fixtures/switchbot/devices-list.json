@@ -1,0 +1,76 @@
+{
+  "statusCode": 100,
+  "body": {
+    "deviceList": [
+      {
+        "deviceId": "D0A1B2C3D4E5",
+        "deviceName": "Front door lock",
+        "deviceType": "Smart Lock Pro",
+        "enableCloudService": true,
+        "hubDeviceId": "E0F1A2B3C4D5"
+      },
+      {
+        "deviceId": "C1A2B3C4D5E6",
+        "deviceName": "A10 keypad",
+        "deviceType": "Keypad Touch",
+        "enableCloudService": true,
+        "hubDeviceId": "E0F1A2B3C4D5",
+        "lockDeviceId": "D0A1B2C3D4E5",
+        "keyList": [
+          {
+            "id": 3,
+            "name": "aptm-d-abc-1",
+            "type": "timeLimit",
+            "password": "h3LKnP5x1Osn5ApCy6w3mg==",
+            "iv": "0f0e0d0c0b0a09080706050403020100",
+            "status": "normal",
+            "createTime": 1765180800000
+          },
+          {
+            "id": 4,
+            "name": "Cleaner",
+            "type": "permanent",
+            "password": "MHLS58AaiQr7PHBaCFDmVA==",
+            "iv": "a1a2a3a4a5a6a7a8a9aaabacadaeafb0",
+            "status": "normal",
+            "createTime": 1765000000000
+          },
+          {
+            "id": 5,
+            "name": "aptm-d-xyz-2",
+            "type": "timeLimit",
+            "password": "AAf5u9XlmNHJEuwrGNefww==",
+            "iv": "1234567890abcdef1234567890abcdef",
+            "status": "expired",
+            "createTime": 1764000000000
+          }
+        ]
+      },
+      {
+        "deviceId": "C9B8A7F6E5D4",
+        "deviceName": "A11 keypad",
+        "deviceType": "Keypad",
+        "enableCloudService": true,
+        "hubDeviceId": "E0F1A2B3C4D5",
+        "lockDeviceId": "D9A1B2C3D4E5",
+        "keyList": []
+      },
+      {
+        "deviceId": "CAFE01020304",
+        "deviceName": "Spare keypad",
+        "deviceType": "Keypad Vision",
+        "enableCloudService": true,
+        "hubDeviceId": "E0F1A2B3C4D5"
+      },
+      {
+        "deviceId": "E0F1A2B3C4D5",
+        "deviceName": "Hub",
+        "deviceType": "Hub Mini",
+        "enableCloudService": false,
+        "hubDeviceId": "000000000000"
+      }
+    ],
+    "infraredRemoteList": []
+  },
+  "message": "success"
+}

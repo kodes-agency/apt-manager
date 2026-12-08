@@ -38,6 +38,15 @@ export interface E2eServer {
 
 declare module 'vitest' {
   export interface ProvidedContext {
+    /** The throwaway database the server runs on, so a test can insert stays, links and settings. */
+    databaseUrl: string
+    /** `DATA_KEY_V1` of that server, so a test can encrypt a value the way the app reads it. */
+    dataKeyV1: string
+  }
+}
+
+declare module 'vitest' {
+  export interface ProvidedContext {
     server: E2eServer
   }
 }
@@ -128,6 +137,7 @@ export default async function setup(project: TestProject) {
       BEDS24_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_URL: PUBLIC_ORIGIN,
+      DATA_KEY_V1: randomBytes(32).toString('hex'),
     }
 
     const db = drizzle(database.url, { schema: authSchema })
@@ -155,6 +165,8 @@ export default async function setup(project: TestProject) {
     const url = await waitForListening(server)
     await waitUntilHealthy(url)
 
+    project.provide('databaseUrl', database.url)
+    project.provide('dataKeyV1', env.DATA_KEY_V1)
     project.provide('server', {
       url,
       origin: PUBLIC_ORIGIN,

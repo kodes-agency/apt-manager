@@ -1,37 +1,53 @@
 // App-wide request middleware, outermost first:
 // 1. Security headers on every response the app produces, errors included (Nitro's route rules skip errors), and
-//    Cache-Control: no-store for admin, auth and server functions; private, no-cache for guest pages.
-// 2. CSRF (P0.4 check 7): server function calls and unsafe methods must come from this origin (Sec-Fetch-Site, then
-//    Origin, then Referer). Webhooks are exempt; see shouldCheckCsrf.
+//    Cache-Control: no-store for admin, auth and server functions; private, no-cache for guest pages. It also makes
+//    a fresh CSP nonce per request and hands it on in the request context: src/router.tsx gives it to the router,
+//    which puts it on every inline script, and the HTML page's Content-Security-Policy allows that nonce only
+//    (src/platform/csp.ts).
+// 2. CSRF (P0.4 check 7): server function calls and unsafe methods must come from the admin or the guest origin
+//    (Sec-Fetch-Site, then Origin, then Referer; nothing at all is refused). Webhooks are exempt. See
+//    appCsrfOptions in src/platform/csrf.ts.
+// Function middleware: hideServerErrors logs an unexpected server function error and sends the browser a generic
+// one (src/platform/server-fn-errors.ts).
+//
+// This file is also part of the browser bundle (only `.server()` bodies are removed there), so server-only reads go
+// through createServerOnlyFn: otherwise the env schema and zod would ship to the browser, and zod's eval probe
+// (`new Function('')`) shows up as a CSP violation on every page.
+// First: Start's client entry imports this file before the router (hydrateStart.js), so a schema built anywhere
+// below would reach zod before the jitless switch if it were only imported by src/router.tsx.
+import '#/platform/zod-jitless'
 import {
   createCsrfMiddleware,
   createMiddleware,
+  createServerOnlyFn,
   createStart,
 } from '@tanstack/react-start'
-import { shouldCheckCsrf } from '#/platform/csrf'
+import { createNonce } from '#/platform/csp'
+import { appCsrfOptions } from '#/platform/csrf'
 import { getEnv } from '#/platform/env'
 import {
   cacheControlFor,
   withSecurityHeaders,
 } from '#/platform/security-headers'
+import { hideServerErrors } from '#/platform/server-fn-errors'
 
 const securityHeaders = createMiddleware().server(
   async ({ next, pathname, handlerType }) => {
-    const result = await next()
+    const nonce = createNonce()
+    const result = await next({ context: { nonce } })
     withSecurityHeaders(result.response, {
       cacheControl: cacheControlFor({ pathname, handlerType }),
+      pathname,
+      // Server function answers are never pages, whatever their content type.
+      page: handlerType === 'router' ? { pathname, nonce } : undefined,
     })
     return result
   },
 )
 
-const csrf = createCsrfMiddleware({
-  filter: ({ handlerType, request, pathname }) =>
-    shouldCheckCsrf({ handlerType, method: request.method, pathname }),
-  // The public origin, not the request URL: behind Railway's edge the app sees http:// while browsers send https://.
-  origin: (origin) => origin === getEnv().BETTER_AUTH_URL,
-})
+const csrf = createCsrfMiddleware(appCsrfOptions(createServerOnlyFn(getEnv)))
 
 export const startInstance = createStart(() => ({
   requestMiddleware: [securityHeaders, csrf],
+  functionMiddleware: [hideServerErrors],
 }))

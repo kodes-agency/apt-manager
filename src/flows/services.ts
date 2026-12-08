@@ -1,0 +1,65 @@
+// What the scheduled jobs and the webhook route run with: the database, the cipher, the clock and the adapters, typed
+// as their ports. src/container.ts builds one from env for production; tests build one from fakes and a fixed clock.
+// A null adapter means "not configured": the step that needs it is skipped and logged (no fakes in production).
+import type { AccessProvider, GuestMessenger } from '#/modules/access'
+import type { Notifier } from '#/modules/alerts'
+import type { BookingSource } from '#/modules/stays'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
+import type { AppDb } from '#/platform/db/client'
+import type { Result } from '#/shared/result'
+import type { BookingWriter } from './link-support'
+import type { SwitchBotCalls } from './reconcile-access'
+
+/** One job run's SwitchBot adapter and its own call count (each run adds its calls to the day's stored total). */
+export interface AccessRun {
+  readonly provider: AccessProvider
+  readonly callCount: () => SwitchBotCalls
+}
+
+export interface AccessServices {
+  /**
+   * A new adapter per job run, so a run's call count holds its own calls only, even when the daily job and the
+   * 5-minute job run at once (C2).
+   */
+  readonly openRun: () => AccessRun
+  /** `ACCESS_CODE_PREFIX`. */
+  readonly prefix: string
+  /** SwitchBot's daily call limit (`switchbot_calls_high` at half of it). */
+  readonly dailyCallLimit: number
+  /** Daily delete of expired and orphan codes: production only (decision 75). */
+  readonly cleanupEnabled: boolean
+}
+
+/** The external monitor ping; a failure is a log line only. */
+export type HealthcheckPing = () => Promise<
+  Result<void, { readonly kind: string }>
+>
+
+export interface AppServices {
+  readonly db: AppDb
+  readonly cipher: FieldCipher
+  readonly now: () => Date
+  /** `BETTER_AUTH_URL`. */
+  readonly adminOrigin: string
+  /** `GUEST_ORIGIN`, or null when unset. */
+  readonly guestOrigin: string | null
+  /** Checks the webhook secret and parses the body; needs only `BEDS24_WEBHOOK_SECRET`, so it is always there. */
+  readonly webhookParser: Pick<BookingSource, 'parseWebhook'>
+  /** The Beds24 API for one property (`beds24.property_id`, read per run); null without `BEDS24_REFRESH_TOKEN`. */
+  readonly bookingSource: ((propertyId: number) => BookingSource) | null
+  /**
+   * The same Beds24 API with a short call budget (one try, 5 s), for the calls made while a stay's link lock is held:
+   * the GUESTLINK write-back, Resend and Replace (review wave 4, B3). Left out: `bookingSource` is used.
+   */
+  readonly linkWriter?: ((propertyId: number) => BookingWriter) | null
+  /** The Beds24 message API (door code in the platform chat); null without `BEDS24_REFRESH_TOKEN`. */
+  readonly guestMessenger: GuestMessenger | null
+  readonly access: AccessServices | null
+  readonly notifiers: {
+    readonly telegram?: Notifier
+    readonly email?: Notifier
+  }
+  readonly pingHealthcheck: HealthcheckPing | null
+  /** When this process started; a watched job that never recorded a success is judged from here. */
+  readonly startedAt?: Date
+}

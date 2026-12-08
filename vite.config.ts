@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
@@ -7,13 +8,45 @@ import viteReact from '@vitejs/plugin-react'
 import { nitro } from 'nitro/vite'
 import { SECURITY_HEADERS } from './src/platform/security-headers'
 
+// Static files: the built files and whatever is in public/. Only these get SECURITY_HEADERS from Nitro's route
+// rules: on a successful answer h3 lets route rule headers override the ones the answer sets itself, so a rule on
+// /** would replace each HTML page's nonce policy (and the check-in page's camera) with the static one. Everything
+// the app answers gets its headers from src/start.ts.
+const STATIC_PATHS = [
+  '/assets/**',
+  ...readdirSync(fileURLToPath(new URL('./public', import.meta.url)), {
+    withFileTypes: true,
+  }).map((entry) =>
+    entry.isDirectory() ? `/${entry.name}/**` : `/${entry.name}`,
+  ),
+]
+
+// The document scanner's OCR files (public/ocr). Their folders carry the version (tesseract-7.0.0, mrz-<commit>), so
+// they can be cached for good: a new version is a new path. Their CSP is the OCR worker's own policy (a worker from
+// a same-origin file runs under its script's headers, not the page's): load scripts and the model from this origin,
+// compile the WebAssembly, and send nothing anywhere else.
+const OCR_HEADERS = {
+  'cache-control': 'public, max-age=31536000, immutable',
+  'content-security-policy':
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+}
+const extraHeadersFor = (path: string) =>
+  path === '/ocr/**' ? OCR_HEADERS : {}
+
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
     nitro({
       rollupConfig: { external: [/^@sentry\//] },
-      // Static files; everything the app answers gets them from src/start.ts.
-      routeRules: { '/**': { headers: { ...SECURITY_HEADERS } } },
+      // Gzip copies of the static files (built files and public/), served to browsers that accept them: the OCR
+      // files are about 2.8 MB gzip instead of 5.3 MB.
+      compressPublicAssets: { gzip: true },
+      routeRules: Object.fromEntries(
+        STATIC_PATHS.map((path) => [
+          path,
+          { headers: { ...SECURITY_HEADERS, ...extraHeadersFor(path) } },
+        ]),
+      ),
       // Scheduled jobs run inside the always-on web service; see src/flows/scheduled/schedules.ts.
       // Absolute path: a relative one does not resolve from Nitro's generated plugin list.
       plugins: [

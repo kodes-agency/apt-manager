@@ -1,0 +1,216 @@
+// The settings and access point work against a real Postgres: valid saves with one audit row per changed key (key
+// name only), refusal of the whole form on one bad value, house rules versions, the lockbox code never in the page
+// data, and which services are set up.
+import { sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { db } from '#/flows/access-flows.test-support'
+import {
+  resetJobTables,
+  testServices,
+} from '#/flows/scheduled/jobs.test-support'
+import {
+  loadAccessPointsView,
+  revealCode,
+  saveAccessPoint,
+} from './access-points-work'
+import {
+  loadSettingsView,
+  saveHouseRulesFromAdmin,
+  saveSettings,
+} from './settings-work'
+
+const NOW = new Date('2027-01-10T12:00:00Z')
+const A10_ID = '019b0000-0000-7000-8000-000000000a10'
+const LOCKBOX_CODE = '73519'
+
+const services = () => testServices(NOW).services
+
+async function audit(): Promise<readonly Record<string, unknown>[]> {
+  const result = await db.execute(
+    sql`select action, subject_type, subject_id, details from audit_log order by at, id`,
+  )
+  return result.rows
+}
+
+beforeEach(async () => {
+  await resetJobTables()
+  await db.execute(sql`truncate access_point cascade`)
+})
+afterAll(async () => {
+  await resetJobTables()
+  await db.$client.end()
+})
+
+describe('saveSettings', () => {
+  test('stores changed keys and audits each key name, not the value', async () => {
+    const saved = await saveSettings(services(), {
+      'stay.check_in_time': '15:30',
+      'stay.check_out_time': '11:00',
+      'links.grace_days': '1', // the default: unchanged, so no row and no audit
+    })
+
+    expect(saved).toEqual({ ok: true, changed: 2 })
+    const view = await loadSettingsView(services())
+    const field = view.groups
+      .flatMap((g) => g.fields)
+      .find((f) => f.key === 'stay.check_in_time')
+    expect(field?.value).toBe('15:30')
+    const rows = await audit()
+    expect(rows.map((r) => r.subject_id)).toEqual([
+      'stay.check_in_time',
+      'stay.check_out_time',
+    ])
+    expect(JSON.stringify(rows)).not.toContain('15:30')
+  })
+
+  test('one bad value refuses the whole form and stores nothing', async () => {
+    const saved = await saveSettings(services(), {
+      'stay.check_in_time': '15:30',
+      'access.pin_length': '3',
+    })
+
+    expect(saved.ok).toBe(false)
+    expect(saved.ok ? [] : Object.keys(saved.errors)).toEqual([
+      'access.pin_length',
+    ])
+    expect(JSON.stringify(saved)).not.toContain('"3"')
+    const stored = await db.execute(sql`select count(*)::int as n from setting`)
+    expect(stored.rows[0]?.n).toBe(0)
+    expect(await audit()).toEqual([])
+  })
+
+  test('room ids, a checkbox and the cleared phone', async () => {
+    await saveSettings(services(), {
+      'contact.emergency_phone': '+359 88 123 4567',
+    })
+
+    const saved = await saveSettings(services(), {
+      'beds24.virtual_room_ids': '761531, 761532',
+      'esti.corrections_in_csv': true,
+      'contact.emergency_phone': '',
+    })
+
+    expect(saved).toEqual({ ok: true, changed: 3 })
+    const fields = (await loadSettingsView(services())).groups.flatMap(
+      (g) => g.fields,
+    )
+    const valueOf = (key: string) => fields.find((f) => f.key === key)?.value
+    expect(valueOf('beds24.virtual_room_ids')).toBe('761531, 761532')
+    expect(valueOf('esti.corrections_in_csv')).toBe(true)
+    expect(valueOf('contact.emergency_phone')).toBe('')
+  })
+
+  test('refuses a key that is not editable here, house rules included', async () => {
+    const saved = await saveSettings(services(), {
+      'checkin.house_rules': '{}',
+      'no.such.key': 'x',
+    })
+
+    expect(saved.ok).toBe(false)
+    expect(await audit()).toEqual([])
+  })
+})
+
+describe('house rules', () => {
+  test('the version goes up on a change and stays on an unchanged save', async () => {
+    const first = await saveHouseRulesFromAdmin(services(), {
+      en: 'No parties.',
+      bg: 'Без партита.',
+    })
+    const same = await saveHouseRulesFromAdmin(services(), {
+      en: 'No parties.',
+      bg: 'Без партита.',
+    })
+    const second = await saveHouseRulesFromAdmin(services(), {
+      en: 'No parties or pets.',
+      bg: 'Без партита и животни.',
+    })
+    const blank = await saveHouseRulesFromAdmin(services(), {
+      en: ' ',
+      bg: 'x',
+    })
+
+    expect(first).toEqual({ ok: true, version: 1, changed: true })
+    expect(same).toEqual({ ok: true, version: 1, changed: false })
+    expect(second).toEqual({ ok: true, version: 2, changed: true })
+    expect(blank.ok).toBe(false)
+    expect((await loadSettingsView(services())).houseRules).toMatchObject({
+      version: 2,
+      en: 'No parties or pets.',
+    })
+  })
+})
+
+describe('connections', () => {
+  test('say which outside services are set up, by name only', async () => {
+    const view = await loadSettingsView(
+      testServices(NOW, { notifiers: {}, access: null }).services,
+    )
+
+    const by = Object.fromEntries(
+      view.connections.map((c) => [c.name, c.isConfigured]),
+    )
+    expect(by).toMatchObject({
+      Beds24: true,
+      SwitchBot: false,
+      Telegram: false,
+      Email: false,
+    })
+  })
+})
+
+describe('access points', () => {
+  const lockbox = {
+    apartmentId: null,
+    name: 'Lockbox',
+    kind: 'lockbox',
+    method: 'static_code',
+    providerDeviceId: null,
+    staticCode: LOCKBOX_CODE,
+    instructions: null,
+    role: 'fallback',
+    showFrom: 'arrival_day',
+    active: true,
+    sortOrder: 5,
+  }
+
+  test('create, list without the code, reveal and edit', async () => {
+    const made = await saveAccessPoint(services(), null, lockbox)
+    if (!made.ok) throw new Error('not created')
+
+    const view = await loadAccessPointsView(services())
+    expect(JSON.stringify(view)).not.toContain(LOCKBOX_CODE)
+    expect(view.points[0]).toMatchObject({
+      name: 'Lockbox',
+      hasStaticCode: true,
+    })
+    expect(view.apartments.map((a) => a.code)).toEqual(['A10', 'A11'])
+    expect(await revealCode(services(), made.id)).toEqual({
+      code: LOCKBOX_CODE,
+    })
+
+    const edited = await saveAccessPoint(services(), made.id, {
+      ...lockbox,
+      staticCode: undefined,
+      name: 'Gate lockbox',
+    })
+    expect(edited).toEqual({ ok: true, id: made.id, changed: true })
+    expect(await revealCode(services(), made.id)).toEqual({
+      code: LOCKBOX_CODE,
+    })
+  })
+
+  test('invalid values come back as field messages, with no secret in them', async () => {
+    const bad = await saveAccessPoint(services(), null, {
+      ...lockbox,
+      method: 'provider_code',
+      apartmentId: A10_ID,
+      providerDeviceId: 'xyz',
+      staticCode: LOCKBOX_CODE,
+    })
+
+    expect(bad).toMatchObject({ ok: false, kind: 'invalid' })
+    expect(JSON.stringify(bad)).not.toContain(LOCKBOX_CODE)
+    expect(bad.ok ? {} : bad.issues).toHaveProperty('providerDeviceId')
+  })
+})

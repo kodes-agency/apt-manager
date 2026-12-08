@@ -1,0 +1,85 @@
+// The admin header's data against a real Postgres: urgent count, job health by the stale rule, the alert channel notice.
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { recordJobSuccess } from '#/flows/run-alert-checks'
+import { fakeStayRef, raiseDirect } from '#/flows/alert-flows.test-support'
+import { db } from '#/flows/access-flows.test-support'
+import {
+  resetJobTables,
+  testServices,
+} from '#/flows/scheduled/jobs.test-support'
+import { loadAdminLayout } from './layout-work'
+
+const NOW = new Date('2027-01-10T12:00:00Z')
+const minutesAgo = (minutes: number): Date =>
+  new Date(NOW.getTime() - minutes * 60_000)
+
+beforeEach(resetJobTables)
+afterAll(async () => {
+  await resetJobTables()
+  await db.$client.end()
+})
+
+describe('loadAdminLayout', () => {
+  test('counts only open urgent alerts', async () => {
+    await raiseDirect({ kind: 'times_not_set' }, NOW)
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    await raiseDirect({ kind: 'code_unconfirmed', stay: fakeStayRef() }, NOW)
+
+    const view = await loadAdminLayout(testServices(NOW).services, NOW)
+
+    expect(view.urgentAlerts).toBe(2)
+  })
+
+  test('marks a job stale only past its interval plus the grace', async () => {
+    const { services } = testServices(NOW)
+    // every-5-minutes: 5 + 20 grace. 24 minutes is fine, 26 is stale.
+    await recordJobSuccess(db, 'every-5-minutes', minutesAgo(24))
+    await recordJobSuccess(db, 'run-alert-checks', minutesAgo(26))
+
+    const view = await loadAdminLayout(services, NOW)
+
+    const byJob = Object.fromEntries(view.jobs.map((j) => [j.job, j]))
+    expect(byJob['every-5-minutes']).toMatchObject({
+      state: 'ok',
+      minutesSince: 24,
+    })
+    expect(byJob['run-alert-checks']).toMatchObject({
+      state: 'stale',
+      minutesSince: 26,
+    })
+    expect(view.staleJobs).toBe(1)
+  })
+
+  test('a job with no success is waiting at first and stale once the watch is old enough', async () => {
+    const fresh = testServices(NOW, { startedAt: minutesAgo(3) }).services
+    const old = testServices(NOW, { startedAt: minutesAgo(60) }).services
+    const unknown = testServices(NOW).services
+
+    const pick = async (services: typeof fresh) =>
+      (await loadAdminLayout(services, NOW)).jobs.find(
+        (j) => j.job === 'every-5-minutes',
+      )?.state
+
+    expect(await pick(fresh)).toBe('waiting')
+    expect(await pick(old)).toBe('stale')
+    expect(await pick(unknown)).toBe('waiting')
+  })
+
+  test('says when no alert channel is configured', async () => {
+    const both = await loadAdminLayout(testServices(NOW).services, NOW)
+    const none = await loadAdminLayout(
+      testServices(NOW, { notifiers: {} }).services,
+      NOW,
+    )
+    const emailOnly = await loadAdminLayout(
+      testServices(NOW, {
+        notifiers: { email: testServices(NOW).email },
+      }).services,
+      NOW,
+    )
+
+    expect(both.hasAlertChannel).toBe(true)
+    expect(none.hasAlertChannel).toBe(false)
+    expect(emailOnly.hasAlertChannel).toBe(true)
+  })
+})

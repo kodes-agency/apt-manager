@@ -1,0 +1,9 @@
+{
+  "statusCode": 100,
+  "body": {
+    "deviceId": "C1A2B3C4D5E6",
+    "deviceType": "Keypad Touch",
+    "hubDeviceId": "E0F1A2B3C4D5"
+  },
+  "message": "success"
+}

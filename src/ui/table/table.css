@@ -1,0 +1,147 @@
+/* Ledger tables: ruled lines, small-capital headings, figures in columns. */
+
+.ui-table-frame {
+  /* The containing block for screen-reader-only text inside, so the frame's scrolling clips it too. */
+  position: relative;
+  container-type: inline-size;
+  max-width: 100%;
+  overflow-x: auto; /* only for browsers without container queries */
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ui-table__caption {
+  padding-bottom: var(--space-xs);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  text-align: start;
+}
+
+.ui-table th,
+.ui-table td {
+  padding: var(--space-sm) var(--space-sm);
+  border-bottom: 1px solid var(--paper-rule);
+  text-align: start;
+  vertical-align: top;
+}
+
+.ui-table thead th {
+  padding-block: var(--space-xs);
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  background: var(--paper-sunk);
+  color: var(--ink-soft);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ui-table .ui-table__cell--title {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ui-table .ui-table__cell--end {
+  text-align: end;
+}
+
+.ui-table__label {
+  display: none;
+}
+
+.ui-table__row:hover {
+  background: oklch(93.2% 0.022 80 / 0.55);
+}
+
+.ui-table__row:has(:focus-visible) {
+  background: var(--accent-tint);
+}
+
+/* Narrow: each row a card. */
+@container (max-width: 48rem) {
+  .ui-table,
+  .ui-table tbody,
+  .ui-table tr,
+  .ui-table th,
+  .ui-table td {
+    display: block;
+  }
+
+  .ui-table caption {
+    display: block;
+  }
+
+  .ui-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ui-table tbody {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  .ui-table__row {
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--paper-rule);
+    border-radius: var(--radius-sheet);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .ui-table__row:hover {
+    background: var(--paper-raised);
+  }
+
+  .ui-table th,
+  .ui-table td {
+    padding: var(--space-2xs) 0;
+    border: 0;
+  }
+
+  .ui-table .ui-table__cell--title {
+    margin-bottom: var(--space-2xs);
+    padding-bottom: var(--space-xs);
+    border-bottom: 1px solid var(--paper-rule);
+    font-family: var(--font-serif);
+    font-size: var(--text-base);
+  }
+
+  .ui-table td {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 38%) minmax(0, 1fr);
+    gap: var(--space-sm);
+    align-items: baseline;
+  }
+
+  .ui-table .ui-table__cell--end {
+    text-align: start;
+  }
+
+  /* Long statuses wrap inside the card rather than push it wider. */
+  .ui-table .ui-pill {
+    white-space: normal;
+  }
+
+  .ui-table__label {
+    display: block;
+    color: var(--ink-faint);
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}

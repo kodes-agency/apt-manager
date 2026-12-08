@@ -1,0 +1,86 @@
+// The guest layout (/s/<token>/...): opens the link once before anything under it loads, then frames the pages
+// with the property name, the English/Bulgarian switch and the three-page navigation (decisions 86, 119). Any
+// failure shows the one generic page and nothing else. The pages themselves (home, check-in, access) are children.
+import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { getGuestShell } from '#/server/guest/shell'
+import {
+  LanguageSwitch,
+  PageShell,
+  isLocale,
+  pickLocale,
+  translator,
+} from '#/ui'
+import type { Locale } from '#/ui'
+import { GuestLink } from './-guest/guest-link'
+import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { shellMessages } from './-guest/shell-messages'
+
+export const PROPERTY_NAME = 'Elegance Expo'
+
+interface GuestSearch {
+  readonly lang?: Locale
+}
+
+export interface GuestShellContext {
+  readonly kind: 'ok' | 'unavailable'
+  readonly locale: Locale
+}
+
+export const Route = createFileRoute('/s/$token')({
+  // Optional, so an address without it is not rewritten.
+  validateSearch: (search: Record<string, unknown>): GuestSearch =>
+    isLocale(search.lang) ? { lang: search.lang } : {},
+  // Before every child's loader, so a dead link stops here and the children make no call of their own.
+  beforeLoad: async ({ params, search }) => {
+    const shell = await getGuestShell({ data: { token: params.token } })
+    const context: GuestShellContext = {
+      kind: shell.kind,
+      locale: pickLocale(shell.acceptLanguage, search.lang),
+    }
+    return { shell: context }
+  },
+  head: () => ({
+    meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+  }),
+  component: GuestLayout,
+})
+
+function GuestLayout() {
+  const { token } = Route.useParams()
+  const { lang } = Route.useSearch()
+  const { shell } = Route.useRouteContext()
+  const t = translator(shellMessages, shell.locale)
+  return (
+    <PageShell
+      variant="guest"
+      locale={shell.locale}
+      brand={PROPERTY_NAME}
+      brandNote={t('brandNote')}
+      languageSwitch={
+        <LanguageSwitch
+          current={shell.locale}
+          hrefFor={(locale) => `?lang=${locale}`}
+        />
+      }
+      navLabel={t('navLabel')}
+      nav={
+        shell.kind === 'ok' ? (
+          <>
+            <GuestLink to="/s/$token" token={token} lang={lang}>
+              {t('navHome')}
+            </GuestLink>
+            <GuestLink to="/s/$token/check-in" token={token} lang={lang}>
+              {t('navCheckIn')}
+            </GuestLink>
+            <GuestLink to="/s/$token/access" token={token} lang={lang}>
+              {t('navAccess')}
+            </GuestLink>
+          </>
+        ) : undefined
+      }
+      footer={t('footer')}
+    >
+      {shell.kind === 'ok' ? <Outlet /> : <GuestUnavailable />}
+    </PageShell>
+  )
+}

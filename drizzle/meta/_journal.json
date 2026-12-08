@@ -29,6 +29,41 @@
       "when": 1796668115854,
       "tag": "0003_job_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796681636546,
+      "tag": "0004_v1_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796681636899,
+      "tag": "0005_audit_append_only_and_apartments",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796684968967,
+      "tag": "0006_registration_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796686293951,
+      "tag": "0007_stay_sync_not_null_link_error_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796687050750,
+      "tag": "0008_alert_kinds_chat_failed_booking_ignored",
+      "breakpoints": true
     }
   ]
 }

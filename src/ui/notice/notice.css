@@ -1,0 +1,83 @@
+/* Notices: a tinted slip of paper with a coloured edge, like a note tucked into the book. */
+
+.ui-notice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-sm);
+  align-items: start;
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-sm);
+  border: 1px solid var(--notice-edge);
+  border-inline-start: 4px solid var(--notice-ink);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--notice-tint);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ui-notice--info {
+  --notice-ink: var(--info);
+  --notice-tint: var(--info-tint);
+  --notice-edge: var(--info-edge);
+}
+
+.ui-notice--success {
+  --notice-ink: var(--success);
+  --notice-tint: var(--success-tint);
+  --notice-edge: var(--success-edge);
+}
+
+.ui-notice--warning {
+  --notice-ink: var(--warning);
+  --notice-tint: var(--warning-tint);
+  --notice-edge: var(--warning-edge);
+}
+
+.ui-notice--danger {
+  --notice-ink: var(--danger);
+  --notice-tint: var(--danger-tint);
+  --notice-edge: var(--danger-edge);
+}
+
+.ui-notice__icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--paper-raised);
+  color: var(--notice-ink);
+  box-shadow: 0 0 0 1px var(--notice-edge);
+}
+
+.ui-notice__icon .ui-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.ui-notice__body {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+  padding-top: 0.2rem;
+}
+
+.ui-notice__title {
+  color: var(--notice-ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-base);
+  font-weight: 700;
+  line-height: var(--leading-snug);
+}
+
+.ui-notice__text > * + * {
+  margin-top: var(--space-xs);
+}
+
+.ui-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}

@@ -1,0 +1,117 @@
+/* Page-specific rules for the check-in page; everything else comes from the design system (src/ui). */
+.check-in-step-heading:focus {
+  outline: none;
+}
+
+.check-in-summary:focus {
+  outline: none;
+}
+
+.check-in-summary__list {
+  margin: 0;
+  padding-inline-start: var(--space-md);
+}
+
+.check-in-guests {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-in-guests__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+}
+
+.check-in-guests__name {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.check-in-guests__tag {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.check-in-table-wrap {
+  overflow-x: auto;
+}
+
+.check-in-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+.check-in-table caption {
+  padding-block-end: var(--space-xs);
+  text-align: start;
+  color: var(--ink-soft);
+}
+
+.check-in-table th,
+.check-in-table td {
+  padding: var(--space-xs) var(--space-sm);
+  border-block-end: 1px solid var(--paper-rule);
+  text-align: start;
+  vertical-align: top;
+}
+
+.check-in-table thead th {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .check-in-table {
+    min-width: 36rem;
+  }
+}
+
+/* Always takes its line, so the buttons below never jump when "Saving…" appears between a press and its release. */
+.check-in-save-status {
+  min-height: 1.6em;
+}
+
+/* Touch-sized targets for the links in the list of fields to check (WCAG 2.2 target size). */
+.check-in-summary__list a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+/* The full privacy notice, opened from the short one (and again on the "tell the others" step). */
+.check-in-privacy-full {
+  margin-top: var(--space-md);
+  font-family: var(--font-sans);
+}
+
+.check-in-privacy-full > summary {
+  min-block-size: 2.75rem;
+  padding-block: var(--space-xs);
+  color: var(--accent-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check-in-privacy-full > summary:hover {
+  text-decoration: underline;
+}
+
+.check-in-privacy-full__body {
+  display: grid;
+  gap: var(--space-md);
+  margin-top: var(--space-sm);
+}

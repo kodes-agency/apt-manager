@@ -1,0 +1,47 @@
+// The radio group's id: the error summary of a form links to a field by id, and for a radio group that link must
+// land on the first radio (GST-3).
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, test } from 'vitest'
+import { RadioGroup } from './RadioGroup'
+
+const OPTIONS = [
+  { value: 'M', label: 'Male' },
+  { value: 'F', label: 'Female' },
+]
+
+function inputIds(markup: string): readonly string[] {
+  return [...markup.matchAll(/<input[^>]*\bid="([^"]+)"/g)].map(([, id]) => id)
+}
+
+describe('RadioGroup', () => {
+  test('an id goes on the first radio, so a link to the field can focus it', () => {
+    const markup = renderToStaticMarkup(
+      createElement(RadioGroup, {
+        id: 'guest-lead-sex',
+        name: 'sex',
+        label: 'Sex',
+        options: OPTIONS,
+      }),
+    )
+    const ids = inputIds(markup)
+    expect(ids[0]).toBe('guest-lead-sex')
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+    expect(markup).toContain('for="guest-lead-sex"')
+  })
+
+  test('without an id, every radio still gets its own', () => {
+    const ids = inputIds(
+      renderToStaticMarkup(
+        createElement(RadioGroup, {
+          name: 'sex',
+          label: 'Sex',
+          options: OPTIONS,
+        }),
+      ),
+    )
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+  })
+})

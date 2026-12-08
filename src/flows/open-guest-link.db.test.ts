@@ -1,0 +1,181 @@
+// Opening /s/<token> against a real Postgres: the token is looked up by its hash, every failure looks the same to
+// the guest, failures are counted per client and block it, and the first and last open are recorded.
+import { sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { insertLink, issueLink } from '#/modules/guest-links'
+import { newLinkToken } from '#/platform/crypto/tokens'
+import { createFailureLimiter } from '#/platform/rate-limit'
+import type { FailureLimiter } from '#/platform/rate-limit'
+import {
+  NOW,
+  captureLogs,
+  cipher,
+  db,
+  insertStay,
+  resetTables,
+} from './check-in-flows.test-support'
+import { openGuestLink } from './open-guest-link'
+
+const ORIGIN = 'https://stay.example.com'
+const CLIENT = '203.0.113.7'
+const MINUTE = 60_000
+const minutesAfter = (from: Date, minutes: number): Date =>
+  new Date(from.getTime() + minutes * MINUTE)
+
+function newLimiter(): FailureLimiter {
+  return createFailureLimiter({
+    maxFailures: 3,
+    windowMs: 10 * MINUTE,
+    blockMs: 15 * MINUTE,
+    maxKeys: 100,
+  })
+}
+
+async function stayWithLink(): Promise<{ stayId: string; token: string }> {
+  const stayId = await insertStay()
+  const issued = issueLink({
+    stayId,
+    departureOn: '2027-01-12',
+    checkOutAt: null,
+    graceDays: 1,
+    origin: ORIGIN,
+  })
+  if (!issued.ok) throw new Error(issued.error)
+  const inserted = await insertLink(
+    db,
+    cipher,
+    issued.value.record,
+    issued.value.secret,
+  )
+  if (!inserted.ok) throw new Error(inserted.error)
+  return { stayId, token: issued.value.secret.token }
+}
+
+async function openTimes(
+  stayId: string,
+): Promise<{ first: string | null; last: string | null }> {
+  const rows = await db.execute<{
+    first: string | null
+    last: string | null
+  }>(
+    sql`select to_char(first_opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as first,
+      to_char(last_opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as last
+      from guest_link where stay_id = ${stayId}`,
+  )
+  const row = rows.rows.at(0)
+  if (row === undefined) throw new Error('no link row')
+  return row
+}
+
+function open(
+  token: string,
+  limiter: FailureLimiter,
+  now = NOW,
+  clientKey: string | null = CLIENT,
+) {
+  return openGuestLink({ db, now: () => now, limiter }, { token, clientKey })
+}
+
+beforeEach(resetTables)
+afterAll(async () => {
+  await resetTables()
+  await db.$client.end()
+})
+
+describe('openGuestLink', () => {
+  test('a live link opens its stay and records the first and last open', async () => {
+    const { stayId, token } = await stayWithLink()
+
+    const first = await open(token, newLimiter())
+    const later = minutesAfter(NOW, 30)
+    await open(token, newLimiter(), later)
+
+    expect(first).toMatchObject({ kind: 'ok', stayId, held: false })
+    expect(await openTimes(stayId)).toEqual({
+      first: NOW.toISOString(),
+      last: later.toISOString(),
+    })
+  })
+
+  test('unknown, revoked, expired and malformed tokens all get the same answer', async () => {
+    const revoked = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set revoked_at = now(), revoke_reason = 'rotated' where stay_id = ${revoked.stayId}`,
+    )
+    const expired = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set expires_at = ${minutesAfter(NOW, -1).toISOString()}::timestamptz where stay_id = ${expired.stayId}`,
+    )
+
+    const answers = await Promise.all(
+      [newLinkToken(), revoked.token, expired.token, 'not a token', ''].map(
+        (token) => open(token, newLimiter()),
+      ),
+    )
+
+    expect(answers).toEqual(Array(5).fill({ kind: 'unavailable' }))
+  })
+
+  test('a refused open never records an open', async () => {
+    const { stayId, token } = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set revoked_at = now(), revoke_reason = 'rotated' where stay_id = ${stayId}`,
+    )
+
+    await open(token, newLimiter())
+
+    expect((await openTimes(stayId)).first).toBeNull()
+  })
+
+  test('a client that fails too often is blocked, even for a live link, while other clients are not', async () => {
+    const { token } = await stayWithLink()
+    const limiter = newLimiter()
+    for (let i = 0; i < 3; i += 1) await open(newLinkToken(), limiter)
+
+    expect(await open(token, limiter)).toEqual({ kind: 'rate_limited' })
+    expect(await open(token, limiter, NOW, '198.51.100.9')).toMatchObject({
+      kind: 'ok',
+    })
+    expect(await open(token, limiter, minutesAfter(NOW, 16))).toMatchObject({
+      kind: 'ok',
+    })
+  })
+
+  test('requests without a client address share one count', async () => {
+    const { token } = await stayWithLink()
+    const limiter = newLimiter()
+    for (let i = 0; i < 3; i += 1) {
+      await open(newLinkToken(), limiter, NOW, null)
+    }
+
+    expect(await open(token, limiter, NOW, null)).toEqual({
+      kind: 'rate_limited',
+    })
+  })
+
+  test('a cancelled stay with a held code still opens, flagged as held', async () => {
+    const { stayId, token } = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set revoke_held = true where stay_id = ${stayId}`,
+    )
+
+    expect(await open(token, newLimiter())).toMatchObject({
+      kind: 'ok',
+      stayId,
+      held: true,
+    })
+  })
+
+  test('the log says why an open was refused, never the token', async () => {
+    const token = newLinkToken()
+
+    const logs = await captureLogs(async () => {
+      await open(token, newLimiter())
+    })
+
+    expect(logs).toContain('guest_link_refused')
+    expect(logs).toContain('unknown')
+    expect(logs).not.toContain(token)
+    expect(logs).not.toContain(CLIENT)
+  })
+})

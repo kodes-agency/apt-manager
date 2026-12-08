@@ -1,0 +1,4 @@
+ALTER TABLE "alert" DROP CONSTRAINT "alert_kind_check";--> statement-breakpoint
+ALTER TABLE "alert" DROP CONSTRAINT "alert_subject_type_check";--> statement-breakpoint
+ALTER TABLE "alert" ADD CONSTRAINT "alert_kind_check" CHECK ("alert"."kind" in ('link_not_written', 'link_not_opened', 'checkin_missing', 'checkin_missing_arrival_day', 'code_unconfirmed', 'code_failed', 'code_not_working', 'code_changed', 'held_code', 'revoke_unverified', 'near_stay_changed', 'stay_unassigned', 'problem_report', 'device_offline', 'battery_low', 'keypad_nearly_full', 'switchbot_calls_high', 'sync_failing', 'job_stale', 'esti_reminder', 'lockbox_code_change', 'unknown_room', 'times_not_set', 'window_invalid', 'pin_unavailable', 'device_missing', 'code_chat_failed', 'booking_ignored'));--> statement-breakpoint
+ALTER TABLE "alert" ADD CONSTRAINT "alert_subject_type_check" CHECK ("alert"."subject_type" in ('stay', 'problem_report', 'apartment', 'integration', 'job', 'room', 'booking'));

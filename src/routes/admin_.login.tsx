@@ -4,6 +4,15 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { authClient } from '#/platform/auth/client'
+import {
+  Button,
+  Card,
+  Heading,
+  Notice,
+  PageShell,
+  Stack,
+  TextField,
+} from '#/ui'
 
 export const Route = createFileRoute('/admin_/login')({
   head: () => ({
@@ -72,32 +81,42 @@ function SignIn() {
     })
 
   return (
-    <main className="sign-in">
-      <h1>Sign in</h1>
-      {step === 'credentials' ? (
-        <>
-          <button
-            type="button"
-            className="primary"
-            onClick={signInWithPasskey}
-            disabled={isBusy}
-          >
-            Sign in with a passkey
-          </button>
-          <PasswordForm onSubmit={signInWithPassword} isBusy={isBusy} />
-        </>
-      ) : (
-        <SecondFactorForm
-          run={run}
-          onDone={enterAdmin}
-          setError={setError}
-          isBusy={isBusy}
-        />
-      )}
-      <p className="form-error" role="alert">
-        {error}
-      </p>
-    </main>
+    <PageShell variant="admin" brand="Elegance Expo" brandNote="Ledger">
+      <Stack gap="lg" isNarrow>
+        <Heading level={1} kicker="Owner only">
+          Sign in
+        </Heading>
+        <Card>
+          {step === 'credentials' ? (
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={signInWithPasskey}
+                disabled={isBusy}
+              >
+                Sign in with a passkey
+              </Button>
+              <PasswordForm onSubmit={signInWithPassword} isBusy={isBusy} />
+            </>
+          ) : (
+            <SecondFactorForm
+              run={run}
+              onDone={enterAdmin}
+              setError={setError}
+              isBusy={isBusy}
+            />
+          )}
+        </Card>
+        <div role="alert">
+          {error ? (
+            <Notice tone="danger" announce="none">
+              {error}
+            </Notice>
+          ) : null}
+        </div>
+      </Stack>
+    </PageShell>
   )
 }
 
@@ -112,24 +131,27 @@ function PasswordForm({ onSubmit, isBusy }: PasswordFormProps) {
     onSubmit(new FormData(event.currentTarget))
   }
   return (
-    <form className="stack" onSubmit={submit}>
-      <p className="divider">or with your password</p>
-      <label>
-        Email
-        <input name="email" type="email" autoComplete="username" required />
-      </label>
-      <label>
-        Password
-        <input
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-      </label>
-      <button type="submit" disabled={isBusy}>
-        Continue
-      </button>
+    <form className="ui-stack ui-gap-md" onSubmit={submit}>
+      <p className="ui-divider">or with your password</p>
+      <TextField
+        label="Email"
+        name="email"
+        type="email"
+        autoComplete="username"
+        required
+      />
+      <TextField
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        required
+      />
+      <div>
+        <Button type="submit" disabled={isBusy}>
+          Continue
+        </Button>
+      </div>
     </form>
   )
 }
@@ -171,29 +193,33 @@ function SecondFactorForm({
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
-      <label>
-        {useRecoveryCode ? 'Recovery code' : 'Code from your authenticator app'}
-        <input
-          key={useRecoveryCode ? 'recovery' : 'totp'}
-          name="code"
-          autoComplete="one-time-code"
-          inputMode={useRecoveryCode ? 'text' : 'numeric'}
-          pattern={useRecoveryCode ? undefined : '[0-9]{6}'}
-          required
-          autoFocus
-        />
-      </label>
-      <button type="submit" className="primary" disabled={isBusy}>
-        Sign in
-      </button>
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => setUseRecoveryCode((value) => !value)}
-      >
-        {useRecoveryCode ? 'Use the authenticator app' : 'Use a recovery code'}
-      </button>
+    <form className="ui-stack ui-gap-md" onSubmit={submit}>
+      <TextField
+        key={useRecoveryCode ? 'recovery' : 'totp'}
+        label={
+          useRecoveryCode ? 'Recovery code' : 'Code from your authenticator app'
+        }
+        name="code"
+        width="code"
+        autoComplete="one-time-code"
+        inputMode={useRecoveryCode ? 'text' : 'numeric'}
+        pattern={useRecoveryCode ? undefined : '[0-9]{6}'}
+        required
+        autoFocus
+      />
+      <div className="ui-cluster ui-gap-xs ui-cluster--align-center">
+        <Button type="submit" variant="primary" disabled={isBusy}>
+          Sign in
+        </Button>
+        <Button
+          variant="quiet"
+          onClick={() => setUseRecoveryCode((value) => !value)}
+        >
+          {useRecoveryCode
+            ? 'Use the authenticator app'
+            : 'Use a recovery code'}
+        </Button>
+      </div>
     </form>
   )
 }

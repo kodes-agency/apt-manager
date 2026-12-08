@@ -1,0 +1,307 @@
+/* Page shell: guest welcome book and admin ledger. */
+
+.ui-skip-link {
+  position: absolute;
+  inset-inline-start: var(--space-md);
+  top: var(--space-md);
+  z-index: 10;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  transform: translateY(-200%);
+}
+
+.ui-skip-link:focus-visible {
+  transform: none;
+}
+
+.ui-shell__main {
+  display: grid;
+  gap: var(--space-xl);
+  align-content: start;
+}
+
+.ui-shell__main:focus {
+  outline: none;
+}
+
+.ui-shell__brand {
+  margin: 0;
+}
+
+/* --- Guest: the welcome book ------------------------------------------------------------------------- */
+
+.ui-shell--guest {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.ui-shell--guest .ui-shell__page {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-width: calc(var(--measure) + 2 * var(--space-gutter));
+  margin-inline: auto;
+  padding: var(--space-lg) var(--space-gutter) var(--space-xl);
+}
+
+.ui-shell--guest .ui-shell__header {
+  padding-bottom: var(--space-xl);
+}
+
+/* Brand and language switch share a line while they fit; with large text or a narrow phone the switch wraps under
+   the brand (WCAG 1.4.4 and 1.4.10: no sideways scroll at 320 px with 200% text). */
+.ui-shell--guest .ui-shell__masthead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2xs) var(--space-sm);
+  align-items: center;
+  padding-bottom: var(--space-sm);
+  /* A printer's double rule, with a gilt lozenge set in its middle (below). */
+  border-bottom: 3px double var(--paper-rule);
+  position: relative;
+}
+
+.ui-shell--guest .ui-shell__masthead::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -0.4rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--ribbon);
+  box-shadow: 0 0 0 0.3rem var(--paper);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.ui-shell--guest .ui-shell__brand {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-shell--guest .ui-shell__brand-name {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.ui-shell--guest .ui-shell__brand-note {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+/* One column that never grows past the screen: with the largest text, a long word breaks (hyphenated where the
+   browser knows the language) instead of pushing the page sideways (decision 99; WCAG 1.4.4, 1.4.10). */
+.ui-shell--guest .ui-shell__page,
+.ui-shell--guest .ui-shell__main,
+.ui-shell--guest .ui-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-shell--guest .ui-shell__main {
+  gap: var(--space-section);
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.ui-shell--guest .ui-shell__footer {
+  margin-top: var(--space-section);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--paper-rule);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+/* Wide screens: the page becomes a sheet lying on a darker desk. */
+@media (min-width: 52rem) {
+  .ui-shell--guest {
+    padding-block: var(--space-xl);
+    background: var(--paper-sunk);
+  }
+
+  .ui-shell--guest .ui-shell__page {
+    min-height: calc(100dvh - 2 * var(--space-xl));
+    padding: var(--space-xl) calc(var(--space-gutter) + var(--space-lg));
+    background: var(--paper);
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-sheet);
+  }
+}
+
+/* --- Admin: the ledger ------------------------------------------------------------------------------ */
+
+.ui-shell--admin {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ui-shell--admin .ui-shell__header {
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--paper-rule);
+  /* The ledger's spine: a gilt line across the top. */
+  border-top: 4px solid var(--ribbon);
+}
+
+.ui-shell--admin .ui-shell__masthead,
+.ui-shell--admin .ui-shell__nav {
+  max-width: var(--measure-wide);
+  margin-inline: auto;
+  padding-inline: var(--space-gutter);
+}
+
+.ui-shell--admin .ui-shell__masthead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-lg);
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: var(--space-md) var(--space-xs);
+}
+
+.ui-shell--admin .ui-shell__brand {
+  margin-inline-end: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: baseline;
+}
+
+.ui-shell--admin .ui-shell__brand-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ui-shell--admin .ui-shell__brand-note {
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ribbon-ink);
+}
+
+.ui-shell--admin .ui-shell__tools {
+  order: 2;
+}
+
+.ui-shell--admin .ui-shell__status {
+  order: 1;
+  font-size: var(--text-2xs);
+  color: var(--ink-faint);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ui-shell--admin .ui-shell__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-lg);
+  align-items: center;
+}
+
+/* Index tabs along the ledger's edge. */
+.ui-shell--admin .ui-shell__nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-block: var(--space-xs);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ui-shell--admin .ui-shell__nav a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--paper-edge);
+}
+
+.ui-shell--admin .ui-shell__nav a:active {
+  color: var(--accent-strong);
+}
+
+.ui-shell--admin .ui-shell__nav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
+}
+
+.ui-shell--admin .ui-shell__nav .ui-shell__nav-end {
+  margin-inline-start: auto;
+}
+
+.ui-shell--admin .ui-shell__main {
+  max-width: var(--measure-wide);
+  margin-inline: auto;
+  padding: var(--space-xl) var(--space-gutter) var(--space-2xl);
+}
+
+.ui-shell--admin .ui-shell__footer {
+  max-width: var(--measure-wide);
+  margin-inline: auto;
+  padding: var(--space-md) var(--space-gutter) var(--space-xl);
+  color: var(--ink-faint);
+  font-size: var(--text-2xs);
+}
+
+/* A narrow, centred admin page (sign-in). */
+.ui-shell--admin .ui-shell__main:has(> .ui-narrow) {
+  max-width: calc(28rem + 2 * var(--space-gutter));
+}
+
+/* --- Language switch ---------------------------------------------------------------------------------- */
+
+.ui-lang__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-lang__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--space-xs);
+  border-radius: var(--radius-control);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ui-lang__link:hover {
+  color: var(--ink);
+  background: var(--paper-sunk);
+}
+
+.ui-lang__link:active {
+  background: var(--paper-deep);
+}
+
+.ui-lang__link[aria-current='true'] {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--ribbon);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}

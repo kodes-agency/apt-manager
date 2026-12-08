@@ -12,12 +12,22 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as HealthzRouteImport } from './routes/healthz'
+import { Route as LicencesRouteImport } from './routes/licences'
 import { Route as OfflineCheckRouteImport } from './routes/offline-check'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminAlertsRouteImport } from './routes/admin/alerts'
+import { Route as AdminEstiRouteImport } from './routes/admin/esti'
 import { Route as AdminSecurityRouteImport } from './routes/admin/security'
+import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as AdminLoginRouteImport } from './routes/admin_.login'
+import { Route as AdminUiRouteImport } from './routes/admin_.ui'
+import { Route as STokenRouteRouteImport } from './routes/s.$token/route'
 import { Route as WebhooksBeds24RouteImport } from './routes/webhooks/beds24'
+import { Route as AdminStaysStayIdRouteImport } from './routes/admin/stays.$stayId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as STokenIndexRouteImport } from './routes/s.$token/index'
+import { Route as STokenAccessRouteImport } from './routes/s.$token/access'
+import { Route as STokenCheckInRouteImport } from './routes/s.$token/check-in'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,6 +44,11 @@ const HealthzRoute = HealthzRouteImport.update({
   path: '/healthz',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LicencesRoute = LicencesRouteImport.update({
+  id: '/licences',
+  path: '/licences',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OfflineCheckRoute = OfflineCheckRouteImport.update({
   id: '/offline-check',
   path: '/offline-check',
@@ -44,9 +59,24 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminAlertsRoute = AdminAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminEstiRoute = AdminEstiRouteImport.update({
+  id: '/esti',
+  path: '/esti',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSecurityRoute = AdminSecurityRouteImport.update({
   id: '/security',
   path: '/security',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminSettingsRoute = AdminSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
@@ -54,49 +84,108 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
   path: '/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminUiRoute = AdminUiRouteImport.update({
+  id: '/admin_/ui',
+  path: '/admin/ui',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const STokenRouteRoute = STokenRouteRouteImport.update({
+  id: '/s/$token',
+  path: '/s/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WebhooksBeds24Route = WebhooksBeds24RouteImport.update({
   id: '/webhooks/beds24',
   path: '/webhooks/beds24',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AdminStaysStayIdRoute = AdminStaysStayIdRouteImport.update({
+  id: '/stays/$stayId',
+  path: '/stays/$stayId',
+  getParentRoute: () => AdminRouteRoute,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const STokenIndexRoute = STokenIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
+const STokenAccessRoute = STokenAccessRouteImport.update({
+  id: '/access',
+  path: '/access',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
+const STokenCheckInRoute = STokenCheckInRouteImport.update({
+  id: '/check-in',
+  path: '/check-in',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
   '/healthz': typeof HealthzRoute
+  '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
+  '/s/$token': typeof STokenRouteRouteWithChildren
+  '/admin/alerts': typeof AdminAlertsRoute
+  '/admin/esti': typeof AdminEstiRoute
   '/admin/security': typeof AdminSecurityRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin/': typeof AdminIndexRoute
+  '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/s/$token/access': typeof STokenAccessRoute
+  '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token/': typeof STokenIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
+  '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
+  '/admin/alerts': typeof AdminAlertsRoute
+  '/admin/esti': typeof AdminEstiRoute
   '/admin/security': typeof AdminSecurityRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin': typeof AdminIndexRoute
+  '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/s/$token/access': typeof STokenAccessRoute
+  '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token': typeof STokenIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
   '/healthz': typeof HealthzRoute
+  '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
+  '/s/$token': typeof STokenRouteRouteWithChildren
+  '/admin/alerts': typeof AdminAlertsRoute
+  '/admin/esti': typeof AdminEstiRoute
   '/admin/security': typeof AdminSecurityRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/admin_/login': typeof AdminLoginRoute
+  '/admin_/ui': typeof AdminUiRoute
   '/webhooks/beds24': typeof WebhooksBeds24Route
   '/admin/': typeof AdminIndexRoute
+  '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/s/$token/access': typeof STokenAccessRoute
+  '/s/$token/check-in': typeof STokenCheckInRoute
+  '/s/$token/': typeof STokenIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -104,41 +193,73 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/healthz'
+    | '/licences'
     | '/offline-check'
+    | '/s/$token'
+    | '/admin/alerts'
+    | '/admin/esti'
     | '/admin/security'
+    | '/admin/settings'
     | '/admin/login'
+    | '/admin/ui'
     | '/webhooks/beds24'
     | '/admin/'
+    | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/s/$token/access'
+    | '/s/$token/check-in'
+    | '/s/$token/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/healthz'
+    | '/licences'
     | '/offline-check'
+    | '/admin/alerts'
+    | '/admin/esti'
     | '/admin/security'
+    | '/admin/settings'
     | '/admin/login'
+    | '/admin/ui'
     | '/webhooks/beds24'
     | '/admin'
+    | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/s/$token/access'
+    | '/s/$token/check-in'
+    | '/s/$token'
   id:
     | '__root__'
     | '/'
     | '/admin'
     | '/healthz'
+    | '/licences'
     | '/offline-check'
+    | '/s/$token'
+    | '/admin/alerts'
+    | '/admin/esti'
     | '/admin/security'
+    | '/admin/settings'
     | '/admin_/login'
+    | '/admin_/ui'
     | '/webhooks/beds24'
     | '/admin/'
+    | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/s/$token/access'
+    | '/s/$token/check-in'
+    | '/s/$token/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRouteRoute: typeof AdminRouteRouteWithChildren
   HealthzRoute: typeof HealthzRoute
+  LicencesRoute: typeof LicencesRoute
   OfflineCheckRoute: typeof OfflineCheckRoute
+  STokenRouteRoute: typeof STokenRouteRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
+  AdminUiRoute: typeof AdminUiRoute
   WebhooksBeds24Route: typeof WebhooksBeds24Route
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
@@ -166,6 +287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthzRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/licences': {
+      id: '/licences'
+      path: '/licences'
+      fullPath: '/licences'
+      preLoaderRoute: typeof LicencesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/offline-check': {
       id: '/offline-check'
       path: '/offline-check'
@@ -180,11 +308,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/alerts': {
+      id: '/admin/alerts'
+      path: '/alerts'
+      fullPath: '/admin/alerts'
+      preLoaderRoute: typeof AdminAlertsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/esti': {
+      id: '/admin/esti'
+      path: '/esti'
+      fullPath: '/admin/esti'
+      preLoaderRoute: typeof AdminEstiRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/security': {
       id: '/admin/security'
       path: '/security'
       fullPath: '/admin/security'
       preLoaderRoute: typeof AdminSecurityRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/settings': {
+      id: '/admin/settings'
+      path: '/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AdminSettingsRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin_/login': {
@@ -194,12 +343,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/ui': {
+      id: '/admin_/ui'
+      path: '/admin/ui'
+      fullPath: '/admin/ui'
+      preLoaderRoute: typeof AdminUiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$token': {
+      id: '/s/$token'
+      path: '/s/$token'
+      fullPath: '/s/$token'
+      preLoaderRoute: typeof STokenRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/webhooks/beds24': {
       id: '/webhooks/beds24'
       path: '/webhooks/beds24'
       fullPath: '/webhooks/beds24'
       preLoaderRoute: typeof WebhooksBeds24RouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/admin/stays/$stayId': {
+      id: '/admin/stays/$stayId'
+      path: '/stays/$stayId'
+      fullPath: '/admin/stays/$stayId'
+      preLoaderRoute: typeof AdminStaysStayIdRouteImport
+      parentRoute: typeof AdminRouteRoute
     }
     '/api/auth/$': {
       id: '/api/auth/$'
@@ -208,29 +378,77 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/s/$token/': {
+      id: '/s/$token/'
+      path: '/'
+      fullPath: '/s/$token/'
+      preLoaderRoute: typeof STokenIndexRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
+    '/s/$token/access': {
+      id: '/s/$token/access'
+      path: '/access'
+      fullPath: '/s/$token/access'
+      preLoaderRoute: typeof STokenAccessRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
+    '/s/$token/check-in': {
+      id: '/s/$token/check-in'
+      path: '/check-in'
+      fullPath: '/s/$token/check-in'
+      preLoaderRoute: typeof STokenCheckInRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
   }
 }
 
 interface AdminRouteRouteChildren {
+  AdminAlertsRoute: typeof AdminAlertsRoute
+  AdminEstiRoute: typeof AdminEstiRoute
   AdminSecurityRoute: typeof AdminSecurityRoute
+  AdminSettingsRoute: typeof AdminSettingsRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminStaysStayIdRoute: typeof AdminStaysStayIdRoute
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminAlertsRoute: AdminAlertsRoute,
+  AdminEstiRoute: AdminEstiRoute,
   AdminSecurityRoute: AdminSecurityRoute,
+  AdminSettingsRoute: AdminSettingsRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminStaysStayIdRoute: AdminStaysStayIdRoute,
 }
 
 const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
   AdminRouteRouteChildren,
 )
 
+interface STokenRouteRouteChildren {
+  STokenAccessRoute: typeof STokenAccessRoute
+  STokenCheckInRoute: typeof STokenCheckInRoute
+  STokenIndexRoute: typeof STokenIndexRoute
+}
+
+const STokenRouteRouteChildren: STokenRouteRouteChildren = {
+  STokenAccessRoute: STokenAccessRoute,
+  STokenCheckInRoute: STokenCheckInRoute,
+  STokenIndexRoute: STokenIndexRoute,
+}
+
+const STokenRouteRouteWithChildren = STokenRouteRoute._addFileChildren(
+  STokenRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRouteRoute: AdminRouteRouteWithChildren,
   HealthzRoute: HealthzRoute,
+  LicencesRoute: LicencesRoute,
   OfflineCheckRoute: OfflineCheckRoute,
+  STokenRouteRoute: STokenRouteRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
+  AdminUiRoute: AdminUiRoute,
   WebhooksBeds24Route: WebhooksBeds24Route,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }

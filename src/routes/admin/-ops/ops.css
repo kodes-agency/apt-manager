@@ -1,0 +1,177 @@
+/* Owner admin pages: alerts, ЕСТИ, settings. Built on the design system tokens. */
+
+.ops-badge {
+  display: inline-block;
+  min-width: 1.5rem;
+  margin-inline-start: var(--space-xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: var(--on-danger);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  line-height: 1.5rem;
+  text-align: center;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ops-health {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
+.ops-health > summary {
+  display: inline-flex;
+  gap: var(--space-xs);
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--space-xs);
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+
+.ops-health[data-stale] > summary {
+  color: var(--danger-strong);
+  font-weight: 700;
+}
+
+.ops-health__list {
+  margin: 0;
+  padding: var(--space-sm);
+  list-style: none;
+  background: var(--paper-raised);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ops-health__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+  justify-content: space-between;
+  padding-block: var(--space-2xs);
+}
+
+.ops-health__item[data-state='stale'] {
+  color: var(--danger-strong);
+  font-weight: 700;
+}
+
+.ops-alert {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-inline-start: 5px solid var(--paper-edge);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-raised);
+}
+
+.ops-alert[data-severity='urgent'] {
+  border-inline-start-color: var(--danger);
+}
+
+.ops-alert__title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.ops-alert__meta {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ops-list {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-xs);
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.ops-row:last-child {
+  border-bottom: 0;
+}
+
+.ops-grid-2 {
+  display: grid;
+  gap: var(--space-md);
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .ops-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ops-secret {
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The rows of an ЕСТИ batch with their ЕСТИ id (EstiBatchRows.tsx). */
+.ops-batch-rows > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ops-batch-rows__list {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-batch-row {
+  display: grid;
+  gap: var(--space-xs);
+  padding-block-end: var(--space-sm);
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.ops-batch-row:last-child {
+  border-bottom: 0;
+}
+
+.ops-batch-row__who {
+  margin: 0;
+  font-weight: 700;
+}
+
+.ops-batch-row__what {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.ops-batch-row__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  align-items: end;
+}

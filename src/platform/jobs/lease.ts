@@ -1,12 +1,10 @@
 // The job lease in Postgres: one conditional write takes it, using the database clock so containers agree.
 import { and, eq, sql } from 'drizzle-orm'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { AppDb } from '#/platform/db/client'
 import { jobLease } from '#/platform/db/schema'
 import type { JobLease } from './run-job'
 
-export function createJobLease(
-  db: NodePgDatabase<Record<string, unknown>>,
-): JobLease {
+export function createJobLease(db: AppDb): JobLease {
   return {
     take: async (name, holder, ttlSeconds) => {
       const expiresAt = sql`now() + make_interval(secs => ${ttlSeconds})`

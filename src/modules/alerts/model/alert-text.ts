@@ -1,0 +1,226 @@
+// Title and body of each alert kind, built only from a typed subject, so nothing personal can be in them. English
+// only: the owner reads them; guest messages are written elsewhere. One entry per kind: a new kind without a text is
+// a compile error.
+import { stayShortId } from '#/shared/ids'
+import type { AlertKind } from './alert-kinds'
+import type {
+  AlertSubject,
+  BookingIgnoredReason,
+  StayRef,
+} from './alert-subject'
+
+export interface AlertText {
+  readonly title: string
+  readonly body: string
+}
+
+type SubjectOf<TKind extends AlertKind> = Extract<AlertSubject, { kind: TKind }>
+type TextTable = {
+  readonly [TKind in AlertKind]: (subject: SubjectOf<TKind>) => AlertText
+}
+
+function stayLine(stay: StayRef): string {
+  const apartment = stay.apartmentCode ?? 'no apartment'
+  return `Stay ${stayShortId(stay.beds24BookingId)} (${apartment}), ${stay.arrivalOn} to ${stay.departureOn}.`
+}
+
+function stayText(stay: StayRef, title: string, action: string): AlertText {
+  return {
+    title: `${title}: ${stayShortId(stay.beds24BookingId)}`,
+    body: `${stayLine(stay)} ${action}`,
+  }
+}
+
+const IGNORED_REASON_TEXT: Readonly<
+  Record<BookingIgnoredReason, (roomId: number | null) => string>
+> = {
+  unknown_room: (roomId) =>
+    `It is for room ${roomId ?? 'unknown'}, which is not an apartment here. Add the room or move the booking.`,
+  other_property: () =>
+    'It belongs to another Beds24 property. Check the property setting if it should be here.',
+  owner_block: () =>
+    'It turned into an owner block. Its stay keeps its guest link and door code: check the stay.',
+  future_time: () =>
+    'It has a change dated in the future, so it was not applied. Check the time zone of Beds24 changes.',
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`
+}
+
+const NEAR_STAY_CHANGE_WORDS: Readonly<
+  Record<SubjectOf<'near_stay_changed'>['change'], string>
+> = {
+  cancelled: 'cancelled',
+  dates_changed: 'dates changed',
+  room_moved: 'moved to another room',
+}
+
+const TEXTS: TextTable = {
+  link_not_written: ({ stay }) =>
+    stayText(
+      stay,
+      'Guest link not written',
+      'It failed three times. Send the link by hand.',
+    ),
+  link_not_opened: ({ stay }) =>
+    stayText(
+      stay,
+      'Guest link not opened',
+      'The guest has not opened it yet. Message them.',
+    ),
+  checkin_missing: ({ stay }) =>
+    stayText(
+      stay,
+      'Check-in not complete',
+      'Arrival is close. Remind the guest.',
+    ),
+  checkin_missing_arrival_day: ({ stay }) =>
+    stayText(
+      stay,
+      'Check-in missing on arrival day',
+      'Check-in time is near and check-in is not complete. Contact the guest.',
+    ),
+  code_unconfirmed: ({ stay }) =>
+    stayText(
+      stay,
+      'Door code not confirmed',
+      'The keypad does not show the code yet. Check it before arrival.',
+    ),
+  code_failed: ({ stay }) =>
+    stayText(
+      stay,
+      'Door code failed',
+      'The code could not be created. The guest sees the lockbox code.',
+    ),
+  code_not_working: ({ stay }) =>
+    stayText(
+      stay,
+      'Guest says the code does not work',
+      'The guest pressed "Code not working?". Help them now, then acknowledge.',
+    ),
+  code_changed: ({ stay }) =>
+    stayText(
+      stay,
+      'Door code changed',
+      'The guest had seen the old code. Send the new one.',
+    ),
+  held_code: ({ stay, overlapsAnotherStay }) =>
+    stayText(
+      stay,
+      'Door code held',
+      overlapsAnotherStay
+        ? 'The code stays active but overlaps another stay. Decide now.'
+        : 'The stay changed after the code was shown. Decide whether to revoke it.',
+    ),
+  revoke_unverified: ({ stay, overlapsAnotherStay }) =>
+    stayText(
+      stay,
+      'Code still on keypad',
+      overlapsAnotherStay
+        ? 'It overlaps another stay. Delete it in the SwitchBot app now.'
+        : 'Delete it in the SwitchBot app.',
+    ),
+  near_stay_changed: ({ stay, change }) =>
+    stayText(
+      stay,
+      'Near stay changed',
+      `The stay was ${NEAR_STAY_CHANGE_WORDS[change]} after its code was shown. Decide what happens to the code.`,
+    ),
+  stay_unassigned: ({ stay }) =>
+    stayText(
+      stay,
+      'Stay without an apartment',
+      'It sits in the virtual room. Place it in an apartment.',
+    ),
+  problem_report: ({ stay, category }) =>
+    stayText(
+      stay,
+      'New problem report',
+      `Category: ${category}. Open it in the admin.`,
+    ),
+  device_offline: ({ device, apartmentCode }) => ({
+    title: `SwitchBot ${device} offline: ${apartmentCode}`,
+    body: `The ${device} of ${apartmentCode} does not answer. Door codes cannot be created or checked.`,
+  }),
+  battery_low: ({ device, apartmentCode }) => ({
+    title: `Low battery: ${apartmentCode} ${device}`,
+    body: `The ${device} battery of ${apartmentCode} is low and a guest arrives soon. Replace it.`,
+  }),
+  keypad_nearly_full: ({ deviceId, codeCount, codeLimit }) => ({
+    title: `Keypad nearly full: ${deviceId}`,
+    body: `${codeCount} of ${codeLimit} codes are on keypad ${deviceId}. Delete old codes.`,
+  }),
+  switchbot_calls_high: ({ callsToday, dailyLimit, day }) => ({
+    title: 'SwitchBot calls above half the limit',
+    body: `${callsToday} of ${dailyLimit} calls used on ${day}.`,
+  }),
+  sync_failing: ({ source }) => ({
+    title: `Beds24 sync failing: ${source}`,
+    body: `The Beds24 ${source} keeps failing. Bookings may be out of date.`,
+  }),
+  job_stale: ({ job, minutesSinceSuccess }) => ({
+    title: `Job not running: ${job}`,
+    body: `Job ${job} has not succeeded for ${plural(minutesSinceSuccess, 'minute')}.`,
+  }),
+  esti_reminder: ({ stay, guestsNotSubmitted, guestsMissing }) =>
+    stayText(
+      stay,
+      'ЕСТИ not submitted',
+      `${plural(guestsNotSubmitted, 'guest')} not in a submitted batch.${
+        guestsMissing ? ' Guests are missing from the stay.' : ''
+      } Register them now.`,
+    ),
+  lockbox_code_change: ({ stay }) =>
+    stayText(
+      stay,
+      'Change the lockbox code',
+      'The guest saw the lockbox code. Change it and update the setting.',
+    ),
+  unknown_room: ({ roomId }) => ({
+    title: 'Booking in an unknown room',
+    body: `A booking arrived for room ${roomId}, which is not an apartment here. It was ignored.`,
+  }),
+  times_not_set: () => ({
+    title: 'Check-in or check-out time not set',
+    body: 'No door codes can be planned until both times are set in Settings.',
+  }),
+  window_invalid: ({ stay }) =>
+    stayText(
+      stay,
+      'Door code times invalid',
+      'A time override ends before it starts, so no code can be planned. Fix the times for this stay.',
+    ),
+  pin_unavailable: ({ stay }) =>
+    stayText(
+      stay,
+      'No PIN for the door code',
+      'A new PIN could not be made (PIN length setting or a full keypad). Check the keypad.',
+    ),
+  device_missing: ({ deviceId }) => ({
+    title: `Keypad device missing: ${deviceId}`,
+    body: `SwitchBot device ${deviceId} has door codes but is not in the device list. Check that it is still bound.`,
+  }),
+  code_chat_failed: ({ stay }) =>
+    stayText(
+      stay,
+      'Code not sent in the chat',
+      'The door code could not be sent in the booking chat. Send it to the guest by hand.',
+    ),
+  booking_ignored: ({ bookingId, roomId, reason }) => ({
+    title: `Booking ignored: ${bookingId}`,
+    body: IGNORED_REASON_TEXT[reason](roomId),
+  }),
+}
+
+function render<TKind extends AlertKind>(
+  kind: TKind,
+  subject: SubjectOf<TKind>,
+): AlertText {
+  return TEXTS[kind](subject)
+}
+
+/** Title and body for a subject, without the admin link (the builder adds it). */
+export function alertText(subject: AlertSubject): AlertText {
+  return render(subject.kind, subject)
+}

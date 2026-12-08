@@ -1,0 +1,178 @@
+// The composition root (server only: imported by the Nitro schedule plugin and the webhook route's server handler).
+// Builds the adapters from env once per process, on first use, and hands them out typed as their ports. An
+// integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
+// and logs `integration_not_configured`. Which ones are on is decided by container-config.ts (pure, unit-tested).
+import type { BookingSource } from '#/modules/stays'
+import {
+  SHORT_CALL_BUDGET,
+  createBeds24BookingSource,
+  createBeds24GuestMessenger,
+  createPostgresTokenStore,
+  parseBeds24Webhook,
+} from '#/integrations/beds24'
+import type {
+  Beds24CallBudget,
+  Beds24Credits,
+  TokenStore,
+} from '#/integrations/beds24'
+import { pingHealthcheck } from '#/integrations/healthcheck'
+import { createResendNotifier } from '#/integrations/resend'
+import {
+  SWITCHBOT_DAILY_CALL_LIMIT,
+  createSwitchBotProvider,
+} from '#/integrations/switchbot'
+import { createTelegramNotifier } from '#/integrations/telegram'
+import { writeStateValue } from '#/flows/integration-state'
+import type { AccessServices, AppServices } from '#/flows/services'
+import {
+  createFieldCipher,
+  keyRingFromEnv,
+} from '#/platform/crypto/field-encryption'
+import type { AppDb } from '#/platform/db/client'
+import { getDb } from '#/platform/db/client'
+import { getEnv } from '#/platform/env'
+import { logInfo } from '#/platform/log'
+import { containerConfig, integrationSwitches } from './container-config'
+import type { ContainerConfig, SwitchBotSetup } from './container-config'
+
+/** `{ remaining?, resetsInSeconds?, requestCost?, at }`: Beds24's credit headers of the last call (plain numbers). */
+export const BEDS24_CREDITS_KEY = 'beds24.credits'
+
+function creditsRecorder(db: AppDb) {
+  return (credits: Beds24Credits): Promise<void> => {
+    const known = Object.entries(credits).filter(
+      (entry): entry is [string, number] => entry[1] !== null,
+    )
+    return writeStateValue(db, BEDS24_CREDITS_KEY, {
+      ...Object.fromEntries(known),
+      at: new Date().toISOString(),
+    })
+  }
+}
+
+/**
+ * One BookingSource per property id (the id is a setting, read per run); all share the Postgres token store. `http`:
+ * the call budget (SHORT_CALL_BUDGET for the link writer, which calls Beds24 under a stay's lock).
+ */
+function bookingSources(
+  refreshToken: string,
+  webhookSecret: string,
+  tokenStore: TokenStore,
+  onCredits: (credits: Beds24Credits) => Promise<void>,
+  http?: Beds24CallBudget,
+): (propertyId: number) => BookingSource {
+  const built = new Map<number, BookingSource>()
+  return (propertyId) => {
+    const known = built.get(propertyId)
+    if (known !== undefined) return known
+    const source = createBeds24BookingSource({
+      refreshToken,
+      webhookSecret,
+      tokenStore,
+      propertyId,
+      onCredits,
+      http,
+    })
+    built.set(propertyId, source)
+    return source
+  }
+}
+
+/** A new SwitchBot adapter per job run: its in-memory call count is that run's alone (C2). */
+function accessOf(setup: SwitchBotSetup | null): AccessServices | null {
+  if (setup === null) return null
+  return {
+    openRun: () => {
+      const provider = createSwitchBotProvider({
+        token: setup.token,
+        secret: setup.secret,
+        ownCodePrefix: setup.prefix,
+      })
+      return { provider, callCount: provider.callCount }
+    },
+    prefix: setup.prefix,
+    dailyCallLimit: SWITCHBOT_DAILY_CALL_LIMIT,
+    cleanupEnabled: setup.cleanupEnabled,
+  }
+}
+
+function notifiersOf(config: ContainerConfig): AppServices['notifiers'] {
+  return {
+    ...(config.telegram === null
+      ? {}
+      : { telegram: createTelegramNotifier(config.telegram) }),
+    ...(config.email === null
+      ? {}
+      : { email: createResendNotifier(config.email) }),
+  }
+}
+
+export function buildServices(
+  config: ContainerConfig,
+  db: AppDb,
+  cipher: AppServices['cipher'],
+): AppServices {
+  const tokenStore = createPostgresTokenStore(db, cipher)
+  const onCredits = creditsRecorder(db)
+  const { beds24, healthcheckUrl, webhookSecret } = config
+  return {
+    db,
+    cipher,
+    now: () => new Date(),
+    startedAt: new Date(),
+    adminOrigin: config.adminOrigin,
+    guestOrigin: config.guestOrigin,
+    webhookParser: {
+      parseWebhook: (request) => parseBeds24Webhook(request, webhookSecret),
+    },
+    bookingSource:
+      beds24 === null
+        ? null
+        : bookingSources(
+            beds24.refreshToken,
+            webhookSecret,
+            tokenStore,
+            onCredits,
+          ),
+    linkWriter:
+      beds24 === null
+        ? null
+        : bookingSources(
+            beds24.refreshToken,
+            webhookSecret,
+            tokenStore,
+            onCredits,
+            SHORT_CALL_BUDGET,
+          ),
+    guestMessenger:
+      beds24 === null
+        ? null
+        : createBeds24GuestMessenger({
+            refreshToken: beds24.refreshToken,
+            tokenStore,
+            onCredits,
+          }),
+    access: accessOf(config.switchbot),
+    notifiers: notifiersOf(config),
+    pingHealthcheck:
+      healthcheckUrl === null
+        ? null
+        : () => pingHealthcheck({ url: healthcheckUrl }),
+  }
+}
+
+let services: AppServices | null = null
+
+/** The process's services, built on first use (not at import, so builds need no env). */
+export function getServices(): AppServices {
+  if (services !== null) return services
+  const env = getEnv()
+  const config = containerConfig(env)
+  services = buildServices(
+    config,
+    getDb(),
+    createFieldCipher(keyRingFromEnv(env)),
+  )
+  logInfo('integrations_configured', integrationSwitches(config))
+  return services
+}

@@ -1,60 +1,113 @@
 // Owner app layout. Redirects to sign-in without a session, and to Security if the authenticator app is off (it is
 // on from the owner set-up). This only steers the pages: each admin server function checks the session (adminAuth).
+// The header carries the navigation, the open urgent alert count, job health, and a banner while no alert channel
+// is set up (alerts review A10), all from one admin server function that runs on every navigation.
 import {
   Link,
   Outlet,
   createFileRoute,
-  redirect,
   useRouter,
 } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
 import { useState } from 'react'
 import { authClient } from '#/platform/auth/client'
-import { getAuth } from '#/platform/auth/server'
-
-const SECURITY_PATH = '/admin/security'
-
-const getOwnerStatus = createServerFn({ method: 'GET' }).handler(async () => {
-  const session = await getAuth().api.getSession({
-    headers: getRequestHeaders(),
-  })
-  return {
-    signedIn: session !== null,
-    secondFactorReady: session?.user.twoFactorEnabled === true,
-  }
-})
+import { getAdminLayout } from '#/server/admin/layout'
+import type { AdminLayoutView } from '#/server/admin/layout-work'
+import {
+  Notice,
+  PageShell,
+  Stack,
+  VisuallyHidden,
+  buttonClassName,
+  cx,
+} from '#/ui'
+import { JobHealth } from './-ops/JobHealth'
+import { requireOwner } from './-owner-status'
+import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
 export const Route = createFileRoute('/admin')({
-  beforeLoad: async ({ location }) => {
-    const status = await getOwnerStatus()
-    if (!status.signedIn) throw redirect({ to: '/admin/login' })
-    if (!status.secondFactorReady && location.pathname !== SECURITY_PATH) {
-      throw redirect({ to: SECURITY_PATH })
-    }
-    return { secondFactorReady: status.secondFactorReady }
-  },
+  beforeLoad: ({ location }) => requireOwner(location.pathname),
+  // Without the authenticator app the admin functions refuse everything, so the layout has no data to show.
+  loader: ({ context }): Promise<AdminLayoutView | null> =>
+    context.secondFactorReady ? getAdminLayout() : Promise.resolve(null),
   head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
   component: AdminLayout,
+  errorComponent: AdminRouteError,
+  pendingComponent: AdminRoutePending,
 })
 
 function AdminLayout() {
+  const layout = Route.useLoaderData()
   return (
-    <div className="admin">
-      <header className="admin-header">
-        <p className="admin-brand">Elegance Expo · admin</p>
-        <nav aria-label="Admin">
+    <PageShell
+      variant="admin"
+      brand="Elegance Expo"
+      brandNote="Ledger"
+      navLabel="Admin"
+      languageSwitch={
+        layout ? (
+          <JobHealth jobs={layout.jobs} staleJobs={layout.staleJobs} />
+        ) : undefined
+      }
+      nav={
+        <>
           <Link to="/admin" activeOptions={{ exact: true }}>
-            Overview
+            Stays
           </Link>
+          <Link to="/admin/alerts">
+            Alerts
+            {layout && layout.urgentAlerts > 0 ? (
+              <span className="ops-badge">
+                {layout.urgentAlerts}
+                <VisuallyHidden> urgent open</VisuallyHidden>
+              </span>
+            ) : null}
+          </Link>
+          <Link to="/admin/esti">ЕСТИ</Link>
+          <Link to="/admin/settings">Settings</Link>
           <Link to="/admin/security">Security</Link>
           <SignOutButton />
-        </nav>
-      </header>
-      <main className="admin-main">
+        </>
+      }
+    >
+      <Stack gap="lg">
+        <LayoutNotices layout={layout} />
         <Outlet />
-      </main>
-    </div>
+      </Stack>
+    </PageShell>
+  )
+}
+
+function LayoutNotices({
+  layout,
+}: {
+  readonly layout: AdminLayoutView | null
+}) {
+  if (layout === null) return null
+  const hasNotice = !layout.hasAlertChannel || layout.undeliveredAlerts > 0
+  if (!hasNotice) return null
+  return (
+    <Stack gap="sm">
+      {layout.hasAlertChannel ? null : (
+        <Notice
+          tone="danger"
+          title="No alert channel is set up"
+          announce="none"
+        >
+          Telegram and email are both missing, so no alert reaches you. Add the
+          email or Telegram settings to the server, then check the Settings
+          page.
+        </Notice>
+      )}
+      {layout.undeliveredAlerts > 0 ? (
+        <Notice
+          tone="warning"
+          title={`${layout.undeliveredAlerts} open ${layout.undeliveredAlerts === 1 ? 'alert' : 'alerts'} could not be sent`}
+          announce="none"
+        >
+          No channel took them. They are on the Alerts page.
+        </Notice>
+      ) : null}
+    </Stack>
   )
 }
 
@@ -69,7 +122,10 @@ function SignOutButton() {
   return (
     <button
       type="button"
-      className="link-button"
+      className={cx(
+        buttonClassName({ variant: 'quiet', size: 'sm' }),
+        'ui-shell__nav-end',
+      )}
       onClick={signOut}
       disabled={isBusy}
     >

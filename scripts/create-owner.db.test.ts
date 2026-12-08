@@ -27,6 +27,7 @@ async function createOwnerScript(email: string) {
       BEDS24_WEBHOOK_SECRET: 'w'.repeat(64),
       BETTER_AUTH_SECRET: 's'.repeat(64),
       BETTER_AUTH_URL: PUBLIC_ORIGIN,
+      DATA_KEY_V1: 'd'.repeat(64),
       OWNER_EMAIL: email,
       OWNER_LOGIN_DIR: directory,
     },

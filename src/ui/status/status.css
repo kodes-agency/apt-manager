@@ -1,0 +1,71 @@
+/* Status pills: a stamp in the ledger's margin. */
+
+.ui-pill {
+  display: inline-flex;
+  gap: var(--space-2xs);
+  align-items: center;
+  max-width: 100%;
+  min-height: 1.75rem;
+  padding: var(--space-3xs) var(--space-xs) var(--space-3xs) var(--space-2xs);
+  border: 1px solid var(--pill-edge);
+  border-radius: var(--radius-pill);
+  background: var(--pill-tint);
+  color: var(--pill-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ui-pill .ui-icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.ui-pill__kind {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.ui-pill__kind::after {
+  content: ' ·';
+}
+
+.ui-pill--waiting {
+  --pill-ink: var(--ink-soft);
+  --pill-tint: var(--paper-sunk);
+  --pill-edge: var(--paper-rule);
+}
+
+.ui-pill--progress {
+  --pill-ink: var(--info);
+  --pill-tint: var(--info-tint);
+  --pill-edge: var(--info-edge);
+}
+
+.ui-pill--done {
+  --pill-ink: var(--success);
+  --pill-tint: var(--success-tint);
+  --pill-edge: var(--success-edge);
+}
+
+.ui-pill--problem {
+  --pill-ink: var(--danger);
+  --pill-tint: var(--danger-tint);
+  --pill-edge: var(--danger-edge);
+}
+
+/* Needs attention: a gilt flag that is meant to be seen first. */
+.ui-pill--attention {
+  --pill-ink: var(--ink);
+  --pill-tint: var(--warning-tint);
+  --pill-edge: var(--ribbon);
+  border-width: 1.5px;
+  box-shadow: 0 1px 0 var(--ribbon);
+}
+
+.ui-pill--attention .ui-icon {
+  color: var(--warning);
+}

@@ -1,0 +1,198 @@
+// In-memory BookingSource for flow tests and local runs: seeded bookings, GUESTLINK writes recorded and applied to
+// the seeded booking, every call recorded, and failures scripted per method (one per call, in order). Like the Beds24
+// adapter, a write without an item id adopts the booking's GUESTLINK item when there is one (never a second item);
+// that look-up is part of `writeGuestLink`, not a separate `getBooking` call.
+import type {
+  BookingSnapshot,
+  BookingSource,
+  SourceError,
+  WebhookError,
+} from '#/modules/stays'
+import {
+  WEBHOOK_SECRET_HEADER,
+  isAuthorized,
+} from '#/integrations/beds24/webhook'
+import { err, ok } from '#/shared/result'
+import type { Result } from '#/shared/result'
+
+type SourceMethod = 'listChanged' | 'getBooking' | 'writeGuestLink'
+type WriteInput = Parameters<BookingSource['writeGuestLink']>[0]
+type ListQuery = Parameters<BookingSource['listChanged']>[0]
+
+export interface WrittenLink {
+  readonly bookingId: number
+  readonly infoItemId: number
+  readonly url: string
+  readonly created: boolean
+}
+
+export interface FakeCall {
+  readonly method: SourceMethod | 'parseWebhook'
+  readonly arg: unknown
+}
+
+export interface FakeBookingSource extends BookingSource {
+  readonly seed: (booking: BookingSnapshot) => void
+  readonly bookings: () => ReadonlyArray<BookingSnapshot>
+  readonly writtenLinks: () => ReadonlyArray<WrittenLink>
+  readonly calls: () => ReadonlyArray<FakeCall>
+  readonly failNext: (method: SourceMethod, error: SourceError) => void
+  readonly failNextWebhook: (error: WebhookError) => void
+  /** A webhook request naming a seeded booking: body `{ bookingId }`, the secret in the real header. */
+  readonly webhookRequest: (bookingId: number, secret: string) => Request
+}
+
+export interface FakeBookingSourceOptions {
+  readonly bookings?: ReadonlyArray<BookingSnapshot>
+  /** Default 'fake-secret'. */
+  readonly webhookSecret?: string
+  /** The id given to the first created GUESTLINK item; later ones count up. Default 1000. */
+  readonly firstInfoItemId?: number
+}
+
+interface FakeState {
+  bookings: ReadonlyMap<number, BookingSnapshot>
+  written: ReadonlyArray<WrittenLink>
+  calls: ReadonlyArray<FakeCall>
+  failures: ReadonlyArray<{
+    readonly method: SourceMethod
+    readonly error: SourceError
+  }>
+  webhookFailures: ReadonlyArray<WebhookError>
+  nextInfoItemId: number
+}
+
+const REJECTED: SourceError = { kind: 'rejected', detail: 'Fake: refused' }
+const FIRST_INFO_ITEM_ID = 1000
+
+function matches(booking: BookingSnapshot, q: ListQuery): boolean {
+  return (
+    booking.modifiedAt.getTime() >= q.modifiedSince.getTime() &&
+    booking.departure >= q.departureFrom
+  )
+}
+
+function seedInto(state: FakeState, booking: BookingSnapshot): void {
+  state.bookings = new Map([...state.bookings, [booking.bookingId, booking]])
+}
+
+/** Records the call and takes the next scripted failure for the method, if any. */
+function begin(
+  state: FakeState,
+  method: SourceMethod,
+  arg: unknown,
+): SourceError | null {
+  state.calls = [...state.calls, { method, arg }]
+  const index = state.failures.findIndex((f) => f.method === method)
+  if (index === -1) return null
+  const failure = state.failures.at(index)
+  state.failures = state.failures.filter((_, i) => i !== index)
+  return failure?.error ?? null
+}
+
+function writeLink(
+  state: FakeState,
+  input: WriteInput,
+): Result<{ readonly infoItemId: number }, SourceError> {
+  const booking = state.bookings.get(input.bookingId)
+  if (!booking) return err(REJECTED)
+  // Like the adapter: a write without an id looks the booking up first and adopts a GUESTLINK item that is there.
+  const targetId = input.infoItemId ?? booking.guestLinkItem?.id ?? null
+  const created = targetId === null
+  // Like Beds24 when the stored item was deleted there (assumed): an update by an unknown id is refused.
+  if (!created && booking.guestLinkItem?.id !== targetId) {
+    return err(REJECTED)
+  }
+  const infoItemId = targetId ?? state.nextInfoItemId++
+  seedInto(state, {
+    ...booking,
+    guestLinkItem: { id: infoItemId, text: input.url },
+  })
+  const link = { bookingId: input.bookingId, infoItemId, url: input.url }
+  state.written = [...state.written, { ...link, created }]
+  return ok({ infoItemId })
+}
+
+async function bookingIdIn(request: Request): Promise<number | null> {
+  try {
+    const body: unknown = await request.json()
+    if (typeof body !== 'object' || body === null) return null
+    const id = 'bookingId' in body ? body.bookingId : null
+    return typeof id === 'number' ? id : null
+  } catch {
+    return null
+  }
+}
+
+async function parseFakeWebhook(
+  state: FakeState,
+  secret: string,
+  request: Request,
+): Promise<Result<BookingSnapshot, WebhookError>> {
+  state.calls = [...state.calls, { method: 'parseWebhook', arg: null }]
+  const scripted = state.webhookFailures.at(0)
+  if (scripted !== undefined) {
+    state.webhookFailures = state.webhookFailures.slice(1)
+    return err(scripted)
+  }
+  if (!isAuthorized(request.headers.get(WEBHOOK_SECRET_HEADER), secret)) {
+    return err({ kind: 'unauthorized', detail: 'Fake: wrong secret' })
+  }
+  const id = await bookingIdIn(request)
+  const booking = id === null ? undefined : state.bookings.get(id)
+  return booking
+    ? ok(booking)
+    : err({ kind: 'invalid_body', detail: 'Fake: unknown booking' })
+}
+
+function webhookRequest(bookingId: number, secret: string): Request {
+  return new Request('https://fake.test/webhooks/beds24', {
+    method: 'POST',
+    headers: {
+      [WEBHOOK_SECRET_HEADER]: secret,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ bookingId }),
+  })
+}
+
+export function createFakeBookingSource(
+  options: FakeBookingSourceOptions = {},
+): FakeBookingSource {
+  const secret = options.webhookSecret ?? 'fake-secret'
+  const state: FakeState = {
+    bookings: new Map((options.bookings ?? []).map((b) => [b.bookingId, b])),
+    written: [],
+    calls: [],
+    failures: [],
+    webhookFailures: [],
+    nextInfoItemId: options.firstInfoItemId ?? FIRST_INFO_ITEM_ID,
+  }
+  return {
+    async listChanged(q) {
+      const failure = begin(state, 'listChanged', q)
+      if (failure) return err(failure)
+      return ok([...state.bookings.values()].filter((b) => matches(b, q)))
+    },
+    async getBooking(bookingId) {
+      const failure = begin(state, 'getBooking', bookingId)
+      return failure ? err(failure) : ok(state.bookings.get(bookingId) ?? null)
+    },
+    async writeGuestLink(input) {
+      const failure = begin(state, 'writeGuestLink', input)
+      return failure ? err(failure) : writeLink(state, input)
+    },
+    parseWebhook: (request) => parseFakeWebhook(state, secret, request),
+    seed: (booking) => seedInto(state, booking),
+    bookings: () => [...state.bookings.values()],
+    writtenLinks: () => state.written,
+    calls: () => state.calls,
+    failNext: (method, error) => {
+      state.failures = [...state.failures, { method, error }]
+    },
+    failNextWebhook: (error) => {
+      state.webhookFailures = [...state.webhookFailures, error]
+    },
+    webhookRequest,
+  }
+}

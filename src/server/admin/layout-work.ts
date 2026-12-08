@@ -1,0 +1,125 @@
+// What the admin header shows on every page: the open urgent alerts, each watched job's last success (stale ones
+// marked, by the rule of run-alert-checks), and whether any alert channel is configured at all. Plain functions;
+// layout.ts wraps them in the server function.
+import { z } from 'zod'
+import { readStateEntry } from '#/flows/integration-state'
+import { jobLastSuccessKey, staleMinutes } from '#/flows/run-alert-checks'
+import { watchedJobs } from '#/flows/scheduled/job-steps'
+import type { AppServices } from '#/flows/services'
+import { countOpenUrgentAlerts, countUndeliveredAlerts } from '#/modules/alerts'
+import type { JobName } from '#/modules/alerts'
+import { getSetting } from '#/modules/settings'
+
+const MS_PER_MINUTE = 60_000
+const lastSuccessSchema = z.object({ at: z.iso.datetime() })
+
+export const JOB_LABELS: Readonly<Record<JobName, string>> = {
+  'every-5-minutes': 'Five-minute run',
+  'reconcile-access': 'Door codes',
+  'write-back-links': 'Guest links to Beds24',
+  'run-alert-checks': 'Alert checks',
+  'pull-bookings': 'Beds24 pull',
+  'purge-expired': 'Data purge',
+  'daily-checks': 'Daily checks',
+}
+
+/**
+ * `ok`: succeeded within its interval plus the grace. `stale`: longer ago than that, or the stored time is
+ * unreadable. `waiting`: never recorded and the process has not been up long enough to judge (no start time known).
+ */
+export type JobState = 'ok' | 'stale' | 'waiting'
+
+export interface JobHealthItem {
+  readonly job: JobName
+  readonly label: string
+  readonly state: JobState
+  /** ISO instant of the last success; null when none is recorded or it is unreadable. */
+  readonly lastSuccessAt: string | null
+  /** Whole minutes since the last success (or since the watch began, for a job with none). */
+  readonly minutesSince: number | null
+}
+
+export interface AdminLayoutView {
+  readonly urgentAlerts: number
+  /** Open alerts that no channel ever reached after a failed send. */
+  readonly undeliveredAlerts: number
+  readonly jobs: readonly JobHealthItem[]
+  readonly staleJobs: number
+  /** False when neither Telegram nor email is set up: alerts reach nobody. */
+  readonly hasAlertChannel: boolean
+}
+
+async function jobItem(
+  services: AppServices,
+  job: JobName,
+  now: Date,
+  grace: number,
+): Promise<JobHealthItem> {
+  const label = JOB_LABELS[job]
+  const entry = await readStateEntry(
+    services.db,
+    jobLastSuccessKey(job),
+    lastSuccessSchema,
+  )
+  if (entry.kind === 'found') {
+    const at = new Date(entry.value.at)
+    const stale = staleMinutes(job, at, now, grace)
+    return {
+      job,
+      label,
+      state: stale === null ? 'ok' : 'stale',
+      lastSuccessAt: at.toISOString(),
+      minutesSince: Math.floor((now.getTime() - at.getTime()) / MS_PER_MINUTE),
+    }
+  }
+  const since = services.startedAt
+  if (entry.kind === 'unreadable') {
+    return {
+      job,
+      label,
+      state: 'stale',
+      lastSuccessAt: null,
+      minutesSince: null,
+    }
+  }
+  if (since === undefined) {
+    return {
+      job,
+      label,
+      state: 'waiting',
+      lastSuccessAt: null,
+      minutesSince: null,
+    }
+  }
+  const stale = staleMinutes(job, since, now, grace)
+  return {
+    job,
+    label,
+    state: stale === null ? 'waiting' : 'stale',
+    lastSuccessAt: null,
+    minutesSince: Math.floor((now.getTime() - since.getTime()) / MS_PER_MINUTE),
+  }
+}
+
+export async function loadAdminLayout(
+  services: AppServices,
+  now: Date,
+): Promise<AdminLayoutView> {
+  const grace = await getSetting(services.db, 'jobs.monitor_grace_minutes')
+  const [urgentAlerts, undeliveredAlerts, jobs] = await Promise.all([
+    countOpenUrgentAlerts(services.db),
+    countUndeliveredAlerts(services.db),
+    Promise.all(
+      watchedJobs(services).map((job) => jobItem(services, job, now, grace)),
+    ),
+  ])
+  return {
+    urgentAlerts,
+    undeliveredAlerts,
+    jobs,
+    staleJobs: jobs.filter((job) => job.state === 'stale').length,
+    hasAlertChannel:
+      services.notifiers.telegram !== undefined ||
+      services.notifiers.email !== undefined,
+  }
+}

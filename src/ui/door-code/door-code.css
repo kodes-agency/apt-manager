@@ -1,0 +1,78 @@
+/* The door code: an engraved plate. Ink on the lightest paper (the palette's highest contrast), lining figures. */
+
+.ui-door-code {
+  position: relative;
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: center;
+  padding: var(--space-lg) var(--space-md) var(--space-md);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-plate);
+  background: var(--paper-raised);
+  /* An inner engraved line, a hair inside the edge. */
+  box-shadow:
+    inset 0 0 0 5px var(--paper-raised),
+    inset 0 0 0 6px var(--paper-rule),
+    var(--shadow-sheet);
+  text-align: center;
+}
+
+.ui-door-code__label {
+  margin: 0;
+  color: var(--ribbon-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.ui-door-code__digits {
+  margin: 0;
+}
+
+.ui-door-code__groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.45em;
+  justify-content: center;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-code);
+  font-weight: 700;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1.05;
+}
+
+/* Seven digits or more: a size down, so a phone keeps them on one line at the default text size. */
+.ui-door-code__groups[data-long] {
+  font-size: clamp(2.25rem, 1rem + 7vw, 4rem);
+}
+
+.ui-door-code__group {
+  white-space: nowrap;
+}
+
+.ui-door-code__validity {
+  max-width: 24rem;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums;
+}
+
+.ui-door-code__actions {
+  display: grid;
+  gap: var(--space-2xs);
+  justify-items: center;
+  margin-top: var(--space-2xs);
+}
+
+.ui-door-code__feedback {
+  min-height: 1.4em;
+  color: var(--success);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}

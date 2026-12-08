@@ -8,3 +8,5 @@ drizzle/
 .claude/
 .secrets/
 src/routeTree.gen.ts
+# Vendored OCR files, byte-for-byte as published (their hashes are checked in src/modules/mrz/ocr-files.test.ts).
+public/ocr/

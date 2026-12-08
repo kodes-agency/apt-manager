@@ -1,0 +1,87 @@
+import { describe, expect, test } from 'vitest'
+import { parseEnv } from '#/platform/env'
+import { PRODUCTION_CODE_PREFIX, containerConfig } from './container-config'
+
+const BASE = {
+  DATABASE_URL: 'postgres://localhost:5432/app',
+  BEDS24_WEBHOOK_SECRET: 'w'.repeat(32),
+  BETTER_AUTH_SECRET: 's'.repeat(32),
+  BETTER_AUTH_URL: 'https://admin.example.test',
+  DATA_KEY_V1: 'a'.repeat(64),
+}
+
+const ALL = {
+  ...BASE,
+  BEDS24_REFRESH_TOKEN: 'r'.repeat(40),
+  SWITCHBOT_TOKEN: 't'.repeat(40),
+  SWITCHBOT_SECRET: 'b'.repeat(32),
+  ACCESS_CODE_PREFIX: 'aptm-d-',
+  TELEGRAM_BOT_TOKEN: `123456:${'x'.repeat(35)}`,
+  TELEGRAM_CHAT_ID: '-1001234',
+  RESEND_API_KEY: `re_${'k'.repeat(20)}`,
+  ALERT_EMAIL_FROM: 'alerts@example.test',
+  ALERT_EMAIL_TO: 'owner@example.test',
+  HEALTHCHECK_PING_URL: 'https://hc.example.test/ping/abc',
+  GUEST_ORIGIN: 'https://stay.example.test',
+}
+
+describe('containerConfig', () => {
+  test('with only the required variables, every integration is off', () => {
+    const config = containerConfig(parseEnv(BASE))
+    expect(config).toEqual({
+      adminOrigin: 'https://admin.example.test',
+      guestOrigin: null,
+      webhookSecret: BASE.BEDS24_WEBHOOK_SECRET,
+      beds24: null,
+      switchbot: null,
+      telegram: null,
+      email: null,
+      healthcheckUrl: null,
+    })
+  })
+
+  test('with every variable set, every integration is on', () => {
+    const config = containerConfig(parseEnv(ALL))
+    expect(config.guestOrigin).toBe('https://stay.example.test')
+    expect(config.beds24).toEqual({ refreshToken: ALL.BEDS24_REFRESH_TOKEN })
+    expect(config.switchbot).toEqual({
+      token: ALL.SWITCHBOT_TOKEN,
+      secret: ALL.SWITCHBOT_SECRET,
+      prefix: 'aptm-d-',
+      cleanupEnabled: false,
+    })
+    expect(config.telegram).toEqual({
+      botToken: ALL.TELEGRAM_BOT_TOKEN,
+      chatId: '-1001234',
+    })
+    expect(config.email).toEqual({
+      apiKey: ALL.RESEND_API_KEY,
+      from: 'alerts@example.test',
+      to: 'owner@example.test',
+    })
+    expect(config.healthcheckUrl).toBe(ALL.HEALTHCHECK_PING_URL)
+  })
+
+  test('daily code cleanup is on only with the production code prefix', () => {
+    const config = containerConfig(
+      parseEnv({ ...ALL, ACCESS_CODE_PREFIX: PRODUCTION_CODE_PREFIX }),
+    )
+    expect(config.switchbot?.cleanupEnabled).toBe(true)
+  })
+
+  test('an empty variable counts as unset: clearing it in Railway switches the integration off', () => {
+    const config = containerConfig(
+      parseEnv({ ...ALL, BEDS24_REFRESH_TOKEN: '', HEALTHCHECK_PING_URL: '' }),
+    )
+    expect(config.beds24).toBeNull()
+    expect(config.healthcheckUrl).toBeNull()
+    expect(config.telegram).not.toBeNull()
+  })
+
+  test('the access code prefix alone does not switch SwitchBot on', () => {
+    const config = containerConfig(
+      parseEnv({ ...BASE, ACCESS_CODE_PREFIX: 'aptm-d-' }),
+    )
+    expect(config.switchbot).toBeNull()
+  })
+})

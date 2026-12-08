@@ -1,0 +1,182 @@
+// The guest access page: the door code in large, high-contrast digits (decision 99), entrance instructions, the
+// "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
+// saves itself on the phone (public/sw.js) so the code and the night contact show without a connection.
+import { useEffect, useState } from 'react'
+import { saveForOffline } from '#/pwa/save-for-offline'
+import type { OfflineSaveResult } from '#/pwa/save-for-offline'
+import type { GuestAccessItem } from '#/flows/load-guest-access'
+import type { GuestAccessScreen } from '#/server/guest/access'
+import { Card, DoorCode, Heading, Notice, Stack, useLocale, useT } from '#/ui'
+import type { Locale } from '#/ui'
+import { accessMessages } from './access-messages'
+import { CodeNotWorking } from './CodeNotWorking'
+import { GuestLink } from './guest-link'
+import { usePreparingRefresh } from './preparing-refresh'
+
+const BACKUP_ID = 'backup-code'
+
+interface AccessPageProps {
+  readonly token: string
+  readonly lang: Locale | undefined
+  readonly view: GuestAccessScreen
+}
+
+export function AccessPage({ token, lang, view }: AccessPageProps) {
+  const t = useT(accessMessages)
+  const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
+  useEffect(() => {
+    void saveForOffline().then(setSaved)
+  }, [])
+  usePreparingRefresh(token, view)
+  const main = view.items.filter((item) => !item.isFallback)
+  const backup = view.items.filter((item) => item.isFallback)
+  const hasCode = main.some(
+    (item) => item.code.kind === 'pin' || item.code.kind === 'static',
+  )
+  const hasChangedCode = main.some((item) => item.codeChanged)
+  return (
+    <Stack gap="xl">
+      <Heading level={1} kicker={t('kicker')}>
+        {t('title')}
+      </Heading>
+      {view.kind === 'waiting_for_apartment' ? (
+        <Notice tone="info" title={t('waitingTitle')} announce="none">
+          {t('waitingText')}
+        </Notice>
+      ) : null}
+      {view.kind === 'no_access' ? (
+        <Notice tone="info" title={t('noAccessTitle')} announce="none">
+          {t('noAccessText')}
+        </Notice>
+      ) : null}
+      {view.kind === 'access' && !view.isCheckedIn ? (
+        <Notice tone="info" title={t('afterCheckInTitle')} announce="none">
+          <Stack gap="sm">
+            <span>{t('afterCheckInText')}</span>
+            <span>
+              <GuestLink
+                to="/s/$token/check-in"
+                token={token}
+                lang={lang}
+                look={{ variant: 'primary' }}
+              >
+                {t('checkInButton')}
+              </GuestLink>
+            </span>
+          </Stack>
+        </Notice>
+      ) : null}
+      {hasChangedCode ? (
+        <Notice tone="warning" title={t('codeChangedTitle')}>
+          {t('codeChangedText')}
+        </Notice>
+      ) : null}
+      {main.map((item) => (
+        <AccessItem key={item.accessPointId} item={item} view={view} />
+      ))}
+      {backup.length > 0 ? (
+        <section
+          id={BACKUP_ID}
+          className="guest-section"
+          tabIndex={-1}
+          aria-labelledby={`${BACKUP_ID}-title`}
+        >
+          <Stack gap="md">
+            <Heading level={2} size="lg" id={`${BACKUP_ID}-title`}>
+              {t('backupTitle')}
+            </Heading>
+            <p className="ui-text">
+              {view.fallback === 'code_not_confirmed'
+                ? t('backupReasonNotConfirmed')
+                : t('backupReasonShownBefore')}
+            </p>
+            {backup.map((item) => (
+              <AccessItem key={item.accessPointId} item={item} view={view} />
+            ))}
+          </Stack>
+        </section>
+      ) : null}
+      {hasCode ? <SaveHint saved={saved} /> : null}
+      {view.reportWindow !== null || view.emergencyPhone !== null ? (
+        <CodeNotWorking
+          token={token}
+          emergencyPhone={view.emergencyPhone}
+          canReportAtLoad={view.canReportCodeNotWorking}
+          reportWindow={view.reportWindow}
+          backupId={BACKUP_ID}
+          serverNow={view.serverNow}
+        />
+      ) : null}
+    </Stack>
+  )
+}
+
+function AccessItem({
+  item,
+  view,
+}: {
+  readonly item: GuestAccessItem
+  readonly view: GuestAccessScreen
+}) {
+  const t = useT(accessMessages)
+  const locale = useLocale()
+  const { code, name } = item
+  const instructions = item.instructions?.[locale]
+  const text = instructions ? (
+    <p className="ui-text guest-text">{instructions}</p>
+  ) : null
+  if (code.kind === 'pin' || code.kind === 'static') {
+    const digits = code.kind === 'pin' ? code.pin : code.code
+    return (
+      <Stack gap="md">
+        {view.window ? (
+          <DoorCode
+            label={name}
+            code={digits}
+            validFrom={view.window.startsAt}
+            validUntil={view.window.endsAt}
+          />
+        ) : (
+          <Card title={name}>
+            <p className="guest-plain-code">{digits}</p>
+          </Card>
+        )}
+        {text}
+      </Stack>
+    )
+  }
+  return (
+    <Card title={name}>
+      <Stack gap="md">
+        {code.kind === 'preparing' ? (
+          <Notice tone="info" title={t('preparingTitle')} announce="none">
+            {t('preparingText')}
+          </Notice>
+        ) : null}
+        {text}
+      </Stack>
+    </Card>
+  )
+}
+
+const SAVE_STATUS = {
+  saved: 'saved',
+  'offline-copy': 'offlineCopy',
+  failed: 'saveFailed',
+  unsupported: 'saveFailed',
+} as const satisfies Record<OfflineSaveResult, string>
+
+/** Suggests keeping the code on the phone, and says whether this page is saved for offline use. */
+function SaveHint({ saved }: { readonly saved: OfflineSaveResult | null }) {
+  const t = useT(accessMessages)
+  return (
+    <Card tone="inset" title={t('saveTitle')}>
+      <Stack gap="sm">
+        <p className="ui-text">{t('saveText')}</p>
+        <p className="guest-save-status" role="status">
+          {saved === null ? t('saving') : t(SAVE_STATUS[saved])}
+        </p>
+      </Stack>
+    </Card>
+  )
+}

@@ -1,0 +1,108 @@
+/* Dialog: a card lifted off the page, the page dimmed behind it. */
+
+.ui-dialog {
+  width: min(100% - 2 * var(--space-md), 30rem);
+  max-height: min(100% - 2 * var(--space-md), 40rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-lifted);
+  overscroll-behavior: contain;
+}
+
+.ui-dialog--md {
+  width: min(100% - 2 * var(--space-md), 40rem);
+}
+
+.ui-dialog--danger {
+  border-top: 4px solid var(--danger);
+}
+
+.ui-dialog::backdrop {
+  background: oklch(23% 0.022 50 / 0.45);
+}
+
+.ui-dialog[open] {
+  animation: ui-dialog-in var(--duration-normal) var(--ease-out);
+}
+
+.ui-dialog[open]::backdrop {
+  animation: ui-fade-in var(--duration-normal) var(--ease-out);
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.98);
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.ui-dialog__box {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+.ui-dialog__head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-sm);
+  align-items: start;
+}
+
+.ui-dialog__close {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ui-dialog__close:hover {
+  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+.ui-dialog__close:active {
+  background: var(--paper-deep);
+}
+
+.ui-dialog__close .ui-icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.ui-dialog__description {
+  color: var(--ink-soft);
+}
+
+.ui-dialog__body {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.ui-dialog__actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: var(--space-xs);
+  justify-content: flex-end;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--paper-rule);
+}

@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, inject, test } from 'vitest'
 import { createCookieJar } from '../support/cookie-jar'
 import type { CookieJar } from '../support/cookie-jar'
+import { confirmedWebhook } from '../fixtures/beds24/webhook'
 import { totpCode, wrongTotpCode } from '../support/totp'
 
 const { url, origin, overviewFnId, owner, setupKey, webhookSecret } =
@@ -281,7 +282,7 @@ describe('check 7: CSRF', () => {
   })
 
   test('webhooks skip the CSRF check and are judged by their secret', async () => {
-    const post = (secret: string) =>
+    const post = (secret: string, body: unknown = confirmedWebhook) =>
       fetch(`${url}/webhooks/beds24`, {
         method: 'POST',
         headers: {
@@ -290,10 +291,12 @@ describe('check 7: CSRF', () => {
           origin: EVIL_ORIGIN,
           'sec-fetch-site': 'cross-site',
         },
-        body: JSON.stringify({ booking: { id: 1, status: 'confirmed' } }),
+        body: JSON.stringify(body),
       })
     expect((await post('wrong-secret')).status).toBe(401)
     expect((await post(webhookSecret)).status).toBe(200)
+    // A body that is not a booking is refused by the parser (400), not by CSRF (403).
+    expect((await post(webhookSecret, { booking: { id: 1 } })).status).toBe(400)
   })
 })
 

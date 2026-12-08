@@ -5,21 +5,26 @@ owner's two apartments A10 and A11 (Elegance Expo, Sofia). Tables, states and se
 [data-model.md](data-model.md). Research: [research/](research/). The earlier SaaS plan is
 archived in [archive/saas-plan-2026-11-21/](archive/saas-plan-2026-11-21/).
 
-> **Hosting changed on 2026-12-07 ([decision 78](decisions.md#hosting-change-2026-12-07)).** The app moves
-> to Railway (Node service, Postgres, bucket, cron, EU region), with Better Auth for the admin. On 2026-12-07
-> the admin login and security ([section 9](#9-security)), the check-in and scan flow ([7.2](#72-check-in-with-on-device-document-scan)),
-> the door-code flows ([7.3](#73-door-codes-and-the-reconciler)), alerts ([7.5](#75-problem-reports-and-alerts)) and
-> purge ([7.6](#76-purge-daily-and-erasure)) were brought up to date with decisions 77–102. Sections 7.1 and 7.4
-> are partly updated (one transaction instead of `db.batch()`, settings keys, guests missing). The rest (stack, system overview,
-> folder layout details, seams, runtime, bindings, environments and deployment) still describes Cloudflare Workers, D1,
-> R2, the Images binding and cron triggers, and is rewritten in P0.4.
+> **Hosting changed on 2026-12-07 ([decision 78](decisions.md#hosting-change-2026-12-07)).** The app runs on
+> Railway (Node service, Postgres, EU region), with Better Auth for the admin. This document now describes that
+> stack: sections 1 to 6, 8 and 10 were rewritten from Cloudflare Workers, and sections 7.2, 7.3, 7.5, 7.6 and 9
+> were brought up to date with decisions 77–102. Built so far: the skeleton from P0.4 parts 1–4 (app, Postgres,
+> owner login, CSRF, 5-minute jobs, service worker), the phase 1.1 foundation (module schemas and pure rules,
+> `src/shared/`, field encryption, the per-request CSP nonce, import rules; decisions 103–119) and the flows and
+> adapters on top of it: Beds24 sync and link write-back, check-in, door codes and the reconciler, ЕСТИ export,
+> alerts with the Telegram and Resend notifiers, the daily purge, the composition root (`src/container.ts`), and
+> the guest and owner screens built so far (sections 4 and 7), including the live document scanner on the check-in page.
+> CI is written (`.github/workflows/ci.yml`) but has never run: there is no GitHub remote yet. **Planned, not built:**
+> the Railway bucket and `sharp` (P0.4 check 4), the external job monitor (check 13; the
+> adapter `integrations/healthcheck` exists) and backups (check 14); problem reports, guides and
+> media have only their tables.
 
 **Assumption** marks a choice not yet confirmed by the owner or a test. Uncertain outside facts
 are in [Open questions](#11-open-questions).
 
 ## 1. Principles
 
-1. **One app, one Worker**: guest pages, admin, webhooks and scheduled jobs.
+1. **One app, one service**: guest pages, admin, webhooks and scheduled jobs run in one Node process on Railway.
 2. **Beds24 is the hub.** The app reads bookings and writes back one thing: the guest link.
 3. **Converge, don't chain.** Jobs compare what should be true with what is true and fix the
    difference. Nothing depends on a single webhook or SwitchBot reply arriving, and a failed step
@@ -34,103 +39,127 @@ are in [Open questions](#11-open-questions).
 | Concern | Choice | Notes |
 |---|---|---|
 | Framework | TanStack Start 1.x (React, TypeScript) | Exact versions pinned |
-| Hosting | Cloudflare Workers, **Paid plan** ($5/month) | Free plan's 10 ms CPU and 50 subrequests per run are too tight for SSR plus the 5-minute job |
-| Database | D1, created with `--jurisdiction=eu` | Jurisdiction can only be set at creation |
-| Files | R2, bucket created with `--jurisdiction eu`; Images binding for photo thumbnails | Uploads go through the Worker (under 100 MB), no presigned URLs. Videos are served with byte ranges |
-| Database access | Drizzle, `drizzle(env.DB)`; multi-row writes with `db.batch()` | `db.transaction()` fails on D1. Pin Drizzle; pick 0.x or the v1 RC on purpose |
-| Migrations | `drizzle-kit generate`, then `wrangler d1 migrations apply --remote` | `migrations_dir = "drizzle"` |
-| Scheduled work | croner in the web service (UTC), each run behind a Postgres lease (P0.4 check 3) | `src/flows/scheduled/schedules.ts` lists each cron and its flows |
+| Hosting | Railway: project `apt-manager`, environment `production`, region `europe-west4` (Netherlands). Service `web` is TanStack Start built for Node (Nitro), built by Railpack on Node 22 with pnpm pinned in `packageManager`; one replica, always on | Decision 78. Start `pnpm start`; health check `/healthz` (200 when Postgres answers). Service settings live in Railway: `railway.json` is no longer read |
+| Database | Railway Postgres 18 with a volume, same project and region; the app reaches it over the private network (`DATABASE_URL`) | `src/platform/env.ts` refuses a database URL that is not local, not Railway-private and without an encrypting `sslmode` |
+| Files | **Planned (P0.4 check 4):** a Railway bucket (S3-compatible, EU); photo thumbnails made with `sharp` on the server | Uploads go through the app, no presigned URLs. Videos are served with byte ranges. Not built yet |
+| Database access | Drizzle (`drizzle-orm/node-postgres`, exact version pinned) over a `pg` pool (`src/platform/db/client.ts`); multi-row writes in a real `db.transaction()` | Postgres has real transactions, so the D1 batch workaround is gone. Tables live next to their module (section 4) |
+| Migrations | `drizzle-kit generate`, SQL committed in `drizzle/`; `pnpm db:migrate` runs as Railway's **pre-deploy command** | A failed migration stops the deploy, and the old container keeps serving |
+| Scheduled work | croner 10 in the web service (UTC), started by a Nitro plugin, each run behind a Postgres lease in `job_lease` (P0.4 check 3, done) | `src/flows/scheduled/schedules.ts` lists each cron and its flows |
 | Admin login | Better Auth in the app: one owner account, passkey first, authenticator app (TOTP) backup, sign-up closed (decision 78) | [Section 9](#9-security) |
-| Alerts | Telegram Bot API (urgent) and Resend email; an external monitor for the jobs | |
+| Alerts | Telegram Bot API (urgent) and Resend email, behind the `Notifier` port (`integrations/telegram`, `integrations/resend`, built); an external monitor for the jobs (`integrations/healthcheck` pings it) | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; spike in `spikes/mrz-scan`, decision 77) | On the phone, lazy-loaded |
-| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10), IndexedDB outbox | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx or no answer within 4 s) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
-| Tests | Vitest, Playwright, axe | CI on every push |
+| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx or no answer within 4 s) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
+| Field encryption and tokens | AES-256-GCM (`node:crypto`, synchronous) with the key `DATA_KEY_V1`; SHA-256 token hashes as lower-case hex (`src/platform/crypto/`) | [Section 9](#9-security) |
+| Import rules | dependency-cruiser, `pnpm lint:deps` (`.dependency-cruiser.cjs`) | [Section 6](#6-import-rules) |
+| Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI on every push is written (`.github/workflows/ci.yml`, P0.4 check 11) but has not run: no GitHub remote yet |
 
 ## 3. System overview
 
 ```text
   Guest's phone                     Owner's phone / laptop            Beds24 (hub)
-  stay.<domain>/s/<token>           admin.<domain>
+  <domain>/s/<token>                <domain>/admin
        │                                 │                                  │  ▲
-       │                        Cloudflare Access              webhook      │  │ GET bookings
-       │                        (login + MFA)                  (V2 POST)    │  │ POST GUESTLINK
+       │                          Better Auth login                webhook    │  │ GET bookings
+       │                          (passkey, then TOTP)             (V2 POST)  │  │ POST GUESTLINK
        │                                 │                                  ▼  │
   ┌────▼─────────────────────────────────▼──────────────────────────────────▼──┴─────────┐
-  │ ONE Cloudflare Worker (TanStack Start app, src/server.ts)                            │
-  │  fetch():  guest routes /s/$token/*   admin routes /admin/*   /webhooks/beds24       │
-  │            server functions /_serverFn/* (guest-token or admin-JWT middleware)       │
-  │  scheduled(): */5 codes, alerts, link write-back · */15 Beds24 pull · daily jobs     │
+  │ ONE Railway service `web` (TanStack Start on Node, built with Nitro)                 │
+  │  HTTP:     guest routes /s/$token/*   admin routes /admin/*   /webhooks/beds24       │
+  │            /healthz   /api/auth/* (Better Auth, allowlisted)                         │
+  │            server functions /_serverFn/* (guest-token or admin-session middleware)   │
+  │  croner:   */5 codes, alerts, link write-back · */15 Beds24 pull · daily jobs        │
   │                                                                                      │
   │  routes ─► flows ─► modules (stays, check-in, access, registration, guides, ...)     │
   │                        ▲ ports                                                       │
-  │  integrations: beds24 · switchbot · esti-csv · telegram · resend · r2                │
+  │  integrations: beds24 · switchbot · esti-csv · telegram · resend · bucket            │
   └──────┬─────────────────────┬─────────────────────┬─────────────────────┬─────────────┘
          │                     │                     │                     │
-     D1 (EU)               R2 (EU) + Images      SwitchBot API         Telegram, Resend,
-     stays, guests (enc),  guide media,          keypads A10, A11      job monitor ping
-     codes (enc), ЕСТИ     problem photos        (through the Hub)
+     Railway Postgres      Railway bucket        SwitchBot API         Telegram, Resend,
+     (europe-west4)        (EU, planned)         keypads A10, A11      job monitor ping
+     stays, guests (enc),  guide media,          (through the Hub)     (planned)
+     codes (enc), ЕСТИ     problem photos
 
   Beds24 Auto Action sends the GUESTLINK text in the Airbnb / Booking.com / Vrbo chat.
   The owner downloads the ЕСТИ CSV from admin and uploads it in the ЕСТИ portal.
 ```
 
-Two hostnames point at the same Worker. The guest hostname serves guest pages and the Beds24
-webhook. The admin hostname sits behind Cloudflare Access. A host guard refuses admin routes on
-the guest hostname and the reverse. The domain is not chosen yet.
+One host name serves the guest pages, the admin and the Beds24 webhook. The admin is told apart by path
+(`/admin`) and protected by Better Auth, not by a separate host. For now it runs on the Railway-generated domain;
+the custom domain is not chosen yet (O15). Passkeys are bound to the host name, so a new domain means registering
+the passkey again. Whether the admin moves to its own host name later is open.
 
 ## 4. Folder layout
 
 One package, organised by business area. Route file names follow TanStack Router conventions;
-check exact names when scaffolding.
+check exact names when scaffolding. The tree shows the target layout; files marked *(built)* exist today, and
+the rest arrives with phase 1.
 
 ```text
 apt-manager/
 ├── src/
-│   ├── server.ts                 Worker entry: fetch = TanStack handler, scheduled = flows/scheduled
-│   ├── start.ts                  Global middleware: createCsrfMiddleware(), security headers, CSP
-│   ├── router.tsx                Router setup
-│   ├── container.ts              Composition root: builds real or fake adapters from env
+│   ├── start.ts                  (built) Global middleware: createCsrfMiddleware(), security headers, a fresh CSP nonce per request, generic server function errors
+│   ├── router.tsx                (built) Router setup
+│   ├── container.ts              (built) Composition root: builds real or fake adapters from env (`container-config.ts`
+│   │                             reads and checks the settings it needs). There is no server.ts:
+│   │                             Nitro is the server entry, and a Nitro plugin starts the scheduled jobs
 │   ├── routes/                   File routes. Thin: validate, call a flow or module, render
 │   │   ├── __root.tsx            HTML shell, fonts, theme
-│   │   ├── index.tsx             Public landing: "open the link from your booking chat"
-│   │   ├── licences.tsx          Open-source notices (tesseract.js Apache-2.0, Doubango BSD-3)
-│   │   ├── s.$token/             Guest app, one stay per link
-│   │   │   ├── route.tsx         Resolves the token; layout, language switch, navigation
-│   │   │   ├── index.tsx         Home: the next step for this stage of the stay
-│   │   │   ├── check-in.tsx      Guests (lead guest first, others added later), document scan, house rules, privacy notice
-│   │   │   ├── access.tsx        Door code, "code not working?" with night contact number, lockbox fallback, entrance instructions
-│   │   │   ├── guides.index.tsx  Guides visible at this stage
-│   │   │   ├── guides.$slug.tsx  One guide
-│   │   │   ├── report.tsx        Report a problem
-│   │   │   └── m.$mediaId.ts     Server route: media for this stay (checks visibility, byte ranges)
-│   │   ├── admin/                Owner app (admin hostname only)
-│   │   │   ├── route.tsx         Layout; requires a Better Auth session; job health in the header
-│   │   │   ├── index.tsx         Upcoming stays with status chips and "needs attention"
-│   │   │   ├── stays.$stayId.tsx Stay detail: guests (enter, edit), link (resend, replace), codes,
+│   │   ├── index.tsx             (built) Public landing: "open the link from your booking chat"
+│   │   ├── licences.tsx          (built) Open-source notices (tesseract.js Apache-2.0, Doubango BSD-3)
+│   │   ├── offline-check.tsx     (built) Page the offline checks use to test the service worker
+│   │   ├── admin_.ui.tsx         (built) Design-system gallery at /admin/ui (its parts are in `-ui-gallery/`)
+│   │   ├── healthz.ts            (built) Railway health check: 200 when Postgres answers
+│   │   ├── api/auth/$.ts         (built) Better Auth endpoints, only those in platform/auth/http-allowlist.ts
+│   │   ├── s.$token/             Guest app, one stay per link (page parts in `-check-in/` and `-guest/`)
+│   │   │   ├── route.tsx         (built) Resolves the token; layout, language switch, navigation
+│   │   │   ├── index.tsx         (built) Home: the next step for this stage of the stay
+│   │   │   ├── check-in.tsx      (built) Guests (lead guest first, others added later), house rules, privacy notice, the live document scan (`-check-in/scanner/`)
+│   │   │   ├── access.tsx        (built) Door code, "code not working?" with night contact number, lockbox fallback, entrance instructions
+│   │   │   ├── guides.index.tsx  Planned: guides visible at this stage
+│   │   │   ├── guides.$slug.tsx  Planned: one guide
+│   │   │   ├── report.tsx        Planned: report a problem
+│   │   │   └── m.$mediaId.ts     Planned: server route, media for this stay (checks visibility, byte ranges)
+│   │   ├── admin/                Owner app (path /admin; sign-in at admin_.login.tsx)
+│   │   │   ├── route.tsx         (built) Layout; requires a Better Auth session; job health in the header (phase 1)
+│   │   │   ├── index.tsx         (built) Upcoming stays with status chips and "needs attention"
+│   │   │   ├── security.tsx      (built) Owner security: passkeys, authenticator app
+│   │   │   ├── stays.$stayId.tsx (built) Stay detail: guests (enter, edit), link (resend, replace), codes,
 │   │   │   │                     release access, revoke now, new door code, erase guest data now, did not arrive,
 │   │   │   │                     left early, time override
-│   │   │   ├── guides.index.tsx  Guide library
-│   │   │   ├── guides.$guideId.tsx  Block editor with preview
-│   │   │   ├── esti.tsx          Pending rows, export, mark submitted, corrections due
-│   │   │   ├── problems.tsx      Problem reports
-│   │   │   ├── alerts.tsx        Open alerts
-│   │   │   ├── settings.tsx      Lockbox code, access points and instructions, house rules, ЕСТИ ids
+│   │   │   ├── guides.index.tsx  Planned: guide library
+│   │   │   ├── guides.$guideId.tsx  Planned: block editor with preview
+│   │   │   ├── esti.tsx          (built) Pending rows, export, mark submitted, corrections due
+│   │   │   ├── problems.tsx      Planned: problem reports
+│   │   │   ├── alerts.tsx        (built) Open alerts
+│   │   │   ├── settings.tsx      (built) Lockbox code, access points and instructions, house rules, ЕСТИ ids
 │   │   │   │                     and prices, connections, retention, times, cut-over date
-│   │   │   └── media.$mediaId.ts Server route: any media, owner only
+│   │   │   └── media.$mediaId.ts Planned: server route, any media, owner only
 │   │   └── webhooks/
-│   │       └── beds24.ts         Server route: Beds24 booking webhook
-│   ├── flows/                    Use cases spanning modules, one file each (section 7): apply-booking,
+│   │       └── beds24.ts         (built) Server route: Beds24 booking webhook
+│   ├── server/                   (built) Server functions the pages call (decision 122): guest/ (opens the link first) and
+│   │                             admin/ (adminAuth first); validate, call one flow, return a plain view object
+│   ├── flows/                    (built) Use cases spanning modules, one file each (section 7): apply-booking,
 │   │                             pull-bookings, write-back-links, submit-check-in, release-access,
-│   │                             reconcile-access, send-code-message, new-door-code, export-esti, report-problem,
-│   │                             run-alert-checks, purge-expired, erase-guest-data, daily-checks; scheduled/ lists each cron with its flows and starts them
-│   ├── modules/                  Business areas; each exposes index.ts only
+│   │                             reconcile-access, send-code-message, new-door-code, export-esti,
+│   │                             run-alert-checks, raise-alerts, deliver-alerts, purge-expired, erase-guest-data,
+│   │                             resolve-alert, lockbox-change-alerts, send-test-alert, esti-due-rule (a NEW row goes in
+│   │                             a file from its arrival day; assumption, [data-model.md](data-model.md) open question 17), beds24-owner-alerts (incl. near-stay-changed, raised from apply-booking's
+│   │                             result), and the admin and guest loaders; scheduled/ lists each cron with its flows and
+│   │                             starts them (5-minute, pull and daily jobs, Nitro plugin; `run-now.ts` runs the door-code reconcile and the alert delivery at once after a guest action, under the 5-minute job's lease). Planned: report-problem
+│   ├── modules/                  Business areas; each exposes index.ts only. Each area owns its tables in
+│   │                             <area>/schema.ts (built for all areas listed here that have tables). Built:
+│   │                             index.ts, model/ (pure rules), schema.ts and repo.ts in access, alerts, audit, check-in,
+│   │                             guest-links, registration, settings and stays. Guides and media have a schema
+│   │                             only; problems has a schema and an index
 │   │   ├── stays/                Stays from Beds24 bookings, room mapping, stay phase; BookingSource port
 │   │   ├── guest-links/          Token create, replace, resolve, expire, hold
 │   │   ├── check-in/             Form schema, required fields per citizenship group, house-rules
 │   │   │                         acceptance, privacy confirmation, guest edits
-│   │   ├── mrz/                  Browser only: live scan, OCR of the code lines, parse, map to suggestions,
-│   │   │                         date of issue from the expiry (Bulgarian documents)
+│   │   ├── mrz/                  Browser only. Built so far: the pure rules (parse, map to suggestions, Cyrillic
+│   │   │                         names, date of issue from the expiry for Bulgarian documents) and the browser parts
+│   │   │                         (camera, scan loop, OCR wrapper, reader). `loadLiveScanner()` in `index.ts` imports
+│   │   │                         them only when the guest taps Scan
 │   │   ├── registration/         ЕСТИ rows (NEW/UPD/DEL), batches, corrections due; RegistrationChannel port
 │   │   ├── access/               Access points, grants, PINs, timing, reconciler; AccessProvider port
 │   │   ├── guides/               Guides, blocks, visibility, block renderers
@@ -144,37 +173,51 @@ apt-manager/
 │   │   │                         `send-code-message.ts` sends the door code in the platform chat (decision 94;
 │   │   │                         mechanism tested in P0.2)
 │   │   ├── switchbot/            AccessProvider: request signing, createKey, deleteKey, keyList, status
-│   │   ├── esti-csv/             RegistrationChannel: ЕСТИ CSV writer
-│   │   ├── telegram/             Notifier for urgent alerts
-│   │   ├── resend/               Notifier for email
-│   │   ├── r2/                   MediaStore on R2, photo thumbnails through the Images binding
+│   │   ├── esti-csv/             (built) RegistrationChannel: ЕСТИ CSV writer
+│   │   ├── telegram/             (built) Notifier for urgent alerts
+│   │   ├── resend/               (built) Notifier for email
+│   │   ├── healthcheck/          (built) Pings the external job monitor
+│   │   ├── bucket/               Planned: MediaStore on the Railway bucket (S3-compatible), photo thumbnails with sharp
 │   │   └── fakes/                In-memory version of every seam for tests and local dev
-│   ├── platform/                 Cloudflare plumbing, no business rules
-│   │   ├── env.ts                Typed bindings and secrets; startup check for required ones
-│   │   ├── db/                   Drizzle client, schema barrel, batch and chunk helpers
-│   │   ├── crypto/               Field encryption (AES-256-GCM), token hashing, constant-time compare
-│   │   ├── auth/                 Better Auth instance, adminAuth middleware (owner session + second factor), owner set-up
-│   │   ├── middleware/           guestStay (token), rateLimit, hostGuard
+│   ├── platform/                 Shared plumbing for the Node service, no business rules
+│   │   ├── env.ts                (built) Typed environment variables, parsed once at first use; names the bad variables, never their values
+│   │   ├── db/                   (built) Drizzle client over a pg pool, transaction helper, Better Auth tables (auth-schema.ts), job lease table (schema.ts), shared column helpers
+│   │   ├── crypto/               (built) Field encryption with `DATA_KEY_V1` (AES-256-GCM, versioned `v1.<iv>.<ciphertext>`), key derivation (HKDF), token hashing, constant-time compare
+│   │   ├── auth/                 (built) Better Auth instance, adminAuth middleware (owner session + second factor), owner set-up, /api/auth allowlist
+│   │   ├── csrf.ts, security-headers.ts, csp.ts   (built) Rules used by start.ts and vite.config.ts; csp.ts builds each page's Content-Security-Policy
+│   │   ├── server-fn-errors.ts   (built) Global server function middleware: logs an unexpected error without its message and sends the browser a generic one
+│   │   ├── rate-limit.ts         (built) In-memory failure counter per client address (decision 121)
 │   │   ├── http.ts               fetch with timeout, retry, redacted logging
-│   │   ├── log.ts                Structured logger with redaction (no console.log in app code)
-│   │   └── jobs/                 Scheduler (croner), runJob and the Postgres job lease, so overlapping runs skip
-│   ├── shared/                   Pure helpers: Result, ids, Sofia time, country tables, ЕГН check
-│   ├── ui/                       Design system: tokens, type, components ("printed welcome book")
-│   ├── i18n/                     English and Bulgarian messages
-│   └── pwa/                      saveForOffline (registers the worker, saves the page), manifest, IndexedDB outbox
+│   │   ├── log.ts                (built) Structured logger with redaction (no console.log in app code)
+│   │   └── jobs/                 (built) Scheduler (croner), runJob and the Postgres job lease, so overlapping runs skip
+│   ├── shared/                   (built) Pure helpers, no imports from the rest of src: `result.ts` (Result), `ids.ts`
+│   │                             (row id patterns, stay short id), `sofia-time.ts`, `age.ts`, `countries.ts`, `egn.ts`,
+│   │                             `esti-limits.ts` (ЕСТИ field limits, formula-start check)
+│   ├── ui/                       (built) Design system: tokens, fonts, components, the EN/BG message helper
+│   │                             (i18n.ts: one typed catalogue per page, pickLocale), Sofia date formatting. Presentation
+│   │                             only: imports no routes, flows, modules or platform. Gallery at /admin/ui
+│   └── pwa/                      (built) saveForOffline (registers the worker, saves the page). Planned: manifest, IndexedDB outbox
 ├── public/
 │   ├── sw.js                     The service worker, plain JavaScript served as-is
-│   ├── ocr/                      Self-hosted tesseract worker, core, mrz.traineddata
-│   └── icons/
-├── drizzle/                      Generated SQL migrations (committed)
-├── e2e/                          Playwright: guest path, admin smoke, screenshots, axe, CSP check
-├── test/fixtures/                Recorded Beds24 and SwitchBot replies, MRZ specimen images
-├── scripts/                      build-sw, beds24-setup (invite code → refresh token), seed
-├── .github/workflows/ci.yml
-├── .dependency-cruiser.cjs       Import rules from section 6
-├── wrangler.jsonc                Worker, D1, R2, Images, crons
-├── vite.config.ts
+│   ├── ocr/                      (built) Self-hosted tesseract worker, core and mrz.traineddata in versioned folders
+│   │                             (`tesseract-7.0.0/`, `mrz-1e7adfe/`), served with an immutable cache header (`vite.config.ts`)
+│   ├── notices/                  (built) Licence texts of the libraries the scanner and fonts ship, linked from /licences
+│   └── icons/                    Planned
+├── drizzle/                      Generated SQL migrations (committed), applied by `pnpm db:migrate`
+├── test/
+│   ├── db/                       (built) Schema tests against a throwaway Postgres (`pnpm test:db`)
+│   ├── e2e/                      (built) HTTP and browser tests against the production build: admin login, offline pages,
+│   │                             CSP headers (later: guest path, screenshots, axe)
+│   ├── support/                  (built) test-database.ts (throwaway Postgres), global setups, cookie jar, TOTP helper
+│   └── fixtures/                 Recorded Beds24 and SwitchBot replies, MRZ specimen images
+├── scripts/                      (built) create-owner.ts (`pnpm owner:create`); later beds24-setup (invite code → refresh token), seed
+├── spikes/                       Throwaway experiments (mrz-scan, beds24-api); not deployed, not checked by lint:deps
+├── .github/workflows/ci.yml      (built, never run) CI: checks and build, database tests, end-to-end tests; no GitHub remote yet
+├── .dependency-cruiser.cjs       (built) Import rules from section 6
+├── .railwayignore                What `railway up` leaves out of the upload (spikes, docs, secrets)
+├── vite.config.ts                TanStack Start + Nitro (Node build); registers the scheduler plugin
 ├── drizzle.config.ts
+├── vitest.config.ts, vitest.db.config.ts, vitest.e2e.config.ts   Unit, database and end-to-end runs
 └── package.json
 ```
 
@@ -186,12 +229,11 @@ images do.
 | Path | Holds |
 |---|---|
 | `index.ts` | The only file other code may import |
-| `model/` | Types and pure rules: `grant-state.ts`, `timing.ts`, `pin.ts`, `desired.ts`, `diff.ts`. No I/O; the time is passed in |
+| `model/` | Types and pure rules: `grant-state.ts`, `timing.ts`, `pin.ts`, `desired.ts`, `diff.ts`. No I/O; the time is passed in. Other modules keep theirs here too (`stays/model/apply.ts`, `check-in/model/required-fields.ts`) |
 | `provider.ts` | The `AccessProvider` interface (the external seam) |
-| `repo.ts` | D1 queries for this area (Drizzle). Concrete, not an interface; tested against local D1 |
-| `schema.ts` | Drizzle tables owned by this area |
-| `server.ts` | Server functions, each with guest or admin middleware |
-| `components/` | React components, e.g. `DoorCodeCard` (guest), `GrantTable` (admin) |
+| `repo.ts` | Postgres queries for this area (Drizzle). Concrete, not an interface; exported from `index.ts` so flows use it through the module door (decision 117); tested against a local Postgres (`*.db.test.ts`) |
+| `schema.ts` | Drizzle tables owned by this area. May import another module's `schema.ts` (foreign keys), nothing else of it. `drizzle.config.ts` makes `drizzle-kit` read every `src/modules/*/schema.ts` |
+| `server.ts`, `components/` | Not used (decision 122): server functions live in `src/server/guest` and `src/server/admin`, and page components in the route folders (`-check-in/`, `-stay/`, `-ops/`) and `src/ui` |
 | `*.test.ts` | Tests next to the code |
 
 Flows receive adapters as arguments from `container.ts`, so tests pass fakes. Adapters never
@@ -210,7 +252,7 @@ interface BookingSource {
   writeGuestLink(b: { bookingId: number; infoItemId: number | null; url: string }): Promise<Result<{ infoItemId: number }, SourceError>>
 }
 type BookingSnapshot = {
-  bookingId: number; masterId: number | null; roomId: number
+  bookingId: number; masterId: number | null; propertyId: number; roomId: number
   status: 'confirmed' | 'new' | 'request' | 'inquiry' | 'black' | 'cancelled'
   subStatus: string | null                                    // e.g. 'noShow'
   arrival: string; departure: string                          // YYYY-MM-DD
@@ -245,7 +287,7 @@ interface Notifier {
 }
 // title and text never hold names, ID data, PINs or report text (tested).
 
-// modules/media/store.ts — R2
+// modules/media/store.ts — Railway bucket (S3-compatible)
 interface MediaStore {
   put(key: string, body: ReadableStream, meta: { contentType: string; size: number }): Promise<Result<void, MediaError>>
   get(key: string, opts?: { range?: Headers; onlyIf?: Headers }): Promise<Result<{
@@ -263,20 +305,36 @@ passes range requests straight to the network.
 
 ## 6. Import rules
 
-Layers: `server.ts`, `routes/` → `flows/` → `modules/*/index.ts` → `platform/`, `shared/`.
-`integrations/` implement module ports and are wired in `container.ts`.
+Layers: `routes/` → `flows/` → `modules/*/index.ts` → `platform/`, `shared/`.
+`integrations/` implement module ports and are wired in `container.ts`; `src/start.ts` and `vite.config.ts` use `platform/`.
 
-Two rules, enforced by dependency-cruiser in CI:
-1. Code outside a module imports it only through its `index.ts`.
-2. No import cycles.
+`pnpm lint:deps` runs dependency-cruiser (`.dependency-cruiser.cjs`) over `src/`, with the `#/*` alias resolved
+from `tsconfig.json`. Type-only imports count. Spikes, `node_modules`, `.output` and the generated route tree are
+not checked. `ci.yml` runs it (not run yet, section 8). These rules are errors:
+
+| Rule | What it stops |
+|---|---|
+| `no-circular` | Import cycles |
+| `modules-only-through-index` | Code outside `src/modules/<x>/` importing anything in it except `index.ts` |
+| `modules-not-into-other-modules-internals` | A module reaching into another module's files; it goes through that module's `index.ts` |
+| `module-schema-only-to-foreign-schema` | The one agreed exception: a module's `schema.ts` may import another module's `schema.ts` (foreign keys), and nothing else of it |
+| `platform-is-below-the-business-code` | `platform/` importing `modules`, `flows`, `routes` or `integrations` |
+| `shared-imports-nothing-from-src-outside-shared` | `shared/` importing anything in `src/` outside `shared/` (pure helpers) |
+| `modules-not-up-the-stack` | A module importing `flows`, `integrations` or `routes` |
+| `integrations-not-up-the-stack` | An integration importing `flows` or `routes` |
+| `scanner-libraries-only-in-mrz-module` | `tesseract.js` or `mrz` imported from anywhere but `src/modules/mrz/` |
+| `scanner-libraries-dynamic-import-only` | A static `import` of those two packages, even inside `src/modules/mrz/` |
+
+Two more rules only warn: `not-to-unresolvable` (an import that does not resolve) and `no-orphans` (a source
+file nothing imports; route files, tests, `start.ts`, `router.tsx`, the Nitro plugin and `.d.ts` files are left
+out because the framework loads them).
 
 Conventions (checked in review, not by tooling):
 - Vendor code lives only in `integrations/`. Integrations import only the port types of the module
-  they implement, plus `platform/http`, `platform/log` and `shared`.
-- No module imports `flows/` or `integrations/`. Effects across modules (a cancellation revoking a
-  code) happen in `flows/`.
-- `mrz` and `tesseract.js` load only through a dynamic `import()` from the scan button. Server code
-  never imports them.
+  they implement, plus `platform/http`, `platform/log`, `platform/crypto` (the Beds24 webhook compares its
+  secret with `safeEqual`) and `shared`.
+- Effects across modules (a cancellation revoking a code) happen in `flows/`.
+- Server code never imports the scan code; the scan button loads it with `import()`.
 
 ## 7. Main flows
 
@@ -290,47 +348,64 @@ also across containers (Railway runs the old and the new one side by side during
 
 | Cron (UTC) | Flows |
 |---|---|
-| `*/5 * * * *` | reconcile-access, write-back-links, run-alert-checks; then ping the external monitor if all succeeded |
-| `*/15 * * * *` | pull-bookings (**assumption** until credit costs are measured) |
-| `30 1 * * *` | purge-expired, expire links, daily-checks: battery, cleanup of expired and orphan app codes (03:30–04:30 Sofia time) |
+| `*/5 * * * *` | reconcile-access, send-code-messages, write-back-links, run-alert-checks, deliver-alerts (`every-5-minutes.ts`); then ping the external monitor if all succeeded. A guest action also starts the reconcile and the alert delivery at once (`run-now.ts`), under the same lease |
+| `*/15 * * * *` | pull-bookings (`pull-job.ts`; **assumption** until credit costs are measured) |
+| `30 1 * * *` | daily-access-checks (battery, keypad fill, cleanup of expired and orphan app codes), then purge-expired (`daily-job.ts`; 03:30–04:30 Sofia time) |
+
+Each step runs on its own: a step that throws is logged (`job_step_failed`) and the later steps still run, but the
+job then counts as failed and the monitor is not pinged. A step whose integration is not configured (no
+`BEDS24_REFRESH_TOKEN`, no SwitchBot keys) is skipped with a log line and does not fail the run. The jobs get their
+adapters from `src/container.ts`, the composition root: it reads the environment once (`container-config.ts`, pure)
+and builds the real adapters, or none for an integration that is not configured. Tests build the same `AppServices`
+from the fakes (`src/flows/scheduled/jobs.test-support.ts`). A job that never recorded a success is judged from the
+time the process started, so a job that never runs after a deploy still raises `job_stale`.
 
 ### 7.1 Beds24 sync and link write-back
 
 1. **Webhook.** Beds24 POSTs the V2 booking (`twoWithPersonalData`) to `/webhooks/beds24` on the
    guest host with a long random secret in a custom header (wrong secret: 401). Zod parses it,
-   allowing unknown fields (the schema is marked Alpha). A repeat `(booking id, modifiedTime)` in
+   allowing unknown fields (the schema is marked Alpha); a body that cannot be parsed gets 400, since
+   a retry cannot fix it (the pull then meets the same booking and alerts the owner). A repeat `(booking id, modifiedTime)` in
    `beds24_event` gets 200 and stops. Otherwise `apply-booking` writes the stay changes **and** the
    `beds24_event` row in one transaction, and the route answers 200. If the apply fails, nothing is
    recorded and the route answers 500, so Beds24 retries and the next pull can still apply the
-   change. Beds24 and SwitchBot calls run after the response (`waitUntil`, to check) or on the next
-   5-minute run.
+   change. Beds24 and SwitchBot calls run on the next
+   5-minute run (nothing waits on them in the request).
 2. **Pull** (safety net): `GET /bookings` for property 369898 with `modifiedFrom` = cursor minus
    an overlap, `departureFrom` = yesterday, every status listed (confirmed, new, request,
-   inquiry, cancelled) and `includeInfoItems=true`. Same `apply-booking`. The cursor moves only
-   past bookings that were applied. It also keeps the refresh token alive (it dies after 30 days
+   inquiry, cancelled) and `includeInfoItems=true`. Same `apply-booking`. The overlap is 12 hours
+   (the time zone of `modifiedFrom` is unconfirmed). The cursor moves to the pull's start time only
+   when every booking was applied; one booking that cannot be read fails the whole pull, keeps the
+   cursor and raises the "Beds24 sync failing" alert (safer than skipping it). It also keeps the refresh token alive (it dies after 30 days
    unused). The access token is cached until `expiresIn`.
 
 `apply-booking` rules (pure core, tested first):
 
 | Case | Result |
 |---|---|
-| `modifiedTime` not newer than stored | Ignore (stale or duplicate) |
+| `modifiedTime` older than the highest one already seen for the booking (including from ignored events) | Stale: ignored (decision 112). An equal one is applied again, harmlessly; the same change arriving twice is stopped by the unique `beds24_event` row (decision 65) |
 | Status `black` | Ignore (owner blocks, not stays) |
 | `roomId` 761494 / 761495 | Apartment A10 / A11 (from the `apartment` table) |
 | `roomId` 761531 (virtual Booking.com room) | Stay **unassigned**: no door code, no apartment notes, no ЕСТИ export; **urgent** owner alert at once (a booking left there does not fit one apartment for the whole stay) |
 | Other room or property | Ignore and alert |
 | `confirmed` or `new` | Stay confirmed; create a guest link if none is active. `new` counts as booked (**assumption**, decision 64) until P0.2 shows what it means |
-| `inquiry`, `request` | Stay pending, no link |
+| `inquiry`, `request` | Stay pending, no link. A confirmed stay that becomes pending is handled like a cancellation: link revoked unless the code is protected (phase 1.1 question 19) |
 | `cancelled` | Revoke the link and codes, unless the code is protected (7.3): then both are held for the owner; ЕСТИ rows void or DEL |
-| Sub-status `noShow` | ЕСТИ rows void, or DEL if exported |
+| Sub-status `noShow` | ЕСТИ rows void, or DEL if exported. When Beds24 later clears the no-show, only a no-show it set itself (`no_show_by` = `beds24`) is cleared; the owner's "did not arrive" mark stays (decision 112) |
 | Dates changed | New check-in/out times; codes replaced (7.3: same PIN where possible, protected rule applies); ЕСТИ UPD if exported; link expiry moves |
 | Room changed (761531 → A10/A11, A10 ↔ A11) | Codes follow the real room: old room's code revoked or held, new room's code planned; ЕСТИ: DEL for the old place and NEW for the new one if exported, otherwise void + NEW (**assumption**) |
 | Cancelled → confirmed | Stay confirmed; new link |
 
 **Link write-back** (after apply, retried every 5 minutes): `writeGuestLink` adds the `GUESTLINK`
-info item, or updates the existing one by id so there is never a second one. The returned id is
-stored and the temporary encrypted URL is cleared. Three failures raise an alert (urgent if
-arrival is within 72 h, `alerts.link_failure_urgent_hours`, **assumption**). The app writes `GUESTLINK` only for stays arriving on or
+info item, or updates the existing one by id so there is never a second one. With no stored item id it
+reads the booking first and updates a `GUESTLINK` item already there (an earlier create may have landed
+without the app learning its id); an uncertain create is retried the same way. The returned id is
+stored and the temporary encrypted URL is cleared. The stored id is cleared (set to null) when a later
+Beds24 reading shows the item gone, so the next write-back creates a new one; a message that does not
+carry info items leaves it as it is (decision 112). Three failures raise an alert (urgent if
+arrival is within `alerts.link_failure_urgent_hours` hours, 72 by default, **assumption**). The failure
+is stored as a fixed kind only (`network`, `unauthorized`, `rejected`, `rate_limited`, `unknown`), never
+the vendor's text (decision 113). The app writes `GUESTLINK` only for stays arriving on or
 after `links.cutover_on`; while the setting is empty (shadow week) it creates links but writes
 none. **Assumption**, checked in P0.2 step 9: an API write that changes only info items fires no
 Beds24 webhook, so there is no loop (Beds24's docs imply this but do not say it).
@@ -350,8 +425,9 @@ not resend by itself.
 
 ### 7.2 Check-in (with on-device document scan)
 
-1. `guestStay` middleware hashes the token, loads the stay, rejects expired or revoked links and
-   rate-limits failures.
+1. `openGuestLink` (`src/flows/open-guest-link.ts`) checks the token's shape, finds the link by the token's hash,
+   rejects expired or revoked links with one generic answer, records the open, and counts refusals per client
+   address (decision 121).
 2. The form starts with the lead guest's own card. The lead guest can add the other guests, each
    saved on the server (encrypted) as soon as it is added (decision 92). A guest is `draft` while
    being entered and becomes `confirmed` when the person filling in taps "Save guest" after
@@ -366,7 +442,7 @@ not resend by itself.
 | ЕГН | Required: 10 digits, checksum as a soft warning | — | — |
 | Date of birth, sex (M or F) | Required | Required | Required |
 | Document type, number, issuing country | Required; optional under 18 | Same | Same |
-| Date of issue (decision 83) | Required; optional under 18 | Same | OECD citizens required, others optional |
+| Date of issue (decision 83) | Required; optional under 18 | Same | Required for OECD citizens (`oecd` group), optional for the rest (`other`) |
 
    This table lives in one file (`modules/check-in/model/required-fields.ts`), keyed by
    citizenship group, so ЕСТИ support's answer (O5) is a configuration change.
@@ -376,7 +452,8 @@ not resend by itself.
    files (about 2.8 MB gzip once, then cached), opens the camera with `getUserMedia`, and reads
    only the code lines: the back of an ID card, or the passport photo page. Nothing printed is
    read. Frames are read until every check digit is valid. Mapping: birth century (from the ЕГН
-   for Bulgarians), alpha-3 → alpha-2 country, P → passport, I/A/C → ID card, ЕГН only for
+   for Bulgarians), alpha-3 → alpha-2 country (Kosovo `RKS` or `XKK` → `XK`, decision 109), P → passport, I/A/C → ID card
+   (residence permits, `IR`, `AR` and `CR`, also map to ID card, with a warning for the owner to review), ЕГН only for
    nationality BGR. Bulgarians get Cyrillic names suggested from the Latin ones, with ambiguous
    letters marked, and confirm them. The guest is warned about possible name truncation and asked
    for M or F when the MRZ sex is `<`. **Date of issue:** for Bulgarian ID cards and passports held
@@ -394,18 +471,20 @@ not resend by itself.
    records its version and the time (decision 71), and is required to submit check-in
    (decision 89; the owner's release access stays the alternative way in).
 5. Submit needs a connection. Each guest is already saved encrypted on the server (decision 92);
-   submit validates with the same Zod schema and, in one Postgres transaction, marks the
-   check-in complete for the lead guest, writes ЕСТИ NEW rows for the confirmed guests and an audit
-   entry. Check-in counts as complete once the lead guest is confirmed and the house rules are
+   submit validates with the same Zod schema and, in one Postgres transaction (under a per-stay lock),
+   marks the check-in complete for the lead guest and writes an audit entry. ЕСТИ rows are not written
+   here: the ЕСТИ flows plan them from the confirmed guests when the owner opens the export or the
+   corrections list (7.4), so a later edit or date change needs no second code path. Check-in counts as complete once the lead guest is confirmed and the house rules are
    accepted (decision 81). Until everyone booked is confirmed the stay shows "guests missing" and
-   is in the 20:00 ЕСТИ reminder (7.4). Only confirmed guests count and get ЕСТИ rows. Then it nudges the reconciler for this stay.
+   is in the 20:00 ЕСТИ reminder (7.4). Only confirmed guests count and get ЕСТИ rows. A stay takes at most
+   20 guests, one of them the lead. Then it nudges the reconciler for this stay.
 6. Afterwards the guest sees names and counts, never document numbers or ЕГН. Corrections go
    through the owner, who edits in the stay detail; an edit after export creates UPD rows.
 7. **Release access without check-in** (Airbnb requires an alternative on request): the owner
    sets the check-in to `released` (audited) and the door code can show. The admin shows the code,
    once confirmed, with a ready English or Bulgarian chat message. The stay shows "ЕСТИ data
    missing" until the owner enters the guests in the stay detail (`entry_method` = owner), which
-   completes the check-in and creates NEW rows. The arrival-day ЕСТИ reminder (7.4) includes it.
+   completes the check-in; the next ЕСТИ plan gives them NEW rows. The arrival-day ЕСТИ reminder (7.4) includes it.
 
 ### 7.3 Door codes and the reconciler
 
@@ -416,13 +495,13 @@ Settings keys and defaults: [data-model.md, Settings](data-model.md#settings-and
 | A code is wanted when | Stay confirmed, apartment assigned, not checked out, and (now ≥ check-in time − `access.lead_hours`, or check-in completed, or access released) |
 | Valid window | Check-in time → check-out time (`timeLimit` code). A create or resend after the start time uses the next full minute as the start (`timing.ts`); P0.1 step 13 checks whether SwitchBot needs this |
 | Guest sees the code | Check-in completed (lead guest confirmed, house rules accepted; decisions 81, 89) or released, and code confirmed. "Confirmed" means listed in the keypad's key list: necessary, not proof that the keypad accepts it. No arrival-day gate, so the phone keeps it offline |
-| Directions before check-in | Access points have `show_from` = `always`, `checkin` or `released`. Directions and entrance instructions use `always`, so the guest sees them from the first visit (decision 97). Any code on an access point shows only after check-in |
+| Directions before check-in | Access points have `show_from` = `always`, `after_check_in` or `arrival_day`. Directions and entrance instructions use `always`, so the guest sees them from the first visit (decision 97). Any code on an access point shows only after check-in |
 | Access page | Network-first: online, it always fetches the current code; offline, it shows the cached one. A "your code has changed" banner shows when the code differs from the one the phone last saw. A hint suggests saving the code. The code is also sent in the platform chat through Beds24 once check-in is complete and the code is confirmed (decision 94; mechanism tested in P0.2) |
-| Not confirmed in time | Urgent alert at the later of arrival − `access.alert_hours` and first create + `access.late_alert_minutes`. This is separate from the late-booking delay for link and check-in alerts (7.5) |
-| Fallback | Still not confirmed: the lockbox code shows from the arrival day (Sofia time) to guests who completed check-in or were released, plus urgent alert. A Booking.com stay still unplaced (no apartment) shows "we are confirming your apartment; the host will message you", with no code and no lockbox code (decision 82) |
+| Not confirmed in time | Urgent alert at the later of arrival − `access.alert_hours` and first create + `access.late_alert_minutes`. "Arrival" is the check-in time, and "first create" is when the grant row was created (provisional, phase 1.1 question 13). This is separate from the late-booking delay for link and check-in alerts (7.5) |
+| Fallback | Still not confirmed: the lockbox code shows from the arrival day (Sofia time) to guests who completed check-in or were released, until check-out, plus urgent alert. A Booking.com stay still unplaced (no apartment) shows "we are confirming your apartment; the host will message you", with no code and no lockbox code (decision 82). Right after a check-in, a code still planned or being created (or no code at all yet, when the reconcile has not reached the stay) holds the lockbox back for 3 minutes (`FRESH_CHECK_IN_GRACE_MINUTES`): the run-now reconcile creates it at once and one follow-up about a minute later confirms it, while the page shows "being prepared" and re-checks every 30 seconds |
 | "Code not working?" | From the arrival day, inside the code window: shows the lockbox code and instructions, urgent alert, audit entry. The screen also shows the night contact number (`contact.emergency_phone`), saved on the phone with the access page so it shows offline; revealing the lockbox code still needs a connection (decision 80) |
-| Protected code | Already shown, and now is between check-in − `access.protect_hours` and check-out. Never revoked automatically: held together with the guest link, urgent alert with a "Revoke now" button (revokes both). If its window overlaps another confirmed stay on that door, the alert repeats until resolved and is pinned at the top of "needs attention" |
-| Code name | `<prefix><stay short id>-<n>`. The prefix comes from `ACCESS_CODE_PREFIX` per environment (production `aptm-p-`, local `aptm-d-`). Only names with this environment's prefix are touched; the owner's manual codes and phase 0 test codes (`spike-`) never are |
+| Protected code | Already shown, and now is between check-in − `access.protect_hours` and check-out. Never revoked automatically: held together with the guest link, urgent alert with a "Revoke now" button (revokes both). Only if its window overlaps another confirmed stay on that door does the alert repeat until resolved and get pinned at the top of "needs attention". A "Revoke now" the owner pressed is not planned again by the reconciler |
+| Code name | `<prefix><stay short id>-<n>`. The stay short id is the Beds24 booking id written in base 36; it is worked out when needed (`stayShortId` in `src/shared/ids.ts`), never stored (decision 104). The prefix comes from `ACCESS_CODE_PREFIX` per environment (production `aptm-p-`, local `aptm-d-`). Only names with this environment's prefix are touched; the owner's manual codes and phase 0 test codes (`spike-`) never are |
 | PIN | Random digits, length from settings (API allows 6–12), unique among live codes on that keypad, no trivial patterns. A grant that replaces a shown one (`replaces_grant_id`) reuses its PIN: always on the other door; on the same door only if P0.1 step 14 shows a listed PIN can be reused |
 | PIN changed after it was shown | Owner alert with a ready chat message (urgent if within the protection window); the access page banner |
 | New door code | "New door code" in the stay detail creates a new PIN, revokes the old one and sends the new code as in decision 94; logged (decision 98) |
@@ -440,7 +519,7 @@ Reconciler run (every 5 minutes, and right after check-in, release or a stay cha
      `confirmed`. Not seen after 10 minutes → resend; after 5 attempts → `failed` + urgent alert
      (10 minutes and 5 attempts are **assumptions**).
    - `confirmed` → missing before its end → back to `creating`, logged.
-   - `revoking` → absent from the list, or listed as expired after its end → `revoked`. Otherwise
+   - `revoking` → absent from the list, or past its end time (even if the list still shows it as `normal`: a time-limited code no longer opens the door) → `revoked`. Otherwise
      `deleteKey`, at most `access.delete_attempts` times with back-off (next run, then 1 h, then
      6 h; **assumption**). Still listed after that and before its end → `revoke_unverified` +
      owner alert to delete it in the SwitchBot app (urgent if its window overlaps another stay on
@@ -456,7 +535,7 @@ Daily checks (01:30 UTC, 03:30–04:30 Sofia time): expired and orphan codes wit
 attempt each (production only), so expired codes do not fill the keypad; an alert fires when the
 codes listed on a keypad pass 80% of its limit (limit from P0.1 step 16). Lock and keypad battery
 is read for doors with an arrival in the next 3 days; low battery raises a normal alert
-(threshold **assumption**).
+(threshold `access.battery_low_percent`, 20% by default, an **assumption**).
 
 With deletes capped, a run costs one list call plus a few creates, far below SwitchBot's 10,000
 calls a day. SwitchBot cannot edit a code, so a room move or date change revokes (or holds) the old
@@ -470,8 +549,14 @@ grant and plans a new one with a new name, reusing the PIN where possible.
    identities; the `esti-csv` channel writes semicolon-delimited UTF-8 with a header row,
    date-time columns as `DD.MM.YYYY HH:MI`, `BirthDate` as `DD.MM.YYYY`, and
    `RegistrationTypeCode` NEW, UPD or DEL. Lengths are checked (names 150, document number 20,
-   ЕГН 10).
-3. One transaction: batch row, rows marked exported, audit entry with counts only. The file goes
+   ЕГН 10; limits in `src/shared/esti-limits.ts`). A cell that starts like a spreadsheet formula (`=`, `+`, `-`, `@`, tab or carriage return) is refused:
+   the export names the row and column and stops, and never changes the value (decision 108). Check-in also accepts
+   document numbers of letters and digits only (up to 20).
+3. One transaction: batch row, rows marked exported, audit entry with counts only. Each row keeps a
+   frozen copy of what was exported (arrival and departure day, check-in and check-out time, room, average
+   night price). A later change is compared with that copy, so a change of a default in settings (price or times)
+   makes no UPD for a stay already exported; only a change to the stay's own values does (decision 107). The
+   `row_hash` is an HMAC with a key derived from `DATA_KEY_V1` by HKDF (`registration.row_hash`; decision 103). The file goes
    to the browser and is never stored.
 4. The owner uploads it in the ЕСТИ portal, then clicks **Mark submitted**, or **Discard batch**
    (rows go back to pending).
@@ -499,23 +584,55 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   IndexedDB outbox and replay on the `online` event or at app start; a client id stops duplicates.
 - One open alert per dedupe key. Urgent kinds (decision 70): code unconfirmed or failed, "code not
   working?", revoke unverified overlapping another stay, hub or keypad offline, problem reports,
-  held protected code, unassigned stay, check-in missing on the arrival day, link write-back
-  failing within 72 h of arrival (`alerts.link_failure_urgent_hours`) → Telegram and email. Normal → email. Telegram failure falls back
-  to email; if both fail, admin shows a banner. **Repeats**, both every
-  `alerts.repeat_minutes` (10–15) on Telegram: (a) the three "way in" kinds (code unconfirmed or
-  failed, "Code not working?", check-in missing on the arrival day; decision 84) repeat until the
+  held protected code, unassigned stay, check-in missing on the arrival day, no code can be made
+  (`times_not_set`, `window_invalid`, `pin_unavailable`), keypad missing from the device list
+  (`device_missing`), link write-back failing within `alerts.link_failure_urgent_hours` (72) of arrival → Telegram and email. Normal → email. An urgent alert goes
+  to both channels at once; each channel is retried on its own, so a Telegram failure does not hold back the
+  email. If both fail, admin shows a banner. The alerts module alone decides severity from the facts other
+  modules report (decision 105); `access` and `guest-links` carry no urgency of their own. **Repeats**, both every
+  `alerts.repeat_minutes` (10–15) on Telegram: (a) the "way in" kinds (code unconfirmed or
+  failed, "Code not working?", check-in missing on the arrival day; decision 84; plus the three
+  "no code can be made" kinds, decision 105) repeat until the
   owner taps "acknowledge" in admin or the cause is resolved; the open alert stores
   `acknowledged_at`; (b) a held code, or a revoke-unverified code, whose window overlaps another
-  stay repeats until resolved; acknowledging does not stop it.
+  stay repeats until resolved; acknowledging does not stop it. A held code that overlaps nothing is
+  urgent but does not repeat; a revoke-unverified code that overlaps nothing is a normal alert.
+  The settings accept `alerts.repeat_minutes` only from 10 to 15 (decision 84).
 - Time-based kinds (run-alert-checks): link not opened at arrival − `alerts.link_unopened_hours`;
   check-in not complete at arrival − `alerts.checkin_missing_hours` (email) and
   `alerts.checkin_missing_urgent_hours` before check-in time on the arrival day (urgent). For a stay whose link is written after the normal alert point has passed, the "link
   not opened" and "check-in not complete" alerts fire `alerts.late_booking_delay_minutes` (60,
-  **assumption**) after the link is written, instead of at once. Each links to an admin page with a ready
+  **assumption**) after the link is written, instead of at once. Both wait for the link to be written: during
+  the shadow week, before the cut-over or while write-back fails, only the urgent arrival-day check-in alert
+  and the link write-back alert can fire. Each links to an admin page with a ready
   English and Bulgarian chat message and "release access".
 - **No personal data in alerts:** the stay's short id, apartment, dates, category and an admin
-  link only. A unit test checks every alert kind.
-- **Job health:** if the scheduled handler breaks, the alerts it runs break too. Each successful
+  link only. A unit test checks every alert kind. Alert subjects and audit details accept only
+  fixed shapes: row ids must look like UUIDs, a short id like a base-36 number, a job name must be a
+  known job, and an admin link must start with the admin origin plus `/admin` and never contain `/s/`;
+  free text is refused (decision 111).
+- **Near stay changed** (urgent, decision 70): raised inside the transaction that applies a Beds24 change (webhook and
+  pull, `apply-booking`), so a failed raise rolls the change back and the next delivery raises it again. It fires when
+  the stay is cancelled, moved to another room or has its dates changed, and the guest has seen the way in: a door
+  code shown and inside its protection window (`access.protect_hours`, on the code's own window; "shown" counts any of
+  the stay's grants for that door, revoked and replaced ones included, `isStayCodeProtected`), or the lockbox fallback
+  shown and the departure day not yet past. One open alert per stay and type of change (decision 105). An event: the owner resolves it, or the departure
+  clean-up does.
+- **Chat send failed and booking ignored** (normal, no repeat; decision 120): `code_chat_failed` when the door code could
+  not be sent in the booking chat after the allowed tries (the owner sends it by hand); `booking_ignored` for a Beds24
+  booking recorded as ignored (unknown room, another property, or a stay turned into an owner block), derived each run from
+  the recorded events (`ignored-booking-alerts.ts`), so it resolves when the booking is applied.
+- **Resolving by hand** (`resolve-alert.ts`, audited as `alert_resolved`): the owner can resolve only event alerts that no
+  check owns; the others clear by themselves when the cause is fixed. The departure clean-up resolves a stay's event alerts
+  once the departure day is past and the alert has been delivered (Telegram or email), except the lockbox one.
+- **Change the lockbox code** (normal, email; phase 1.1 question 11, provisional): the 5-minute alert checks raise
+  `lockbox_code_change` once per stay that saw the lockbox fallback (`stay.fallback_shown_at`), after its departure day
+  (Sofia), for stays that left in the last 14 days. "Once" counts resolved alerts too. The departure clean-up leaves
+  it open; the owner resolves it after changing the code.
+- **Test alert** (go-live gate 6): "Send a test alert" on the settings page sends one fixed message, with no guest
+  data and no link, through each configured channel and shows sent, failed (the error kind in plain words) or not set
+  up per channel. Audited as `test_alert_sent` (outcomes only); at most one test per 30 s, kept in memory.
+- **Job health:** if the scheduler breaks, the alerts it runs break too. Each successful
   5-minute run pings an external monitor (for example a free Healthchecks.io check), which
   notifies the owner after 20 minutes without a ping (`jobs.monitor_grace_minutes`). The admin header shows the last reconcile and
   the last pull.
@@ -543,38 +660,73 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 
 ## 8. Environments, secrets, CI
 
-| Environment | Worker | D1 / R2 | Integrations |
+| Environment | App | Database and files | Integrations |
 |---|---|---|---|
-| Local | `vite dev` / `wrangler dev` | Local (Miniflare) | Fakes; real SwitchBot only with an explicit flag, prefix `aptm-d-`, no orphan cleanup |
-| Production | `apt-manager` | EU database and bucket | Real |
+| Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet | Fakes; real SwitchBot only with an explicit flag, prefix `aptm-d-`, no orphan cleanup |
+| Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; the bucket is planned (P0.4 check 4) | Real |
 
 There is no staging environment: it would run the same fakes as local (Beds24 has no sandbox).
 
-- Secrets: `DATA_KEY_V1`, `BEDS24_REFRESH_TOKEN`, `BEDS24_WEBHOOK_SECRET`, `SWITCHBOT_TOKEN`,
-  `SWITCHBOT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `RESEND_API_KEY`,
-  `HEALTHCHECK_PING_URL`. Vars: `ACCESS_TEAM_DOMAIN`, `ACCESS_POLICY_AUD`, `OWNER_EMAIL`,
-  `ACCESS_CODE_PREFIX`, hostnames. Locally in `.dev.vars`; originals in the gitignored `.secrets/`.
-- `DATA_KEY_V1` is also kept in the owner's password manager. Worker secrets cannot be read back,
-  and losing the key makes every stored ID unreadable, including data needed for ЕСТИ corrections.
-- CI on every push (GitHub Actions): frozen install, format, lint, import rules, typecheck, unit
-  and integration tests with coverage, build, Playwright against the built Worker with fakes.
-- Production: a manual workflow run applies migrations, then deploys. Rollback: redeploy the
-  previous version; restore data with D1 Time Travel.
-- Backups: D1 Time Travel (30 days on Paid). No longer-term export in v1.
+**Deploy.** Railway builds the repository with Railpack (Node 22, pnpm from `packageManager`). The pre-deploy
+command `pnpm db:migrate` applies new migrations first; if it fails, the deploy stops. Then `pnpm start` runs
+`.output/server/index.mjs`, and Railway waits for `/healthz` (60 s timeout) before it switches over. During a
+deploy the old and the new container run side by side for a short time; the job leases (section 7) cover that.
+Service settings are set in Railway, because `railway.json` is no longer read; moving them into Railway's code
+config is left for later. So far the app is deployed by hand with the Railway CLI. `.railwayignore` keeps
+`spikes/`, `docs/` and `.secrets/` out of the upload.
+
+**Secrets and variables.** Railway variables in production; `.env.local` (gitignored) locally; originals of
+secrets in the gitignored `.secrets/`. Never in the repository or the docs. `src/platform/env.ts` checks the
+required ones the first time they are read (not at build time) and names the missing ones without printing values.
+
+| Variable | Purpose | Status |
+|---|---|---|
+| `DATABASE_URL` | Postgres; a reference to the Railway Postgres service in production | Set |
+| `BEDS24_WEBHOOK_SECRET` | Secret header on `/webhooks/beds24` (at least 32 characters) | Set |
+| `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes | Set |
+| `BETTER_AUTH_URL` | The public origin the owner signs in on; also what the CSRF check compares with | Set (Railway domain for now) |
+| `GUEST_ORIGIN` | The guest link host (decision 79); also trusted by the CSRF check. Guest links cannot be issued without it | Optional until guest links are issued |
+| `DATA_KEY_V1` | Key for field encryption of ID data and door codes, 64 hex characters (`openssl rand -hex 32`); the ЕСТИ row-hash key is derived from it | **Required** by `src/platform/env.ts` since phase 1.1 (decision 103): the app does not start without it. **Must be set on Railway before the next deploy** |
+| `BEDS24_REFRESH_TOKEN`, `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `RESEND_API_KEY`, `HEALTHCHECK_PING_URL`, `ACCESS_CODE_PREFIX`, bucket credentials | Integrations | Planned, added with each integration |
+
+- `DATA_KEY_V1` is also kept in the owner's password manager. Railway variables can be read in the dashboard, but a
+  lost or rotated key makes every stored ID unreadable, including data needed for ЕСТИ corrections, so the copy
+  outside Railway is the one that counts (O20). `pnpm owner:create` writes the owner's login material (password,
+  authenticator key, recovery codes) to a file under `.secrets/` once; move it to the password manager too and
+  delete the file.
+- **CI (written, not yet run; P0.4 check 11):** `.github/workflows/ci.yml` runs on every push and pull request, with
+  no secrets and no deploy. Job `checks`: frozen install, `typecheck`, `lint`, `lint:deps`, `prettier --check .`,
+  `pnpm test`, `pnpm build`. Job `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`. Job
+  `e2e`: the same service, Chromium and WebKit from Playwright, then `pnpm test:e2e` (it builds first). The suites
+  create their own throwaway databases and random keys and use fakes; no integration variable is set. There is no
+  GitHub remote yet, so it has not run on GitHub; until the first push, run the same commands by hand before a
+  deploy. **Owner action once the repository is on GitHub:** turn on "Wait for CI" in the Railway `web` service
+  settings, so Railway deploys a commit only after its CI run is green and a red run blocks the deploy.
+- Production: a deploy applies migrations, then replaces the container. Rollback: redeploy the previous Railway
+  deployment. Migrations only move forward, so a rollback after a destructive migration needs a database restore;
+  keep migrations additive where possible.
+- **Backups (planned, P0.4 check 14):** a scheduled Railway Postgres backup, restored once into a scratch database
+  to prove it works; one more restore drill after real data exists (phase 1). Retention and price are not
+  confirmed. Open question for Railway support: do backups of an EU-region database stay in the EU? Optional
+  proposal: a scheduled dump to the bucket for longer history. No longer-term export in v1 otherwise.
+- **Monitoring (planned, P0.4 checks 8 and 13):** the 5-minute job pings an external monitor; Telegram and Resend carry
+  alerts (section 7.5). Cost and resource use of the service and Postgres are recorded in P0.4 check 12.
 
 ## 9. Security
 
 **Guest link.** 32 random bytes, base64url, in the path `/s/<token>`. Only its SHA-256 hash is
-stored. Expires at 23:59 Sofia time on the check-out day plus `links.grace_days`; revoked on
+stored. Expires at the later of 23:59 Sofia time on the check-out day plus `links.grace_days` and the stay's check-out time (`linkExpiresAt`, decision 106); revoked on
 cancellation (held while the stay's code is protected); rotated on **replace** (resend does not
-change it). Failed lookups are rate-limited per IP (mechanism chosen in P0.4,
-**assumption**). Guest pages send `Referrer-Policy: no-referrer` and `noindex`, and never return ID
+change it). Failed lookups are rate-limited per client address, in memory per process (decision 121; `platform/rate-limit.ts`, used by `server/guest/open-link.ts`). Guest pages send `Referrer-Policy: same-origin` (the token never leaves the site, while the page's own calls carry the `Referer` the CSRF check needs) and `noindex`, and never return ID
 data.
 
-**Field encryption.** AES-256-GCM (WebCrypto), random 96-bit IV per value, table + column + row
-id as additional data so a value cannot be moved to another row. Stored as
-`v1.<iv>.<ciphertext>`; the version prefix allows key rotation. Key: the Railway variable
-`DATA_KEY_V1`. List of encrypted fields:
+**Field encryption.** AES-256-GCM with `node:crypto` (synchronous, so repos map rows without awaits; decision 103),
+random 96-bit IV per value. The additional data is the JSON array `[keyId, table, column, rowId]`, so a value cannot be
+moved to another row or column. Stored as `v1.<iv>.<ciphertext>` (base64url), where the ciphertext ends with the
+GCM tag; the version prefix picks the key, which allows rotation. Key: the Railway variable
+`DATA_KEY_V1`, required at startup. Other keys are derived from it with HKDF-SHA256 and a fixed purpose
+string, so no second variable is needed: the ЕСТИ `row_hash` HMAC uses `registration.row_hash`. Token hashes are
+SHA-256 as 64 lower-case hex characters. A failed decryption's message names the table and column, never the key or value; the row id (a UUID, not personal) travels only as an error property or log field, for debugging. List of encrypted fields:
 [data-model.md](data-model.md#what-is-encrypted).
 
 **Admin login** (decision 78). Better Auth inside the app:
@@ -596,17 +748,34 @@ id as additional data so a value cannot be moved to another row. Stored as
 
 **Other.** `createCsrfMiddleware()` in `src/start.ts` checks every server function call and every
 request with an unsafe method, except `/webhooks/*` (each webhook checks its own secret header). It
-compares the Origin with `BETTER_AUTH_URL`, because behind Railway's edge the app sees `http://`.
+compares the Origin with the public origins (`BETTER_AUTH_URL`, `GUEST_ORIGIN`), because behind Railway's edge the app sees `http://`.
+In order: `Sec-Fetch-Site` must be `same-origin`; without it (Safari before 16.4) the `Origin`, else the
+`Referer`'s origin, must be `BETTER_AUTH_URL` or `GUEST_ORIGIN` (decision 79); a call with none of the three is
+refused, GET included, because some GET server functions write (link opens, shown codes); see
+`src/platform/csrf.ts`. A global function middleware (`src/platform/server-fn-errors.ts`) logs an unexpected
+server function error by function name, error class, SQLSTATE and stack frames only (a validator failure is a `warn`
+event, `server_fn_bad_input`) and sends the browser `Something went wrong`; `redirect()`, `notFound()` and
+`OwnerAccessError` pass through. Errors raised by Start before the function's middleware chain (payload parsing,
+unknown function id) keep their framework message; they contain only the caller's own input.
 Every response, errors included, carries a base set of headers (`src/platform/security-headers.ts`):
 HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Referrer-Policy` and
-`Permissions-Policy: camera=()`. A header a route sets itself is kept, so the check-in page must set
-its own `Permissions-Policy: camera=(self)`; check that Nitro's route rules do not overwrite it. The full CSP comes in
-phase 1; the check-in page uses the CSP from the spike (`spikes/mrz-scan/scripts/serve.mjs`):
-`script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'` (tesseract `workerBlobURL: false`, no
-`blob:`), `connect-src 'self'`, `img-src 'self' blob: data:`, and `Permissions-Policy:
-camera=(self)`. A Playwright test asserts `connect-src 'self'`. Webhook secret compared in constant time; payloads never stored. Audit log
-for viewing, entering or editing guest data, ЕСТИ exports, released access, "code not working"
-presses, revoked codes, new door codes, erased guest data, replaced links and settings changes. Logs and alerts never hold ID data,
+`Permissions-Policy` with camera, microphone and geolocation off. Nitro's route rules
+used to overwrite the app's own headers on successful answers, so they now apply only to `/assets/**` and the files in
+`public/` (`vite.config.ts`); everything the app answers gets its headers from `src/start.ts`.
+
+**Content-Security-Policy (decision 110).** The full CSP is built in `src/platform/csp.ts`. The request middleware in
+`src/start.ts` makes a fresh 128-bit nonce for every request and hands it to the router (`ssr: { nonce }` in
+`src/router.tsx`), which puts it on every inline script. The page policy allows scripts from `'self'` and that nonce,
+with no `'unsafe-inline'`, no `'strict-dynamic'` and no inline styles; answers that are not HTML pages (server
+functions, `/api/auth`, webhooks, `/healthz`) get `default-src 'none'`. A page that needs more adds sources in `ROUTE_EXTRAS`
+in `csp.ts`; extras only add to the base policy. Routes must not set a CSP themselves. The check-in page adds
+`script-src 'wasm-unsafe-eval'` and sends `Permissions-Policy: camera=(self)` (its path is matched in any case, as the
+router does); `img-src`, `worker-src` and `connect-src` stay as on every page (the camera shows through
+`video.srcObject`, tesseract `workerBlobURL: false`, no `blob:`). The pages have no `unsafe-eval`, so browser code that
+uses zod needs no care: `src/platform/zod-jitless.ts` sets `z.config({ jitless: true })` and is the first import of `src/start.ts` and `src/router.tsx`, the two files Start's client entry evaluates first, so it runs before any schema is built (`test/e2e/zod-csp.e2e.test.ts` fails if a page's zod probes `new Function`). A test asserts `connect-src 'self'` (`test/e2e/csp.e2e.test.ts`). Webhook secret compared in constant time; payloads never stored. Audit log
+for viewing, entering or editing guest data, ЕСТИ exports and discarded batches, released access, "code not working"
+presses, revoked codes, revoked links, new door codes, shown lockbox codes, changed access points, time overrides, no-show and left-early marks,
+erased guest data, replaced links, acknowledged alerts and settings changes (decision 114). Logs and alerts never hold ID data,
 PINs, tokens or MRZ text. Required secrets checked at startup. Dependencies pinned.
 
 ## 10. Testing strategy
@@ -617,10 +786,12 @@ Pragmatic TDD: tests first for the risky logic. Coverage target 80% for `modules
 | Level | What | Tool |
 |---|---|---|
 | Unit (tests first) | Door-code timing (incl. the start-time clamp and late-booking alert), wanted/diff, grant transitions (incl. capped deletes, revoke unverified, held grants beside their replacement, PIN reuse); `apply-booking` incl. room 761531, room moves, `new`, `noShow`, and a failed apply that a later webhook or pull with the same `modifiedTime` applies; protected link hold; ЕСТИ rows, CSV escaping, NEW/UPD/DEL, corrections due; check-in validation per citizenship; MRZ mapping, century, countries, ЕГН; tokens and encryption; alerts carry no personal data | Vitest |
-| Integration | `repo.ts` files and flows against local D1 with fake adapters | Vitest, Workers pool (version to check) |
+| Integration | `repo.ts` files and flows against a real local Postgres with fake adapters: `*.db.test.ts`, one throwaway database per run, real migrations applied (`test/support/test-database.ts`; server from `TEST_DATABASE_ADMIN_URL`, default the local one). Files run one at a time | Vitest, `pnpm test:db` (`vitest.db.config.ts`) |
 | Contract | Adapters against recorded real replies: Beds24 webhook and GET, SwitchBot keyList and errors | Vitest + `test/fixtures` |
 | MRZ | Parser and mapping on specimen lines; OCR on specimen images; real phone photos by hand, never committed | Vitest, manual |
-| E2E | Open link → check-in → code shown → guide → report problem; admin smoke; check-in CSP header; 320/768/1024/1440 px screenshots; axe; keyboard; reduced motion | Playwright |
+| E2E (built) | The production build (`.output`) started against a throwaway database with the owner account in it, tested over HTTP and in Chromium and WebKit: admin login with passkey and TOTP, CSRF, security headers, the service worker and offline pages, and a clean shutdown on SIGTERM (`test/e2e/`, `test/support/server-global-setup.ts`) | Vitest + Playwright, `pnpm test:e2e` (builds first; `vitest.e2e.config.ts`) |
+| E2E (to build) | Open link → check-in → code shown → guide → report problem; check-in CSP header; 320/768/1024/1440 px screenshots; axe; keyboard; reduced motion | Playwright |
+| Import rules | Layers, module doors, cycles, scanner libraries (section 6) | `pnpm lint:deps` |
 
 Phase 0 proof tests (real keypad, real Beds24 account, scan test page on the owner's phone, stack
 spike, ЕСТИ CSV proof) come before Phase 1; their findings update this document.
@@ -637,9 +808,9 @@ spike, ЕСТИ CSV proof) come before Phase 1; their findings update this docum
 | 6 | Does Beds24 status `new` mean booked? Which status do real channel imports carry? | Link creation (treated as booked until answered) |
 | 7 | Can the app see that the Auto Action sent the link? Until then admin shows "written" and "opened" | Admin status |
 | 8 | ~~Is Cloudflare Access Independent MFA on the free plan?~~ No longer relevant: Better Auth (decision 78) | — |
-| 9 | Is `waitUntil` usable in TanStack server routes? Is the Workers rate-limiting binding available? | Webhook, rate limits |
+| 9 | ~~Is `waitUntil` usable? Is the Workers rate-limiting binding available?~~ No longer relevant on Railway: the process stays alive, and the 5-minute job does the follow-up work. Rate limit for failed guest-link lookups: in memory per process (decision 121) | Webhook, rate limits |
 | 10 | tesseract.js 7 CSP needs; camera in the Airbnb and Booking.com in-app browsers; offline pages there and in Safari after 7 days without a visit | Document scan, offline |
-| 11 | Domain for the guest and admin hostnames and for Resend | Deploy |
+| 11 | Domain for the guest and admin links and for Resend (O15); one host name or two; whether Railway database backups stay in the EU | Deploy, passkeys |
 | 12 | Building entrance access method; one lockbox per building or per apartment | Access points |
 | 13 | Check-in and check-out times | Code windows |
 | 14 | ЕСТИ questions (children, BG/EU fields, place ids, how UPD and DEL are matched, room moves, price) | [data-model.md](data-model.md#open-questions) |

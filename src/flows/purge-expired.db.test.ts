@@ -1,0 +1,366 @@
+// The daily purge against a real Postgres (architecture 7.6, data-model.md Retention): stays past retention lose
+// identities, lead name, row hashes and house-rules evidence but keep their counts; cancelled stays go early only
+// when nothing reached ЕСТИ; the other steps delete old rows; a failing step does not stop the rest; a second run
+// changes nothing; no personal value is logged.
+import { sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { listAudit } from '#/modules/audit'
+import {
+  BG_LEAD,
+  DE_ADULT,
+  NOW,
+  auditRows,
+  captureLogs,
+  checkInRow,
+  cipher,
+  daysAfter,
+  db,
+  guestRows,
+  insertRegistration,
+  insertStay,
+  personalValuesIn,
+  rawRows,
+  resetTables,
+  stayRow,
+} from './check-in-flows.test-support'
+import { purgeExpired } from './purge-expired'
+import type { PurgeExpiredDeps, PurgeStepReport } from './purge-expired'
+import {
+  acceptCheckInHouseRules,
+  confirmCheckInGuest,
+  saveGuestDraft,
+  submitCheckIn,
+} from './submit-check-in'
+
+const RETENTION = { idDays: 730, cancelledGraceDays: 7, problemDays: 90 }
+/** 2027-01-12 (default check-out) + 730 days, noon Sofia. */
+const AFTER_RETENTION = new Date('2029-01-11T10:00:00Z')
+const BEFORE_RETENTION = new Date('2029-01-09T10:00:00Z')
+
+const depsAt = (now: Date): PurgeExpiredDeps => ({
+  db,
+  cipher,
+  now: () => now,
+  retention: RETENTION,
+})
+const checkInDeps = { db, cipher, now: () => NOW, currentHouseRulesVersion: 3 }
+
+beforeEach(resetTables)
+afterAll(async () => {
+  await resetTables()
+  await db.$client.end()
+})
+
+function step(
+  reports: readonly PurgeStepReport[],
+  name: PurgeStepReport['step'],
+): PurgeStepReport | undefined {
+  return reports.find((r) => r.step === name)
+}
+
+/** A completed check-in: lead confirmed, a companion left as a draft. Returns [leadId, draftId]. */
+async function checkedIn(stayId: string): Promise<readonly [string, string]> {
+  const lead = await saveGuestDraft(
+    { stayId, isLead: true, entryMethod: 'typed', identity: BG_LEAD },
+    checkInDeps,
+  )
+  if (!lead.ok) throw new Error('seed failed')
+  await confirmCheckInGuest(
+    { stayId, guestId: lead.value.guest.id, identity: BG_LEAD },
+    checkInDeps,
+  )
+  const draft = await saveGuestDraft(
+    { stayId, entryMethod: 'typed', identity: DE_ADULT },
+    checkInDeps,
+  )
+  if (!draft.ok) throw new Error('seed failed')
+  await acceptCheckInHouseRules({ stayId, version: 3 }, checkInDeps)
+  await submitCheckIn({ stayId }, checkInDeps)
+  await db.execute(sql`truncate audit_log`)
+  return [lead.value.guest.id, draft.value.guest.id]
+}
+
+describe('stay personal data', () => {
+  test('after retention: identities, lead name, row hash and house rules are cleared; counts and statuses stay', async () => {
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    const registrationId = await insertRegistration(stayId, leadId, 'submitted')
+
+    const result = await purgeExpired(depsAt(AFTER_RETENTION))
+
+    expect(step(result.steps, 'stay_personal_data')).toEqual({
+      step: 'stay_personal_data',
+      status: 'done',
+      counts: {
+        staysPurged: 1,
+        guestsPurged: 2,
+        rowHashesCleared: 1,
+        houseRulesCleared: 1,
+        failedStays: 0,
+      },
+    })
+    const guests = await guestRows(stayId)
+    expect(
+      guests.map((g) => ({
+        identity: g.identity_enc,
+        purged: g.purged_at !== null,
+        status: g.status,
+        group: g.citizenship_group,
+        lead: g.is_lead,
+      })),
+    ).toEqual([
+      {
+        identity: null,
+        purged: true,
+        status: 'confirmed',
+        group: 'bg',
+        lead: true,
+      },
+      {
+        identity: null,
+        purged: true,
+        status: 'draft',
+        group: 'eea_ch',
+        lead: false,
+      },
+    ])
+    expect(await stayRow(stayId)).toMatchObject({
+      lead_name_enc: null,
+      status: 'confirmed',
+      num_adult: 2,
+    })
+    expect((await stayRow(stayId))?.purged_at).not.toBeNull()
+    expect(
+      await rawRows(
+        sql`select status, row_hash from registration where id = ${registrationId}`,
+      ),
+    ).toEqual([{ status: 'submitted', row_hash: null }])
+    expect(await checkInRow(stayId)).toMatchObject({
+      status: 'completed',
+      house_rules_version: null,
+      house_rules_accepted_at: null,
+    })
+    expect(await auditRows()).toEqual([
+      {
+        actor: 'system',
+        action: 'guest_data_erased',
+        subjectType: 'stay',
+        subjectId: stayId,
+        details: { scope: 'retention', guestCount: 2 },
+      },
+    ])
+  })
+
+  test('before retention ends nothing is touched', async () => {
+    const stayId = await insertStay()
+    await checkedIn(stayId)
+    const before = await guestRows(stayId)
+
+    const result = await purgeExpired(depsAt(BEFORE_RETENTION))
+
+    expect(step(result.steps, 'stay_personal_data')?.counts).toMatchObject({
+      staysPurged: 0,
+    })
+    expect(await guestRows(stayId)).toEqual(before)
+    expect((await stayRow(stayId))?.lead_name_enc).not.toBeNull()
+  })
+
+  test('a cancelled stay goes after the grace period only when nothing reached ЕСТИ', async () => {
+    const cancelledAt = new Date('2027-01-02T10:00:00Z')
+    const unreported = await insertStay({ status: 'cancelled', cancelledAt })
+    const reported = await insertStay({ status: 'cancelled', cancelledAt })
+    const pendingOnly = await insertStay({ status: 'cancelled', cancelledAt })
+    const [, unreportedDraft] = await checkedInCancelled(unreported)
+    const [reportedLead] = await checkedInCancelled(reported)
+    const [pendingLead] = await checkedInCancelled(pendingOnly)
+    await insertRegistration(reported, reportedLead, 'exported')
+    await insertRegistration(pendingOnly, pendingLead, 'pending')
+
+    const early = await purgeExpired(depsAt(daysAfter(cancelledAt, 6)))
+    const afterGrace = await purgeExpired(depsAt(daysAfter(cancelledAt, 7)))
+
+    expect(step(early.steps, 'stay_personal_data')?.counts.staysPurged).toBe(0)
+    expect(
+      step(afterGrace.steps, 'stay_personal_data')?.counts.staysPurged,
+    ).toBe(2)
+    expect((await stayRow(unreported))?.purged_at).not.toBeNull()
+    expect((await stayRow(pendingOnly))?.purged_at).not.toBeNull()
+    expect((await stayRow(reported))?.purged_at).toBeNull()
+    expect((await guestRows(reported))[0]?.identity_enc).not.toBeNull()
+    expect(
+      (await guestRows(unreported)).find((g) => g.id === unreportedDraft)
+        ?.identity_enc,
+    ).toBeNull()
+
+    const atRetention = await purgeExpired(depsAt(AFTER_RETENTION))
+    expect(
+      step(atRetention.steps, 'stay_personal_data')?.counts.staysPurged,
+    ).toBe(1)
+    expect((await stayRow(reported))?.purged_at).not.toBeNull()
+  })
+
+  test('a second run is a no-op: same state, zero counts, no second audit row', async () => {
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    await insertRegistration(stayId, leadId, 'submitted')
+    await purgeExpired(depsAt(AFTER_RETENTION))
+    const state = [
+      await guestRows(stayId),
+      await stayRow(stayId),
+      await checkInRow(stayId),
+    ]
+
+    let again: Awaited<ReturnType<typeof purgeExpired>> | undefined
+    const logs = await captureLogs(async () => {
+      again = await purgeExpired(depsAt(daysAfter(AFTER_RETENTION, 1)))
+    })
+
+    expect(step(again?.steps ?? [], 'stay_personal_data')?.counts).toEqual({
+      staysPurged: 0,
+      guestsPurged: 0,
+      rowHashesCleared: 0,
+      houseRulesCleared: 0,
+      failedStays: 0,
+    })
+    expect([
+      await guestRows(stayId),
+      await stayRow(stayId),
+      await checkInRow(stayId),
+    ]).toEqual(state)
+    // No second audit row: the stay is not purged again. (The test clock is years ahead of the database clock, so
+    // the audit step of this run may delete the first run's row; the log is the witness instead.)
+    expect(logs).not.toContain('stay_purged')
+    expect(again?.failedSteps).toBe(0)
+  })
+})
+
+/** Seeds a check-in on a cancelled stay by flipping it to confirmed for the guest steps and back. */
+async function checkedInCancelled(
+  stayId: string,
+): Promise<readonly [string, string]> {
+  await db.execute(
+    sql`update stay set status = 'confirmed' where id = ${stayId}`,
+  )
+  const ids = await checkedIn(stayId)
+  await db.execute(
+    sql`update stay set status = 'cancelled' where id = ${stayId}`,
+  )
+  return ids
+}
+
+describe('the other steps', () => {
+  test('old links, Beds24 events, resolved alerts and audit rows go; recent ones stay', async () => {
+    const now = new Date('2029-06-01T01:30:00Z')
+    const stayId = await insertStay()
+    await db.execute(sql`
+      insert into guest_link (id, stay_id, token_hash, expires_at, revoked_at, revoke_reason) values
+        ('l-old', ${stayId}, ${'a'.repeat(64)}, ${daysAfter(now, -31).toISOString()}, now(), 'rotated'),
+        ('l-new', ${stayId}, ${'b'.repeat(64)}, ${daysAfter(now, -29).toISOString()}, null, null)`)
+    await db.execute(sql`
+      insert into beds24_event (id, booking_id, modified_at, source, received_at, outcome) values
+        ('e-old', 1, now(), 'pull', ${daysAfter(now, -31).toISOString()}, 'applied'),
+        ('e-new', 2, now(), 'pull', ${daysAfter(now, -29).toISOString()}, 'applied')`)
+    await db.execute(sql`truncate beds24_webhook_event`)
+    await db.execute(sql`
+      insert into beds24_webhook_event (booking_id, room_id, received_at, field_names) values
+        (1, 10, ${daysAfter(now, -31).toISOString()}, '{}'),
+        (2, 10, ${daysAfter(now, -29).toISOString()}, '{}')`)
+    await db.execute(sql`
+      insert into alert (id, kind, severity, dedupe_key, title, body, resolved_at) values
+        ('a-old', 'job_stale', 'normal', 'k1', 't', 'b', ${daysAfter(now, -91).toISOString()}),
+        ('a-new', 'job_stale', 'normal', 'k2', 't', 'b', ${daysAfter(now, -89).toISOString()}),
+        ('a-open', 'job_stale', 'normal', 'k3', 't', 'b', null)`)
+    await db.execute(sql`
+      insert into audit_log (id, at, actor, action, subject_type, subject_id, details) values
+        ('01a00000-0000-7000-8000-0000000000a1', ${daysAfter(now, -731).toISOString()}, 'owner', 'stay_marked_no_show', 'stay', ${stayId}, '{}'),
+        ('01a00000-0000-7000-8000-0000000000a2', ${daysAfter(now, -729).toISOString()}, 'owner', 'stay_marked_no_show', 'stay', ${stayId}, '{}')`)
+    await db.execute(sql`
+      insert into access_point (id, name, kind, method) values ('ap-1', 'Door', 'apartment_door', 'provider_code')`)
+    await db.execute(sql`
+      insert into access_grant (id, stay_id, access_point_id, apartment_id, provider_key_name, pin_enc, starts_at, ends_at, status) values
+        ('g-old', ${stayId}, 'ap-1', (select id from apartment order by code limit 1), 'k-old', 'v1.old', ${daysAfter(now, -10).toISOString()}, ${daysAfter(now, -8).toISOString()}, 'expired'),
+        ('g-new', ${stayId}, 'ap-1', (select id from apartment order by code limit 1), 'k-new', 'v1.new', ${daysAfter(now, -8).toISOString()}, ${daysAfter(now, -6).toISOString()}, 'expired')`)
+
+    const result = await purgeExpired(depsAt(now))
+
+    expect(result.steps.map((s) => [s.step, s.status, s.counts])).toEqual([
+      ['audit_log', 'done', { deleted: 1 }],
+      ['stay_personal_data', 'done', expect.any(Object)],
+      ['guest_links', 'done', { deleted: 1 }],
+      ['beds24_events', 'done', { deleted: 1 }],
+      ['webhook_summaries', 'done', { deleted: 1 }],
+      ['resolved_alerts', 'done', { deleted: 1 }],
+      ['problem_reports', 'not_built', {}],
+      ['access_pins', 'done', { cleared: 1 }],
+    ])
+    expect(
+      await rawRows(sql`select id, pin_enc from access_grant order by id`),
+    ).toEqual([
+      { id: 'g-new', pin_enc: 'v1.new' },
+      { id: 'g-old', pin_enc: null },
+    ])
+    expect(await rawRows(sql`select id from guest_link order by id`)).toEqual([
+      { id: 'l-new' },
+    ])
+    expect(await rawRows(sql`select id from beds24_event order by id`)).toEqual(
+      [{ id: 'e-new' }],
+    )
+    expect(
+      await rawRows(
+        sql`select booking_id from beds24_webhook_event order by booking_id`,
+      ),
+    ).toEqual([{ booking_id: 2 }])
+    expect(await rawRows(sql`select id from alert order by id`)).toEqual([
+      { id: 'a-new' },
+      { id: 'a-open' },
+    ])
+    expect(
+      (await listAudit(db, { limit: 10 }))
+        .filter((r) => r.action === 'stay_marked_no_show')
+        .map((r) => r.id),
+    ).toEqual(['01a00000-0000-7000-8000-0000000000a2'])
+    expect(result.failedSteps).toBe(0)
+  })
+
+  test('one failing step does not stop the others, and is reported', async () => {
+    const stayId = await insertStay()
+    // A lead name that cannot be decrypted makes the stay listing (and so the stay step) fail.
+    await db.execute(
+      sql`update stay set lead_name_enc = 'v1.broken.value' where id = ${stayId}`,
+    )
+    await db.execute(sql`
+      insert into beds24_event (id, booking_id, modified_at, source, received_at, outcome)
+      values ('e-old', 1, now(), 'pull', '2020-01-01T00:00:00Z', 'applied')`)
+
+    let result: Awaited<ReturnType<typeof purgeExpired>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await purgeExpired(depsAt(AFTER_RETENTION))
+    })
+
+    expect(step(result?.steps ?? [], 'stay_personal_data')?.status).toBe(
+      'failed',
+    )
+    expect(step(result?.steps ?? [], 'beds24_events')).toEqual({
+      step: 'beds24_events',
+      status: 'done',
+      counts: { deleted: 1 },
+    })
+    expect(result?.failedSteps).toBe(1)
+    expect(logs).toContain('purge_step_failed')
+    expect(logs).not.toContain('v1.broken.value')
+  })
+})
+
+test('no personal value reaches stdout or stderr during a purge', async () => {
+  const stayId = await insertStay()
+  await checkedIn(stayId)
+  const cancelled = await insertStay({ status: 'cancelled', cancelledAt: NOW })
+  await checkedInCancelled(cancelled)
+
+  const logs = await captureLogs(async () => {
+    await purgeExpired(depsAt(AFTER_RETENTION))
+  })
+
+  expect(logs).toContain('purge_expired_done')
+  expect(personalValuesIn(logs)).toEqual([])
+})

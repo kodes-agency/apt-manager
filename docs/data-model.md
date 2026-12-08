@@ -1,7 +1,7 @@
 # Data model
 
 Status: v1 design, 2026-11-22, revised after the doc review the same day and again on 2026-12-07
-(decisions 77–102). Storage is Railway Postgres in the EU region through Drizzle (decision 78);
+(decisions 77–102) and on 2026-12-08 (phase 1.1, decisions 103–119). Storage is Railway Postgres in the EU region through Drizzle (decision 78);
 photos and videos are in a Railway bucket. Column lists show what matters, not every column; exact
 types are settled in each module's `schema.ts`. How the data moves: [architecture.md](architecture.md).
 
@@ -17,7 +17,8 @@ types are settled in each module's `schema.ts`. How the data moves: [architectur
 - **`*_enc` columns** hold app-encrypted values (`v1.<iv>.<ciphertext>`, AES-256-GCM, bound to
   table, column and row id). See [What is encrypted](#what-is-encrypted).
 - **Enums** are `text` with a CHECK constraint. Booleans are `boolean`.
-- Every table has `created_at` and `updated_at` unless noted. No `organization_id` anywhere:
+- Every table has `created_at` and `updated_at` except `audit_log`, `beds24_event` and `job_lease` (they are
+  written once or only renewed, and carry their own times). No `organization_id` anywhere:
   one owner. Apartments are rows, so more units need no schema change.
 
 ## Overview
@@ -32,6 +33,7 @@ stay ───────┼── guest_link (one active at a time)
             └── problem_report ──► media
 guide ── guide_block ──► media
 beds24_event (dedupe) · alert · audit_log · job_lease
+beds24_webhook_event (P0.2 diagnostics, no links; dropped after P0.2)
 ```
 
 Better Auth owns its own tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`,
@@ -46,7 +48,7 @@ a second row. The owner is created by `pnpm owner:create` with the authenticator
 |---|---|---|
 | `setting` | key (PK), value (JSON) | One row per key; each key has a Zod schema and default in `modules/settings` |
 | `apartment` | code (A10, A11; unique), name, beds24_room_id (unique), floor, esti_place_uin, esti_avg_night_price, sort_order | Seed: A10 → 761494, A11 → 761495, floor 3. `esti_place_uin` is set in admin settings (ЕСТИ „Идентификатор“: СФ-3РФ-1Ц9-А0 / СФ-3РШ-1Ц9-А0, DIGIT 3; Vrbo shows the letter З). `esti_avg_night_price` is the default ЕСТИ night price (**assumption**: the owner decides the price source, product spec question 8) |
-| `access_point` | apartment_id (empty = shared), name, kind (apartment_door, building_entrance, lockbox, other), method (provider_code, static_code, instructions), provider (switchbot), provider_device_id, static_code_enc, instructions (bilingual text), guide_id (optional, phase 2), role (primary, fallback), show_from (always, after_check_in, arrival_day), active, sort_order | Seed: A10 door and A11 door (provider_code, SwitchBot keypad ids), lockbox (static_code, role fallback, shown from the arrival day). A fallback row with `apartment_id` empty is the fallback for every door; one with an `apartment_id` is the fallback for that apartment's door only (one lockbox per apartment, if that is the answer to open question 10). `instructions` works in phase 1; `guide_id` can point to a richer guide once the guidebook exists. Building entrance: method unknown, added when known. `always` is for directions and entrance instructions, which the guest sees before check-in (decision 97); a code on any access point is shown only after check-in, and the lockbox fallback from the arrival day only to a guest who completed check-in or was released (decision 70) |
+| `access_point` | apartment_id (empty = shared), name, kind (apartment_door, building_entrance, lockbox, other), method (provider_code, static_code, instructions), provider (switchbot), provider_device_id, static_code_enc, instructions (bilingual text), guide_id (optional, phase 2), role (primary, fallback), show_from (always, after_check_in, arrival_day), active, sort_order | Not seeded by a migration: the owner creates the rows in admin settings, because the SwitchBot keypad ids come from P0.1 and the lockbox code must be encrypted with its row id. Expected rows: A10 door and A11 door (provider_code, SwitchBot keypad ids), lockbox (static_code, role fallback, shown from the arrival day). A fallback row with `apartment_id` empty is the fallback for every door; one with an `apartment_id` is the fallback for that apartment's door only (one lockbox per apartment, if that is the answer to open question 10). `instructions` works in phase 1; `guide_id` can point to a richer guide once the guidebook exists. Building entrance: method unknown, added when known. `always` is for directions and entrance instructions, which the guest sees before check-in (decision 97); a code on any access point is shown only after check-in, and the lockbox fallback from the arrival day only to a guest who completed check-in or was released (decision 70) |
 
 Settings keys (defaults marked **assumption** are mine). This table is the single place for
 defaults; the other docs name the key.
@@ -62,7 +64,8 @@ defaults; the other docs name the key.
 | `access.protect_hours` | 48 (**assumption**) | A shown code is protected from check-in minus this until check-out |
 | `access.delete_attempts` | 3 (**assumption**) | `deleteKey` attempts before a grant becomes `revoke_unverified` |
 | `access.pin_length` | 6 (**assumption**) | API allows 6–12 digits |
-| `alerts.repeat_minutes` | 10 (**assumption**; decision 84 says 10–15) | Urgent alerts repeat on Telegram this often (two modes, see `alert.repeats` below) |
+| `access.battery_low_percent` | 20 (**assumption**; whole number 5–50, phase 1.1 question 23) | The daily check raises `battery_low` for a keypad or lock at or below this battery level, for doors with an arrival in the next 3 days |
+| `alerts.repeat_minutes` | 10 (**assumption**; allowed range 10–15, decision 84) | Urgent alerts repeat on Telegram this often (two modes, see `alert.repeats` below). The settings refuse a value outside 10–15 |
 | `alerts.late_booking_delay_minutes` | 60 (**assumption**) | For a stay whose link is written after the normal alert point (arrival − `alerts.link_unopened_hours` or − `alerts.checkin_missing_hours`) has already passed, the link-unopened and check-in-missing alerts fire this long after the link is written, instead of at once. Separate from the code alert; architecture 7.5 carries the same rule |
 | `alerts.link_failure_urgent_hours` | 72 (**assumption**) | Link not written to Beds24 after three tries: urgent if arrival is within this many hours, otherwise normal |
 | `jobs.monitor_grace_minutes` | 20 (**assumption**) | The external job monitor tells the owner after this long without a ping. Set in the monitor; listed here so the default has one home |
@@ -70,7 +73,7 @@ defaults; the other docs name the key.
 | `alerts.checkin_missing_hours` | 24 (**assumption**) | Email if check-in is not complete this long before arrival |
 | `alerts.checkin_missing_urgent_hours` | 3 (**assumption**) | Urgent alert this long before check-in time on the arrival day |
 | `links.grace_days` | 1 (**assumption**) | Link works until 23:59 Sofia time this many days after check-out |
-| `links.cutover_on` | none | The app writes `GUESTLINK` only for stays arriving on or after this date; empty = writes none (shadow week) |
+| `links.cutover_on` | none (stored as an empty string) | The app writes `GUESTLINK` only for stays arriving on or after this date; empty = writes none (shadow week). Empty is a real value, not "unset" |
 | `esti.reminder_time` | 20:00 (**assumption**) | Sofia time on the arrival day: alert for guests not yet in a submitted batch, including stays that show "guests missing" (decision 81) |
 | `esti.corrections_in_csv` | false | UPD and DEL rows go into the CSV only once ЕСТИ has confirmed how it matches them; until then they are "corrections due" |
 | `retention.id_days` | 730 (provisional, decision 88) | ID retention after check-out. The O5 e-mail asks whether ЕСТИ's own record covers the duty, and the accountant can still change it |
@@ -78,15 +81,15 @@ defaults; the other docs name the key.
 | `retention.problem_days` | 90 (**assumption**) | Problem report text and photos |
 | `checkin.scan_enabled` | true | Switches off the document scan |
 | `checkin.house_rules` | none: owner writes | `{ version, text: { en, bg } }`; the version goes up on every save. Shown at check-in and in the guidebook. Accepting them is required to complete check-in (decision 89). The acceptance (`check_in.house_rules_version`, `house_rules_accepted_at`) is kept as evidence of what was accepted for as long as the stay's ID fields (`retention.id_days`) |
-| `contact.emergency_phone` | none: owner sets | Night contact. Shown only on the "Code not working?" screen and saved on the phone with the access page (decision 80) |
+| `contact.emergency_phone` | none (null): owner sets; a phone number in international form | Night contact. Shown only on the "Code not working?" screen and saved on the phone with the access page (decision 80) |
 
 ## Stays and Beds24
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `stay` | beds24_booking_id (unique), beds24_master_id, beds24_room_id, apartment_id, status (pending, confirmed, cancelled), beds24_status, beds24_sub_status, channel (airbnb, booking, vrbo, direct, other), ota_reference, arrival_on, departure_on, check_in_at, check_out_at, times_overridden, num_adult, num_child, lead_name_enc, esti_price_override, no_show_at, left_early_on, fallback_shown_at, beds24_modified_at, beds24_link_item_id, cancelled_at, last_synced_at, purged_at | One row per Beds24 booking; a group booking gives one stay per booking. `apartment_id` is empty while the booking sits in virtual room 761531. `beds24_room_id` keeps the raw room for audit. Check-in/out times come from settings unless the owner overrides them. `fallback_shown_at` puts "change the lockbox code" on the owner's list after check-out |
-| `guest_link` | stay_id, token_hash (unique), url_enc, expires_at, revoked_at, revoke_reason (rotated, cancelled), revoke_held, written_at, write_attempts, last_write_error, first_opened_at, last_opened_at | At most one row per stay without `revoked_at` (partial unique index). `url_enc` holds the link only until it is written to Beds24, then it is cleared; "resend" reads the link back from the Beds24 info item. `revoke_held` = 1 keeps a cancelled stay's link working while its code is protected |
-| `beds24_event` | booking_id, modified_at, source (webhook, pull), received_at, outcome (applied, stale, ignored), note | Written in the same transaction as the apply it records. A failed apply writes no row: the webhook answers 500 so Beds24 retries, and the pull can still apply the change. Unique on (booking_id, modified_at), so the webhook and the pull never apply the same change twice. The payload is not stored |
+| `stay` | beds24_booking_id (unique), beds24_master_id, beds24_room_id, apartment_id, status (pending, confirmed, cancelled), beds24_status, beds24_sub_status, channel (airbnb, booking, vrbo, direct, other), ota_reference, arrival_on, departure_on, check_in_at, check_out_at, times_overridden, num_adult, num_child, lead_name_enc, esti_price_override, no_show_at, no_show_by (beds24, owner), left_early_on, fallback_shown_at, beds24_modified_at, beds24_link_item_id, cancelled_at, last_synced_at, purged_at | One row per Beds24 booking; a group booking gives one stay per booking. `apartment_id` is empty while the booking sits in virtual room 761531. `beds24_room_id` keeps the raw room for audit. Check-in/out times come from settings unless the owner overrides them. `fallback_shown_at` puts "change the lockbox code" on the owner's list after check-out. `no_show_by` says who marked the no-show, so a later "clear" from Beds24 removes only its own mark. The **stay short id** (in key names, alerts and the audit log) is the Beds24 booking id in base 36 (`stayShortId`); it is derived, not a column (decision 104) |
+| `guest_link` | stay_id, token_hash (unique), url_enc, expires_at, revoked_at, revoke_reason (rotated, cancelled), revoke_held, written_at, write_attempts, last_write_error (fixed kind), first_opened_at, last_opened_at | At most one row per stay without `revoked_at` (partial unique index). `last_write_error` holds one of `network`, `unauthorized`, `rejected`, `rate_limited`, `unknown`, never the vendor's text (decision 113). `expires_at` is the later of the end of the check-out day plus `links.grace_days` and the stay's check-out time (decision 106). `url_enc` holds the link only until it is written to Beds24, then it is cleared; "resend" reads the link back from the Beds24 info item. `revoke_held` = 1 keeps a cancelled stay's link working while its code is protected |
+| `beds24_event` | booking_id, modified_at, source (webhook, pull), received_at, outcome (applied, stale, ignored), note | Written in the same transaction as the apply it records. A failed apply writes no row: the webhook answers 500 so Beds24 retries, and the pull can still apply the change. Unique on (booking_id, modified_at), so the webhook and the pull never apply the same change twice. The payload is not stored. The highest `modified_at` seen for a booking, ignored events included, is the line below which a message counts as stale (decision 112) |
 | `integration_state` | key (PK), value, value_enc, expires_at | Beds24 access token (encrypted) and expiry, pull cursor, credits left; `last_success` per scheduled job; SwitchBot calls today, last success and last error |
 
 `channel` comes from `apiSourceId` (19 Booking.com; 46 and 10 Airbnb; 30 and 40 Vrbo; 0 direct).
@@ -108,11 +111,11 @@ carries `noShow`. `esti_price_override` overrides the apartment's default ЕСТ
 | firstName, middleName, lastName | Bulgarians: Cyrillic, middleName = father's name. Others: Latin as printed, middleName empty |
 | birthDate | `YYYY-MM-DD` (exported as `DD.MM.YYYY`) |
 | sex | `M` or `F` only (ЕСТИ has no other value) |
-| citizenship | ISO 3166-1 alpha-2 (no ЕСТИ CSV column; drives the rules) |
+| citizenship | ISO 3166-1 alpha-2 (no ЕСТИ CSV column; drives the rules). Kosovo is `XK` (group `other`; decision 109) |
 | egn | Bulgarians only; 10 digits |
-| documentType | `ICA` (ID card), `PAS` (passport), `DRL` (driving licence); optional under 18 |
-| documentNumber | Up to 20 characters |
-| documentCountry | ISO 3166-1 alpha-2 |
+| documentType | `ICA` (ID card), `PAS` (passport), `DRL` (driving licence); optional under 18. A residence permit read from the MRZ (`IR`, `AR`, `CR`) is suggested as `ICA`, with a warning |
+| documentNumber | Up to 20 characters, letters A–Z and digits only (decision 108) |
+| documentCountry | ISO 3166-1 alpha-2 (`XK` for Kosovo) |
 | documentIssuedOn | `YYYY-MM-DD`. Required for the groups `bg`, `eea_ch` and `oecd`, not for `other` (decision 83). For Bulgarian documents the scanner suggests it from the MRZ expiry date, and the guest confirms or types it (decision 77); other documents are typed. Shown in the admin register; the ЕСТИ CSV has no column for it. The expiry date itself is not stored |
 
 The four citizenship groups are Bulgarian (`bg`), EU/EEA/Switzerland (`eea_ch`), OECD (`oecd`) and
@@ -123,14 +126,14 @@ other (decision 83). Which fields are required per group is one table in `module
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `registration` | stay_id, guest_id, apartment_id, place_uin, register_uin, esti_registration_id, action (NEW, UPD, DEL), status (pending, exported, submitted, done_in_portal, void), batch_id, row_hash, exported_at, done_at, void_reason | One row per thing to report. Each row uses the guest's own `arrival_on` and `departure_on`, defaulting to the stay's (decision 81). `place_uin` is copied from the apartment when the row is made. `register_uin` is app-generated and stable per guest and place, reused in UPD and DEL rows (meaning in ЕСТИ to confirm, open question 4). `esti_registration_id` is optional: the id the ЕСТИ portal shows, pasted by the owner on the NEW row in case ЕСТИ matches corrections by its own id. `row_hash` is an HMAC of the exported values, so an edit that changes nothing creates no UPD; the purge clears it |
+| `registration` | stay_id, guest_id, apartment_id, place_uin, register_uin, esti_registration_id, action (NEW, UPD, DEL), status (pending, exported, submitted, done_in_portal, void), batch_id, row_hash, exported_at, done_at, void_reason | One row per thing to report. Each row uses the guest's own `arrival_on` and `departure_on`, defaulting to the stay's (decision 81). `place_uin` is copied from the apartment when the row is made. `register_uin` is app-generated and stable per guest and place, reused in UPD and DEL rows (meaning in ЕСТИ to confirm, open question 4). `esti_registration_id` is optional: the id the ЕСТИ portal shows, pasted by the owner on the NEW row in case ЕСТИ matches corrections by its own id. `row_hash` is an HMAC of the exported values (key derived from `DATA_KEY_V1`, decision 103), so an edit that changes nothing creates no UPD; the purge clears it. Rows also keep a frozen copy of what was reported: `arrival_on`, `departure_on`, `check_in_at`, `check_out_at`, `room`, `avg_night_price`. They hold no personal data. A change is compared with this copy, so changing a default in settings (price or times) creates no UPD for a stay already exported (decision 107) |
 | `registration_batch` | apartment_id, place_uin, channel (esti_csv; regix later), row_count, exported_at, submitted_at, discarded_at | The CSV file itself is never stored |
 
 ## Door access
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `access_grant` | stay_id, access_point_id, apartment_id, replaces_grant_id, provider_key_name, pin_enc, starts_at, ends_at, status, revoke_held, provider_key_id, attempts, delete_attempts, last_attempt_at, last_error, confirmed_at, first_shown_at, chat_sent_at, revoke_reason (cancelled, dates_changed, room_changed, no_show, new_code, owner), revoked_at | **One live grant per stay and access point**: partial unique index on (stay_id, access_point_id) where status is `planned`, `creating` or `confirmed` and `revoke_held` = 0. A held or revoking grant therefore does not block its replacement. `replaces_grant_id` links a new grant to the one it replaces, for PIN reuse and the "code changed" notice. `apartment_id` is copied so a room move is easy to spot. `provider_key_name` (`<prefix><stay short id>-<n>`) is unique per device and never reused. `provider_key_id` comes from the keypad's key list. `chat_sent_at` is when the code was sent in the platform chat, automatically, once check-in is complete and the grant is `confirmed` (decision 94; the mechanism is tested in P0.2). The PIN therefore also sits in Beds24 and in the platform's message history. `new_code` is the owner's "New door code" action (decision 98): it creates a new PIN, revokes the old grant and sends the new code as above; it is logged |
+| `access_grant` | stay_id, access_point_id, apartment_id, replaces_grant_id, provider_key_name, pin_enc, starts_at, ends_at, status, revoke_held, provider_key_id, attempts, delete_attempts, last_attempt_at, last_error, confirmed_at, first_shown_at, chat_sent_at, revoke_reason (cancelled, dates_changed, room_changed, no_show, new_code, owner), revoked_at | **One live grant per stay and access point**: partial unique index on (stay_id, access_point_id) where status is `planned`, `creating` or `confirmed` and `revoke_held` = 0. A held or revoking grant therefore does not block its replacement. `replaces_grant_id` links a new grant to the one it replaces, for PIN reuse and the "code changed" notice. `apartment_id` is copied so a room move is easy to spot. `provider_key_name` (`<prefix><stay short id>-<n>`) is unique across all devices (stricter than per device, and harmless) and never reused. `provider_key_id` comes from the keypad's key list. `chat_sent_at` is when the code was sent in the platform chat, automatically, once check-in is complete and the grant is `confirmed` (decision 94; the mechanism is tested in P0.2). The PIN therefore also sits in Beds24 and in the platform's message history. `new_code` is the owner's "New door code" action (decision 98): it creates a new PIN, revokes the old grant and sends the new code as above; it is logged |
 
 Lockbox and instruction access points have no grants: the guest page reads them directly by the
 show rules in [architecture.md, section 7.3](architecture.md#73-door-codes-and-the-reconciler).
@@ -148,8 +151,8 @@ show rules in [architecture.md, section 7.3](architecture.md#73-door-codes-and-t
 | Table | Key columns | Notes |
 |---|---|---|
 | `problem_report` | stay_id, apartment_id, client_id (unique), category, message, media_id, status (open, resolved), resolved_at, owner_note, purged_at | `client_id` comes from the phone's offline outbox, so a replay does not create a second report |
-| `alert` | kind, severity (urgent, normal), dedupe_key, subject_type, subject_id, title, body, telegram_sent_at, email_sent_at, delivery_error, resolved_at, last_sent_at, acknowledged_at, repeats | Partial unique index on `dedupe_key` while unresolved: one open alert per problem. `title` and `body` hold no personal data (stay short id, apartment, dates, category, admin link). `last_sent_at` drives repeats. `repeats` has two modes, both every `alerts.repeat_minutes` on Telegram: 1 = the three "way in" kinds (code unconfirmed or failed, "Code not working?", check-in missing on the arrival day) repeat until `acknowledged_at` is set by the owner's "acknowledge" or the alert is resolved (decision 84); 2 = a held code or a `revoke_unverified` code whose window overlaps another stay repeats until it is resolved; acknowledging does not stop it |
-| `audit_log` | at, actor (owner, guest, system), action, subject_type, subject_id, details (JSON) | Append-only, no `updated_at`. `details` never holds ID data, PINs or tokens. Actions include `guest_data_erased` ("Erase guest data now", decision 101) and `door_code_renewed` ("New door code", decision 98) |
+| `alert` | kind, severity (urgent, normal), dedupe_key, subject_type (stay, problem_report, apartment, integration, job, room, booking), subject_id, title, body, telegram_sent_at, email_sent_at, delivery_error, resolved_at, last_sent_at, acknowledged_at, repeats | Partial unique index on `dedupe_key` while unresolved: one open alert per problem. `title` and `body` hold no personal data (stay short id, apartment, dates, category, admin link). `last_sent_at` drives repeats. `repeats` has two modes, both every `alerts.repeat_minutes` on Telegram: 1 = the three "way in" kinds (code unconfirmed or failed, "Code not working?", check-in missing on the arrival day) repeat until `acknowledged_at` is set by the owner's "acknowledge" or the alert is resolved (decision 84); 2 = a held code or a `revoke_unverified` code whose window overlaps another stay repeats until it is resolved; acknowledging does not stop it |
+| `audit_log` | at, actor (owner, guest, system), action, subject_type, subject_id, details (JSON) | Append-only, no `updated_at`: a database trigger refuses UPDATE with error code 23001 (`restrict_violation`), also for the app's own user; DELETE stays allowed for the purge. `details` never holds ID data, PINs, tokens or free text: each action has a fixed shape, row ids must look like UUIDs and short ids like base-36 numbers (decision 111). Actions include `guest_data_erased` ("Erase guest data now", decision 101) and `door_code_renewed` ("New door code", decision 98); phase 1.1 adds the ones in decision 114, and the final admin review adds `alert_resolved`, `esti_registration_id_set`, `lockbox_code_revealed`, `code_message_viewed` and `test_alert_sent` (the outcome per channel only). The subject type is one of stay, guest, guest_link, access_grant, access_point, apartment, esti_batch, registration, alert, setting or integration (an outside service by fixed name, used by `test_alert_sent`); every action has exactly one subject type (`src/modules/audit/model/actions.ts`). There is no CHECK on `action`, so a new action needs no migration |
 | `job_lease` | name (PK), holder, expires_at | Taken with one conditional write, so two runs of the same job never overlap |
 
 ## State machines
@@ -207,7 +210,9 @@ cancelled                     └─5 attempts─► failed       creating
                                                │
                                                └─owner retry──► planned
 
-creating / confirmed ──not needed, not protected──► revoking ──absent from key list, or expired──► revoked
+creating ──end time passes──► expired
+planned / failed ──code shows up on the keypad late (adopted)──► confirmed
+creating / confirmed ──not needed, not protected──► revoking ──absent from key list, or past its end time──► revoked
 revoking ──still listed after access.delete_attempts──► revoke_unverified (alert: owner deletes it
                                                          in the SwitchBot app) ──absent──► revoked
 confirmed, protected ──not needed──► confirmed with revoke_held = 1 (urgent alert)
@@ -276,7 +281,7 @@ bucket objects at rest is not stated in our notes (open question 15); the app-le
 password manager: without it, no encrypted value can be read.
 
 **Never stored:** document photos, raw MRZ text, document expiry dates (used on the phone only, decision 77), guest email or phone,
-Beds24 webhook payloads, ЕСТИ CSV files, plain link tokens.
+Beds24 webhook payloads (only the P0.2 diagnostic summary above), ЕСТИ CSV files, plain link tokens.
 
 ## Retention
 
@@ -294,6 +299,7 @@ the job computes dates from the setting each time.
 | `guest_link` rows | Expiry + 30 days (**assumption**) | Deleted |
 | `problem_report` text and photo | Check-out + `retention.problem_days` | Text cleared, bucket object and `media` row deleted |
 | `beds24_event` | 30 days (**assumption**) | Deleted |
+| `beds24_webhook_event` (P0.2 diagnostic table: Beds24 booking and room ids, arrival and departure, channel, guest counts; no names or contact data) | 30 days (**assumption**); the table is dropped after P0.2 | Deleted |
 | Resolved `alert` | 90 days (**assumption**) | Deleted |
 | `audit_log` | 2 years (**assumption**) | Deleted |
 | `registration`, `registration_batch` | Kept (no personal data once `row_hash` is cleared) | — |
@@ -339,3 +345,5 @@ backup.
 
 Answered since the last revision: 3 and 12 (above), 8 provisionally (decision 88). The two docs number their
 open questions separately. The ЕСТИ and retention questions here are the spec's questions 1–5, 7 and 24.
+Questions the phase 1.1 code answered provisionally (Kosovo, father's name, foreign personal numbers, stateless guests,
+single names, ЕСТИ CSV details) are in [decisions.md](decisions.md#phase-11-run-2026-12-08).

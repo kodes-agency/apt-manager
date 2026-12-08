@@ -1,7 +1,7 @@
 // Beds24 booking webhook (API V2 body: { timeStamp, booking: {...}, infoItems, ... }). Beds24 signs nothing, so a
 // long random secret in a custom header is the only proof the call is from Beds24 (decision 14).
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { safeEqual } from '#/platform/crypto/tokens'
 
 export const WEBHOOK_SECRET_HEADER = 'x-webhook-secret'
 
@@ -11,8 +11,7 @@ export function isAuthorized(
   expected: string,
 ): boolean {
   if (!provided || !expected) return false
-  const digest = (value: string) => createHash('sha256').update(value).digest()
-  return timingSafeEqual(digest(provided), digest(expected))
+  return safeEqual(provided, expected)
 }
 
 /** The booking fields the sync needs, without personal values; `fieldNames` shows the body's shape. */

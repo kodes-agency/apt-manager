@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
+import { Card, Heading, PageShell, Text } from '#/ui'
 
 const SOFIA_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Sofia',
@@ -35,16 +36,22 @@ function OfflineCheck() {
   }, [])
 
   return (
-    <main className="landing">
-      <h1>Offline check</h1>
-      <p>
-        Page made by the server at{' '}
-        <time data-testid="rendered-at" dateTime={renderedAt}>
-          {SOFIA_TIME.format(new Date(renderedAt))}
-        </time>{' '}
-        (Sofia time).
-      </p>
-      <p role="status">{STATUS[status]}</p>
-    </main>
+    <PageShell variant="guest" brand="Elegance Expo" brandNote="Phase 0 check">
+      <Heading level={1} kicker="Test page">
+        Offline check
+      </Heading>
+      <Card>
+        <Text>
+          Page made by the server at{' '}
+          <time data-testid="rendered-at" dateTime={renderedAt}>
+            {SOFIA_TIME.format(new Date(renderedAt))}
+          </time>{' '}
+          (Sofia time).
+        </Text>
+        <p className="ui-text" role="status">
+          {STATUS[status]}
+        </p>
+      </Card>
+    </PageShell>
   )
 }

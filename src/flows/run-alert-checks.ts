@@ -1,0 +1,421 @@
+// The time-based alert checks of architecture 7.5 that no other flow reports, run every 5 minutes: guest link not
+// opened, check-in not complete (normal, and urgent on the arrival day), with the late-booking delay; the ЕСТИ
+// reminder at `esti.reminder_time` (Sofia) on the arrival day; job health (`last_success` per job older than its
+// interval plus `jobs.monitor_grace_minutes`); and "change the lockbox code" once a stay that saw it has departed
+// (lockbox-change-alerts.ts). It also resolves the event alerts of stays that have departed (nothing else ever would;
+// final admin review ADM-1). Facts go through `raiseAlertsFrom`, which also resolves what is no
+// longer reported. Each check is its own small function, so a change in a module's signature is a one-line fix.
+// Job health runs first, and each stay is checked on its own: a stay that cannot be read keeps its open alerts
+// (its keys are passed as unchecked) and never stops the other stays or the job-health check.
+import {
+  JOB_NAMES,
+  checkinMissingDueAt,
+  checkinMissingUrgentDueAt,
+  estiReminderDueAt,
+  isDue,
+  linkUnopenedDueAt,
+  needsEstiReminder,
+  stayAlertKey,
+} from '#/modules/alerts'
+import type {
+  EstiReminderInput,
+  JobName,
+  LinkAlertSettings,
+} from '#/modules/alerts'
+import { getCheckIn, guestCountStatus, listGuests } from '#/modules/check-in'
+import type { GuestRecord } from '#/modules/check-in'
+import { findCurrentLink } from '#/modules/guest-links'
+import { listStayRegistrations } from '#/modules/registration'
+import type { RegistrationRecord } from '#/modules/registration'
+import { effectiveStayTimes, listStaysInWindow } from '#/modules/stays'
+import type { StayRecord, StayTimeSettings } from '#/modules/stays'
+import type { AppDb } from '#/platform/db/client'
+import { logError } from '#/platform/log'
+import { z } from 'zod'
+import { addDays, compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import { readStateEntry, writeStateValue } from './integration-state'
+import { raiseIgnoredBookingAlerts } from './ignored-booking-alerts'
+import { raiseLockboxChangeAlerts } from './lockbox-change-alerts'
+import { raiseAlertsFrom } from './raise-alerts'
+import { resolveDepartedStayEventAlerts } from './resolve-alert'
+import type {
+  JobStaleFact,
+  RaiseAlertsDeps,
+  RaiseAlertsResult,
+  TimeCheckFact,
+} from './raise-alerts'
+
+/** Arrivals up to this many days back still get the ЕСТИ reminder while their guests are not submitted. */
+export const ESTI_REMINDER_LOOKBACK_DAYS = 7
+const HOURS_PER_DAY = 24
+const MS_PER_MINUTE = 60_000
+
+/** How often each job is meant to succeed (architecture section 7 crons). */
+export const JOB_INTERVAL_MINUTES: Readonly<Record<JobName, number>> = {
+  'every-5-minutes': 5,
+  'reconcile-access': 5,
+  'write-back-links': 5,
+  'run-alert-checks': 5,
+  'pull-bookings': 15,
+  'purge-expired': 24 * 60,
+  'daily-checks': 24 * 60,
+}
+
+/** The `integration_state` key under which a job's last clean finish is kept: `{ at: ISO instant }`. */
+export function jobLastSuccessKey(job: JobName): string {
+  return `job.${job}.last_success`
+}
+
+const lastSuccessSchema = z.object({ at: z.iso.datetime() })
+
+/** For the job runner: call after a job finishes cleanly. */
+export async function recordJobSuccess(
+  db: AppDb,
+  job: JobName,
+  now: Date,
+): Promise<void> {
+  await writeStateValue(db, jobLastSuccessKey(job), { at: now.toISOString() })
+}
+
+/** Whole minutes since the last success when that is longer than the job's interval plus the grace, else null. */
+export function staleMinutes(
+  job: JobName,
+  lastSuccess: Date,
+  now: Date,
+  graceMinutes: number,
+): number | null {
+  const minutes = Math.floor(
+    (now.getTime() - lastSuccess.getTime()) / MS_PER_MINUTE,
+  )
+  return minutes > JOB_INTERVAL_MINUTES[job] + graceMinutes ? minutes : null
+}
+
+export interface AlertCheckSettings extends LinkAlertSettings {
+  /** `alerts.checkin_missing_urgent_hours`. */
+  readonly checkinMissingUrgentHours: number
+  /** `esti.reminder_time`, 'HH:MM' Sofia. */
+  readonly estiReminderTime: string
+  /** `jobs.monitor_grace_minutes`. */
+  readonly monitorGraceMinutes: number
+}
+
+export interface RunAlertChecksDeps extends RaiseAlertsDeps {
+  readonly settings: AlertCheckSettings
+  /** `stay.check_in_time` / `stay.check_out_time`. */
+  readonly stayTimes: StayTimeSettings
+  /** The jobs to watch (those scheduled in this environment). Default: every known job. */
+  readonly jobs?: readonly JobName[]
+  /**
+   * Since when jobs are watched (the container passes the process start time). A job with no recorded success is
+   * judged as if it last succeeded then; without it, such a job is not judged.
+   */
+  readonly watchSince?: Date
+}
+
+export interface RunAlertChecksResult {
+  readonly timeChecks: RaiseAlertsResult
+  readonly jobHealth: RaiseAlertsResult
+  /** `booking_ignored`, derived from the recorded Beds24 events (review wave 4, B4). */
+  readonly ignoredBookings: RaiseAlertsResult
+  /** `lockbox_code_change` for departed stays that saw the lockbox (owner question 11). */
+  readonly lockboxChanges: RaiseAlertsResult
+  /** Event alerts of departed stays resolved this run (final admin review ADM-1). */
+  readonly departedStayEvents: number
+}
+
+const isBooked = (stay: StayRecord): boolean =>
+  stay.status === 'confirmed' &&
+  stay.noShowAt === null &&
+  stay.purgedAt === null
+
+async function isCheckInDone(db: AppDb, stayId: string): Promise<boolean> {
+  const status = (await getCheckIn(db, stayId))?.status
+  return status === 'completed' || status === 'released'
+}
+
+interface LinkView {
+  readonly writtenAt: Date | null
+  readonly opened: boolean
+}
+
+async function activeLinkOf(db: AppDb, stayId: string): Promise<LinkView> {
+  const link = await findCurrentLink(db, stayId)
+  if (link === null || link.revokedAt !== null) {
+    return { writtenAt: null, opened: false }
+  }
+  return { writtenAt: link.writtenAt, opened: link.firstOpenedAt !== null }
+}
+
+type ArrivalKind = Exclude<TimeCheckFact['kind'], 'esti_reminder'>
+const ARRIVAL_KINDS: readonly ArrivalKind[] = [
+  'link_not_opened',
+  'checkin_missing',
+  'checkin_missing_arrival_day',
+]
+const TIME_CHECK_KINDS: readonly TimeCheckFact['kind'][] = [
+  ...ARRIVAL_KINDS,
+  'esti_reminder',
+]
+
+/** What the time checks report: the facts, plus the keys of stays that could not be judged this run. */
+export interface TimeCheckInput {
+  readonly facts: readonly TimeCheckFact[]
+  readonly uncheckedKeys: readonly string[]
+}
+
+const keysOf = (
+  stayId: string,
+  kinds: readonly TimeCheckFact['kind'][],
+): readonly string[] => kinds.map((kind) => stayAlertKey(kind, stayId))
+
+/** Link not opened and check-in not complete, until the departure day. */
+async function arrivalFacts(
+  stay: StayRecord,
+  checkInAt: Date,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly TimeCheckFact[]> {
+  if (compareDays(sofiaDateOf(now), stay.departureOn) >= 0) return []
+  if (await isCheckInDone(deps.db, stay.id)) return []
+  const link = await activeLinkOf(deps.db, stay.id)
+  const { settings } = deps
+  const due: readonly (readonly [ArrivalKind, boolean])[] = [
+    [
+      'link_not_opened',
+      link.writtenAt !== null &&
+        !link.opened &&
+        isDue(linkUnopenedDueAt(checkInAt, link.writtenAt, settings), now),
+    ],
+    [
+      'checkin_missing',
+      isDue(checkinMissingDueAt(checkInAt, link.writtenAt, settings), now),
+    ],
+    [
+      'checkin_missing_arrival_day',
+      isDue(
+        checkinMissingUrgentDueAt(
+          stay.arrivalOn,
+          checkInAt,
+          settings.checkinMissingUrgentHours,
+        ),
+        now,
+      ),
+    ],
+  ]
+  return due.flatMap(([kind, isDueNow]) =>
+    isDueNow ? [{ kind, stayId: stay.id }] : [],
+  )
+}
+
+const SUBMITTED: readonly RegistrationRecord['status'][] = [
+  'submitted',
+  'done_in_portal',
+]
+const WAITING: readonly RegistrationRecord['status'][] = ['pending', 'exported']
+
+/**
+ * Guests not in a submitted batch: those with a pending or exported row, plus every confirmed guest (not purged)
+ * with no submitted row, so a guest whose rows were never planned (planning runs at export) still counts.
+ */
+export function countGuestsNotSubmitted(
+  guests: readonly Pick<GuestRecord, 'id' | 'status' | 'purgedAt'>[],
+  rows: readonly Pick<RegistrationRecord, 'guestId' | 'status'>[],
+): number {
+  const submitted = new Set(
+    rows.filter((r) => SUBMITTED.includes(r.status)).map((r) => r.guestId),
+  )
+  const waiting = rows
+    .filter((r) => WAITING.includes(r.status))
+    .map((r) => r.guestId)
+  const unplanned = guests
+    .filter(
+      (g) =>
+        g.status === 'confirmed' && g.purgedAt === null && !submitted.has(g.id),
+    )
+    .map((g) => g.id)
+  return new Set([...waiting, ...unplanned]).size
+}
+
+async function estiReminderInput(
+  deps: RunAlertChecksDeps,
+  stay: StayRecord,
+): Promise<EstiReminderInput> {
+  const guests = await listGuests(deps.db, deps.cipher, stay.id)
+  const rows = await listStayRegistrations(deps.db, stay.id)
+  return {
+    guestsNotSubmitted: countGuestsNotSubmitted(guests, rows),
+    guestsMissing: guestCountStatus(guests, stay).missing > 0,
+  }
+}
+
+/** The ЕСТИ reminder: from `esti.reminder_time` on the arrival day while guests are not in a submitted batch. */
+async function estiFacts(
+  stay: StayRecord,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly TimeCheckFact[]> {
+  const today = sofiaDateOf(now)
+  if (compareDays(stay.arrivalOn, today) > 0) return []
+  if (
+    compareDays(stay.arrivalOn, addDays(today, -ESTI_REMINDER_LOOKBACK_DAYS)) <
+    0
+  ) {
+    return []
+  }
+  if (
+    !isDue(
+      estiReminderDueAt(stay.arrivalOn, deps.settings.estiReminderTime),
+      now,
+    )
+  ) {
+    return []
+  }
+  const input = await estiReminderInput(deps, stay)
+  return needsEstiReminder(input)
+    ? [{ kind: 'esti_reminder', stayId: stay.id, ...input }]
+    : []
+}
+
+async function staysToCheck(
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly StayRecord[]> {
+  const { linkUnopenedHours, checkinMissingHours } = deps.settings
+  const aheadDays =
+    Math.ceil(
+      Math.max(linkUnopenedHours, checkinMissingHours) / HOURS_PER_DAY,
+    ) + 1
+  const today = sofiaDateOf(now)
+  const listed = await listStaysInWindow(deps.db, deps.cipher, {
+    fromDay: addDays(today, -ESTI_REMINDER_LOOKBACK_DAYS),
+    toDay: addDays(today, aheadDays),
+  })
+  if (!listed.ok) throw new Error('Alert check stay window is invalid')
+  return listed.value.filter(isBooked)
+}
+
+/**
+ * One stay's facts. Without a check-in time (times_not_set covers it) the arrival checks cannot be judged, so their
+ * keys stay open instead of being resolved.
+ */
+async function stayInput(
+  stay: StayRecord,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<TimeCheckInput> {
+  const { checkInAt } = effectiveStayTimes(stay, deps.stayTimes)
+  const arrival =
+    checkInAt === null ? [] : await arrivalFacts(stay, checkInAt, deps, now)
+  return {
+    facts: [...arrival, ...(await estiFacts(stay, deps, now))],
+    uncheckedKeys: checkInAt === null ? keysOf(stay.id, ARRIVAL_KINDS) : [],
+  }
+}
+
+/** A stay whose checks throw is logged by id and keeps every time-check alert it has open. */
+async function checkStay(
+  stay: StayRecord,
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<TimeCheckInput> {
+  try {
+    return await stayInput(stay, deps, now)
+  } catch (error: unknown) {
+    logError('alert_check_stay_failed', error, { stayId: stay.id })
+    return {
+      facts: [],
+      uncheckedKeys: keysOf(stay.id, TIME_CHECK_KINDS),
+    }
+  }
+}
+
+/** Every time-based stay fact that holds now, and the keys of the stays that could not be judged. */
+export async function timeCheckInput(
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<TimeCheckInput> {
+  const stays = await staysToCheck(deps, now)
+  let input: TimeCheckInput = { facts: [], uncheckedKeys: [] }
+  for (const stay of stays) {
+    const one = await checkStay(stay, deps, now)
+    input = {
+      facts: [...input.facts, ...one.facts],
+      uncheckedKeys: [...input.uncheckedKeys, ...one.uncheckedKeys],
+    }
+  }
+  return input
+}
+
+/** When the job last succeeded for the health check; null when it is not judged. */
+async function lastSuccessOf(
+  deps: RunAlertChecksDeps,
+  job: JobName,
+  now: Date,
+): Promise<{ readonly at: Date; readonly unreadable: boolean } | null> {
+  const entry = await readStateEntry(
+    deps.db,
+    jobLastSuccessKey(job),
+    lastSuccessSchema,
+  )
+  if (entry.kind === 'found')
+    return { at: new Date(entry.value.at), unreadable: false }
+  const since = deps.watchSince ?? null
+  if (entry.kind === 'missing') {
+    return since === null ? null : { at: since, unreadable: false }
+  }
+  // Unreadable: stale whatever the interval; the minutes count from `watchSince` (0 without it).
+  return { at: since ?? now, unreadable: true }
+}
+
+/**
+ * Jobs whose last success is too old. A job that never recorded one is judged from `watchSince` (not judged without
+ * it); an unreadable value counts as stale.
+ */
+export async function jobHealthFacts(
+  deps: RunAlertChecksDeps,
+  now: Date,
+): Promise<readonly JobStaleFact[]> {
+  const jobs = deps.jobs ?? JOB_NAMES
+  const checked = await Promise.all(
+    jobs.map(async (job): Promise<JobStaleFact | null> => {
+      const last = await lastSuccessOf(deps, job, now)
+      if (last === null) return null
+      const minutes = last.unreadable
+        ? Math.max(
+            0,
+            Math.floor((now.getTime() - last.at.getTime()) / MS_PER_MINUTE),
+          )
+        : staleMinutes(job, last.at, now, deps.settings.monitorGraceMinutes)
+      return minutes === null
+        ? null
+        : { kind: 'job_stale', job, minutesSinceSuccess: minutes }
+    }),
+  )
+  return checked.filter((fact) => fact !== null)
+}
+
+/** Job health first, so a failing stay read never takes the check that watches the jobs down with it. */
+export async function runAlertChecks(
+  deps: RunAlertChecksDeps,
+): Promise<RunAlertChecksResult> {
+  const now = deps.now()
+  const jobHealth = await raiseAlertsFrom(
+    'job_health',
+    await jobHealthFacts(deps, now),
+    deps,
+  )
+  const time = await timeCheckInput(deps, now)
+  const timeChecks = await raiseAlertsFrom('time_checks', time.facts, deps, {
+    uncheckedKeys: time.uncheckedKeys,
+  })
+  const ignoredBookings = await raiseIgnoredBookingAlerts(deps)
+  const lockboxChanges = await raiseLockboxChangeAlerts(deps)
+  const departedStayEvents = await resolveDepartedStayEventAlerts(deps.db, now)
+  return {
+    timeChecks,
+    jobHealth,
+    ignoredBookings,
+    lockboxChanges,
+    departedStayEvents,
+  }
+}

@@ -1,0 +1,178 @@
+// What the guest home page shows (product spec 3.1 and 4): where the stay is (before arrival, arrival day, during,
+// after), the one next step for that stage, the stay's dates, the apartment, and the directions and entrance
+// instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
+// that. Nothing personal: no names, no ID data.
+import {
+  codeWindow,
+  guestAccessView,
+  loadAccessPointContent,
+  loadGuestAccessData,
+} from '#/modules/access'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
+import { isWaitingForApartment, listApartments } from '#/modules/stays'
+import type { StayTimeSettings } from '#/modules/stays'
+import type { AppDb } from '#/platform/db/client'
+import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import { loadAccessStay } from './access-support'
+
+export const HOME_STAGES = [
+  'before_arrival',
+  'arrival_day',
+  'during_stay',
+  'after_stay',
+] as const
+export type HomeStage = (typeof HOME_STAGES)[number]
+
+export type HomeNextStep =
+  'check_in' | 'see_code' | 'enjoy' | 'confirming' | 'thanks'
+
+export interface LoadGuestHomeDeps {
+  readonly db: AppDb
+  readonly cipher: FieldCipher
+  readonly now: () => Date
+  readonly stayTimes: StayTimeSettings
+}
+
+export interface HomeDirection {
+  readonly name: string
+  readonly instructions: { readonly en: string; readonly bg: string }
+}
+
+export interface GuestHome {
+  readonly stage: HomeStage
+  readonly nextStep: HomeNextStep
+  readonly arrivalOn: string
+  readonly departureOn: string
+  /** The effective check-in and check-out instants (ISO), or null while the times are not set. */
+  readonly checkInAt: string | null
+  readonly checkOutAt: string | null
+  /** The apartment's name; null while the stay waits for one. */
+  readonly apartmentName: string | null
+  readonly waitingForApartment: boolean
+  readonly checkInDone: boolean
+  /** Directions and entrance instructions; empty after the stay. */
+  readonly directions: readonly HomeDirection[]
+}
+
+/** What the home page shows for a stay: the page itself, or only the neutral notice (cancelled, held, no-show). */
+export type GuestHomeResult =
+  | { readonly kind: 'home'; readonly home: GuestHome }
+  | { readonly kind: 'notice' }
+
+interface StageInput {
+  readonly arrivalOn: string
+  readonly departureOn: string
+  readonly checkInAt: Date | null
+  readonly checkOutAt: Date | null
+}
+
+/**
+ * The stage at `now`. With times it goes by the check-in and check-out instants (the arrival day lasts until check-in
+ * time); without them, by Sofia calendar days (the stay is "during" from the day after arrival to the departure day).
+ */
+export function homeStage(stay: StageInput, now: Date): HomeStage {
+  const today = sofiaDateOf(now)
+  const t = now.getTime()
+  const isAfter = stay.checkOutAt
+    ? t >= stay.checkOutAt.getTime()
+    : compareDays(today, stay.departureOn) > 0
+  if (isAfter) return 'after_stay'
+  const isDuring = stay.checkInAt
+    ? t >= stay.checkInAt.getTime()
+    : compareDays(today, stay.arrivalOn) > 0
+  if (isDuring) return 'during_stay'
+  return compareDays(today, stay.arrivalOn) >= 0
+    ? 'arrival_day'
+    : 'before_arrival'
+}
+
+/** The one thing the home page asks the guest to do next. */
+export function homeNextStep(input: {
+  readonly stage: HomeStage
+  readonly checkInDone: boolean
+  readonly waitingForApartment: boolean
+}): HomeNextStep {
+  if (input.stage === 'after_stay') return 'thanks'
+  if (!input.checkInDone) return 'check_in'
+  if (input.waitingForApartment) return 'confirming'
+  return input.stage === 'during_stay' ? 'enjoy' : 'see_code'
+}
+
+async function apartmentNameOf(
+  db: AppDb,
+  apartmentId: string | null,
+): Promise<string | null> {
+  if (apartmentId === null) return null
+  const apartments = await listApartments(db)
+  return apartments.find((a) => a.id === apartmentId)?.name ?? null
+}
+
+/**
+ * The instructions of the access points the guest may see now (text shows by each point's `show_from`), never a code:
+ * only names and instruction texts are read into the result. A point with a code (an entrance with a static code, a
+ * keypad door) gives its text too, before check-in as well, so "Getting here" matches the access page (decision 97,
+ * spec 3.4). The lockbox fallback stays on the access page.
+ */
+async function directionsOf(
+  deps: LoadGuestHomeDeps,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadAccessStay>>>,
+  now: Date,
+): Promise<readonly HomeDirection[]> {
+  const { stay } = loaded
+  const window = codeWindow(stay)
+  const data = await loadGuestAccessData(deps.db, deps.cipher, stay)
+  const view = guestAccessView({
+    stay,
+    window: window.ok ? window.value : null,
+    accessPoints: data.accessPoints,
+    grants: data.grants,
+    now,
+  })
+  const ids = view.items
+    .filter((item) => !item.isFallback)
+    .map((item) => item.accessPointId)
+  const contents = await loadAccessPointContent(deps.db, deps.cipher, ids)
+  return ids.flatMap((id) => {
+    const content = contents.get(id)
+    return content?.instructions
+      ? [{ name: content.name, instructions: content.instructions }]
+      : []
+  })
+}
+
+export async function loadGuestHome(
+  input: { readonly stayId: string; readonly held: boolean },
+  deps: LoadGuestHomeDeps,
+): Promise<GuestHomeResult | null> {
+  const now = deps.now()
+  const loaded = await loadAccessStay(
+    deps.db,
+    deps.cipher,
+    input.stayId,
+    deps.stayTimes,
+  )
+  if (loaded === null) return null
+  const { stay } = loaded
+  const isBooked = stay.status === 'confirmed' && stay.noShowAt === null
+  if (input.held || !isBooked) return { kind: 'notice' }
+  const stage = homeStage(stay, now)
+  const checkInDone =
+    stay.checkInStatus === 'completed' || stay.checkInStatus === 'released'
+  const waitingForApartment = isWaitingForApartment(stay)
+  return {
+    kind: 'home',
+    home: {
+      stage,
+      nextStep: homeNextStep({ stage, checkInDone, waitingForApartment }),
+      arrivalOn: stay.arrivalOn,
+      departureOn: stay.departureOn,
+      checkInAt: stay.checkInAt?.toISOString() ?? null,
+      checkOutAt: stay.checkOutAt?.toISOString() ?? null,
+      apartmentName: await apartmentNameOf(deps.db, stay.apartmentId),
+      waitingForApartment,
+      checkInDone,
+      directions:
+        stage === 'after_stay' ? [] : await directionsOf(deps, loaded, now),
+    },
+  }
+}

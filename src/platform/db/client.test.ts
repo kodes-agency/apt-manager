@@ -21,4 +21,20 @@ describe('createPool', () => {
     })
     await pool.end()
   })
+
+  test('the pool is bounded: at most 10 connections, and a wait for one ends after 10 s (review B3)', async () => {
+    const pool = createPool('postgres://localhost/unused')
+    expect(pool.options).toMatchObject({
+      max: 10,
+      connectionTimeoutMillis: 10_000,
+    })
+    await pool.end()
+  })
+
+  test('idle connections do not keep the process alive after SIGTERM', async () => {
+    // Without this, a stopped server lingered for pg's 10 s idle timeout, longer when a job ran meanwhile.
+    const pool = createPool('postgres://localhost/unused')
+    expect(pool.options).toMatchObject({ allowExitOnIdle: true })
+    await pool.end()
+  })
 })

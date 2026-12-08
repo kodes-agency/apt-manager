@@ -1,0 +1,20 @@
+/* The design system's one stylesheet, linked once from src/routes/__root.tsx (via src/styles.css). Plain CSS:
+   no style attributes and no CSS-in-JS, because the page CSP allows styles from 'self' only. */
+@import './styles/tokens.css';
+@import './styles/fonts.css';
+@import './styles/base.css';
+@import './layout/layout.css';
+@import './shell/shell.css';
+@import './text/text.css';
+@import './button/button.css';
+@import './field/field.css';
+@import './notice/notice.css';
+@import './card/card.css';
+@import './facts/facts.css';
+@import './status/status.css';
+@import './stepper/stepper.css';
+@import './empty/empty.css';
+@import './dialog/dialog.css';
+@import './door-code/door-code.css';
+@import './table/table.css';
+@import './loading/loading.css';

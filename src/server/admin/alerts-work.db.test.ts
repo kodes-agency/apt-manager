@@ -1,0 +1,161 @@
+// The alerts page's data against a real Postgres: ordering, the 30-day resolved list, links from the subject, the
+// link line left off the body, and acknowledge (mode 1 only gets the button).
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { resolveAlertsByDedupeKey } from '#/modules/alerts'
+import { db } from '#/flows/access-flows.test-support'
+import {
+  fakeStayRef,
+  raiseDirect,
+  resetAlertTables,
+} from '#/flows/alert-flows.test-support'
+import { testServices } from '#/flows/scheduled/jobs.test-support'
+import {
+  acknowledgeFromAdmin,
+  alertLinkPath,
+  loadAlertsView,
+  resolveFromAdmin,
+} from './alerts-work'
+
+const NOW = new Date('2027-02-20T12:00:00Z')
+const daysAgo = (days: number): Date =>
+  new Date(NOW.getTime() - days * 86_400_000)
+
+beforeEach(resetAlertTables)
+afterAll(async () => {
+  await resetAlertTables()
+  await db.$client.end()
+})
+
+describe('loadAlertsView', () => {
+  test('lists urgent alerts first, then normal ones, newest first inside each', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, daysAgo(3))
+    await raiseDirect({ kind: 'times_not_set' }, daysAgo(2))
+    await raiseDirect({ kind: 'sync_failing', source: 'webhook' }, daysAgo(1))
+
+    const view = await loadAlertsView(testServices(NOW).services, NOW)
+
+    expect(view.open.map((a) => [a.severity, a.kind])).toEqual([
+      ['urgent', 'times_not_set'],
+      ['normal', 'sync_failing'],
+      ['normal', 'sync_failing'],
+    ])
+    expect(view.open[1]?.title).toContain('webhook')
+  })
+
+  test('shows alerts resolved within 30 days and not older ones', async () => {
+    const recent = await raiseDirect(
+      { kind: 'sync_failing', source: 'pull' },
+      daysAgo(40),
+    )
+    const old = await raiseDirect(
+      { kind: 'sync_failing', source: 'token' },
+      daysAgo(45),
+    )
+    await resolveAlertsByDedupeKey(db, recent.dedupeKey, daysAgo(10))
+    await resolveAlertsByDedupeKey(db, old.dedupeKey, daysAgo(31))
+
+    const view = await loadAlertsView(testServices(NOW).services, NOW)
+
+    expect(view.open).toEqual([])
+    expect(view.resolved.map((a) => a.id)).toEqual([recent.id])
+  })
+
+  test('leaves the URL line off the body and links by subject', async () => {
+    const stay = fakeStayRef()
+    await raiseDirect({ kind: 'code_unconfirmed', stay }, NOW)
+
+    const [item] = (await loadAlertsView(testServices(NOW).services, NOW)).open
+
+    expect(item.body).not.toContain('https://')
+    expect(item.body.split('\n')).toHaveLength(1)
+    expect(item.linkPath).toBe(`/admin/stays/${stay.id}`)
+  })
+
+  test('only an alert that repeats until acknowledged gets the button', async () => {
+    await raiseDirect({ kind: 'code_unconfirmed', stay: fakeStayRef() }, NOW)
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    await raiseDirect(
+      {
+        kind: 'held_code',
+        stay: fakeStayRef(),
+        overlapsAnotherStay: true,
+      },
+      NOW,
+    )
+
+    const { open } = await loadAlertsView(testServices(NOW).services, NOW)
+
+    const by = (kind: string) => open.find((a) => a.kind === kind)
+    expect(by('code_unconfirmed')?.canAcknowledge).toBe(true)
+    expect(by('sync_failing')?.canAcknowledge).toBe(false)
+    expect(by('held_code')).toMatchObject({
+      canAcknowledge: false,
+      repeatsUntilResolved: true,
+    })
+  })
+})
+
+describe('acknowledgeFromAdmin', () => {
+  test('acknowledges once, then the button is gone; an unknown id is not found', async () => {
+    const alert = await raiseDirect(
+      { kind: 'code_not_working', stay: fakeStayRef() },
+      NOW,
+    )
+    const { services } = testServices(NOW)
+
+    expect(await acknowledgeFromAdmin(services, alert.id)).toBe('acknowledged')
+    expect(await acknowledgeFromAdmin(services, 'nope')).toBe('not_found')
+
+    const [item] = (await loadAlertsView(services, NOW)).open
+    expect(item.canAcknowledge).toBe(false)
+    expect(item.acknowledgedAt).toBe(NOW.toISOString())
+  })
+})
+
+describe('alertLinkPath', () => {
+  test('points settings kinds at settings and gives jobs no link', () => {
+    expect(alertLinkPath({ kind: 'times_not_set', subject: null })).toBe(
+      '/admin/settings',
+    )
+    expect(
+      alertLinkPath({
+        kind: 'job_stale',
+        subject: { type: 'job', id: 'every-5-minutes' },
+      }),
+    ).toBeNull()
+  })
+})
+
+describe('resolve (final admin review ADM-1)', () => {
+  test('an event alert offers Resolve; one a check owns says it clears by itself', async () => {
+    await raiseDirect({ kind: 'code_not_working', stay: fakeStayRef() }, NOW)
+    await raiseDirect({ kind: 'code_failed', stay: fakeStayRef() }, NOW)
+
+    const { open } = await loadAlertsView(testServices(NOW).services, NOW)
+
+    const by = (kind: string) => open.find((a) => a.kind === kind)
+    expect(by('code_not_working')?.canResolve).toBe(true)
+    expect(by('code_failed')?.canResolve).toBe(false)
+  })
+
+  test('resolving moves the alert to the resolved list; a second press or a check-owned alert is refused', async () => {
+    const event = await raiseDirect(
+      { kind: 'code_not_working', stay: fakeStayRef() },
+      NOW,
+    )
+    const owned = await raiseDirect(
+      { kind: 'code_failed', stay: fakeStayRef() },
+      NOW,
+    )
+    const { services } = testServices(NOW)
+
+    expect(await resolveFromAdmin(services, event.id)).toBe('resolved')
+    expect(await resolveFromAdmin(services, event.id)).toBe('not_found')
+    expect(await resolveFromAdmin(services, owned.id)).toBe('source_owned')
+
+    const view = await loadAlertsView(services, NOW)
+    expect(view.open.map((a) => a.id)).toEqual([owned.id])
+    expect(view.resolved.map((a) => a.id)).toEqual([event.id])
+    expect(view.resolved[0]?.canResolve).toBe(false)
+  })
+})

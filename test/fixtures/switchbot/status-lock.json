@@ -1,0 +1,14 @@
+{
+  "statusCode": 100,
+  "body": {
+    "deviceId": "D0A1B2C3D4E5",
+    "deviceType": "Smart Lock Pro",
+    "hubDeviceId": "E0F1A2B3C4D5",
+    "battery": 87,
+    "version": "V1.0",
+    "lockState": "locked",
+    "doorState": "closed",
+    "calibrate": true
+  },
+  "message": "success"
+}

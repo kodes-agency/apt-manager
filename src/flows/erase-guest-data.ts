@@ -1,0 +1,99 @@
+// "Erase guest data now" in the stay detail (decision 101, architecture 7.6, data-model.md "Retention"). The owner's
+// answer to an erasure request:
+// - During retention only the fields the ЕСТИ register duty requires are kept; the rest is erased: the house-rules
+//   record (`house_rules_version`, `house_rules_accepted_at`) and the problem-report text and photos. Problem reports
+//   have no repo yet, so that part reports `not_built` (gap). Guest identities, the lead name and the row hashes stay.
+// - When the stay is already past its retention (or a cancelled/no-show stay with nothing reported is past its grace,
+//   decision 102) nothing needs keeping, so the stay is purged in full now rather than at the next daily run.
+// Always one `guest_data_erased` audit row (scope owner_request, guestCount = identities erased). Logs ids and counts.
+import { recordAudit } from '#/modules/audit'
+import { clearHouseRulesRecord } from '#/modules/check-in'
+import { getStayRecord } from '#/modules/stays'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
+import type { AppDb } from '#/platform/db/client'
+import { logInfo } from '#/platform/log'
+import { err, ok } from '#/shared/result'
+import type { Result } from '#/shared/result'
+import { lockStayCheckIn } from './check-in-support'
+import { purgeStayPersonal, stayPurgeReasonFor } from './purge-expired'
+import type { RetentionSettings } from './purge-expired'
+
+export interface EraseGuestDataDeps {
+  readonly db: AppDb
+  readonly cipher: FieldCipher
+  readonly now: () => Date
+  readonly retention: Pick<RetentionSettings, 'idDays' | 'cancelledGraceDays'>
+}
+
+export interface EraseSummary {
+  /** `during_retention`: ID fields kept for the register duty; `after_retention`: everything personal erased. */
+  readonly stage: 'during_retention' | 'after_retention'
+  readonly houseRulesCleared: number
+  readonly guestsErased: number
+  readonly rowHashesCleared: number
+  /** Problem-report text and photos: no repo yet. */
+  readonly problemReports: 'not_built'
+}
+
+async function eraseInTx(
+  tx: AppDb,
+  stayId: string,
+  deps: EraseGuestDataDeps,
+  now: Date,
+): Promise<Result<EraseSummary, 'stay_not_found'>> {
+  await lockStayCheckIn(tx, stayId)
+  const stay = await getStayRecord(tx, deps.cipher, stayId)
+  if (stay === null) return err('stay_not_found')
+  const reason = await stayPurgeReasonFor(tx, stay, deps.retention, now)
+  const summary: EraseSummary =
+    reason === null
+      ? {
+          stage: 'during_retention',
+          houseRulesCleared: await clearHouseRulesRecord(tx, stay.id),
+          guestsErased: 0,
+          rowHashesCleared: 0,
+          problemReports: 'not_built',
+        }
+      : await purgedSummary(tx, stay.id, now)
+  await recordAudit(tx, {
+    actor: 'owner',
+    action: 'guest_data_erased',
+    subjectType: 'stay',
+    subjectId: stay.id,
+    details: { scope: 'owner_request', guestCount: summary.guestsErased },
+  })
+  return ok(summary)
+}
+
+async function purgedSummary(
+  tx: AppDb,
+  stayId: string,
+  now: Date,
+): Promise<EraseSummary> {
+  const counts = await purgeStayPersonal(tx, stayId, now)
+  return {
+    stage: 'after_retention',
+    houseRulesCleared: counts.houseRulesCleared,
+    guestsErased: counts.guestsPurged,
+    rowHashesCleared: counts.rowHashesCleared,
+    problemReports: 'not_built',
+  }
+}
+
+export async function eraseGuestData(
+  input: { readonly stayId: string },
+  deps: EraseGuestDataDeps,
+): Promise<Result<EraseSummary, 'stay_not_found'>> {
+  const now = deps.now()
+  const result = await deps.db.transaction((tx) =>
+    eraseInTx(tx, input.stayId, deps, now),
+  )
+  if (result.ok) {
+    logInfo('guest_data_erased', {
+      stayId: input.stayId,
+      stage: result.value.stage,
+      guests: result.value.guestsErased,
+    })
+  }
+  return result
+}
