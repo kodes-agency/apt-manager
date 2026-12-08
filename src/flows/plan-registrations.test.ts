@@ -33,6 +33,7 @@ const RECORD: StayRecord = {
   estiPriceOverride: null,
   fallbackShownAt: null,
   purgedAt: null,
+  leadNameUnreadable: false,
   shortId: '1abc',
 }
 const TIMES = { checkInTime: '15:00', checkOutTime: '11:00' }

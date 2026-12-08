@@ -5,10 +5,12 @@
 import { and, asc, eq, gte, isNull, lte, max, or, sql } from 'drizzle-orm'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgDatabase, PgUpdateSetSource } from 'drizzle-orm/pg-core'
+import { FieldDecryptionError } from '#/platform/crypto/field-encryption'
 import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
+import { logError } from '#/platform/log'
 import { isCalendarDay } from '#/shared/sofia-time'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -70,7 +72,34 @@ function required<T>(value: T | null, column: string): T {
   return value
 }
 
-function factsOf(row: StayRow, cipher: FieldCipher): StayFacts {
+/**
+ * The lead name of a row. One ciphertext that cannot be read (a hand edit, a partial restore, a value copied from
+ * another row) must not stop every listing, the door-code reconcile, the alert checks and the purge (review L7-02,
+ * L2-05): only a FieldDecryptionError is caught, the stay id is logged, and the read model says the name is
+ * unreadable. Anything else (a bug, a lost database) still throws. A wrong key makes every row unreadable at once;
+ * then the logs, not this read, are how the owner finds out.
+ */
+function leadNameOf(
+  row: StayRow,
+  cipher: FieldCipher,
+): { readonly leadName: string | null; readonly unreadable: boolean } {
+  if (row.leadNameEnc === null) return { leadName: null, unreadable: false }
+  try {
+    return {
+      leadName: cipher.decrypt(leadNameWhere(row.id), row.leadNameEnc),
+      unreadable: false,
+    }
+  } catch (error) {
+    if (!(error instanceof FieldDecryptionError)) throw error
+    logError('stay_lead_name_unreadable', error, { stayId: row.id })
+    return { leadName: null, unreadable: true }
+  }
+}
+
+function factsOf(
+  row: StayRow,
+  lead: { readonly leadName: string | null },
+): StayFacts {
   return {
     id: row.id,
     beds24BookingId: row.beds24BookingId,
@@ -93,10 +122,7 @@ function factsOf(row: StayRow, cipher: FieldCipher): StayFacts {
     timesOverridden: row.timesOverridden,
     numAdult: row.numAdult,
     numChild: row.numChild,
-    leadName:
-      row.leadNameEnc === null
-        ? null
-        : cipher.decrypt(leadNameWhere(row.id), row.leadNameEnc),
+    leadName: lead.leadName,
     noShowAt: row.noShowAt,
     noShowBy:
       row.noShowBy === null
@@ -110,11 +136,13 @@ function factsOf(row: StayRow, cipher: FieldCipher): StayFacts {
 }
 
 function recordOf(row: StayRow, cipher: FieldCipher): StayRecord {
-  return stayRecordOf(factsOf(row, cipher), {
+  const lead = leadNameOf(row, cipher)
+  return stayRecordOf(factsOf(row, lead), {
     leftEarlyOn: row.leftEarlyOn,
     estiPriceOverride: row.estiPriceOverride,
     fallbackShownAt: row.fallbackShownAt,
     purgedAt: row.purgedAt,
+    leadNameUnreadable: lead.unreadable,
   })
 }
 
@@ -148,6 +176,20 @@ function applyColumns(facts: StayFacts, cipher: FieldCipher) {
     beds24LinkItemId: facts.beds24LinkItemId,
     lastSyncedAt: facts.lastSyncedAt,
   }
+}
+
+/**
+ * An update that carries no lead name must not write NULL over the stored one. `decideApply` keeps the stored name
+ * when Beds24 sends none (KEEP_LEAD_NAME_WHEN_MISSING), so a missing name here means the stored one is empty or
+ * unreadable. An unreadable ciphertext may be readable again (the right key put back after a mix-up), so the
+ * update leaves the column as it is; a name Beds24 does send is written fresh and heals the row. The create path
+ * has nothing stored and writes NULL as before. (If that constant were ever false, "Beds24 cleared the name" would
+ * no longer clear the stored one; the purge still removes it.) Review DATA-1.
+ */
+function keepStoredLeadNameWhenMissing(facts: StayFacts) {
+  return facts.leadName === null
+    ? { leadNameEnc: sql`${stay.leadNameEnc}` }
+    : {}
 }
 
 // --- Reads -----------------------------------------------------------------------------------------------------
@@ -187,7 +229,7 @@ export async function loadApplyBasis(
       )
   ).at(0)
   return {
-    existing: row === undefined ? null : factsOf(row, cipher),
+    existing: row === undefined ? null : factsOf(row, leadNameOf(row, cipher)),
     highestSeenModifiedAt: highest?.at ?? null,
   }
 }
@@ -341,7 +383,8 @@ async function bringsNewContent(
       .for('update')
   ).at(0)
   return (
-    row === undefined || !sameStayContent(factsOf(row, cipher), decision.stay)
+    row === undefined ||
+    !sameStayContent(factsOf(row, leadNameOf(row, cipher)), decision.stay)
   )
 }
 
@@ -381,7 +424,10 @@ async function writeStay(
     const row = (
       await db
         .update(stay)
-        .set(applyColumns(facts, cipher))
+        .set({
+          ...applyColumns(facts, cipher),
+          ...keepStoredLeadNameWhenMissing(facts),
+        })
         .where(
           and(
             eq(stay.id, facts.id),
@@ -452,9 +498,10 @@ export async function purgeBeds24EventsBefore(
 }
 
 /**
- * Retention purge and erasure (data-model.md, Retention): clears the Beds24 lead name and sets `purged_at`, keeping
- * the first purge time. The rest of the stay stays for counts. True when anything changed (a first purge, or a lead
- * name written again since), so a repeated purge is a no-op.
+ * Retention purge and erasure (data-model.md, Retention): clears the Beds24 lead name (readable or not) and the OTA
+ * reference, and sets `purged_at`, keeping the first purge time. The rest of the stay stays for counts. True when
+ * anything changed (a first purge, or a lead name or reference written again since by a late Beds24 update), so a
+ * repeated purge is a no-op.
  */
 export async function purgeStayPersonalData(
   db: StaysDb,
@@ -466,9 +513,14 @@ export async function purgeStayPersonalData(
     id,
     {
       leadNameEnc: null,
+      otaReference: null,
       purgedAt: sql`coalesce(${stay.purgedAt}, ${at.toISOString()}::timestamptz)`,
     },
-    or(isNull(stay.purgedAt), sql`${stay.leadNameEnc} is not null`),
+    or(
+      isNull(stay.purgedAt),
+      sql`${stay.leadNameEnc} is not null`,
+      sql`${stay.otaReference} is not null`,
+    ),
   )
 }
 

@@ -413,7 +413,10 @@ export async function markCheckInReleased(
   return rows.length > 0
 }
 
-/** Purge and "erase guest data now": empties the house-rules evidence of the stay. Returns the rows changed. */
+/**
+ * Purge and "erase guest data now": empties the house-rules evidence of the stay and the owner's free-text release
+ * note (it can hold a name or a reason). Returns the rows changed.
+ */
 export async function clearHouseRulesRecord(
   db: CheckInDb,
   stayId: string,
@@ -423,6 +426,7 @@ export async function clearHouseRulesRecord(
     .set({
       houseRulesVersion: null,
       houseRulesAcceptedAt: null,
+      releasedNote: null,
       updatedAt: new Date(),
     })
     .where(eq(checkIn.stayId, stayId))

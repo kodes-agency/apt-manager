@@ -10,6 +10,11 @@ export interface StayExtraColumns {
   readonly estiPriceOverride: string | null // decimal string, euro
   readonly fallbackShownAt: Date | null
   readonly purgedAt: Date | null
+  /**
+   * The stored lead name could not be decrypted (`leadName` is then null). Not part of StayFacts, so the apply rules
+   * and `sameStayContent` do not see it; the repo keeps the stored ciphertext on an update meanwhile.
+   */
+  readonly leadNameUnreadable: boolean
 }
 
 export type StayRecord = StayFacts &
@@ -29,6 +34,7 @@ export function stayRecordOf(
     estiPriceOverride: extra.estiPriceOverride,
     fallbackShownAt: extra.fallbackShownAt,
     purgedAt: extra.purgedAt,
+    leadNameUnreadable: extra.leadNameUnreadable,
     shortId: stayShortId(facts.beds24BookingId),
   }
 }

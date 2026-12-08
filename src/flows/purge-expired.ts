@@ -2,7 +2,7 @@
 // reports counts; a failing step is logged and reported, and the others still run. A second run changes nothing.
 // - stay personal data: for each stay due, in one transaction: guest identities (drafts included, decision 92) set
 //   empty with `purged_at`, `registration.row_hash` cleared, the house-rules evidence cleared, the Beds24 lead name
-//   cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
+//   cleared (also an unreadable one), the OTA reference and the owner's release note cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
 //   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or
 //   no-show stay with nothing reported to ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
 // - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts after 90 days, audit rows after 2
@@ -233,9 +233,14 @@ async function purgeStays(
 ): Promise<StayStepTotals> {
   const listed = await listStaysInWindow(deps.db, deps.cipher, ALL_STAYS)
   if (!listed.ok) throw new Error('purge-expired: the stay window was refused')
-  // Already purged stays are skipped, unless a lead name was written again since (a late Beds24 update).
+  // Already purged stays are skipped, unless a lead name or OTA reference was written again since (a late Beds24
+  // update), or a stored name cannot be read (it reads as no name, but the ciphertext is still there to clear).
   const candidates = listed.value.filter(
-    (s) => s.purgedAt === null || s.leadName !== null,
+    (s) =>
+      s.purgedAt === null ||
+      s.leadName !== null ||
+      s.leadNameUnreadable ||
+      s.otaReference !== null,
   )
   let totals = NO_TOTALS
   for (const stay of candidates) {

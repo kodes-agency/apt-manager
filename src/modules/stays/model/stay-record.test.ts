@@ -8,6 +8,7 @@ const EXTRA = Object.freeze({
   estiPriceOverride: '45.50',
   fallbackShownAt: null,
   purgedAt: null,
+  leadNameUnreadable: false,
 })
 
 describe('stayRecordOf', () => {
