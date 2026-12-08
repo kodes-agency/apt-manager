@@ -10,6 +10,8 @@ import {
 import type { GuestOutcome } from '#/server/guest/check-in'
 import { identityPayload, isBlank, ownDates, cardWith } from './form-model'
 import type { CardValues, Issue, PayloadRules } from './form-model'
+import { afterNoDraft, sendResultOf } from './saver-result'
+import type { ConfirmResult, DraftSend } from './saver-result'
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'failed'
 /** Why the card cannot go on, besides field problems. */
@@ -35,7 +37,7 @@ const START: SaverState = {
   problem: null,
 }
 
-export type ConfirmResult = 'confirmed' | 'errors' | 'problem'
+export type { ConfirmResult }
 
 interface SaverOptions {
   readonly token: string
@@ -106,12 +108,13 @@ export function useGuestSaver(options: SaverOptions) {
     }
   }, [])
 
-  const saveDraft = useCallback(
-    (values: CardValues): Promise<void> => {
+  /** Sends the draft when it changed; says what came of it, so "Save guest" can tell a refusal from a blank card. */
+  const sendDraft = useCallback(
+    (values: CardValues): Promise<DraftSend> => {
       const payload = JSON.stringify(body(values))
       if (isBlank(values) || payload === lastSent.current)
-        return Promise.resolve()
-      return enqueue(async () => {
+        return Promise.resolve('skipped')
+      return enqueue(async (): Promise<DraftSend> => {
         setState((previous) => ({ ...previous, status: 'saving' }))
         try {
           const outcome = await saveCheckInGuest({
@@ -128,26 +131,37 @@ export function useGuestSaver(options: SaverOptions) {
             lastSent.current = payload
           }
           apply(outcome)
+          return sendResultOf(outcome)
         } catch {
           setState((previous) => ({ ...previous, status: 'failed' }))
+          return sendResultOf({ kind: 'threw' })
         }
       })
     },
     [apply, body, enqueue, entryMethod, isLead],
   )
 
+  const saveDraft = useCallback(
+    async (values: CardValues): Promise<void> => {
+      await sendDraft(values)
+    },
+    [sendDraft],
+  )
+
   const confirm = useCallback(
     async (values: CardValues): Promise<ConfirmResult> => {
-      await saveDraft(values)
+      const sent = await sendDraft(values)
       return enqueue(async (): Promise<ConfirmResult> => {
         const guestId = guestIdRef.current
         if (guestId === null) {
-          // Nothing was typed, so no draft exists: the server's own list of what is missing applies.
-          setState({
-            ...START,
-            errors: [{ field: 'citizenship', code: 'required' }],
-          })
-          return 'errors'
+          const { result, showsRequired } = afterNoDraft(sent)
+          // A blank card: the server's own list of what is missing applies. A typed card keeps what its save said.
+          if (showsRequired)
+            setState({
+              ...START,
+              errors: [{ field: 'citizenship', code: 'required' }],
+            })
+          return result
         }
         setState((previous) => ({ ...previous, status: 'saving' }))
         try {
@@ -163,7 +177,7 @@ export function useGuestSaver(options: SaverOptions) {
         }
       })
     },
-    [apply, body, enqueue, entryMethod, saveDraft],
+    [apply, body, enqueue, entryMethod, sendDraft],
   )
 
   return useMemo(
