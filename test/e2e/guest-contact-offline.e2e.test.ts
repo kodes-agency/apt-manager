@@ -1,7 +1,8 @@
 // The guest pages' fixes from the readiness review, in Chromium against the production build:
 // - the night contact and the booking-chat line on the access page before check-in, from the arrival day (L9-01);
 // - a throttled address gets 429 with Retry-After, not 404, and the phone keeps the saved door-code page (L6-01);
-// - check-in pages are never saved on the phone, and a copy older than 30 days is pruned (L9-06);
+// - check-in pages are never saved on the phone, and a stay's saved pages are pruned together 30 days after the last
+//   refresh of any of them (L9-06);
 // - the saved access page says "slow or no connection" at the top, with a reload button (L9-04);
 // - the guest pages' own error and not-found screens, in Bulgarian and English (L9-05).
 // Pages reach the server through a small proxy the test controls (no answer, or a 429), as in offline.e2e.test.ts.
@@ -316,43 +317,80 @@ describe('the saved door-code page on the phone', () => {
     await context.close()
   })
 
-  test('copies older than 30 days, and check-in copies an earlier worker kept, are pruned when a page is saved (L9-06)', async () => {
+  test('saved pages go 30 days after the stay was last refreshed from the network, together; check-in copies an earlier worker kept go at once (L9-06)', async () => {
     const connection = await openConnection()
     const { page, context } = await visitAndSave(connection, duringStay)
-    const stale = '/s/stale-link/access'
-    const fresh = '/s/fresh-link/access'
+    // A copy an earlier worker saved has only its Date; one this worker saved has its own x-saved-at stamp.
+    const legacyStale = '/s/legacy-stale/access'
+    const legacyFresh = '/s/legacy-fresh/access'
     const checkIn = '/s/old-worker-link/check-in'
+    // A long stay: the home page was refreshed 2 days ago, the access page 40 days ago. Both stay.
+    const longHome = '/s/long-stay'
+    const longAccess = '/s/long-stay/access'
+    // A stay nobody opened for 35 days: every page of it goes, the access page and the home page alike.
+    const overHome = '/s/over-stay'
+    const overAccess = '/s/over-stay/access'
+    // The response's own Date says "today", but the stamp says 40 days: the stamp decides.
+    const dateLies = '/s/date-lies/access'
     await page.evaluate(
-      async ([old, recent, names, dayMs]) => {
+      async ([pathsJson, dayMs]) => {
+        const days = (n: number) => Date.now() - n * Number(dayMs)
+        const paths = JSON.parse(String(pathsJson)) as Record<string, string>
         const cache = await caches.open('pages')
-        const copy = (date: number) =>
-          new Response('<html></html>', {
-            headers: { date: new Date(date).toUTCString() },
-          })
-        await cache.put(
-          `${location.origin}${old}`,
-          copy(Date.now() - 40 * Number(dayMs)),
-        )
-        await cache.put(
-          `${location.origin}${recent}`,
-          copy(Date.now() - 2 * Number(dayMs)),
-        )
-        await cache.put(`${location.origin}${names}`, copy(Date.now()))
+        const put = (
+          file: string,
+          dateAt: number | null,
+          stampAt: number | null,
+        ) => {
+          const headers = new Headers()
+          if (dateAt !== null)
+            headers.set('date', new Date(dateAt).toUTCString())
+          if (stampAt !== null) headers.set('x-saved-at', String(stampAt))
+          return cache.put(
+            `${location.origin}${file}`,
+            new Response('<html></html>', { headers }),
+          )
+        }
+        await put(paths.legacyStale, days(40), null)
+        await put(paths.legacyFresh, days(2), null)
+        await put(paths.checkIn, days(0), null)
+        await put(paths.longHome, days(2), days(2))
+        await put(paths.longAccess, days(40), days(40))
+        await put(paths.overHome, days(35), days(35))
+        await put(paths.overAccess, days(40), days(40))
+        await put(paths.dateLies, days(0), days(40))
       },
-      [stale, fresh, checkIn, String(DAY_MS)],
+      [
+        JSON.stringify({
+          legacyStale,
+          legacyFresh,
+          checkIn,
+          longHome,
+          longAccess,
+          overHome,
+          overAccess,
+          dateLies,
+        }),
+        String(DAY_MS),
+      ],
     )
     expect(await savedEntries(page)).toEqual(
-      expect.arrayContaining([stale, fresh, checkIn]),
+      expect.arrayContaining([legacyStale, overAccess, longAccess, dateLies]),
     )
 
     // Saving a page online prunes the rest.
     await page.reload()
     await expect
-      .poll(async () => (await savedEntries(page)).includes(stale))
+      .poll(async () => (await savedEntries(page)).includes(legacyStale))
       .toBe(false)
     const entries = await savedEntries(page)
     expect(entries).not.toContain(checkIn)
-    expect(entries).toContain(fresh)
+    expect(entries).not.toContain(overHome)
+    expect(entries).not.toContain(overAccess)
+    expect(entries).not.toContain(dateLies)
+    expect(entries).toContain(legacyFresh)
+    expect(entries).toContain(longHome)
+    expect(entries).toContain(longAccess)
     expect(entries).toContain(path(duringStay, '/access'))
     connection.close()
     await context.close()

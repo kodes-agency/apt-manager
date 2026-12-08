@@ -7,8 +7,11 @@
 //   NETWORK_TIMEOUT_MS, the saved copy is shown; a slow answer still refreshes the saved copy in the background. A
 //   403, 404 or 410 deletes it (link replaced or stay over); for a stay's home or access page that is every saved
 //   page of that stay (/s/<token>/…). A 429 never deletes anything: the door code must survive a throttled address.
-// - Never saved: the check-in pages (/s/<token>/check-in; they list the companions' names). A saved copy older than
-//   MAX_COPY_AGE_MS is deleted, each time a page is saved and when a new version of the worker takes over.
+// - Never saved: the check-in pages (/s/<token>/check-in; they list the companions' names). Every saved copy carries
+//   an explicit `x-saved-at` stamp (the server's Date, or now when it has none). The saved pages of one stay
+//   (/s/<token>/…) are deleted together, and only when none of them has been refreshed from the network for
+//   MAX_COPY_AGE_MS: a guest on a long stay who only reopens the home page keeps the access page and its door code.
+//   Pruning runs each time a page is saved and when a new version of the worker takes over.
 // - Built files (/assets/*.js, .css, .woff2; names change with every build): cache first.
 // - Never saved: redirected responses, responses from other origins, and `Cache-Control: no-store`.
 // - Not touched: other paths, other origins, anything but GET, and byte-range requests (videos need 206 from the
@@ -29,8 +32,11 @@ const NETWORK_TIMEOUT_MS = 4000
 const GONE = new Set([403, 404, 410])
 // The throttled answer (an address blocked for failed link opens): the saved copy is shown, and never forgotten.
 const THROTTLED = 429
-// A saved copy older than this is deleted (the stay is over; a lockbox or static code should not stay on the phone).
+// Saved pages not refreshed for this long are deleted (the stay is over; a lockbox or static code should not stay on
+// the phone).
 const MAX_COPY_AGE_MS = 30 * 24 * 60 * 60 * 1000
+// When a copy was saved (ms since 1970, set by this worker): what pruning goes by, not the response's own Date.
+const SAVED_AT_HEADER = 'x-saved-at'
 // The check-in pages list the companions' names and are never saved.
 const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/
 // A copy saved this recently came from the navigation that loaded the page; no second fetch for it.
@@ -96,20 +102,68 @@ function madeAt(response) {
 }
 
 /**
- * Deletes saved pages that are too old (their Date header is the server's own, so a wrong phone clock cannot expire a
- * copy early), and any saved check-in page an earlier worker kept. A copy with no usable date is kept.
+ * The response with its saved-at stamp: the server's own Date (so a wrong phone clock cannot expire a copy early),
+ * or now when there is none. Saved pages are always put through this.
+ * @param {Response} response
+ */
+function stamped(response) {
+  const headers = new Headers(response.headers)
+  headers.set(SAVED_AT_HEADER, String(madeAt(response) || Date.now()))
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
+/**
+ * When a saved copy was saved, or 0 if unknown: its stamp, else (a copy an earlier worker saved) its Date.
+ * @param {Response | undefined} response
+ */
+function savedAt(response) {
+  const stamp = Number(response?.headers.get(SAVED_AT_HEADER))
+  return Number.isFinite(stamp) && stamp > 0 ? stamp : madeAt(response)
+}
+
+/** The pages that live and die together: one stay's `/s/<token>/…`, else the page on its own. @param {string} pathname */
+function pageGroup(pathname) {
+  const stay = /^\/s\/[^/]+(?=\/|$)/.exec(pathname)
+  return stay ? stay[0] : pathname
+}
+
+/**
+ * Deletes the saved pages of a stay when none of them was refreshed from the network for MAX_COPY_AGE_MS (the newest
+ * stamp of the stay decides, so reopening only the home page keeps the access page too), and any saved check-in page
+ * an earlier worker kept. A stay with no usable stamp is kept.
  */
 async function pruneSavedPages() {
   const cache = await caches.open(PAGES)
   const now = Date.now()
-  await Promise.all(
+  const saved = await Promise.all(
     (await cache.keys()).map(async (request) => {
-      if (CHECK_IN_PATH.test(new URL(request.url).pathname))
-        return cache.delete(request)
-      const made = madeAt(await cache.match(request, { ignoreVary: true }))
-      if (made > 0 && now - made > MAX_COPY_AGE_MS) return cache.delete(request)
-      return false
+      const { pathname } = new URL(request.url)
+      const at = savedAt(await cache.match(request, { ignoreVary: true }))
+      return {
+        request,
+        at,
+        group: pageGroup(pathname),
+        isCheckIn: CHECK_IN_PATH.test(pathname),
+      }
     }),
+  )
+  /** @type {Map<string, number>} */
+  const newest = new Map()
+  for (const { at, group, isCheckIn } of saved) {
+    if (!isCheckIn) newest.set(group, Math.max(newest.get(group) ?? 0, at))
+  }
+  await Promise.all(
+    saved
+      .filter(({ group, isCheckIn }) => {
+        if (isCheckIn) return true
+        const latest = newest.get(group) ?? 0
+        return latest > 0 && now - latest > MAX_COPY_AGE_MS
+      })
+      .map(({ request }) => cache.delete(request)),
   )
 }
 
@@ -118,6 +172,7 @@ async function markSavedCopy(saved) {
   const html = await saved.text()
   const headers = new Headers(saved.headers)
   headers.delete('content-length')
+  headers.delete(SAVED_AT_HEADER)
   return new Response(
     html.replace(/<head(\s[^>]*)?>/i, (head) => `${head}${SAVED_COPY_MARKER}`),
     { status: 200, headers },
@@ -162,7 +217,7 @@ function refreshSavedCopy(event, network, key) {
           const copy = response.clone()
           return caches
             .open(PAGES)
-            .then((cache) => cache.put(key, copy))
+            .then((cache) => cache.put(key, stamped(copy)))
             .then(pruneSavedPages)
         }
         if (GONE.has(response.status)) {
@@ -259,7 +314,7 @@ async function savePageItself(page) {
   if (!isStorable(response)) return false
   const current = await pages.match(key, { ignoreVary: true })
   if (!current || madeAt(current) <= madeAt(response)) {
-    await pages.put(key, response)
+    await pages.put(key, stamped(response))
   }
   return true
 }
