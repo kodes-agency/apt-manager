@@ -616,7 +616,9 @@ describe('keyboard', () => {
     await tabTo(page, 'lastName')
     await page.keyboard.type(FAKE_DE.lastName)
     await tabTo(page, 'birthDate')
-    await page.keyboard.type('17051990') // day, month, year (en-GB)
+    // Day equal to month: the native date field orders its parts by the browser's own locale (day first on a
+    // British Mac, month first on Linux CI whatever the context locale), so only such a date types the same in both.
+    await page.keyboard.type('05051990')
     await tabTo(page, 'sex')
     await page.keyboard.press('Space')
     await tabTo(page, 'documentType')
@@ -624,9 +626,9 @@ describe('keyboard', () => {
     await tabTo(page, 'documentNumber')
     await page.keyboard.type(FAKE_DE.documentNumber)
     await tabTo(page, 'documentIssuedOn')
-    await page.keyboard.type('04032021')
-    await hasValue(labelled(page, 'Date of birth'), FAKE_DE.birthDate)
-    await hasValue(labelled(page, 'Date of issue'), FAKE_DE.documentIssuedOn)
+    await page.keyboard.type('03032021')
+    await hasValue(labelled(page, 'Date of birth'), '1990-05-05')
+    await hasValue(labelled(page, 'Date of issue'), '2021-03-03')
     await hasValue(labelled(page, 'Issuing country'), 'DE')
     await tabTo(page, 'Save guest')
     await page.keyboard.press('Enter')

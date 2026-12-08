@@ -24,6 +24,11 @@ const CHECK_VIOLATION = '23514'
 const UNIQUE_VIOLATION = '23505'
 const FOREIGN_KEY_VIOLATION = '23503'
 const RESTRICT_VIOLATION = '23001'
+/**
+ * A delete refused by an ON DELETE RESTRICT foreign key: Postgres 18 (CI, Railway) reports restrict_violation,
+ * Postgres 17 and earlier foreign_key_violation.
+ */
+const RESTRICT_REFUSALS = [FOREIGN_KEY_VIOLATION, RESTRICT_VIOLATION]
 
 // Everything except the seeded apartments goes after each test.
 const TABLES_TO_EMPTY = [
@@ -565,14 +570,14 @@ describe('foreign keys', () => {
 
   test('a stay with children cannot be deleted', async () => {
     await seedOneOfEach()
-    expect(await pgCode(db.delete(stay))).toBe(FOREIGN_KEY_VIOLATION)
+    expect(RESTRICT_REFUSALS).toContain(await pgCode(db.delete(stay)))
   })
 
   test('an apartment in use cannot be deleted', async () => {
     await makeStay()
-    expect(
+    expect(RESTRICT_REFUSALS).toContain(
       await pgCode(db.delete(apartment).where(eq(apartment.id, A10_ID))),
-    ).toBe(FOREIGN_KEY_VIOLATION)
+    )
   })
 
   test('deleting a guide takes its blocks with it', async () => {
