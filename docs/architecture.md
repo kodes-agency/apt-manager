@@ -100,7 +100,7 @@ apt-manager/
 ├── src/
 │   ├── start.ts                  (built) Global middleware: createCsrfMiddleware(), security headers, a fresh CSP nonce per request, generic server function errors
 │   ├── router.tsx                (built) Router setup
-│   ├── container.ts              (built) Composition root: builds real or fake adapters from env (`container-config.ts`
+│   ├── container.ts              (built) Composition root: builds the real adapters from env, and none for an integration without its variables (`container-config.ts`
 │   │                             reads and checks the settings it needs). There is no server.ts:
 │   │                             Nitro is the server entry, and a Nitro plugin starts the scheduled jobs
 │   ├── routes/                   File routes. Thin: validate, call a flow or module, render
@@ -427,8 +427,8 @@ carry info items leaves it as it is (decision 112). Three failures raise an aler
 arrival is within `alerts.link_failure_urgent_hours` hours, 72 by default, **assumption**). The failure
 is stored as a fixed kind only (`network`, `unauthorized`, `rejected`, `rate_limited`, `unknown`), never
 the vendor's text (decision 113). The app writes `GUESTLINK` only for stays arriving on or
-after `links.cutover_on`; while the setting is empty (shadow week) it creates links but writes
-none. **Assumption**, checked in P0.2 step 9: an API write that changes only info items fires no
+after `links.cutover_on`. That is the shadow week: while the setting is empty no link is written for any stay (links are still made), and once it is set none is written for stays arriving
+before it. Empty is a real value, not "unset": `link_missing` stays silent during it, and the admin header lists the empty date as missing setup in production once Beds24 is connected. **Assumption**, checked in P0.2 step 9: an API write that changes only info items fires no
 Beds24 webhook, so there is no loop (Beds24's docs imply this but do not say it).
 
 The owner sets up the Auto Action: Trigger Booking, Immediate, Status Confirmed and New (one Auto
@@ -639,20 +639,22 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   held protected code, unassigned stay, check-in missing on the arrival day, no code can be made
   (`times_not_set`, `window_invalid`, `pin_unavailable`), keypad missing from the device list
   (`device_missing`), link write-back failing within `alerts.link_failure_urgent_hours` (72) of arrival, a Beds24 sync that
-  keeps failing (`sync_failing`, once), a stay arriving within that time with no written guest link (`link_missing`) and
+  keeps failing (`sync_failing`, once: only when no pull has succeeded for 30 minutes, two missed 15-minute pulls, or, with no success on record, when the first failure is 30 minutes old), a stay arriving within that time with no written guest link (`link_missing`) and
   an apartment with no active access point for such a stay (`no_access_point`) → Telegram and email. Normal → email. An urgent alert goes
   to both channels at once; each channel is retried on its own, so a Telegram failure does not hold back the
   email. If both fail, admin shows a banner. The alerts module alone decides severity from the facts other
   modules report (decision 105); `access` and `guest-links` carry no urgency of their own. **Repeats**, both every
-  `alerts.repeat_minutes` (10–15) on Telegram, or by email when Telegram is not configured (never on both, so a
-  working Telegram is not joined by an email every few minutes): (a) the "way in" kinds (code unconfirmed or
+  `alerts.repeat_minutes` (10–15) on Telegram, or by email when Telegram is not configured, then at most every 30 minutes
+  (never on both, so a working Telegram is not joined by an email every few minutes; and a mail plan has a daily quota).
+  (a) the "way in" kinds (code unconfirmed or
   failed, "Code not working?", check-in missing on the arrival day; decision 84; plus the three
   "no code can be made" kinds, decision 105; plus `link_missing` and `no_access_point`) repeat until the
   owner taps "acknowledge" in admin or the cause is resolved; the open alert stores
   `acknowledged_at`; (b) a held code, or a revoke-unverified code, whose window overlaps another
   stay repeats until resolved; acknowledging does not stop it. A held code that overlaps nothing is
   urgent but does not repeat; a revoke-unverified code that overlaps nothing is a normal alert.
-  The settings accept `alerts.repeat_minutes` only from 10 to 15 (decision 84).
+  The settings accept `alerts.repeat_minutes` only from 10 to 15 (decision 84). A channel that fails with `network`,
+  `unauthorized` or `rate_limited` (a spent mail quota) is not tried again in the same run.
 - Time-based kinds (run-alert-checks): link not opened at arrival − `alerts.link_unopened_hours`;
   check-in not complete at arrival − `alerts.checkin_missing_hours` (email) and
   `alerts.checkin_missing_urgent_hours` before check-in time on the arrival day (urgent). For a stay whose link is written after the normal alert point has passed, the "link
@@ -665,9 +667,10 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   departed, from `alerts.link_failure_urgent_hours` (72) before check-in, or from arrival-day midnight Sofia when no
   check-in time is set): `link_missing` when the stay has no written guest link. It does not wait for a written link
   and does not count failed writes (that is `link_not_written`), so it also covers a link that was never made
-  (`GUEST_ORIGIN` missing) and an unset or invalid `links.cutover_on`; its text names those causes. A stay arriving
-  before a valid cut-over day (the shadow week) never raises it, and a booking that changed less than
-  `alerts.late_booking_delay_minutes` ago is given that time first. `no_access_point` when the stay's apartment has no
+  and a `links.cutover_on` that is not a date (the settings refuse one, so that does not happen in practice). It is not judged at all (and an open one resolves) during the shadow week: while `links.cutover_on` is empty,
+  and for a stay arriving before the cut-over day; where Beds24 writes are not possible (staging and local: writes off,
+  or no Beds24 token); and while a `link_not_written` alert is open for the stay, which already says the write is
+  failing. A booking that changed less than `alerts.late_booking_delay_minutes` ago is given that time first. `no_access_point` when the stay's apartment has no
   active access point at all (its own or a shared one: keypad, lockbox, instructions), so the guest would see no way in;
   it links to Settings. Both are keyed per stay (`<kind>:<stay id>`), owned by the `time_checks` source, and clear when
   the cause is fixed or the stay is cancelled, checked in or departed.
@@ -752,7 +755,7 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 
 | Environment | App | Database and files | Integrations |
 |---|---|---|---|
-| Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet | Fakes; real SwitchBot only with an explicit flag, prefix `aptm-d-`, no orphan cleanup |
+| Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet | An integration without its variables is left out (null); tests use fakes. Real SwitchBot only with an explicit flag, prefix `aptm-d-`, no orphan cleanup |
 | Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; the bucket is planned (P0.4 check 4) | Real |
 
 There is a Railway environment `staging` as well, for rehearsals: password-only owner login (`OWNER_SECOND_FACTOR=off`),
@@ -779,8 +782,12 @@ A refused start keeps the previous deployment on Railway (`/healthz` reads the e
   Reads (the pull, the webhook) are not affected, so a staging server with the token imports bookings but cannot
   reach a guest.
 - **Required integrations:** a missing Beds24 or SwitchBot fails its steps (section 7), is logged as
-  `required_integration_missing` at start-up and on every run, and the admin header lists what is missing (Beds24,
-  SwitchBot, an alert channel, `HEALTHCHECK_PING_URL`) in one danger notice.
+  `required_integration_missing` at start-up and then at most once an hour per integration, and the admin header
+  lists what is missing (Beds24, the empty guest-link cut-over date once Beds24 is connected, SwitchBot, an alert
+  channel, `HEALTHCHECK_PING_URL`) in one danger notice.
+- **Orphan-code cleanup** (the daily delete of expired and orphan codes) runs only when `isProduction` and the prefix
+  is `aptm-p-`. The start-up line `integrations_configured` names the environment (`local` when Railway sets none)
+  and whether Beds24 writes are on.
 
 **Deploy.** Railway builds the repository with Railpack (Node 22, pnpm from `packageManager`). The pre-deploy
 command `pnpm db:migrate` applies new migrations first; if it fails, the deploy stops. Then `pnpm start` runs
