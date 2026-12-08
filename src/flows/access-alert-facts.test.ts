@@ -29,6 +29,8 @@ function reconcileResult(
     codeChanges: [],
     providerError: null,
     providerErrorDeviceId: null,
+    offlineDevices: [],
+    refusedForeignNames: 0,
     keyListRead: true,
     diffConflict: false,
     counts: { ...NO_CALLS, creates: 1 },
@@ -135,7 +137,11 @@ describe('reconcileAlertInput', () => {
     '%s on a call becomes device_offline (%s) for that keypad',
     (providerError, device) => {
       const input = reconcileAlertInput(
-        reconcileResult({ providerError, providerErrorDeviceId: KEYPAD }),
+        reconcileResult({
+          providerError,
+          providerErrorDeviceId: KEYPAD,
+          offlineDevices: [{ deviceId: KEYPAD, kind: providerError }],
+        }),
       )
 
       expect(input.facts).toEqual([
@@ -144,6 +150,24 @@ describe('reconcileAlertInput', () => {
       expect(input.uncheckedKinds).toContain('device_offline')
     },
   )
+
+  test('every offline keypad of the run becomes its own device_offline fact', () => {
+    const input = reconcileAlertInput(
+      reconcileResult({
+        providerError: 'hub_offline',
+        providerErrorDeviceId: KEYPAD,
+        offlineDevices: [
+          { deviceId: KEYPAD, kind: 'hub_offline' },
+          { deviceId: 'F6E5D4C3B2A1', kind: 'device_offline' },
+        ],
+      }),
+    )
+
+    expect(input.facts).toEqual([
+      { kind: 'device_offline', deviceId: KEYPAD, device: 'hub' },
+      { kind: 'device_offline', deviceId: 'F6E5D4C3B2A1', device: 'keypad' },
+    ])
+  })
 
   test('other provider errors, or a failed key list (no device), raise no device alert', () => {
     const unauthorized = reconcileAlertInput(

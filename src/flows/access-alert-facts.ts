@@ -33,17 +33,11 @@ const KEY_LIST_KINDS: readonly AlertKind[] = [
 ]
 
 function deviceOfflineFacts(result: ReconcileAccessResult): AccessFact[] {
-  const { providerError, providerErrorDeviceId } = result
-  if (providerErrorDeviceId === null) return []
-  if (providerError !== 'hub_offline' && providerError !== 'device_offline')
-    return []
-  return [
-    {
-      kind: 'device_offline',
-      deviceId: providerErrorDeviceId,
-      device: providerError === 'hub_offline' ? 'hub' : 'keypad',
-    },
-  ]
+  return result.offlineDevices.map((offline): AccessFact => ({
+    kind: 'device_offline',
+    deviceId: offline.deviceId,
+    device: offline.kind === 'hub_offline' ? 'hub' : 'keypad',
+  }))
 }
 
 /**
