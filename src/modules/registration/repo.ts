@@ -514,6 +514,18 @@ export async function hasReportedRegistrations(
   return row !== undefined
 }
 
+/** The ids of the stay's guests that any registration row refers to (such a guest row cannot be deleted). */
+export async function registeredGuestIds(
+  db: RegistrationDb,
+  stayId: string,
+): Promise<readonly string[]> {
+  const rows = await db
+    .selectDistinct({ guestId: registration.guestId })
+    .from(registration)
+    .where(eq(registration.stayId, stayId))
+  return rows.map((r) => r.guestId)
+}
+
 /** The retention purge: clears `row_hash` (an HMAC of personal data) on the stay's rows. Returns the rows changed. */
 export async function purgeRowHashes(
   db: RegistrationDb,

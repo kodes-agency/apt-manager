@@ -66,6 +66,7 @@ export type {
 } from './model/times'
 export {
   clearLeftEarly,
+  clearStayPurge,
   clearOwnerNoShow,
   clearTimeOverride,
   getStayRecord,

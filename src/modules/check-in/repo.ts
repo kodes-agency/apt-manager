@@ -1,7 +1,16 @@
 // Check-in queries: the stay's check-in row, its guests (identity encrypted in `identity_enc`, decision 92 and
 // architecture section 9) and the purge that empties identities. Every function takes the Drizzle client or a
 // transaction first, so a flow composes them in one transaction. Identity values never reach errors or logs.
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm'
 import {
   FieldDecryptionError,
   decryptJson,
@@ -460,6 +469,52 @@ export async function purgeStayGuestIdentities(
     .where(and(eq(guest.stayId, stayId), isNull(guest.purgedAt)))
     .returning({ id: guest.id })
   return rows.length
+}
+
+export interface ReopenedCheckIn {
+  /** Purged guest rows deleted. */
+  readonly guestsRemoved: number
+  /** Purged guest rows kept because another table refers to them; they are now non-lead drafts. */
+  readonly guestsKept: number
+}
+
+/**
+ * A stay whose personal data was purged is reinstated (review L7-03): the guest enters their data again. The purged
+ * guest rows hold no identity, so they are deleted, except those in `keepGuestIds` (an ЕСТИ registration row still
+ * refers to them): these stay as purged drafts that are not the lead, so they count for nothing and block no one.
+ * A completed check-in starts over (`not_started`); a released one stays released (the owner's decision). Rows
+ * that were not purged are not touched.
+ */
+export async function reopenPurgedCheckIn(
+  db: CheckInDb,
+  stayId: string,
+  keepGuestIds: readonly string[],
+): Promise<ReopenedCheckIn> {
+  const purged = and(eq(guest.stayId, stayId), isNotNull(guest.purgedAt))
+  const removed = await db
+    .delete(guest)
+    .where(
+      keepGuestIds.length === 0
+        ? purged
+        : and(purged, notInArray(guest.id, [...keepGuestIds])),
+    )
+    .returning({ id: guest.id })
+  const kept = await db
+    .update(guest)
+    .set({ status: 'draft', isLead: false, updatedAt: new Date() })
+    .where(purged)
+    .returning({ id: guest.id })
+  await db
+    .update(checkIn)
+    .set({
+      status: 'not_started',
+      completedAt: null,
+      completedBy: null,
+      guestsScanned: 0,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(checkIn.stayId, stayId), eq(checkIn.status, 'completed')))
+  return { guestsRemoved: removed.length, guestsKept: kept.length }
 }
 
 /** The guest's minor flag as it should be stored: under 18 on their own (or the stay's) arrival day. */

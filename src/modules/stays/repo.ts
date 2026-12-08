@@ -2,7 +2,18 @@
 // Every function takes the Drizzle client or a transaction first, so a flow can compose them in one transaction.
 // Nothing here throws for an expected outcome (a repeated event, a lost race, a missing row): those are typed
 // results. A stored row the model cannot represent (a CHECK-bypassing edit) throws, naming the column only.
-import { and, asc, eq, gte, isNull, lte, max, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  lte,
+  max,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgDatabase, PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { FieldDecryptionError } from '#/platform/crypto/field-encryption'
@@ -522,6 +533,18 @@ export async function purgeStayPersonalData(
       sql`${stay.otaReference} is not null`,
     ),
   )
+}
+
+/**
+ * A cancelled stay that Beds24 reinstates after its personal data was purged takes check-in again (review L7-03):
+ * `purged_at` is cleared so the stay is open and listed. True when it was set. The caller also resets the guest rows
+ * and the check-in of the stay (check-in repo), in the same transaction.
+ */
+export async function clearStayPurge(
+  db: StaysDb,
+  id: string,
+): Promise<boolean> {
+  return updateStay(db, id, { purgedAt: null }, isNotNull(stay.purgedAt))
 }
 
 // --- Owner actions and other single-column writes -------------------------------------------------------------
