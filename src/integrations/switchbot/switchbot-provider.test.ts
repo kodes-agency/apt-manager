@@ -139,7 +139,7 @@ describe('listCodes', () => {
     expect(calls[0]?.init.method ?? 'GET').toBe('GET')
   })
 
-  test('has an entry for every keypad listed and none for locks or hubs', async () => {
+  test('has an entry for every keypad that sent a key list and none for locks or hubs', async () => {
     const { impl } = fakeFetch(json(fixture('devices-list.json')))
 
     const result = await provider(impl).listCodes()
@@ -147,11 +147,71 @@ describe('listCodes', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect([...result.value.keys()].sort()).toEqual(
-      ['C1A2B3C4D5E6', 'C9B8A7F6E5D4', 'CAFE01020304'].sort(),
+      ['C1A2B3C4D5E6', 'C9B8A7F6E5D4'].sort(),
     )
     expect(result.value.get('C9B8A7F6E5D4')).toEqual([])
-    expect(result.value.get('CAFE01020304')).toEqual([])
     expect(result.value.has(LOCK)).toBe(false)
+  })
+
+  // L3-03: a keypad whose reply carries no key list (a bad or partial read) is unknown, not "every code gone": it
+  // is left out of the map, so the reconciler moves no grant of it and the page keeps showing a confirmed code.
+  test.each([
+    [
+      'no keyList field',
+      { deviceId: 'CAFE01020304', deviceType: 'Keypad Vision' },
+    ],
+    [
+      'a null keyList',
+      { deviceId: 'CAFE01020304', deviceType: 'Keypad Vision', keyList: null },
+    ],
+  ])(
+    'a keypad with %s is left out of the key list, and the others stay',
+    async (_label, keypad) => {
+      const { impl } = fakeFetch(
+        json(
+          JSON.stringify({
+            statusCode: 100,
+            body: {
+              deviceList: [
+                { deviceId: KEYPAD, deviceType: 'Keypad Touch', keyList: [] },
+                keypad,
+              ],
+            },
+            message: 'success',
+          }),
+        ),
+      )
+
+      const result = await provider(impl).listCodes()
+
+      expect(result.ok && [...result.value.keys()]).toEqual([KEYPAD])
+      const line = logged.find((l) =>
+        l.includes('switchbot_keypad_no_key_list'),
+      )
+      expect(line).toBeDefined()
+      expect(JSON.parse(String(line))).toMatchObject({ keypads: 1 })
+    },
+  )
+
+  test('a keypad that sent an empty key list is a keypad with no codes, not unknown', async () => {
+    const { impl } = fakeFetch(
+      json(
+        JSON.stringify({
+          statusCode: 100,
+          body: {
+            deviceList: [
+              { deviceId: KEYPAD, deviceType: 'Keypad Touch', keyList: [] },
+            ],
+          },
+          message: 'success',
+        }),
+      ),
+    )
+
+    const result = await provider(impl).listCodes()
+
+    expect(result.ok && result.value.get(KEYPAD)).toEqual([])
+    expect(logged.join('')).not.toContain('switchbot_keypad_no_key_list')
   })
 
   test('turns key ids into strings and decrypts each PIN, null when it cannot', async () => {

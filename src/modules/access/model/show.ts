@@ -100,6 +100,18 @@ function stillServes(g: Grant, input: ShowInput): boolean {
 }
 
 /**
+ * A grant whose code the guest may be shown: confirmed, or sent back to `creating` by a `missing` key-list read after
+ * it was confirmed (`confirmedAt` is kept). The re-create uses the same PIN, so the page keeps showing the PIN the
+ * guest already has instead of "being prepared" and the lockbox for one bad read (L3-03).
+ */
+function isShowable(g: Grant): boolean {
+  return (
+    g.status === 'confirmed' ||
+    (g.status === 'creating' && g.confirmedAt !== null)
+  )
+}
+
+/**
  * The grant to show for a door: a confirmed, not held grant. Else a held one: for a cancelled or no-show stay
  * (decision 67 keeps it), and for a booked stay while its replacement is not confirmed yet, if the held code still
  * serves the stay's dates. A guest inside keeps seeing a working code instead of "being prepared" and the lockbox.
@@ -111,7 +123,7 @@ function doorCode(
   booked: boolean,
 ): ShownCode {
   const ofPoint = input.grants.filter(
-    (g) => g.accessPointId === p.id && g.status === 'confirmed',
+    (g) => g.accessPointId === p.id && isShowable(g),
   )
   const grant =
     ofPoint.find((g) => !g.revokeHeld) ??
