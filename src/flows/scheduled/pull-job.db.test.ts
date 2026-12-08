@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { lockStayLinks } from '#/modules/guest-links'
 import { captureLogs, db } from '../access-flows.test-support'
 import { alertRows, openRows } from '../alert-flows.test-support'
+import { recordJobSuccess } from '../run-alert-checks'
 import {
   bookingSnapshot,
   lastSuccess,
@@ -15,6 +16,11 @@ import { pullJob, runPullJob } from './pull-job'
 
 const NOW = new Date('2027-01-03T10:00:00Z')
 const LATER = new Date('2027-01-03T10:15:00Z')
+const minutesBefore = (at: Date, minutes: number): Date =>
+  new Date(at.getTime() - minutes * 60_000)
+/** A pull that last succeeded long enough ago that one more failure means pulls keep failing. */
+const afterLongGap = (): Promise<void> =>
+  recordJobSuccess(db, 'pull-bookings', minutesBefore(NOW, 45))
 
 beforeEach(resetJobTables)
 afterAll(async () => {
@@ -24,6 +30,7 @@ afterAll(async () => {
 
 describe('the pull job', () => {
   test('a failed pull raises sync_failing and records no success; the next good pull resolves it', async () => {
+    await afterLongGap()
     const booking = bookingSnapshot()
     const first = testServices(NOW)
     first.source.seed(booking)
@@ -34,7 +41,9 @@ describe('the pull job', () => {
 
     expect(await pullJob(first.services)).toBe('failed')
     expect((await openRows()).map((r) => r.kind)).toEqual(['sync_failing'])
-    expect(await lastSuccess('pull-bookings')).toBeNull()
+    expect(await lastSuccess('pull-bookings')).toBe(
+      minutesBefore(NOW, 45).toISOString(),
+    )
 
     const second = testServices(LATER)
     second.source.seed(booking)
@@ -49,7 +58,8 @@ describe('the pull job', () => {
     expect(await lastSuccess('pull-bookings')).toBe(LATER.toISOString())
   })
 
-  test('a booking that does not map raises sync_failing and records no success, yet the readable bookings are applied (L4-01)', async () => {
+  test('a booking that does not map raises sync_failing and records no new success, yet the readable bookings are applied (L4-01)', async () => {
+    await afterLongGap()
     const booking = bookingSnapshot()
     const t = testServices(NOW)
     t.source.seed(booking)
@@ -62,7 +72,46 @@ describe('the pull job', () => {
 
     expect(await stayIdOfBooking(booking.bookingId)).not.toBeNull()
     expect((await openRows()).map((r) => r.kind)).toEqual(['sync_failing'])
-    expect(await lastSuccess('pull-bookings')).toBeNull()
+    expect(await lastSuccess('pull-bookings')).toBe(
+      minutesBefore(NOW, 45).toISOString(),
+    )
+  })
+
+  describe('sync_failing waits until pulls keep failing', () => {
+    const failPull = async (at: Date): Promise<string> => {
+      const t = testServices(at)
+      t.source.failNext('listChanged', { kind: 'network', detail: 'down' })
+      return pullJob(t.services)
+    }
+
+    test('one failed pull after a recent success raises nothing, and the next good pull leaves no trace', async () => {
+      await recordJobSuccess(db, 'pull-bookings', minutesBefore(NOW, 15))
+
+      expect(await failPull(NOW)).toBe('failed')
+      expect(await openRows()).toEqual([])
+      expect(await alertRows()).toEqual([])
+
+      expect(await pullJob(testServices(LATER).services)).toBe('ok')
+      expect(await alertRows()).toEqual([])
+    })
+
+    test('a second failed pull, 30 minutes after the last success, raises it', async () => {
+      await recordJobSuccess(db, 'pull-bookings', minutesBefore(NOW, 15))
+      await failPull(NOW)
+      expect(await openRows()).toEqual([])
+
+      await failPull(LATER)
+      expect((await openRows()).map((r) => r.kind)).toEqual(['sync_failing'])
+    })
+
+    test('with no success on record the clock starts at the first failure', async () => {
+      await failPull(NOW)
+      await failPull(LATER)
+      expect(await openRows()).toEqual([])
+
+      await failPull(new Date('2027-01-03T10:30:00Z'))
+      expect((await openRows()).map((r) => r.kind)).toEqual(['sync_failing'])
+    })
   })
 
   test('owner facts: the unassigned stay alerts at once; ignored bookings are logged (their alert is derived later)', async () => {
