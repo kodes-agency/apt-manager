@@ -263,7 +263,8 @@ setting can switch scanning off (`checkin.scan_enabled`).
   arrive" and "left early (date)" produce `DEL` or `UPD` rows, or void rows not yet exported.
 - The law asks for register entries "immediately upon accommodation". *Assumption:* the owner
   uploads on the arrival day, once the guests have arrived (for example in the evening). At 20:00
-  Sofia time on the arrival day (`esti.reminder_time`) the owner is reminded of any stay whose
+  Sofia time on the arrival day (`esti.reminder_time`), or at the stay's check-in time if that is
+  earlier (decision 126), the owner is reminded of any stay whose
   guests are not yet in a submitted batch, including stays that show "guests missing" and released
   stays with no guests entered. ЕСТИ
   night counts also feed the municipal tourist tax (Local Taxes Act, 2022 text), so accuracy
@@ -444,7 +445,7 @@ code to change.
 
 ### 3.8 Alerts to the owner
 
-Urgent alerts go to Telegram **and** email. Everything else goes by email only.
+Urgent alerts go to Telegram **and** email. Everything else goes by email only. An urgent alert that repeats until acknowledged repeats on Telegram, or by email when Telegram is not set up (decision 126).
 
 | Event | Telegram | Email |
 |---|---|---|
@@ -459,13 +460,15 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
 | A keypad that holds our codes is missing from SwitchBot's device list | Yes | Yes |
 | Check-in not complete on the arrival day, about 3 h before check-in time (`alerts.checkin_missing_urgent_hours`) | Yes | Yes |
 | Guest link not written to Beds24 after three tries | If arrival is within 72 h (`alerts.link_failure_urgent_hours`) | Yes |
+| A confirmed stay within 72 h of check-in has no guest link written to Beds24 (`link_missing`: cut-over date not set, `GUEST_ORIGIN` missing or write-back failing; repeated until acknowledged) | Yes | Yes |
+| A confirmed stay within 72 h of check-in whose apartment has no active access point (`no_access_point`; repeated until acknowledged) | Yes | Yes |
 | Link not opened 48 h before arrival (`alerts.link_unopened_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | Check-in not complete 24 h before arrival (`alerts.checkin_missing_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | A guest who has seen the code gets a new PIN (date change or room move) | No (yes if near: see above) | Yes |
-| Beds24 sync failing (webhook, pull or token) | No | Yes |
+| Beds24 sync failing (webhook, pull or token) | Yes, once (decision 126) | Yes |
 | A booking for a room or property the app does not know | No | Yes |
 | A scheduled job has not succeeded for longer than its interval plus `jobs.monitor_grace_minutes` | No | Yes |
-| ЕСТИ: at 20:00 on the arrival day, guests not in a submitted batch | No | Yes |
+| ЕСТИ: at 20:00 on the arrival day (or at check-in time if earlier), guests not in a submitted batch | No | Yes |
 | Low lock or keypad battery before an arrival | No | Yes |
 | SwitchBot calls above half the daily limit | No | Yes |
 | A keypad near its code limit (80%, checked daily) | No | Yes |
