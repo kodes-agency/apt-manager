@@ -40,6 +40,10 @@ export interface JobHealthItem {
   readonly minutesSince: number | null
 }
 
+/** Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice). */
+export type MissingSetupItem =
+  'beds24' | 'switchbot' | 'alert_channel' | 'healthcheck'
+
 export interface AdminLayoutView {
   readonly urgentAlerts: number
   /** Problem reports not resolved yet (the "Problems" navigation badge). */
@@ -50,6 +54,24 @@ export interface AdminLayoutView {
   readonly staleJobs: number
   /** False when neither Telegram nor email is set up: alerts reach nobody. */
   readonly hasAlertChannel: boolean
+  /** Production only: the setup that is missing (a lost or never-set variable). Empty anywhere else. */
+  readonly missingSetup: readonly MissingSetupItem[]
+}
+
+/** Only production is held to this: staging has no Beds24 on purpose, a laptop has no SwitchBot. */
+function missingSetupOf(services: AppServices): readonly MissingSetupItem[] {
+  if (services.isProduction !== true) return []
+  const { notifiers } = services
+  const missing: ReadonlyArray<readonly [MissingSetupItem, boolean]> = [
+    ['beds24', services.bookingSource === null],
+    ['switchbot', services.access === null],
+    [
+      'alert_channel',
+      notifiers.telegram === undefined && notifiers.email === undefined,
+    ],
+    ['healthcheck', services.pingHealthcheck === null],
+  ]
+  return missing.flatMap(([item, isMissing]) => (isMissing ? [item] : []))
 }
 
 async function jobItem(
@@ -127,5 +149,6 @@ export async function loadAdminLayout(
     hasAlertChannel:
       services.notifiers.telegram !== undefined ||
       services.notifiers.email !== undefined,
+    missingSetup: missingSetupOf(services),
   }
 }

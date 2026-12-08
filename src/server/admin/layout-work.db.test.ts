@@ -100,4 +100,46 @@ describe('loadAdminLayout', () => {
     expect(none.hasAlertChannel).toBe(false)
     expect(emailOnly.hasAlertChannel).toBe(true)
   })
+
+  test('lists the setup a production server lacks, and nothing anywhere else', async () => {
+    const missing = {
+      bookingSource: null,
+      access: null,
+      notifiers: {},
+      pingHealthcheck: null,
+    }
+    const production = await loadAdminLayout(
+      testServices(NOW, { ...missing, isProduction: true }).services,
+      NOW,
+    )
+    const elsewhere = await loadAdminLayout(
+      testServices(NOW, missing).services,
+      NOW,
+    )
+
+    expect(production.missingSetup).toEqual([
+      'beds24',
+      'switchbot',
+      'alert_channel',
+      'healthcheck',
+    ])
+    expect(elsewhere.missingSetup).toEqual([])
+  })
+
+  test('a complete production server lists nothing, and one channel is enough', async () => {
+    const complete = await loadAdminLayout(
+      testServices(NOW, { isProduction: true }).services,
+      NOW,
+    )
+    const emailOnly = await loadAdminLayout(
+      testServices(NOW, {
+        isProduction: true,
+        notifiers: { email: testServices(NOW).email },
+      }).services,
+      NOW,
+    )
+
+    expect(complete.missingSetup).toEqual([])
+    expect(emailOnly.missingSetup).toEqual([])
+  })
 })

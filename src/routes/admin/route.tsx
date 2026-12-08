@@ -24,6 +24,7 @@ import {
 import { JobHealth } from './-ops/JobHealth'
 import { requireOwner } from './-owner-status'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
+import { MissingSetupNotice } from './-shared/MissingSetupNotice'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ location }) => requireOwner(location.pathname),
@@ -84,6 +85,7 @@ function AdminLayout() {
       <Stack gap="lg">
         {secondFactorOff ? <SecondFactorOffNotice /> : null}
         <LayoutNotices layout={layout} />
+        <MissingSetupNotice layout={layout} />
         <Outlet />
       </Stack>
     </PageShell>
