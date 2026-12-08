@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { pressCodeNotWorkingFn } from '#/server/guest/access'
 import { Button, Dialog, LinkButton, Notice, Stack, useT } from '#/ui'
 import { accessMessages } from './access-messages'
+import { dialable } from './phone'
 import { useReportOpen } from './report-window'
 import type { ReportWindow } from './report-window'
 
@@ -29,11 +30,6 @@ interface CodeNotWorkingProps {
   readonly backupId: string
   /** The server's clock when the view was made (corrects a phone clock that runs late). */
   readonly serverNow: Date
-}
-
-/** A number the phone can dial: digits and a leading plus only. */
-function dialable(phone: string): string {
-  return phone.replace(/[^\d+]/g, '')
 }
 
 export function CodeNotWorking({
