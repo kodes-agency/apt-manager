@@ -388,6 +388,28 @@ describe('saving guests', () => {
     })
   })
 
+  test('purged guest rows kept for an ЕСТИ row do not count toward the cap', async () => {
+    const stayId = await insertStay()
+    for (let i = 0; i < MAX_GUESTS_PER_STAY; i += 1) {
+      valueOf(
+        await saveGuestDraft(
+          { stayId, entryMethod: 'typed', identity: {} },
+          deps,
+        ),
+      )
+    }
+    await db.execute(
+      sql`update guest set purged_at = now(), identity_enc = null where stay_id = ${stayId}`,
+    )
+
+    const saved = await saveGuestDraft(
+      { stayId, entryMethod: 'typed', identity: {} },
+      deps,
+    )
+
+    expect(saved.ok).toBe(true)
+  })
+
   test('lead guests saved at the same time from several phones: only one is stored as lead', async () => {
     const stayId = await insertStay()
     await startCheckIn({ stayId }, deps)

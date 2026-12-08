@@ -51,6 +51,7 @@ import { isLockTimeout } from '#/platform/db/lock-timeout'
 import { logError, logInfo } from '#/platform/log'
 import type { LogFields } from '#/platform/log'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import { lockStayCheckIn } from './check-in-support'
 import { isCodeProtected, stayForLink, syncLinkExpiry } from './link-support'
 import { raiseAlertsFrom } from './raise-alerts'
 import type { NearStayChangedFact } from './raise-alerts'
@@ -253,8 +254,8 @@ async function nearShownChangesOf(
  * A cancelled stay that the retention purge already cleared (7 days after the cancellation) comes back from Beds24
  * (review L7-03): it must take check-in again. Clears `purged_at`, removes the purged guest rows (those an ЕСТИ row
  * refers to stay as non-lead drafts) and starts a completed check-in over, all in the apply's transaction. A stay that
- * was never purged changes nothing. It takes no check-in lock: the apply already holds the stay's row (a lock order
- * the purge, which takes the check-in lock first, would deadlock with), and a cancelled stay takes no guest input.
+ * was never purged changes nothing. The caller already holds the stay's check-in lock (`attempt` takes it before the
+ * stay row is written, see there), so a cancelled stay takes no guest input meanwhile.
  */
 async function reopenPurgedStay(tx: AppDb, stayId: string): Promise<void> {
   if (!(await clearStayPurge(tx, stayId))) return
@@ -264,6 +265,21 @@ async function reopenPurgedStay(tx: AppDb, stayId: string): Promise<void> {
     await registeredGuestIds(tx, stayId),
   )
   logInfo('stay_reopened_after_purge', { stayId, ...reopened })
+}
+
+/**
+ * A reinstatement may reopen a purged check-in, which writes the stay row and then the guest and check-in rows. The
+ * purge takes the stay's check-in lock, then the guest rows, then the stay row. So the apply takes the same check-in
+ * lock BEFORE it writes the stay row: both transactions then lock in one order (check-in lock, guest rows, stay row)
+ * and cannot deadlock, and a purge running at that moment finishes first. Any other change takes no such lock.
+ */
+async function lockCheckInForReinstatement(
+  tx: AppDb,
+  decision: ApplyDecision,
+): Promise<void> {
+  if (decision.kind !== 'update') return
+  if (!decision.changes.some((c) => c.type === 'reinstated')) return
+  await lockStayCheckIn(tx, decision.stay.id)
 }
 
 /**
@@ -376,11 +392,13 @@ async function attempt(
         guestLinkWrittenAt,
         // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included (D4).
         freshRead: tie === 'apply',
+        existingPurged: basis.existingPurged,
       },
       basis.highestSeenModifiedAt,
     )
     // The booking read back is older than what is recorded since: nothing to record.
     if (tie === 'apply' && decision.kind === 'stale') return { kind: 'stale' }
+    await lockCheckInForReinstatement(tx, decision)
     const persisted = await persistApply(tx, deps.cipher, {
       decision,
       bookingId: snapshot.bookingId,

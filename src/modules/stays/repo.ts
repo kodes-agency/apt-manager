@@ -218,6 +218,8 @@ export interface ApplyBasis {
    * messages ignored as `future_time` (one bad time must not make every real later change stale, review B8).
    */
   readonly highestSeenModifiedAt: Date | null
+  /** The stored stay's personal data was purged (`purged_at` set): decideApply's `existingPurged`. */
+  readonly existingPurged: boolean
 }
 
 export async function loadApplyBasis(
@@ -242,6 +244,7 @@ export async function loadApplyBasis(
   return {
     existing: row === undefined ? null : factsOf(row, leadNameOf(row, cipher)),
     highestSeenModifiedAt: highest?.at ?? null,
+    existingPurged: row?.purgedAt != null,
   }
 }
 

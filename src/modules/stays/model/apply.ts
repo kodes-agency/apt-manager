@@ -55,6 +55,12 @@ export interface ApplyContext {
    * truth of its second, so the same-second "never back from cancelled" guard does not apply (review D4).
    */
   readonly freshRead?: boolean
+  /**
+   * The stored stay's personal data was purged (`purged_at` set). Unless the snapshot reinstates a cancelled stay, such a
+   * stay keeps its purged lead name and OTA reference: a pull that re-applies a booking while an unreadable one holds
+   * its cursor must not write them back every run.
+   */
+  readonly existingPurged?: boolean
 }
 
 /**
@@ -256,15 +262,30 @@ function nextLinkItemId(
   return knowsTheWrite ? null : stored
 }
 
+/** A purged stay stays purged unless this snapshot brings a cancelled stay back (the `reinstated` change). */
+function keepsPurgedData(
+  existing: StayFacts | null,
+  status: StayStatus,
+  context: ApplyContext,
+): boolean {
+  return (
+    existing !== null &&
+    context.existingPurged === true &&
+    !(existing.status === 'cancelled' && status !== 'cancelled')
+  )
+}
+
 function nextStay(
   existing: StayFacts | null,
   snapshot: BookingSnapshot,
   status: StayStatus,
   context: ApplyContext,
 ): StayFacts {
-  const leadName =
-    snapshot.leadName ??
-    (KEEP_LEAD_NAME_WHEN_MISSING ? (existing?.leadName ?? null) : null)
+  const keepPurged = keepsPurgedData(existing, status, context)
+  const leadName = keepPurged
+    ? (existing?.leadName ?? null)
+    : (snapshot.leadName ??
+      (KEEP_LEAD_NAME_WHEN_MISSING ? (existing?.leadName ?? null) : null))
   return {
     id: existing?.id ?? newId(),
     beds24BookingId: snapshot.bookingId,
@@ -274,7 +295,9 @@ function nextStay(
     beds24Status: snapshot.status,
     beds24SubStatus: snapshot.subStatus,
     channel: snapshot.channel,
-    otaReference: snapshot.otaReference,
+    otaReference: keepPurged
+      ? (existing?.otaReference ?? null)
+      : snapshot.otaReference,
     arrivalOn: snapshot.arrival,
     departureOn: snapshot.departure,
     ...nextTimes(existing, snapshot, context),

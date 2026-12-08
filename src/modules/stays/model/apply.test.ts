@@ -493,3 +493,57 @@ describe('decideApply: a cancelled booking is not news (D5)', () => {
     },
   )
 })
+
+describe('decideApply: a stay whose personal data was purged', () => {
+  const purgedCancelled = (): StayFacts => ({
+    ...stored(),
+    status: 'cancelled',
+    leadName: null,
+    otaReference: null,
+  })
+  const purgedContext = { ...later, existingPurged: true }
+
+  test('a message with the same status does not bring the lead name or OTA reference back', () => {
+    const existing = purgedCancelled()
+
+    const decision = applied(
+      decideApply(
+        existing,
+        change({ status: 'cancelled', leadName: 'Ivana Petrova' }),
+        purgedContext,
+        null,
+      ),
+    )
+
+    expect(decision.stay).toMatchObject({ leadName: null, otaReference: null })
+    expect(decision.changes).toEqual([])
+  })
+
+  test('a reinstatement writes them again', () => {
+    const decision = applied(
+      decideApply(purgedCancelled(), change({}), purgedContext, null),
+    )
+
+    expect(decision.stay).toMatchObject({
+      leadName: 'Ivana Petrova',
+      otaReference: 'HMABC123',
+    })
+    expect(decision.changes.map((c) => c.type)).toContain('reinstated')
+  })
+
+  test('a stay that was not purged takes them as before', () => {
+    const decision = applied(
+      decideApply(
+        purgedCancelled(),
+        change({ status: 'cancelled' }),
+        later,
+        null,
+      ),
+    )
+
+    expect(decision.stay).toMatchObject({
+      leadName: 'Ivana Petrova',
+      otaReference: 'HMABC123',
+    })
+  })
+})
