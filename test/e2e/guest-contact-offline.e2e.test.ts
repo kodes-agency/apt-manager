@@ -1,0 +1,476 @@
+// The guest pages' fixes from the readiness review, in Chromium against the production build:
+// - the night contact and the booking-chat line on the access page before check-in, from the arrival day (L9-01);
+// - a throttled address gets 429 with Retry-After, not 404, and the phone keeps the saved door-code page (L6-01);
+// - check-in pages are never saved on the phone, and a copy older than 30 days is pruned (L9-06);
+// - the saved access page says "slow or no connection" at the top, with a reload button (L9-04);
+// - the guest pages' own error and not-found screens, in Bulgarian and English (L9-05).
+// Pages reach the server through a small proxy the test controls (no answer, or a 429), as in offline.e2e.test.ts.
+import { createServer, request } from 'node:http'
+import type { ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import AxeBuilder from '@axe-core/playwright'
+import { chromium } from 'playwright'
+import type { Browser, BrowserContext, Page } from 'playwright'
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import {
+  DOOR_CODE,
+  NIGHT_PHONE,
+  clearGuestData,
+  db,
+  putSetting,
+  seedGrant,
+  seedStandardPoints,
+  seedStay,
+} from '../support/guest-pages-seed'
+import type { SeededStay } from '../support/guest-pages-seed'
+import '../support/locator-matchers'
+
+const server = inject('server')
+const NETWORK_TIMEOUT_MS = 4000 // public/sw.js
+const DAY_MS = 86_400_000
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+let browser: Browser
+let doorPoint: string
+let arrivalDay: SeededStay
+let beforeArrivalDay: SeededStay
+let duringStay: SeededStay
+
+beforeAll(async () => {
+  browser = await chromium.launch()
+  await clearGuestData()
+  await putSetting('stay.check_in_time', '15:00')
+  await putSetting('stay.check_out_time', '11:00')
+  await putSetting('contact.emergency_phone', NIGHT_PHONE)
+  ;({ door: doorPoint } = await seedStandardPoints())
+  arrivalDay = await seedStay({
+    arrivalIn: 0,
+    departureIn: 2,
+    checkedIn: false,
+  })
+  beforeArrivalDay = await seedStay({
+    arrivalIn: 3,
+    departureIn: 5,
+    checkedIn: false,
+  })
+  duringStay = await seedStay({
+    arrivalIn: -1,
+    departureIn: 2,
+    checkedIn: true,
+  })
+  await seedGrant({
+    stayId: duringStay.stayId,
+    accessPointId: doorPoint,
+    pin: DOOR_CODE,
+  })
+})
+
+afterAll(async () => {
+  await browser.close()
+  await clearGuestData()
+  await db.$client.end()
+})
+
+const path = (stay: SeededStay, rest = '') => `/s/${stay.token}${rest}`
+
+async function hydrated(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const main = document.querySelector('main')
+    return (
+      main !== null &&
+      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
+    )
+  })
+}
+
+async function open(
+  url: string,
+  options: { readonly locale?: string; readonly width?: number } = {},
+): Promise<{ readonly page: Page; readonly context: BrowserContext }> {
+  const context = await browser.newContext({
+    viewport: { width: options.width ?? 390, height: 900 },
+    ...(options.locale
+      ? {
+          locale: options.locale,
+          extraHTTPHeaders: { 'accept-language': options.locale },
+        }
+      : {}),
+  })
+  const page = await context.newPage()
+  await page.goto(url)
+  await hydrated(page)
+  return { page, context }
+}
+
+describe('the access page before check-in (L9-01)', () => {
+  test('on the arrival day it shows the night contact as a call link and the booking-chat line', async () => {
+    const { page, context } = await open(
+      `${server.url}${path(arrivalDay, '/access')}`,
+    )
+    await expect(
+      page.getByText('Your door code appears after check-in'),
+    ).toBeVisible()
+    const call = page.getByRole('link', { name: 'Call the host' })
+    await expect(call).toBeVisible()
+    expect(await call.getAttribute('href')).toBe('tel:+359888123456')
+    await expect(page.getByText(NIGHT_PHONE, { exact: true })).toBeVisible()
+    await expect(
+      page.getByText(/write to the host in the booking chat/),
+    ).toBeVisible()
+    // No code yet, so the "Code not working?" dialog is not offered.
+    expect(
+      await page.getByRole('button', { name: 'Code not working?' }).count(),
+    ).toBe(0)
+    expect(await page.locator('body').innerText()).not.toContain(DOOR_CODE)
+    const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(axe.violations.map((v) => v.id)).toEqual([])
+    await context.close()
+  })
+
+  test('in Bulgarian too', async () => {
+    const { page, context } = await open(
+      `${server.url}${path(arrivalDay, '/access')}?lang=bg`,
+    )
+    await expect(
+      page.getByRole('link', { name: 'Обадете се на домакина' }),
+    ).toBeVisible()
+    await expect(page.getByText(/чата на резервацията/)).toBeVisible()
+    await context.close()
+  })
+
+  test('before the arrival day nothing is added: the booking chat is the channel then', async () => {
+    const { page, context } = await open(
+      `${server.url}${path(beforeArrivalDay, '/access')}`,
+    )
+    await expect(
+      page.getByText('Your door code appears after check-in'),
+    ).toBeVisible()
+    expect(
+      await page.getByRole('link', { name: 'Call the host' }).count(),
+    ).toBe(0)
+    expect(await page.getByText(/booking chat/).count()).toBe(0)
+    await context.close()
+  })
+
+  test('with no night contact set, the booking-chat line still shows and no call link does', async () => {
+    await putSetting('contact.emergency_phone', null)
+    try {
+      const { page, context } = await open(
+        `${server.url}${path(arrivalDay, '/access')}`,
+      )
+      await expect(
+        page.getByText(/write to the host in the booking chat/),
+      ).toBeVisible()
+      expect(
+        await page.getByRole('link', { name: 'Call the host' }).count(),
+      ).toBe(0)
+      await context.close()
+    } finally {
+      await putSetting('contact.emergency_phone', NIGHT_PHONE)
+    }
+  })
+
+  test('with a shown door code the page is as before: "Code not working?" carries the number', async () => {
+    const { page, context } = await open(
+      `${server.url}${path(duringStay, '/access')}`,
+    )
+    expect(
+      await page.getByRole('link', { name: 'Call the host' }).count(),
+    ).toBe(0)
+    await page.getByRole('button', { name: 'Code not working?' }).click()
+    await expect(page.getByRole('dialog').getByText(NIGHT_PHONE)).toBeVisible()
+    await context.close()
+  })
+})
+
+describe('a throttled address (L6-01)', () => {
+  test('gets 429 with Retry-After for a live, dead and malformed link alike; a dead link before that is 404', async () => {
+    const load = (address: string, link: string) =>
+      fetch(`${server.url}/s/${link}/access`, {
+        headers: { 'x-real-ip': address },
+      })
+    const address = '203.0.113.201'
+    const dead = 'C'.repeat(43)
+    for (let loads = 0; loads < 10; loads += 1)
+      expect((await load(address, dead)).status).toBe(404)
+    for (const link of [duringStay.token, dead, 'not-a-token']) {
+      const response = await load(address, link)
+      expect(response.status).toBe(429)
+      expect(response.headers.get('retry-after')).toBe('900')
+      expect(await response.text()).not.toContain(DOOR_CODE)
+    }
+    // Another address is not affected.
+    expect((await load('203.0.113.202', duringStay.token)).status).toBe(200)
+  })
+})
+
+type Mode = 'pass' | 'hang' | 'throttled'
+
+interface Connection {
+  readonly url: string
+  readonly set: (mode: Mode) => void
+  readonly close: () => void
+}
+
+/** A proxy to the server: it passes requests, never answers them (`hang`), or answers 429 (`throttled`). */
+async function openConnection(): Promise<Connection> {
+  let mode: Mode = 'pass'
+  // Requests the proxy leaves unanswered. The browser's HTTP cache lets one request per address wait on another, so
+  // a request that hangs for good would hold up the next one: they are dropped when the connection comes back.
+  const hung = new Set<ServerResponse>()
+  const proxy = createServer((incoming, outgoing) => {
+    if (mode === 'hang') {
+      hung.add(outgoing)
+      return
+    }
+    if (mode === 'throttled') {
+      outgoing.writeHead(429, { 'retry-after': '900' }).end('Try later')
+      return
+    }
+    const upstream = request(
+      new URL(incoming.url ?? '/', server.url),
+      { method: incoming.method, headers: incoming.headers },
+      (reply) => {
+        outgoing.writeHead(reply.statusCode ?? 502, reply.headers)
+        reply.pipe(outgoing)
+      },
+    )
+    upstream.on('error', () => outgoing.destroy())
+    incoming.pipe(upstream)
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, 'localhost', resolve))
+  const { port } = proxy.address() as AddressInfo
+  return {
+    url: `http://localhost:${port}`,
+    set: (next) => {
+      mode = next
+      if (next !== 'hang') {
+        for (const response of hung) response.destroy()
+        hung.clear()
+      }
+    },
+    close: () => {
+      proxy.close()
+      proxy.closeAllConnections()
+    },
+  }
+}
+
+/** The paths of everything the service worker saved. */
+function savedEntries(page: Page): Promise<Array<string>> {
+  return page.evaluate(async () => {
+    const keys = await Promise.all(
+      (await caches.keys()).map(async (name) =>
+        (await (await caches.open(name)).keys()).map(
+          (r) => new URL(r.url).pathname,
+        ),
+      ),
+    )
+    return keys.flat()
+  })
+}
+
+/** Opens the stay's access page through the proxy and waits until the phone has saved it. */
+async function visitAndSave(connection: Connection, stay: SeededStay) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+  })
+  const page = await context.newPage()
+  await page.goto(`${connection.url}${path(stay, '/access')}`)
+  await hydrated(page)
+  // Saved once the worker has the page; a stay without a code shows no "saved" line, so look in the cache.
+  await expect
+    .poll(() => savedEntries(page), { timeout: 20_000 })
+    .toContain(path(stay, '/access'))
+  return { page, context }
+}
+
+describe('the saved door-code page on the phone', () => {
+  test('a 429 shows the saved copy and does not delete it (L6-01)', async () => {
+    const connection = await openConnection()
+    const { page, context } = await visitAndSave(connection, duringStay)
+    const accessPath = path(duringStay, '/access')
+    expect(await savedEntries(page)).toContain(accessPath)
+
+    connection.set('throttled')
+    await page.reload()
+
+    await expect(page.locator('.ui-door-code__groups').first()).toBeVisible()
+    expect(await savedEntries(page)).toContain(accessPath)
+    connection.close()
+    await context.close()
+  })
+
+  test('check-in pages are not saved (L9-06 / L1-08)', async () => {
+    const connection = await openConnection()
+    const { page, context } = await visitAndSave(connection, arrivalDay)
+
+    await page.goto(`${connection.url}${path(arrivalDay, '/check-in')}`)
+    await hydrated(page)
+    await page.getByRole('heading', { level: 1 }).first().waitFor()
+
+    const entries = await savedEntries(page)
+    expect(entries).toContain(path(arrivalDay, '/access'))
+    expect(entries.filter((entry) => entry.endsWith('/check-in'))).toEqual([])
+    connection.close()
+    await context.close()
+  })
+
+  test('copies older than 30 days, and check-in copies an earlier worker kept, are pruned when a page is saved (L9-06)', async () => {
+    const connection = await openConnection()
+    const { page, context } = await visitAndSave(connection, duringStay)
+    const stale = '/s/stale-link/access'
+    const fresh = '/s/fresh-link/access'
+    const checkIn = '/s/old-worker-link/check-in'
+    await page.evaluate(
+      async ([old, recent, names, dayMs]) => {
+        const cache = await caches.open('pages')
+        const copy = (date: number) =>
+          new Response('<html></html>', {
+            headers: { date: new Date(date).toUTCString() },
+          })
+        await cache.put(
+          `${location.origin}${old}`,
+          copy(Date.now() - 40 * Number(dayMs)),
+        )
+        await cache.put(
+          `${location.origin}${recent}`,
+          copy(Date.now() - 2 * Number(dayMs)),
+        )
+        await cache.put(`${location.origin}${names}`, copy(Date.now()))
+      },
+      [stale, fresh, checkIn, String(DAY_MS)],
+    )
+    expect(await savedEntries(page)).toEqual(
+      expect.arrayContaining([stale, fresh, checkIn]),
+    )
+
+    // Saving a page online prunes the rest.
+    await page.reload()
+    await expect
+      .poll(async () => (await savedEntries(page)).includes(stale))
+      .toBe(false)
+    const entries = await savedEntries(page)
+    expect(entries).not.toContain(checkIn)
+    expect(entries).toContain(fresh)
+    expect(entries).toContain(path(duringStay, '/access'))
+    connection.close()
+    await context.close()
+  })
+
+  test('on a slow connection the saved copy shows "slow or no connection" above the code, with a reload that brings the live page (L9-04)', async () => {
+    const connection = await openConnection()
+    const { page, context } = await visitAndSave(connection, duringStay)
+
+    connection.set('hang')
+    const reloadedAt = Date.now()
+    await page.reload()
+    await expect(page.locator('.ui-door-code__groups').first()).toBeVisible()
+    expect(Date.now() - reloadedAt).toBeLessThan(NETWORK_TIMEOUT_MS + 6000)
+
+    const notice = page.locator('.ui-notice', {
+      hasText: 'Slow or no connection',
+    })
+    await expect(notice).toBeVisible()
+    const isAbove = await page.evaluate(() => {
+      const heading = document.querySelector('.ui-notice')
+      const code = document.querySelector('.ui-door-code__groups')
+      return (
+        heading !== null &&
+        code !== null &&
+        Boolean(
+          heading.compareDocumentPosition(code) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        )
+      )
+    })
+    expect(isAbove).toBe(true)
+    await expect(page.getByText(/copy saved earlier/).first()).toBeVisible()
+
+    connection.set('pass')
+    await page.getByRole('button', { name: 'Check for a new code' }).click()
+    await expect.poll(() => notice.count(), { timeout: 15_000 }).toBe(0)
+    await expect(page.locator('.ui-door-code__groups').first()).toBeVisible()
+    connection.close()
+    await context.close()
+  })
+})
+
+describe('the guest pages own error and not-found screens (L9-05)', () => {
+  test('a page whose reload fails says so in Bulgarian, with a retry that works', async () => {
+    // Its own stay: pressing "Code not working?" below tells the host and changes what the page shows.
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    await seedGrant({
+      stayId: stay.stayId,
+      accessPointId: doorPoint,
+      pin: '593816',
+    })
+    const { page, context } = await open(
+      `${server.url}${path(stay, '/access')}`,
+      {
+        locale: 'bg-BG',
+      },
+    )
+    const violations: Array<string> = []
+    await page.exposeFunction('reportViolation', (text: string) =>
+      violations.push(text),
+    )
+    await page.evaluate(() =>
+      document.addEventListener(
+        'securitypolicyviolation',
+        (event) =>
+          void (
+            window as unknown as { reportViolation: (t: string) => void }
+          ).reportViolation(`${event.violatedDirective} ${event.blockedURI}`),
+      ),
+    )
+    // The press goes through; the page then reloads its data (router.invalidate), and that read fails.
+    await page.route('**/_serverFn/**', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 500, body: 'boom' })
+        : route.continue(),
+    )
+    await page.getByRole('button', { name: 'Кодът не работи?' }).click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Уведоми домакина и покажи резервния код' })
+      .click()
+
+    await expect(
+      page.getByRole('heading', { name: 'Страницата не можа да се зареди' }),
+    ).toBeVisible()
+    const text = await page.locator('body').innerText()
+    expect(text).not.toContain('boom')
+    expect(text).not.toContain('Something went wrong!')
+    const retry = page.getByRole('button', { name: 'Опитайте отново' })
+    await expect(retry).toBeVisible()
+    const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(axe.violations.map((v) => v.id)).toEqual([])
+
+    await page.unroute('**/_serverFn/**')
+    await retry.click()
+    await expect(
+      page.getByRole('heading', { name: 'Достъп', level: 1 }),
+    ).toBeVisible()
+    expect(violations).toEqual([])
+    await context.close()
+  })
+
+  test('an address under a stay link that is not a page gets the not-found screen, with the way back', async () => {
+    const { page, context } = await open(
+      `${server.url}${path(duringStay, '/nothing-here')}`,
+    )
+    await expect(
+      page.getByRole('heading', { name: 'There is no such page' }),
+    ).toBeVisible()
+    const back = page.getByRole('link', { name: 'Back to your stay' })
+    expect(await back.getAttribute('href')).toBe(path(duringStay))
+    const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(axe.violations.map((v) => v.id)).toEqual([])
+    await context.close()
+  })
+})

@@ -3,9 +3,12 @@
 // Only allowlisted pages are ever saved: guest pages (/s/…, phase 1) and the phase 0 test page. Admin pages show
 // guest data, and the owner uses the same phone, so nothing outside the allowlist is touched.
 // - Saveable pages: network first. A page answered online is saved (keyed without its query string). With no
-//   connection, a server error (a 502 during a redeploy) or no answer within NETWORK_TIMEOUT_MS, the saved copy
-//   is shown; a slow answer still refreshes the saved copy in the background. A 403, 404 or 410 deletes it (link
-//   replaced or stay over); for a stay's home or access page that is every saved page of that stay (/s/<token>/…).
+//   connection, a server error (a 502 during a redeploy), a 429 (this address is throttled) or no answer within
+//   NETWORK_TIMEOUT_MS, the saved copy is shown; a slow answer still refreshes the saved copy in the background. A
+//   403, 404 or 410 deletes it (link replaced or stay over); for a stay's home or access page that is every saved
+//   page of that stay (/s/<token>/…). A 429 never deletes anything: the door code must survive a throttled address.
+// - Never saved: the check-in pages (/s/<token>/check-in; they list the companions' names). A saved copy older than
+//   MAX_COPY_AGE_MS is deleted, each time a page is saved and when a new version of the worker takes over.
 // - Built files (/assets/*.js, .css, .woff2; names change with every build): cache first.
 // - Never saved: redirected responses, responses from other origins, and `Cache-Control: no-store`.
 // - Not touched: other paths, other origins, anything but GET, and byte-range requests (videos need 206 from the
@@ -24,6 +27,12 @@ const ASSET_PATH = /^\/assets\/[^/]+\.(?:js|css|woff2)$/
 const MAX_ASSETS_PER_SAVE = 60
 const NETWORK_TIMEOUT_MS = 4000
 const GONE = new Set([403, 404, 410])
+// The throttled answer (an address blocked for failed link opens): the saved copy is shown, and never forgotten.
+const THROTTLED = 429
+// A saved copy older than this is deleted (the stay is over; a lockbox or static code should not stay on the phone).
+const MAX_COPY_AGE_MS = 30 * 24 * 60 * 60 * 1000
+// The check-in pages list the companions' names and are never saved.
+const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/
 // A copy saved this recently came from the navigation that loaded the page; no second fetch for it.
 const RECENT_MS = 60_000
 // Added to a saved copy when it is shown, so the page knows it may be out of date (src/pwa/save-for-offline.ts).
@@ -32,6 +41,7 @@ const SAVED_COPY_MARKER = '<meta name="saved-copy" content="1">'
 /** @param {URL} url */
 function isSaveablePage(url) {
   if (url.origin !== self.location.origin) return false
+  if (CHECK_IN_PATH.test(url.pathname)) return false
   return (
     SAVEABLE_PATHS.includes(url.pathname) ||
     SAVEABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
@@ -85,6 +95,24 @@ function madeAt(response) {
   return Number.isNaN(date) ? 0 : date
 }
 
+/**
+ * Deletes saved pages that are too old (their Date header is the server's own, so a wrong phone clock cannot expire a
+ * copy early), and any saved check-in page an earlier worker kept. A copy with no usable date is kept.
+ */
+async function pruneSavedPages() {
+  const cache = await caches.open(PAGES)
+  const now = Date.now()
+  await Promise.all(
+    (await cache.keys()).map(async (request) => {
+      if (CHECK_IN_PATH.test(new URL(request.url).pathname))
+        return cache.delete(request)
+      const made = madeAt(await cache.match(request, { ignoreVary: true }))
+      if (made > 0 && now - made > MAX_COPY_AGE_MS) return cache.delete(request)
+      return false
+    }),
+  )
+}
+
 /** The saved copy as shown: marked, so the page can say it is not fresh. @param {Response} saved */
 async function markSavedCopy(saved) {
   const html = await saved.text()
@@ -132,7 +160,10 @@ function refreshSavedCopy(event, network, key) {
       .then((response) => {
         if (isStorable(response)) {
           const copy = response.clone()
-          return caches.open(PAGES).then((cache) => cache.put(key, copy))
+          return caches
+            .open(PAGES)
+            .then((cache) => cache.put(key, copy))
+            .then(pruneSavedPages)
         }
         if (GONE.has(response.status)) {
           const entry = STAY_ENTRY_PATH.exec(new URL(key).pathname)
@@ -160,7 +191,8 @@ async function networkFirst(network, key) {
   }
   try {
     const response = await withTimeout(network, NETWORK_TIMEOUT_MS)
-    if (response.status >= 500) return (await savedCopy()) ?? response
+    if (response.status >= 500 || response.status === THROTTLED)
+      return (await savedCopy()) ?? response
     return response
   } catch {
     // No connection, or no answer yet: show the saved copy if there is one, otherwise keep waiting.
@@ -192,6 +224,7 @@ self.addEventListener('activate', (event) => {
       for (const name of await caches.keys()) {
         if (!keep.has(name)) await caches.delete(name)
       }
+      await pruneSavedPages().catch(() => {})
       await self.clients.claim()
     })(),
   )
