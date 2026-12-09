@@ -30,6 +30,11 @@ import {
   rowsOf,
   setStay,
 } from './esti-flows.test-support'
+import {
+  waitForAdvisoryLockWaiter,
+  waitForLockWaiter,
+} from '../../test/support/advisory-waiters'
+import { eraseGuestData } from './erase-guest-data'
 import { exportEsti } from './export-esti'
 import { lockRegistrations } from './plan-registrations'
 
@@ -416,4 +421,74 @@ describe('setEstiRegistrationIdByOwner', () => {
     expect((await rowsOf(stayId))[0]?.estiRegistrationId).toBeNull()
     expect(await auditActions()).not.toContain('esti_registration_id_set')
   })
+
+  // The erase writes the guest rows, then the registration rows, then the stay row; a store that locked the stay row
+  // before its registration row could meet it in the opposite order. The store waits on the check-in lock instead.
+  test('waits for an erase of the same stay in flight, then refuses: the stay is purged', async () => {
+    const { stayId } = await exportedStay()
+    const [row] = await rowsOf(stayId)
+    const blocker = holdGuestRows(stayId)
+    await blocker.held
+    const erasing = eraseGuestData(
+      { stayId },
+      {
+        db,
+        cipher,
+        now: () => AFTER_RETENTION,
+        retention: { idDays: 732, cancelledGraceDays: 7 },
+      },
+    )
+    await waitForLockWaiter(db, 'a guest row')
+
+    const storing = setEstiRegistrationIdByOwner(
+      { registrationId: row.id, value: 'R-1' },
+      adminDeps,
+    )
+    try {
+      await waitForAdvisoryLockWaiter(db, 'the check-in lock')
+    } finally {
+      await blocker.release()
+    }
+
+    expect(await erasing).toMatchObject({
+      ok: true,
+      value: { stage: 'after_retention' },
+    })
+    expect(await storing).toEqual({
+      ok: false,
+      error: { kind: 'stay_purged' },
+    })
+    expect((await rowsOf(stayId))[0]?.estiRegistrationId).toBeNull()
+  })
 })
+
+const AFTER_RETENTION = new Date('2029-02-01T10:00:00Z')
+
+/** Holds the stay's guest rows in its own transaction, so an erase stops after its check-in lock. */
+function holdGuestRows(stayId: string): {
+  readonly held: Promise<void>
+  readonly release: () => Promise<void>
+} {
+  let open: () => void = () => undefined
+  const mayFinish = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  let isHeld: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    isHeld = resolve
+  })
+  const holder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select id from guest where stay_id = ${stayId} for update`,
+    )
+    isHeld()
+    await mayFinish
+  })
+  return {
+    held,
+    release: async () => {
+      open()
+      await holder
+    },
+  }
+}
