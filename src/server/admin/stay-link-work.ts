@@ -15,7 +15,7 @@ import type {
 } from '#/flows/link-admin'
 import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import { refused, wordsFor } from './action-result'
 import type { ActionResult, OwnWords } from './action-result'
 

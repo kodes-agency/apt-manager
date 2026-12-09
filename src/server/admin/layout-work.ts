@@ -14,7 +14,7 @@ import {
 } from '#/modules/alerts/index.server'
 import type { JobName } from '#/modules/alerts'
 import { countOpenReports } from '#/modules/problems/index.server'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 
 const MS_PER_MINUTE = 60_000
 const lastSuccessSchema = z.object({ at: z.iso.datetime() })

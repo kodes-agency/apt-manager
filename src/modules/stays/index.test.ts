@@ -10,8 +10,6 @@ describe('stays public API', () => {
       'channelFromApiSourceId',
       'decideApply',
       'effectiveStayTimes',
-      // Server-only, kept on the pure door until the guest check-in work file switches to the server door.
-      'getStayRecord',
       'isWaitingForApartment',
       'linkExpiresAt',
     ])

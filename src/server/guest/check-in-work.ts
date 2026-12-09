@@ -10,9 +10,9 @@ import type {
   FieldWarning,
   RequiredFieldsTable,
 } from '#/modules/check-in'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import type { RuleHighlight } from '#/modules/settings'
-import { getStayRecord } from '#/modules/stays'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { AppServices } from '#/flows/services'
 import {
   reconcileAfterCheckIn,

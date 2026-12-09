@@ -13,7 +13,7 @@ import {
   setStayTimeOverride,
 } from '#/flows/stay-owner-actions'
 import type { StayOwnerActionDeps } from '#/flows/stay-owner-actions'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import { isCalendarDay, isWallTime, sofiaWallTime } from '#/shared/sofia-time'
 import { DOOR_CODES_PAUSED, done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'

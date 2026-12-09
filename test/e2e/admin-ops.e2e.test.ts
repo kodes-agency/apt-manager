@@ -11,13 +11,17 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { buildAlert } from '#/modules/alerts'
+import type { AlertSubject } from '#/modules/alerts'
 import {
-  buildAlert,
   raiseAlert,
   resolveAlertsByDedupeKey,
-} from '#/modules/alerts'
-import type { AlertSubject } from '#/modules/alerts'
-import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
+} from '#/modules/alerts/index.server'
+import {
+  addGuest,
+  getOrCreateCheckIn,
+  updateGuest,
+} from '#/modules/check-in/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'

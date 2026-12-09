@@ -35,7 +35,7 @@ import type {
   RegistrationBatchRecord,
   RegistrationRecord,
 } from '#/modules/registration/index.server'
-import { getSettings } from '#/modules/settings'
+import { getSettings } from '#/modules/settings/index.server'
 import { listApartments } from '#/modules/stays/index.server'
 import type { ApartmentRecord } from '#/modules/stays/index.server'
 import type { Result } from '#/shared/result'

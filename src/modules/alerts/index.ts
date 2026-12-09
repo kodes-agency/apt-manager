@@ -1,8 +1,6 @@
 // The pure door of the alerts module: the kinds and catalogue, subjects, the rules for building, timing and
 // repeating an alert, and the Notifier port. These rules import no Drizzle and no repo; the queries on the `alert`
-// table are behind index.server.ts. Not yet safe in the browser, though: the transitional block at the bottom
-// re-exports two server names for an e2e test that cannot change yet, so loading this door loads the repo until that
-// block goes.
+// table are behind index.server.ts.
 export { ALERT_KINDS } from './model/code-lists'
 export type { AlertKind, RepeatMode } from './model/alert-kinds'
 export { JOB_NAMES, KEYPAD_DEVICES, isJobName } from './model/alert-subject'
@@ -53,8 +51,3 @@ export type {
   NotifyError,
   NotifyMessage,
 } from './notifier'
-
-// Server-only names still re-exported here because a file that cannot change yet imports them from this door:
-// test/e2e/admin-ops.e2e.test.ts. They make this door load the repo, so delete this line once that file imports
-// from './index.server'.
-export { raiseAlert, resolveAlertsByDedupeKey } from './index.server'

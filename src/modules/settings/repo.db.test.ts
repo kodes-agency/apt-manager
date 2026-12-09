@@ -3,12 +3,19 @@
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
-import { listAudit } from '#/modules/audit'
+import { listAudit } from '#/modules/audit/index.server'
+import {
+  LOCK_WAIT_MS,
+  isLockTimeout,
+  lockNamedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
 import { getSetting, getSettings, saveHouseRules, setSetting } from './repo'
 import { setting } from './schema'
 
 const db = drizzle(inject('databaseUrl'))
 const rules = { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' }
+const SHORT_WAIT_MS = 200
 
 beforeEach(async () => {
   await db.delete(setting)
@@ -290,6 +297,50 @@ describe('saveHouseRules', () => {
     expect(await getSetting(db, 'checkin.house_rules')).toMatchObject({
       version: 6,
     })
+  })
+
+  test('bounds its wait for the house-rules lock', async () => {
+    const bound = await db.transaction(async (tx) => {
+      await saveHouseRules(tx, { text: rules, highlights: [] }, 'owner')
+      const result = await tx.execute(
+        sql`select current_setting('lock_timeout') as value`,
+      )
+      return String(result.rows.at(0)?.value)
+    })
+
+    expect(bound).toBe(`${LOCK_WAIT_MS / 1000}s`)
+  })
+
+  test('a save behind a stuck save gives up with a lock timeout and stores nothing', async () => {
+    let release: () => void = () => undefined
+    let locked: () => void = () => undefined
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve
+    })
+    const holder = db.transaction(async (tx) => {
+      await lockNamedXact(tx, 'checkin.house_rules')
+      locked()
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    await isLocked
+
+    // The shorter bound set first is kept by the save's own lock, so the test waits 200 ms, not the default.
+    const waited = await db
+      .transaction(async (tx) => {
+        await withLockTimeout(tx, SHORT_WAIT_MS)
+        await saveHouseRules(tx, { text: rules, highlights: [] }, 'owner')
+      })
+      .then(
+        () => 'saved',
+        (error: unknown) => (isLockTimeout(error) ? 'timed out' : 'other'),
+      )
+    release()
+    await holder
+
+    expect(waited).toBe('timed out')
+    expect(await db.select().from(setting)).toEqual([])
   })
 
   test('audits as a change of the house rules key, without the text', async () => {

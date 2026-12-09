@@ -22,7 +22,7 @@ import { linkState } from '#/modules/guest-links'
 import type { LinkState } from '#/modules/guest-links'
 import { listStayRegistrations } from '#/modules/registration/index.server'
 import { countOpenStayReports } from '#/modules/problems/index.server'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import { effectiveStayTimes } from '#/modules/stays'
 import {
   getApartmentCode,

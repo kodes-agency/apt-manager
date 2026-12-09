@@ -1,9 +1,12 @@
 // Settings queries. Reads fall back to the default; writes validate, upsert and add an audit row in one transaction.
 import { eq, inArray, sql } from 'drizzle-orm'
-import { recordAudit } from '#/modules/audit'
-import type { AuditActor, AuditDb } from '#/modules/audit'
+import type { AuditActor } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import type { AuditDb } from '#/modules/audit/index.server'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
+import { readEnum } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { nextHouseRules } from './model/house-rules'
 import type { HouseRulesContent } from './model/house-rules'
@@ -72,7 +75,10 @@ export async function getSettings<const TKeys extends readonly SettingKey[]>(
     .select()
     .from(setting)
     .where(inArray(setting.key, [...keys]))
-  const byKey = new Map(rows.map((row) => [row.key, row.value]))
+  // The query asked for these keys only, so a key outside them means the query and the code drifted apart.
+  const byKey = new Map(
+    rows.map((row) => [readEnum(keys, row.key, 'setting.key'), row.value]),
+  )
   const entries = keys.map((key) => [
     key,
     readValue(key, byKey.get(key), byKey.has(key)),
@@ -146,10 +152,9 @@ export async function saveHouseRules(
   }
   const version = await db.transaction(async (tx) => {
     // A lock on the key itself, not on the row: before the first save there is no row to lock, and two first saves
-    // at once would both become version 1. The lock is released when the transaction ends.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${HOUSE_RULES_KEY}, 0))`,
-    )
+    // at once would both become version 1. The wait is bounded, so a save behind a stuck one fails instead of
+    // hanging the owner's page; the lock is released when the transaction ends.
+    await lockNamedXact(tx, HOUSE_RULES_KEY)
     const rows = await tx
       .select()
       .from(setting)
