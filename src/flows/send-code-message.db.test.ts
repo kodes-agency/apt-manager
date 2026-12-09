@@ -184,6 +184,27 @@ describe('sendCodeMessages', () => {
     expect(result.gaveUp).toEqual([])
   })
 
+  test('a direct booking has no platform chat: nothing is sent and nothing is reported for code_chat_failed', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    await db.execute(
+      sql`update stay set channel = 'direct' where id = ${stay.id}`,
+    )
+    await confirmCodes(keypad())
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    const messenger = createFakeGuestMessenger()
+
+    const runs = [
+      await sendCodeMessages(depsAt(messenger)),
+      await sendCodeMessages(depsAt(messenger, minutesAfter(NOW, 5))),
+      await sendCodeMessages(depsAt(messenger, minutesAfter(NOW, 10))),
+    ]
+
+    expect(messenger.attempts).toBe(0)
+    expect(runs.flatMap((r) => r.gaveUp)).toEqual([])
+    expect((await onlyGrant(stay.id)).chatSentAt).toBeNull()
+  })
+
   test('a code for dates the stay no longer has is not sent', async () => {
     await insertPoint()
     const stay = await insertStay()

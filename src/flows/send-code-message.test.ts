@@ -6,9 +6,14 @@ const WINDOW = {
   endsAt: new Date('2027-01-12T09:00:00Z'),
 }
 const CODES = [
-  { name: 'Entrance', pin: '482915', window: WINDOW },
-  { name: 'A10 door', pin: '571938', window: WINDOW },
-]
+  {
+    name: 'Entrance',
+    kind: 'building_entrance',
+    pin: '482915',
+    window: WINDOW,
+  },
+  { name: 'A10 door', kind: 'apartment_door', pin: '571938', window: WINDOW },
+] as const
 
 describe('codeMessageText', () => {
   test('English: every door with its code and the window in Sofia time', () => {
@@ -39,8 +44,13 @@ describe('codeMessageText', () => {
     }
     expect(
       codeMessageText('en', [
-        CODES[0] ?? { name: '', pin: '', window: WINDOW },
-        { name: 'A10 door', pin: '571938', window: later },
+        CODES[0],
+        {
+          name: 'A10 door',
+          kind: 'apartment_door',
+          pin: '571938',
+          window: later,
+        },
       ]),
     ).toBe(
       [
@@ -51,5 +61,35 @@ describe('codeMessageText', () => {
         'Valid from 10.01 17:21 until 12.01 11:00 (local time).',
       ].join('\n'),
     )
+  })
+
+  test.each([
+    ['en', 'Apartment door: 571938'],
+    ['bg', 'Врата на апартамента: 571938'],
+  ] as const)(
+    'a door with no name is called by its kind in the guest language (%s), never ": 1234"',
+    (locale, line) => {
+      const text = codeMessageText(locale, [
+        { name: '  ', kind: 'apartment_door', pin: '571938', window: WINDOW },
+      ])
+      expect(text.split('\n')[1]).toBe(line)
+      expect(text).not.toMatch(/^: /m)
+    },
+  )
+
+  test('every point kind has a label in both languages', () => {
+    for (const kind of [
+      'apartment_door',
+      'building_entrance',
+      'lockbox',
+      'other',
+    ] as const) {
+      for (const locale of ['en', 'bg'] as const) {
+        const [, line] = codeMessageText(locale, [
+          { name: '', kind, pin: '1234', window: WINDOW },
+        ]).split('\n')
+        expect(line).toMatch(/^\S.*: 1234$/)
+      }
+    }
   })
 })

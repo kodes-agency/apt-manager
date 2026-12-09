@@ -21,6 +21,7 @@ export { ACCESS_GRANT_REVOKE_REASONS } from './model/code-lists'
 
 export type {
   AccessPoint,
+  AccessPointKind,
   AccessSettings,
   AccessStay,
   CodeWindow,
@@ -48,4 +49,4 @@ export type {
   ShownAccessPoint,
 } from './model/show'
 export { guestAccessView } from './model/show'
-export { chatDecision } from './model/chat'
+export { PLATFORM_CHAT_CHANNELS, chatDecision } from './model/chat'
