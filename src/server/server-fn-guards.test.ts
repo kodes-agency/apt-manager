@@ -6,8 +6,12 @@ import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 import {
+  HANDLER_ROUTES,
   PUBLIC_SERVER_FNS,
+  definesHandlerRoute,
   findGuardProblems,
+  findHandlerRouteProblems,
+  scanHandlerRoutes,
   scanServerFns,
   scanSource,
 } from '../../test/support/server-fn-scan'
@@ -356,5 +360,46 @@ describe('the container rule names the server function files and only those', ()
     expect(serverFnPattern.test('src/server/guest/problems-work.ts')).toBe(
       false,
     )
+  })
+})
+
+describe('server routes with handlers of their own', () => {
+  test('every one is listed with a reason', () => {
+    expect(findHandlerRouteProblems(scanHandlerRoutes(ROOT))).toEqual([])
+  })
+
+  test('finds the routes it is meant to list', () => {
+    // A scan that found nothing would pass the check above, with every entry reported stale instead; this names them.
+    expect(scanHandlerRoutes(ROOT)).toEqual(
+      HANDLER_ROUTES.map((entry) => entry.file).sort(),
+    )
+  })
+
+  test('every entry says why', () => {
+    for (const entry of HANDLER_ROUTES)
+      expect(entry.reason.length).toBeGreaterThan(30)
+  })
+
+  test('a new route with handlers is reported', () => {
+    const text = `
+      export const Route = createFileRoute('/api/export')({
+        server: { handlers: { GET: () => new Response('all the data') } },
+      })`
+    expect(definesHandlerRoute('src/routes/api/export.ts', text)).toBe(true)
+    const problems = findHandlerRouteProblems([
+      ...HANDLER_ROUTES.map((entry) => entry.file),
+      'src/routes/api/export.ts',
+    ])
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('src/routes/api/export.ts')
+  })
+
+  test('a listed route that lost its handlers is reported', () => {
+    expect(findHandlerRouteProblems([])).toHaveLength(HANDLER_ROUTES.length)
+  })
+
+  test('a page without handlers is not a handler route', () => {
+    const text = `export const Route = createFileRoute('/')({ component: Home })`
+    expect(definesHandlerRoute('src/routes/index.tsx', text)).toBe(false)
   })
 })

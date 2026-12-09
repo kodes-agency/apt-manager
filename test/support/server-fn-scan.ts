@@ -476,3 +476,86 @@ export function findGuardProblems(scan: ScanResult): string[] {
   }
   return problems
 }
+
+/**
+ * Routes that answer plain HTTP with their own handlers (`server: { handlers: { ... } }`). They sit beside the
+ * server functions but are not server functions, so the scan above cannot see them; this list is the one place that
+ * says why each is safe to leave open to whoever calls it. A new entry needs a reason a reviewer can check.
+ */
+export const HANDLER_ROUTES: ReadonlyArray<{
+  readonly file: string
+  readonly reason: string
+}> = [
+  {
+    file: 'src/routes/webhooks/beds24.ts',
+    reason:
+      'The Beds24 webhook: the flow checks the shared secret header before it reads or copies the body, and answers 401 ' +
+      'without one (src/flows/receive-beds24-webhook.test.ts and the operations e2e test cover it).',
+  },
+  {
+    file: 'src/routes/api/auth/$.ts',
+    reason:
+      "Better Auth's own endpoints: only the paths in src/platform/auth/http-allowlist.ts are passed on, every other " +
+      'path answers 404, and sign-in is rate limited and checked by the admin-auth e2e test.',
+  },
+  {
+    file: 'src/routes/healthz.ts',
+    reason:
+      "Railway's health check: public by design, answers only a status code and one of three fixed words, and reads nothing " +
+      'that belongs to a guest or to the owner (src/server/health-work.test.ts).',
+  },
+]
+
+/** Whether a source file defines a route with its own handlers (or the older `createServerFileRoute`). */
+export function definesHandlerRoute(file: string, text: string): boolean {
+  const sourceFile = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  )
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (
+      (ts.isPropertyAssignment(node) ||
+        ts.isShorthandPropertyAssignment(node)) &&
+      node.name.getText(sourceFile).replace(/^['"]|['"]$/g, '') === 'handlers'
+    )
+      found = true
+    if (ts.isIdentifier(node) && node.text === 'createServerFileRoute')
+      found = true
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return found
+}
+
+/** The files under `<root>/src/routes` that define handlers of their own. */
+export function scanHandlerRoutes(root: string): string[] {
+  const found: string[] = []
+  for (const path of walk(join(root, 'src', 'routes'), [])) {
+    const file = relative(root, path).split('\\').join('/')
+    if (definesHandlerRoute(file, readFileSync(path, 'utf8'))) found.push(file)
+  }
+  return found.sort()
+}
+
+/** A handler route that is not listed, and a listed one that is gone. */
+export function findHandlerRouteProblems(found: readonly string[]): string[] {
+  const problems: string[] = []
+  for (const file of found) {
+    if (!HANDLER_ROUTES.some((entry) => entry.file === file))
+      problems.push(
+        `${file}: defines HTTP handlers of its own, which no test lists or probes (add it to HANDLER_ROUTES with the reason it is safe, or probe it in an e2e test)`,
+      )
+  }
+  for (const entry of HANDLER_ROUTES) {
+    if (!found.includes(entry.file))
+      problems.push(
+        `HANDLER_ROUTES lists ${entry.file}, which has no handlers any more; remove the entry`,
+      )
+  }
+  return problems
+}
