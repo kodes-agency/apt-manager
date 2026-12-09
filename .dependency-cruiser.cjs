@@ -67,6 +67,19 @@ const SQL_IN_FLOWS_AND_SERVER = [
   // The health check is not business code: it asks the database one question.
   '^src/server/health-work\\.ts$',
 ]
+// The data layer outside the modules: files that own a table no module owns, or build the database client.
+const DATA_LAYER_OUTSIDE_MODULES = [
+  // The client, the shared column types, the Better Auth tables and the re-encrypt column list.
+  '^src/platform/db/',
+  // Better Auth's set-up, which counts the owner accounts, and the owner account the create-owner script writes.
+  '^src/platform/auth/(auth|create-owner)\\.ts$',
+  // The job lease table: one row per scheduled job, taken with a conditional update.
+  '^src/platform/jobs/lease\\.ts$',
+  // The integration_state key-value table.
+  '^src/platform/state/integration-state\\.ts$',
+  // The Beds24 access token, read and written in integration_state.
+  '^src/integrations/beds24/postgres-token-store\\.ts$',
+]
 const SERVER_CODE = [
   MODULE_SERVER_FILES,
   '\\.server\\.ts$',
@@ -271,10 +284,17 @@ module.exports = {
         'place and checked by that module. A flow or server function that imports drizzle-orm writes SQL of its ' +
         'own across modules, and nothing keeps it in step with the code lists. The files in ' +
         'SQL_IN_FLOWS_AND_SERVER are the ones that did so before this rule; each moves its query into a module ' +
-        'when it is next changed. Type imports are erased and allowed.',
+        'when it is next changed. It covers all of src/, so a new route, integration or platform file is checked ' +
+        'from the day it is added; DATA_LAYER_OUTSIDE_MODULES names the platform and integration files that own ' +
+        'their own tables. Type imports are erased and allowed.',
       from: {
-        path: '^src/(flows|server)/',
-        pathNot: [...SQL_IN_FLOWS_AND_SERVER, ...TEST_FILES],
+        path: '^src/',
+        pathNot: [
+          MODULE_SERVER_FILES,
+          ...DATA_LAYER_OUTSIDE_MODULES,
+          ...SQL_IN_FLOWS_AND_SERVER,
+          ...TEST_FILES,
+        ],
       },
       to: {
         path: '(^|/)node_modules/drizzle-orm/',

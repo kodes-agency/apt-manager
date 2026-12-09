@@ -20,7 +20,8 @@ every rule has its reason in a comment); do not weaken a rule to make an import 
   (a server `-work` file, a job, the webhook) builds the deps from `AppServices`. Only the edges call `getServices()` (server
   function files, the webhook, auth and health routes, the Nitro plugin). Env is read in `platform/env.ts` and the few files
   that build things from it. A flow owns the transaction and writes the audit row inside it. Only a module's server
-  files (`schema.ts`, `repo.ts`), `platform/db` and the few files named in `.dependency-cruiser.cjs` import `drizzle-orm`.
+  files (`schema.ts`, `repo.ts`), `platform/db` and the few files named in `.dependency-cruiser.cjs` import `drizzle-orm`
+  (the rule covers all of `src/`; `scripts/` build their own client).
 - **Integrations** are reached only through their `index.ts`, return a `Result`, never throw across the seam.
 - Rules are pure functions with the time passed in. `new Date()` belongs at the edges.
 
