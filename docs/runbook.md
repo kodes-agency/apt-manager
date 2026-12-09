@@ -200,7 +200,8 @@ The data keys encrypt guest ID data, door PINs, the lockbox code, problem texts 
 4. Re-encrypt the old values: `railway run --environment <env> pnpm data:re-encrypt --yes`, with `DATABASE_URL` set to the
    Postgres public URL with `?sslmode=no-verify` added (the script refuses it without). It works in batches, prints counts
    only and is safe to run again. Repeat until it reports 0 unreadable values and no `v1` under "Values by key now". It
-   also encrypts problem texts written before migration 0014.
+   also encrypts problem texts written before migration 0014. A `malformed` count there is a stored value that is not
+   ciphertext at all (a bug wrote it); the script never prints it, so find the row with `psql` and fix it by hand.
    **Do not remove or change `DATA_KEY_V1` even then.** The start still requires it, the ЕСТИ row hashes come from it (step
    5), and old backups still need it until they expire.
 5. The ЕСТИ row hashes use a key derived from `DATA_KEY_V1`, never from the current key, so the rotation changes no hash. If
