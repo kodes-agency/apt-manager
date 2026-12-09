@@ -21,9 +21,16 @@ export function baseCommit(
   argv: string[],
 ): string
 
-export function reviewMigration(sql: string): {
+/** What needs a marker (`found`), what fails even with one (`refused`), and the marker's reason. */
+export function reviewMigration(
+  sql: string,
+  earlierTables?: ReadonlySet<string>,
+): {
   found: string[]
+  refused: string[]
   reason: string | null
 }
+
+export function tablesCreatedIn(sql: string): string[]
 
 export function codeOnly(sql: string): string

@@ -1098,11 +1098,16 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
     it, so they keep full zod. When a change really needs more, raise the number in the same commit and say why.
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
-    guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops a table or column, renames,
-    sets NOT NULL (also `ADD COLUMN ... NOT NULL` without a default), changes a column type, drops a default, adds a CHECK
-    without `NOT VALID`, drops a constraint, an index or a type, alters a type, adds a foreign key without `NOT VALID`, adds
-    a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index without `CONCURRENTLY`, unless the file carries a
-    `-- contract-step: <reason>` line (below); constraints and indexes on a table created in the same migration are exempt, and fails any change to or deletion of a migration that already existed
+    guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops anything (every `DROP`
+    statement), renames, sets NOT NULL (also `ADD COLUMN ... NOT NULL` without a default), changes a column type, drops a
+    default, adds a CHECK without `NOT VALID`, adds a column with an inline `REFERENCES`, `UNIQUE`, `PRIMARY KEY` or `CHECK`,
+    drops a constraint, alters a type, adds a foreign key without `NOT VALID`, adds a `UNIQUE` or `PRIMARY KEY` constraint,
+    or creates an index on an existing table, unless the file carries a `-- contract-step: <reason>` line (below). It fails
+    closed: an `ALTER TABLE` clause passes only as a plain `ADD COLUMN`, a CHECK or foreign key added `NOT VALID` (each
+    clause on its own), `SET DEFAULT` or `VALIDATE CONSTRAINT`. `ALTER TABLE` and indexes on a table created in the same
+    migration are exempt (a `CREATE TABLE IF NOT EXISTS` of a table an earlier migration made creates nothing). It refuses
+    `CONCURRENTLY`, marker or not: drizzle runs every pending migration in one transaction, where Postgres refuses it. It
+    also fails any change to or deletion of a migration that already existed
     (on a pull request, one the pull request itself added still counts as added). "The change" is everything since the
     merge base on a pull request, and on a push to `master` everything since the commit of the last successful CI run on
     `master` (the job looks it up with `gh run list`, so it has `actions: read`), not since the previous tip: Railway

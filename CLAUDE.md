@@ -52,12 +52,14 @@ and writes). The registration and guest-links doors use `node:crypto`, so they a
   `src/integrations/<vendor>/` with an `index.ts` factory; a fake in `src/integrations/fakes/`; add the port to the contract
   suites in `test/contracts/` so the fake and the real adapter are held to the same cases; build it in `src/container.ts`.
 - **A migration:** change `schema.ts`, run `pnpm db:generate`, commit the SQL. Never edit an existing migration. Expand, then
-  contract: add the new thing first; a migration that drops, renames, sets NOT NULL, changes a column type, drops a
-  default, adds a CHECK without `NOT VALID`, adds a NOT NULL column without a default, drops a constraint, index or type,
-  alters a type, adds a foreign key without `NOT VALID`, adds a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index
-  without `CONCURRENTLY` needs `-- contract-step: <reason>` (CI checks; a re-created code-list CHECK that only adds values says
-  so in that line; constraints and indexes on a table created in the same migration are exempt). A new CHECK on a table with
-  rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on production and staging before the deploy.
+  contract: add the new thing first; a migration that drops anything, renames, sets NOT NULL, changes a column type, drops a
+  default, adds a CHECK without `NOT VALID`, adds a NOT NULL column without a default, adds a column with an inline
+  `REFERENCES`, `UNIQUE`, `PRIMARY KEY` or `CHECK`, alters a type, adds a foreign key without `NOT VALID`, adds a `UNIQUE` or
+  `PRIMARY KEY` constraint, makes any other `ALTER TABLE` change, or creates an index on an existing table needs
+  `-- contract-step: <reason>` (CI checks and fails closed on forms it does not know; a re-created code-list CHECK that only
+  adds values says so in that line; `ALTER TABLE` and indexes on a table created in the same migration are exempt).
+  `CONCURRENTLY` cannot run: drizzle runs every pending migration in one transaction, so CI refuses it. A new CHECK on a
+  table with rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on production and staging before the deploy.
 - **A server function:** in `src/server/admin/` with `.middleware([adminAuth])`, or `src/server/guest/` opening the guest
   link first (`openLinkForRequest`). Anywhere else it must be in `PUBLIC_SERVER_FNS` (`test/support/server-fn-scan.ts`) with a
   reason; a plain-HTTP route goes in `HANDLER_ROUTES`. A guest function also needs an entry in

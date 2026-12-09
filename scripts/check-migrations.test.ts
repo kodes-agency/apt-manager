@@ -102,11 +102,11 @@ describe('check-migrations', () => {
       'ALTER TABLE "a" ADD PRIMARY KEY ("c");',
     ],
     [
-      'CREATE INDEX on an existing table (not CONCURRENTLY)',
+      'CREATE INDEX on an existing table',
       'CREATE INDEX "a_c_idx" ON "a" USING btree ("c");',
     ],
     [
-      'CREATE INDEX on an existing table (not CONCURRENTLY)',
+      'CREATE INDEX on an existing table',
       'CREATE UNIQUE INDEX IF NOT EXISTS a_c_uq ON public.a (c);',
     ],
   ])('fails for %s without a marker', (label, sql) => {
@@ -149,12 +149,37 @@ describe('check-migrations', () => {
     'ALTER TABLE "a" ADD COLUMN "c" text NOT NULL DEFAULT \'x\';',
     'ALTER TABLE "a" ADD COLUMN "c" integer DEFAULT 0 NOT NULL;',
     'ALTER TABLE "a" ADD CONSTRAINT "a_b_fk" FOREIGN KEY ("b_id") REFERENCES "b"("id") NOT VALID;',
-    'CREATE INDEX CONCURRENTLY "a_c_idx" ON "a" ("c");',
     'CREATE TABLE "a" ("c" text NOT NULL);',
   ])('passes %s without a marker', (sql) => {
     commit({ '0001_ok.sql': `${sql}\n` })
 
     expect(run().code).toBe(0)
+  })
+
+  test('CREATE INDEX CONCURRENTLY fails even with a marker, because drizzle runs migrations in one transaction', () => {
+    commit({
+      '0001_bad.sql':
+        '-- contract-step: built without a write lock\nCREATE INDEX CONCURRENTLY "a_c_idx" ON "a" ("c");\n',
+    })
+
+    const result = run()
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('0001_bad.sql')
+    expect(result.stderr).toContain('one transaction')
+  })
+
+  test('a CREATE TABLE IF NOT EXISTS of a table an earlier migration made does not exempt its index', () => {
+    commit({ '0001_table.sql': 'CREATE TABLE "s" ("id" integer);\n' })
+    commit({
+      '0002_again.sql':
+        'CREATE TABLE IF NOT EXISTS "s" ("id" integer);\nCREATE INDEX "s_id_idx" ON "s" ("id");\n',
+    })
+
+    const result = run()
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('CREATE INDEX on an existing table')
   })
 
   test('a constraint or index on a table the same migration creates needs no marker', () => {
