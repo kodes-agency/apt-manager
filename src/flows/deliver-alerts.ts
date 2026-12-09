@@ -60,6 +60,11 @@ export interface DeliverAlertsDeps {
   }
   /** Stop starting sends after this many milliseconds (default 3 minutes); the rest wait for the next run. */
   readonly budgetMs?: number
+  /**
+   * Repeats of the alerts this picks wait until it no longer does (door codes paused: nothing re-checks the door-code
+   * alerts, so repeating them says nothing new). First sends are never held. Default: none held.
+   */
+  readonly holdRepeats?: (alert: Alert) => boolean
 }
 
 export interface DeliverAlertsResult {
@@ -75,6 +80,8 @@ export interface DeliverAlertsResult {
   readonly skippedChannelDown: number
   /** Repeats dropped because the alert, re-read right before the send, was resolved or acknowledged (mode 1). */
   readonly repeatsStopped: number
+  /** Repeats that were due but held (`holdRepeats`); they go on the first run without the hold. */
+  readonly repeatsHeld: number
   /** Alerts were due but no channel is configured: nothing can reach the owner (logged as an error here too). */
   readonly noChannelConfigured: boolean
 }
@@ -176,6 +183,7 @@ const EMPTY_RESULT: DeliverAlertsResult = {
   deferred: 0,
   skippedChannelDown: 0,
   repeatsStopped: 0,
+  repeatsHeld: 0,
   noChannelConfigured: false,
 }
 
@@ -309,14 +317,19 @@ export async function deliverAlerts(
     (c) => deps.notifiers[c] !== undefined,
   )
   const repeatVia = repeatChannels(configured)
-  const repeats = await listAlertsDueForRepeat(
+  const dueRepeats = await listAlertsDueForRepeat(
     deps.db,
     started,
     repeatIntervalMinutes(repeatVia, deps.repeatMinutes),
   )
+  const isHeld = deps.holdRepeats ?? (() => false)
+  const repeats = dueRepeats.filter((a) => !isHeld(a))
   const sends = sendsOf(plan(due, repeats, repeatVia))
   let state: RunState = {
-    result: EMPTY_RESULT,
+    result: {
+      ...EMPTY_RESULT,
+      repeatsHeld: dueRepeats.length - repeats.length,
+    },
     down: [],
     unconfigured: { telegram: 0, email: 0 },
   }

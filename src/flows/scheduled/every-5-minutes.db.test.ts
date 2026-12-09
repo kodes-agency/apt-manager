@@ -16,7 +16,12 @@ import {
   minutesAfter,
   updateStay,
 } from '../access-flows.test-support'
-import { insertLink, openRows, raiseDirect } from '../alert-flows.test-support'
+import {
+  fakeStayRef,
+  insertLink,
+  openRows,
+  raiseDirect,
+} from '../alert-flows.test-support'
 import { every5Minutes, runEvery5Minutes } from './every-5-minutes'
 import {
   KEYPAD_A10,
@@ -376,6 +381,36 @@ describe('the 5-minute job', () => {
     expect(stale.map((r) => r.dedupeKey)).not.toContain(
       'job_stale:reconcile-access',
     )
+  })
+
+  test('paused door codes hold the repeats of door-code alerts (nothing re-checks them) and resume them when unpaused', async () => {
+    // Both repeat until acknowledged; only the reconciler re-checks the first, a guest reported the second.
+    const doorCode = await raiseDirect(
+      { kind: 'code_unconfirmed', stay: fakeStayRef() },
+      NOW,
+    )
+    const guestReport = await raiseDirect(
+      { kind: 'code_not_working', stay: fakeStayRef() },
+      NOW,
+    )
+    // One pair of channels across the runs, so the sends add up.
+    const { services: first, telegram } = testServices(NOW)
+    const at = (now: Date, doorCodesEnabled: boolean) =>
+      testServices(now, { doorCodesEnabled, notifiers: first.notifiers })
+        .services
+    const sentCount = (id: string) =>
+      telegram.sent.filter((m) => m.idempotencyKey?.startsWith(`${id}:`)).length
+    const later = minutesAfter(NOW, 10)
+
+    await every5Minutes(at(NOW, false))
+    await every5Minutes(at(later, false))
+
+    expect(sentCount(guestReport.id)).toBe(2)
+    expect(sentCount(doorCode.id)).toBe(1)
+
+    await every5Minutes(at(later, true))
+
+    expect(sentCount(doorCode.id)).toBe(2)
   })
 
   test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {

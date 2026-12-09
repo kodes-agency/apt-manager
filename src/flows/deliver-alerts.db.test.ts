@@ -137,6 +137,30 @@ describe('deliverAlerts', () => {
     expect(fakes.telegram.sent).toHaveLength(2)
   })
 
+  test('held repeats wait while the hold lasts and go on the first run after it; first sends are never held', async () => {
+    const held = await raiseDirect({ kind: 'times_not_set' }, T0)
+    await raiseDirect({ kind: 'code_not_working', stay: fakeStayRef() }, T0)
+    const fakes = channels()
+    const holdRepeats = (a: Alert) => a.id === held.id
+    const heldSends = () =>
+      fakes.telegram.sent.filter((m) =>
+        m.idempotencyKey?.startsWith(`${held.id}:`),
+      ).length
+
+    const first = await deliverAlerts(deps(T0, fakes, { holdRepeats }))
+    expect(first).toMatchObject({ sent: 4, repeatsHeld: 0 })
+
+    const during = await deliverAlerts(
+      deps(minutesAfter(10), fakes, { holdRepeats }),
+    )
+    expect(during).toMatchObject({ repeated: 1, repeatsHeld: 1 })
+    expect(heldSends()).toBe(1)
+
+    const after = await deliverAlerts(deps(minutesAfter(15), fakes))
+    expect(after).toMatchObject({ repeated: 1, repeatsHeld: 0 })
+    expect(heldSends()).toBe(2)
+  })
+
   test('an urgent alert repeats by email at most every 30 minutes when only email is configured, and stops on acknowledge', async () => {
     const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
     const email = createFakeNotifier('email')

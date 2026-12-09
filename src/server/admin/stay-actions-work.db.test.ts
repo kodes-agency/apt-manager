@@ -16,7 +16,22 @@ import {
   snapshot,
   stayIdOf,
 } from '#/flows/beds24-flows.test-support'
-import { auditRows, db, insertStay } from '#/flows/access-flows.test-support'
+import {
+  DAY_BEFORE,
+  auditRows,
+  confirmCodes,
+  db,
+  insertLink,
+  insertPoint,
+  insertStay,
+  markShown,
+  minutesAfter,
+  onlyGrant,
+  reconcileDepsAt,
+  updateStay,
+} from '#/flows/access-flows.test-support'
+import { reconcileAccess } from '#/flows/reconcile-access'
+import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import { raiseDirect } from '#/flows/alert-flows.test-support'
 import {
   WEBHOOK_SECRET,
@@ -35,6 +50,7 @@ import {
   replaceLinkAction,
   resendLinkAction,
   resolveStayAlertAction,
+  revokeNowAction,
 } from './stay-actions-work'
 
 /** After the beds24 support's NOW (2027-01-03), before the stays it books. */
@@ -180,6 +196,52 @@ describe('resend and replace', () => {
       await lock.release()
     }
   }, 15_000)
+})
+
+describe('revoke now', () => {
+  /** A booked stay whose shown code is held after a cancellation (the reconciler keeps it until the owner decides). */
+  async function heldCode() {
+    const provider = createFakeAccessProvider({ keypads: { 'dev-a10': [] } })
+    await insertPoint()
+    const stay = await insertStay()
+    await confirmCodes(provider)
+    const grant = await onlyGrant(stay.id)
+    await markShown(grant.id, DAY_BEFORE)
+    await insertLink(stay.id, { held: true })
+    await updateStay(stay.id, { status: 'cancelled' })
+    await reconcileAccess(
+      reconcileDepsAt(provider, minutesAfter(DAY_BEFORE, 20)),
+    )
+    return { stayId: stay.id, grantId: grant.id }
+  }
+  const at = minutesAfter(DAY_BEFORE, 30)
+
+  test('says the next five-minute run removes the code', async () => {
+    const { stayId, grantId } = await heldCode()
+    const result = await revokeNowAction(
+      testServices(at).services,
+      stayId,
+      grantId,
+    )
+    expect(result.ok).toBe(true)
+    expect(result.message).toMatch(
+      /removed from the keypad on the next five-minute run/,
+    )
+  })
+
+  test('with door codes paused, says the code keeps working until they are switched back on', async () => {
+    const { stayId, grantId } = await heldCode()
+    const result = await revokeNowAction(
+      testServices(at, { doorCodesEnabled: false }).services,
+      stayId,
+      grantId,
+    )
+    expect(result.ok).toBe(true)
+    expect(result.message).toMatch(/Door codes are paused/)
+    expect(result.message).toMatch(/until door codes are switched back on/)
+    expect(result.message).not.toMatch(/next five-minute run/)
+    expect(result.message).not.toMatch(/no working code/)
+  })
 })
 
 test('new door code without SwitchBot is refused in plain words', async () => {
