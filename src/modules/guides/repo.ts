@@ -2,18 +2,9 @@
 // their audit row (`guide_created`, `guide_changed` with field names only, `guide_published`, `guide_unpublished`,
 // `guide_deleted`); block edits are `guide_changed` with the field `blocks`. Every block is checked by its type's
 // schema on the way in and again on the way out, so a stored row that no longer fits is never shown to a guest.
+import { lockNumberedXact } from '#/platform/db/lock-timeout'
 import { readEnum } from '#/platform/db/read-enum'
-import {
-  and,
-  asc,
-  count,
-  eq,
-  inArray,
-  isNull,
-  like,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAudit } from '#/modules/audit'
 import type { AuditDb, AuditDetails } from '#/modules/audit'
@@ -269,8 +260,8 @@ async function freeSlug(
   ownId: string,
 ): Promise<string> {
   // One slug picker at a time: two saves of the same title would both see the slug free and one would then fail on
-  // the unique index. The lock lasts until the transaction ends.
-  await db.execute(sql`select pg_advisory_xact_lock(${SLUG_LOCK_KEY})`)
+  // the unique index. The lock lasts until the transaction ends; the wait is bounded.
+  await lockNumberedXact(db, SLUG_LOCK_KEY)
   const base = slugFromTitle(english)
   const rows = await db
     .select({ id: guide.id, slug: guide.slug })

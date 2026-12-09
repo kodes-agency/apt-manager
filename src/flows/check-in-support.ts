@@ -1,7 +1,6 @@
 // Shared by the check-in flows (submit-check-in, admin-guests): the per-stay lock, the stay gate, the guests' own-date
 // check, the validation context, what a guest looks like to a caller, and completing the check-in when it is ready.
 // No personal value is logged, audited or put in an error here.
-import { sql } from 'drizzle-orm'
 import { recordAudit } from '#/modules/audit'
 import {
   evaluateCheckIn,
@@ -21,6 +20,7 @@ import { getStayRecord } from '#/modules/stays'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
 import type { CitizenshipGroup } from '#/shared/countries'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -37,15 +37,14 @@ export type StayGateError = 'stay_not_found' | 'not_booked' | 'stay_purged'
 /**
  * Serialises the check-in writes of one stay (two phones adding the lead guest at once, the owner editing while the
  * guest submits). A transaction-scoped advisory lock, namespaced to check-ins; call it first inside the transaction.
- * The check-in repo has no lock of its own yet (reported gap).
+ * The wait is bounded (a lock timeout, `isLockTimeout`, instead of waiting for ever). The check-in repo has no lock
+ * of its own yet (reported gap).
  */
 export async function lockStayCheckIn(
   tx: AppDb,
   stayId: string,
 ): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`check_in:${stayId}`}, 0))`,
-  )
+  await lockNamedXact(tx, `check_in:${stayId}`)
 }
 
 /**
