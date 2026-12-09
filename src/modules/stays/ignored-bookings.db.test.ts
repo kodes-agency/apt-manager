@@ -87,7 +87,7 @@ test('events received before `since` are not read', async () => {
   expect(await listIgnoredBookings(db, SINCE)).toEqual([])
 })
 
-test('a change dated in the future is listed as future_time until a message received later is applied (D3)', async () => {
+test('a change dated in the future is listed as future_time until a message received later is applied', async () => {
   const later = new Date(RECEIVED.getTime() + 60_000)
   // Pending: nothing applied since the future-dated change came in (a stale message does not count).
   await event(FIRST, 0, 'applied', null)
@@ -106,7 +106,7 @@ test('a change dated in the future is listed as future_time until a message rece
   ])
 })
 
-test('a future-dated change received before `since` is not read (D3)', async () => {
+test('a future-dated change received before `since` is not read', async () => {
   await event(FIRST, 50, 'ignored', 'future_time', new Date('2026-12-01'))
   expect(await listIgnoredBookings(db, SINCE)).toEqual([])
 })

@@ -176,7 +176,7 @@ describe('listChanged', () => {
     expect(calls('get')).toHaveLength(MAX_PAGES)
   })
 
-  test('one malformed booking comes back as invalid next to the valid ones, logged by id without personal values (L4-01)', async () => {
+  test('one malformed booking comes back as invalid next to the valid ones, logged by id without personal values', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     const page = bookingsPage([confirmedA10, malformed])
     const { source } = setup({ get: [json(200, page)] })
@@ -592,7 +592,7 @@ describe('writeGuestLink', () => {
     ['503', () => json(503, {})],
     ['429 with Retry-After 60', () => json(429, {}, { 'retry-after': '60' })],
   ])(
-    'with SHORT_CALL_BUDGET a token fetch that fails with %s is tried once, with no wait (D2)',
+    'with SHORT_CALL_BUDGET a token fetch that fails with %s is tried once, with no wait',
     async (_name, reply) => {
       const sleep = vi.fn(() => Promise.resolve())
       const { source, calls } = setup(
@@ -607,7 +607,7 @@ describe('writeGuestLink', () => {
     },
   )
 
-  test('a slow token endpoint gives up within the call budget (D2)', async () => {
+  test('a slow token endpoint gives up within the call budget', async () => {
     const fetchImpl = vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise<Response>((_resolve, reject) => {

@@ -80,12 +80,12 @@ describe('buildEstiContent for a foreign guest', () => {
     expect(value.identityDocumentTypeCode).toBe('PAS')
   })
 
-  test('never sends a personal number (ЛНЧ) for a non-Bulgarian, as check-in never asks one (D16)', () => {
+  test('never sends a personal number (ЛНЧ) for a non-Bulgarian, as check-in never asks one', () => {
     const identity = { ...DE_IDENTITY, egn: '1234567890' }
     expect(content({ guest: guest('g2', identity) }).identityNumber).toBe('')
   })
 
-  test('a Kosovo document (XK) is written like any other country (D9; the ЕСТИ code is owner question O5)', () => {
+  test('a Kosovo document (XK) is written like any other country (the ЕСТИ code is owner question O5)', () => {
     const identity = {
       ...DE_IDENTITY,
       citizenship: 'XK',
@@ -189,7 +189,7 @@ describe('dates and times', () => {
   test.each([
     ['check-in', { checkInTime: null }],
     ['check-out', { checkOutTime: null }],
-  ])('a %s time not set yet blocks with times_not_set (D7)', (_n, patch) => {
+  ])('a %s time not set yet blocks with times_not_set', (_n, patch) => {
     expect(issue({ stay: { ...STAY, ...patch } })).toEqual({
       kind: 'times_not_set',
     })
@@ -207,7 +207,7 @@ describe('dates and times', () => {
     ).toBe('13.01.2027 11:00')
   })
 
-  test('leaving early on the arrival day keeps the entry: departure that day at the same-day check-out time (M4)', () => {
+  test('leaving early on the arrival day keeps the entry: departure that day at the same-day check-out time', () => {
     const value = content({ stay: { ...STAY, leftEarlyOn: '2027-01-10' } })
     expect(value.checkInDate).toBe('10.01.2027 15:00')
     expect(value.checkOutDate).toBe(`10.01.2027 ${SAME_DAY_CHECK_OUT_TIME}`)
@@ -249,7 +249,7 @@ describe('dates and times', () => {
   })
 })
 
-describe('frozen snapshot after export (D8)', () => {
+describe('frozen snapshot after export', () => {
   const frozen: RowSnapshot = {
     arrivalOn: '2027-01-10',
     departureOn: '2027-01-13',
@@ -434,7 +434,7 @@ describe('field checks', () => {
   )
 
   test.each(["=cmd|'/C calc'!A0", 'AB-12', 'ab12'])(
-    'rejects the stored document number %j that check-in would refuse (D10)',
+    'rejects the stored document number %j that check-in would refuse',
     (documentNumber) => {
       expect(
         issue({ guest: guest('g1', { ...BG_IDENTITY, documentNumber }) }),
@@ -466,7 +466,7 @@ describe('field checks', () => {
   })
 })
 
-describe('removed and partial overrides after export (D8, review M2)', () => {
+describe('removed and partial overrides after export', () => {
   const base: RowSnapshot = {
     arrivalOn: '2027-01-10',
     departureOn: '2027-01-13',
@@ -494,7 +494,7 @@ describe('removed and partial overrides after export (D8, review M2)', () => {
     expect(value.checkOutDate).toBe('13.01.2027 11:00')
   })
 
-  test('with only the check-out overridden, a changed default check-in stays frozen (S13)', () => {
+  test('with only the check-out overridden, a changed default check-in stays frozen', () => {
     const frozen: RowSnapshot = {
       ...base,
       checkInTime: '15:00',
@@ -510,7 +510,7 @@ describe('removed and partial overrides after export (D8, review M2)', () => {
     expect(content({ frozen, stay }).checkInDate).toBe('10.01.2027 15:00')
   })
 
-  test('a Beds24 date change that dropped the override never keeps the dropped time, even with unknown flags (S1b)', () => {
+  test('a Beds24 date change that dropped the override never keeps the dropped time, even with unknown flags', () => {
     const value = content({
       frozen: { ...base, overrides: null },
       stay: { ...STAY, arrivalOn: '2027-01-11', departureOn: '2027-01-14' },
@@ -518,14 +518,14 @@ describe('removed and partial overrides after export (D8, review M2)', () => {
     expect(value.checkInDate).toBe('11.01.2027 15:00')
   })
 
-  test('unknown flags (stored rows) keep the frozen value: the D8 default', () => {
+  test('unknown flags (stored rows) keep the frozen value: the default', () => {
     expect(
       content({ frozen: { ...base, overrides: null } }).avgNightPrice,
     ).toBe('95.00')
   })
 })
 
-describe('a guest added later, after the booking changed (review M4)', () => {
+describe('a guest added later, after the booking changed', () => {
   const late = (arrivalOn: string | null, departureOn: string | null = null) =>
     guest('g2', DE_IDENTITY, { arrivalOn, departureOn })
 
@@ -556,7 +556,7 @@ describe('a guest added later, after the booking changed (review M4)', () => {
   })
 })
 
-describe('the minor flag is worked out on the reported arrival day (review L3)', () => {
+describe('the minor flag is worked out on the reported arrival day', () => {
   const turning18 = {
     firstName: 'Anna',
     lastName: 'Schmidt',
@@ -581,7 +581,7 @@ describe('the minor flag is worked out on the reported arrival day (review L3)',
   })
 })
 
-describe('cells a spreadsheet could run block only that guest (review L1)', () => {
+describe('cells a spreadsheet could run block only that guest', () => {
   test.each([
     ['firstName', '-Ivan'],
     ['firstName', '=1+1'],
@@ -611,7 +611,7 @@ describe('cells a spreadsheet could run block only that guest (review L1)', () =
   })
 })
 
-describe('buildDelContent (review M1)', () => {
+describe('buildDelContent', () => {
   const snapshot: RowSnapshot = {
     arrivalOn: '2027-01-10',
     departureOn: '2027-01-13',

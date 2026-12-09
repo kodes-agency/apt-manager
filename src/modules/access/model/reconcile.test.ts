@@ -418,7 +418,7 @@ describe('two keypad codes with one grant name (a create that landed twice)', ()
   })
 })
 
-describe('a copy that keeps coming back gets the revoke back-off and cap (C3)', () => {
+describe('a copy that keeps coming back gets the revoke back-off and cap', () => {
   const second = listed({ id: '18' })
   const confirmed = makeGrant({
     status: 'confirmed',

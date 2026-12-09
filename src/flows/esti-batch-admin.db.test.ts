@@ -214,7 +214,7 @@ describe('corrections due', () => {
   })
 })
 
-describe('planEstiPage (final review ADM-11, ADM-8)', () => {
+describe('planEstiPage', () => {
   test('always plans, also when the CSV carries corrections, and names the rows the plan can export', async () => {
     const stayId = await insertStay()
     await addConfirmedGuest(stayId, IVAN)
@@ -357,7 +357,7 @@ describe('planEstiPage (final review ADM-11, ADM-8)', () => {
   })
 })
 
-describe('setEstiRegistrationIdByOwner (final review ADM-7)', () => {
+describe('setEstiRegistrationIdByOwner', () => {
   test('stores the id on a reported row with one audit row that holds no id', async () => {
     const { stayId } = await exportedStay()
     const [row] = await rowsOf(stayId)

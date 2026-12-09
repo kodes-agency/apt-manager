@@ -133,7 +133,7 @@ describe('pullBookings', () => {
     expect(await storedCursor()).toBe(RUN_1.toISOString())
   })
 
-  test('applies the readable bookings, keeps the cursor and fails naming the booking that does not map (L4-01)', async () => {
+  test('applies the readable bookings, keeps the cursor and fails naming the booking that does not map', async () => {
     const a = newBookingId()
     const odd = newBookingId()
     const source = fakeSource([snapshot({ bookingId: a })])
@@ -234,7 +234,7 @@ describe('pullBookings', () => {
     expect(await storedCursor()).toBe(RUN_2.toISOString())
   })
 
-  test('a stay held past the lock wait by a Beds24 write is skipped and logged; the pull applies the rest and succeeds (D6)', async () => {
+  test('a stay held past the lock wait by a Beds24 write is skipped and logged; the pull applies the rest and succeeds', async () => {
     const known = snapshot({
       bookingId: newBookingId(),
       modifiedAt: at('2027-01-01T09:00:00Z'),
@@ -272,7 +272,7 @@ describe('pullBookings', () => {
     expect(await stayOf(known.bookingId)).toMatchObject({ numAdult: 2 })
   }, 20_000)
 
-  test('the cursor never passes a skipped booking: the next pull lists and applies it, even beyond the overlap (D6)', async () => {
+  test('the cursor never passes a skipped booking: the next pull lists and applies it, even beyond the overlap', async () => {
     const known = snapshot({
       bookingId: newBookingId(),
       modifiedAt: at('2026-12-30T09:00:00Z'),

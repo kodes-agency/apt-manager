@@ -35,7 +35,7 @@ describe('bookingSnapshotSchema', () => {
     })
   })
 
-  test('accepts a message without info items (guestLinkItem undefined, D17)', () => {
+  test('accepts a message without info items (guestLinkItem undefined)', () => {
     const parsed = bookingSnapshotSchema.parse({
       ...VALID,
       guestLinkItem: undefined,

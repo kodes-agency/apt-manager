@@ -63,7 +63,7 @@ const methods = (source: FakeBookingSource) =>
   source.calls().map((c) => c.method)
 
 describe('writeBackLinks', () => {
-  test('without a stored item id the adapter looks up and creates the item: one Beds24 read, not two (B6)', async () => {
+  test('without a stored item id the adapter looks up and creates the item: one Beds24 read, not two', async () => {
     const source = fakeSource()
     const { bookingId, stayId } = await bookedStay(source)
 
@@ -240,7 +240,7 @@ describe('writeBackLinks', () => {
   })
 
   test.each(['rate_limited', 'unauthorized'] as const)(
-    'the run stops at the first %s failure; the links after it wait for the next run (B3)',
+    'the run stops at the first %s failure; the links after it wait for the next run',
     async (kind) => {
       const source = fakeSource()
       const first = await bookedStay(source)
@@ -260,7 +260,7 @@ describe('writeBackLinks', () => {
     },
   )
 
-  test('one network failure does not stop the run (D1)', async () => {
+  test('one network failure does not stop the run', async () => {
     const source = fakeSource()
     const first = await bookedStay(source)
     await bookedStay(source)
@@ -276,7 +276,7 @@ describe('writeBackLinks', () => {
     })
   })
 
-  test('the run stops after three network failures in a row; a success in between resets the count (D1)', async () => {
+  test('the run stops after three network failures in a row; a success in between resets the count', async () => {
     const source = fakeSource()
     const stays = [
       await bookedStay(source),
@@ -309,7 +309,7 @@ describe('writeBackLinks', () => {
     expect(result.stopped).toEqual({ reason: 'network', notAttempted: 0 })
   })
 
-  test('a link that always times out does not hold back the links behind it; its alert comes after its tries (D1)', async () => {
+  test('a link that always times out does not hold back the links behind it; its alert comes after its tries', async () => {
     const source = fakeSource()
     const stuck = await bookedStay(source)
     const healthy = await bookedStay(source)
@@ -346,7 +346,7 @@ describe('writeBackLinks', () => {
     })
   })
 
-  test('the least recently tried links go first, so links stuck on timeouts cannot starve a fresh one (D1)', async () => {
+  test('the least recently tried links go first, so links stuck on timeouts cannot starve a fresh one', async () => {
     const source = fakeSource()
     const stuck = [
       await bookedStay(source),
@@ -393,7 +393,7 @@ describe('writeBackLinks', () => {
     expect(result.stopped).toBeUndefined()
   })
 
-  test('the run stops at its deadline; the rest wait for the next run (B3)', async () => {
+  test('the run stops at its deadline; the rest wait for the next run', async () => {
     const source = fakeSource()
     await bookedStay(source)
     const late = await bookedStay(source)

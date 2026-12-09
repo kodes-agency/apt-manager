@@ -170,7 +170,7 @@ describe('reconcileAccess', () => {
     expect((await onlyGrant(stay.id)).status).toBe('creating')
   })
 
-  test('a create refused by an offline hub records the error kind and stops only that keypad (L3-04)', async () => {
+  test('a create refused by an offline hub records the error kind and stops only that keypad', async () => {
     await insertPoint()
     await insertPoint({
       apartmentId: A11_ID,
@@ -201,7 +201,7 @@ describe('reconcileAccess', () => {
     ])
   })
 
-  test('two offline keypads in one run are both reported (L3-04)', async () => {
+  test('two offline keypads in one run are both reported', async () => {
     await insertPoint()
     await insertPoint({
       apartmentId: A11_ID,
@@ -236,7 +236,7 @@ describe('reconcileAccess', () => {
     ])
   })
 
-  test('an unauthorized refusal still stops every call of the run (L3-04)', async () => {
+  test('an unauthorized refusal still stops every call of the run', async () => {
     await insertPoint()
     await insertPoint({
       apartmentId: A11_ID,
@@ -256,7 +256,7 @@ describe('reconcileAccess', () => {
     ).toHaveLength(1)
   })
 
-  test("a delete that finds its keypad offline does not hold back another apartment's create (L3-04)", async () => {
+  test("a delete that finds its keypad offline does not hold back another apartment's create", async () => {
     await insertPoint()
     const first = await insertStay()
     const provider = keypads(DEV_A10, DEV_A11)
@@ -475,7 +475,7 @@ describe('reconcileAccess', () => {
     expect((await onlyGrant(stay.id)).status).toBe('creating')
   })
 
-  test('stores the SwitchBot calls as per-run deltas added up per UTC day: a restarted adapter does not overwrite them (A7)', async () => {
+  test('stores the SwitchBot calls as per-run deltas added up per UTC day: a restarted adapter does not overwrite them', async () => {
     await insertPoint()
     await insertStay()
     const provider = keypads(DEV_A10)
@@ -614,7 +614,7 @@ async function keypadNames(provider: FakeAccessProvider) {
   return (listed.value.get(DEV_A10) ?? []).map((c) => c.name)
 }
 
-describe('record before sending (A1)', () => {
+describe('record before sending', () => {
   test('a create that times out still counts as sent: the grant is creating with the attempt and its time', async () => {
     await insertPoint()
     const stay = await insertStay()
@@ -637,7 +637,7 @@ describe('record before sending (A1)', () => {
     })
   })
 
-  test('a timed-out create that lands after the stay is cancelled is deleted, not left on the keypad (P1)', async () => {
+  test('a timed-out create that lands after the stay is cancelled is deleted, not left on the keypad', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = createFakeAccessProvider({
@@ -660,7 +660,7 @@ describe('record before sending (A1)', () => {
     expect(await keypadNames(fake)).toEqual([])
   })
 
-  test('a timed-out create that lands late is not sent a second time (P2)', async () => {
+  test('a timed-out create that lands late is not sent a second time', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = createFakeAccessProvider({
@@ -700,7 +700,7 @@ describe('record before sending (A1)', () => {
     expect(await keypadNames(fake)).toEqual([grant.providerKeyName])
   })
 
-  test('a copy whose delete does not stick: capped deletes with back-off, then revoke_unverified; state dropped once gone (C3)', async () => {
+  test('a copy whose delete does not stick: capped deletes with back-off, then revoke_unverified; state dropped once gone', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = createFakeAccessProvider({
@@ -768,7 +768,7 @@ describe('record before sending (A1)', () => {
     ).toBeNull()
   })
 
-  test('a create that keeps failing reaches failed and the code_failed fact (A9)', async () => {
+  test('a create that keeps failing reaches failed and the code_failed fact', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = keypads(DEV_A10)
@@ -799,7 +799,7 @@ describe('record before sending (A1)', () => {
     })
   })
 
-  test('a hub offline for an hour does not fail the grant: once it is back the code is made (C1)', async () => {
+  test('a hub offline for an hour does not fail the grant: once it is back the code is made', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = keypads(DEV_A10)
@@ -845,7 +845,7 @@ describe('record before sending (A1)', () => {
     'device_offline',
     'network',
   ] as const)(
-    'a create refused with %s does not count toward the cap either (C1, L3-05)',
+    'a create refused with %s does not count toward the cap either',
     async (kind) => {
       await insertPoint()
       const stay = await insertStay()
@@ -868,7 +868,7 @@ describe('record before sending (A1)', () => {
     },
   )
 
-  test('a create refused for a keypad SwitchBot does not know still counts and ends failed (C1)', async () => {
+  test('a create refused for a keypad SwitchBot does not know still counts and ends failed', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = keypads(DEV_A10)
@@ -893,7 +893,7 @@ describe('record before sending (A1)', () => {
   })
 })
 
-describe('a vendor outage does not fail a grant (L3-05)', () => {
+describe('a vendor outage does not fail a grant', () => {
   test('timeouts over many runs leave the grant creating, and once the outage ends the code is made', async () => {
     await insertPoint()
     const stay = await insertStay()
@@ -921,7 +921,7 @@ describe('a vendor outage does not fail a grant (L3-05)', () => {
   })
 })
 
-describe("only this environment's codes (L3-09)", () => {
+describe("only this environment's codes", () => {
   const FOREIGN = 'aptm-p-'
 
   test('a create whose code name has another prefix is refused: nothing is sent, nothing is recorded as sent', async () => {
@@ -1040,7 +1040,7 @@ describe("only this environment's codes (L3-09)", () => {
   })
 })
 
-describe('a keypad missing from one key-list read moves no grant (L3-03)', () => {
+describe('a keypad missing from one key-list read moves no grant', () => {
   test('a confirmed code stays confirmed and nothing is created or deleted; a device_missing fact is raised', async () => {
     await insertPoint()
     const stay = await insertStay()
@@ -1071,7 +1071,7 @@ describe('a keypad missing from one key-list read moves no grant (L3-03)', () =>
   })
 })
 
-describe('owner actions racing the create (A2)', () => {
+describe('owner actions racing the create', () => {
   const newCodeDeps = (now: Date) => ({
     db,
     cipher,
@@ -1082,7 +1082,7 @@ describe('owner actions racing the create (A2)', () => {
     random: sequenceRandom('7351924'),
   })
 
-  test('"New door code" while createKey is on its way: the old code is deleted once it lands (P3)', async () => {
+  test('"New door code" while createKey is on its way: the old code is deleted once it lands', async () => {
     await insertPoint()
     const stay = await insertStay()
     const fake = keypads(DEV_A10)

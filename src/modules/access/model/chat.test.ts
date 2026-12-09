@@ -111,7 +111,7 @@ describe('door code in the platform chat (decision 94)', () => {
     expect(decide(replacement, [old, replacement])).toBe('send')
   })
 
-  test("a second door's first code is sent, even after the first door's code went out (A4)", () => {
+  test("a second door's first code is sent, even after the first door's code went out", () => {
     const door = confirmed({
       id: 'g-door',
       chatSentAt: at('2027-01-09T09:00:00Z'),
@@ -171,7 +171,7 @@ describe('door code in the platform chat (decision 94)', () => {
   })
 })
 
-describe('only codes the stay still wants go out in the chat (A5)', () => {
+describe('only codes the stay still wants go out in the chat', () => {
   const grant = confirmed()
 
   test('not for a cancelled stay', () => {

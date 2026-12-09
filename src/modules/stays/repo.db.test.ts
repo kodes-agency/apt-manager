@@ -166,7 +166,7 @@ describe('loadApplyBasis', () => {
     expect(events.map((e) => e.outcome).sort()).toEqual(['ignored', 'stale'])
   })
 
-  test('a message ignored as future_time never counts as seen (B8)', async () => {
+  test('a message ignored as future_time never counts as seen', async () => {
     await createStay()
     const future = later(0, { status: 'cancelled' }, 60 * 24 * 365)
     const { decision } = await applySnapshot(future)
@@ -426,7 +426,7 @@ describe('persistApply', () => {
   })
 })
 
-describe('an unreadable lead name (review L7-02, L2-05)', () => {
+describe('an unreadable lead name', () => {
   const GARBAGE = 'v1:not-a-real-ciphertext'
 
   async function corruptedStay(index = 0) {

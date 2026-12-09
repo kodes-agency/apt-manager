@@ -93,7 +93,7 @@ describe('loadEstiPage', () => {
     expect(view).toContain('Иван Т.')
   })
 
-  test('"waiting" counts only rows the export would carry (ADM-11)', async () => {
+  test('"waiting" counts only rows the export would carry', async () => {
     const early = await insertStay({
       arrivalOn: '2027-01-12',
       departureOn: '2027-01-14',
@@ -123,7 +123,7 @@ describe('loadEstiPage', () => {
     expect(on).toMatchObject({ waitingNew: 0, waitingUpd: 1 })
   })
 
-  test('plans on load whatever the corrections setting (ADM-11)', async () => {
+  test('plans on load whatever the corrections setting', async () => {
     await putSetting('esti.corrections_in_csv', true)
     const stayId = await insertStay()
     await addConfirmedGuest(stayId, IVAN)
@@ -134,7 +134,7 @@ describe('loadEstiPage', () => {
     expect(view.apartments.find((a) => a.id === A10_ID)?.waitingNew).toBe(1)
   })
 
-  test('says busy when the registration lock stays taken (ADM-11)', async () => {
+  test('says busy when the registration lock stays taken', async () => {
     let release = (): void => undefined
     let taken = (): void => undefined
     const isTaken = new Promise<void>((resolve) => {
@@ -300,7 +300,7 @@ describe('corrections due', () => {
   })
 })
 
-describe('batch rows and the ЕСТИ id (ADM-7)', () => {
+describe('batch rows and the ЕСТИ id', () => {
   test('each batch lists its rows with the masked guest name; the owner stores the id ЕСТИ shows', async () => {
     const stayId = await insertStay()
     await addConfirmedGuest(stayId, IVAN)

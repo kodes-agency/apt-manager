@@ -103,7 +103,7 @@ async function open(
   return { page, context }
 }
 
-describe('the access page before check-in (L9-01)', () => {
+describe('the access page before check-in', () => {
   test('on the arrival day it shows the night contact as a call link and the booking-chat line', async () => {
     const { page, context } = await open(
       `${server.url}${path(arrivalDay, '/access')}`,
@@ -184,7 +184,7 @@ describe('the access page before check-in (L9-01)', () => {
   })
 })
 
-describe('a throttled address (L6-01)', () => {
+describe('a throttled address', () => {
   test('gets 429 with Retry-After for a live, dead and malformed link alike; a dead link before that is 404', async () => {
     const load = (address: string, link: string) =>
       fetch(`${server.url}/s/${link}/access`, {
@@ -287,7 +287,7 @@ async function visitAndSave(connection: Connection, stay: SeededStay) {
 }
 
 describe('the saved door-code page on the phone', () => {
-  test('a 429 shows the saved copy and does not delete it (L6-01)', async () => {
+  test('a 429 shows the saved copy and does not delete it', async () => {
     const connection = await openConnection()
     const { page, context } = await visitAndSave(connection, duringStay)
     const accessPath = path(duringStay, '/access')
@@ -302,7 +302,7 @@ describe('the saved door-code page on the phone', () => {
     await context.close()
   })
 
-  test('check-in pages are not saved (L9-06 / L1-08)', async () => {
+  test('check-in pages are not saved', async () => {
     const connection = await openConnection()
     const { page, context } = await visitAndSave(connection, arrivalDay)
 
@@ -317,7 +317,7 @@ describe('the saved door-code page on the phone', () => {
     await context.close()
   })
 
-  test('saved pages go 30 days after the stay was last refreshed from the network, together; check-in copies an earlier worker kept go at once (L9-06)', async () => {
+  test('saved pages go 30 days after the stay was last refreshed from the network, together; check-in copies an earlier worker kept go at once', async () => {
     const connection = await openConnection()
     const { page, context } = await visitAndSave(connection, duringStay)
     // A copy an earlier worker saved has only its Date; one this worker saved has its own x-saved-at stamp.
@@ -396,7 +396,7 @@ describe('the saved door-code page on the phone', () => {
     await context.close()
   })
 
-  test('on a slow connection the saved copy shows "slow or no connection" above the code, with a reload that brings the live page (L9-04)', async () => {
+  test('on a slow connection the saved copy shows "slow or no connection" above the code, with a reload that brings the live page', async () => {
     const connection = await openConnection()
     const { page, context } = await visitAndSave(connection, duringStay)
 
@@ -434,7 +434,7 @@ describe('the saved door-code page on the phone', () => {
   })
 })
 
-describe('the guest pages own error and not-found screens (L9-05)', () => {
+describe('the guest pages own error and not-found screens', () => {
   test('a page whose reload fails says so in Bulgarian, with a retry that works', async () => {
     // Its own stay: pressing "Code not working?" below tells the host and changes what the page shows.
     const stay = await seedStay({

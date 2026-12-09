@@ -201,7 +201,7 @@ describe('the daily job', () => {
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
   })
 
-  test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls (C2)', async () => {
+  test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()
     const fake = createFakeAccessProvider({

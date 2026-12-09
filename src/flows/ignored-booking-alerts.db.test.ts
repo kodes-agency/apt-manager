@@ -136,7 +136,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     expect(await openAlerts()).toEqual([])
   })
 
-  test('a change dated in the future alerts until a later normal change applies (D3)', async () => {
+  test('a change dated in the future alerts until a later normal change applies', async () => {
     const bookingId = newBookingId()
     await applyBooking(
       snapshot({ bookingId, modifiedAt: minutesAfter(NOW, -60) }),
@@ -172,7 +172,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     expect(await openAlerts()).toEqual([])
   })
 
-  test('a cancelled booking is not news: an unknown-room booking that is cancelled resolves its alert (D5)', async () => {
+  test('a cancelled booking is not news: an unknown-room booking that is cancelled resolves its alert', async () => {
     const bookingId = newBookingId()
     await applyBooking(
       snapshot({ bookingId, roomId: 999_999, modifiedAt: T1 }),
@@ -205,7 +205,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     ['another property', { propertyId: 1 }],
     ['an unknown room', { roomId: 999_999 }],
   ])(
-    'a stay cancelled in Beds24 from %s is cancelled here, not ignored (D5)',
+    'a stay cancelled in Beds24 from %s is cancelled here, not ignored',
     async (_label, where) => {
       const bookingId = newBookingId()
       await applyBooking(

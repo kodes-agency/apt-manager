@@ -100,7 +100,7 @@ describe('the pull job', () => {
     expect(await openRows()).toEqual([])
   })
 
-  test('a booking that does not map raises sync_failing and records no new success, yet the readable bookings are applied (L4-01)', async () => {
+  test('a booking that does not map raises sync_failing and records no new success, yet the readable bookings are applied', async () => {
     await afterLongGap()
     const booking = bookingSnapshot()
     const t = testServices(NOW)
@@ -175,7 +175,7 @@ describe('the pull job', () => {
     expect(logs).toMatch(/beds24_booking_ignored.*"reason":"other_property"/)
   })
 
-  test('one stay whose lock is held past the lock wait is skipped: no sync_failing, the pull counts (D6)', async () => {
+  test('one stay whose lock is held past the lock wait is skipped: no sync_failing, the pull counts', async () => {
     const booking = bookingSnapshot()
     const first = testServices(NOW)
     first.source.seed(booking)

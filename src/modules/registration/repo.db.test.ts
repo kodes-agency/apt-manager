@@ -440,8 +440,8 @@ describe('purge', () => {
   })
 })
 
-describe('review B sequences through the repo', () => {
-  test('H2: discarding the NEW batch after its UPD was done in the portal registers the guest afresh', async () => {
+describe('registration sequences through the repo', () => {
+  test('discarding the NEW batch after its UPD was done in the portal registers the guest afresh', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply(fixture)
     const firstBatch = await exportPending(A10.id)
@@ -470,7 +470,7 @@ describe('review B sequences through the repo', () => {
     ])
   })
 
-  test('S1b: a date change that dropped a time override reports the default time on the new dates', async () => {
+  test('a date change that dropped a time override reports the default time on the new dates', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     const overridden: Fixture = {
       ...fixture,
@@ -495,7 +495,7 @@ describe('review B sequences through the repo', () => {
   })
 
   // The override flags (migration 0006) let a removed override make a correction even when the dates are the same.
-  test('S2 through the repo: a removed price override gives a UPD', async () => {
+  test('a removed price override gives a UPD', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply({
       ...fixture,
@@ -505,7 +505,7 @@ describe('review B sequences through the repo', () => {
     expect((await plan(fixture)).toAdd.map((r) => r.action)).toEqual(['UPD'])
   })
 
-  test('M1: a planned DEL stored and read back is exportable with a current hash', async () => {
+  test('a planned DEL stored and read back is exportable with a current hash', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply(fixture)
     await exportPending(A10.id)
@@ -526,7 +526,7 @@ describe('review B sequences through the repo', () => {
   })
 })
 
-describe('the id ЕСТИ shows for a reported row (final review ADM-7)', () => {
+describe('the id ЕСТИ shows for a reported row', () => {
   test('listBatchRegistrations gives the rows of the batches asked, oldest first', async () => {
     const fixture = await makeStayWithGuests(A10.id, [BG_IDENTITY, DE_IDENTITY])
     await planAndApply(fixture)

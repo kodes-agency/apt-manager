@@ -106,7 +106,7 @@ describe('validateGuest: required fields', () => {
     },
   )
 
-  test("a Bulgarian without a father's name is not blocked, only asked to check (D16, owner question)", () => {
+  test("a Bulgarian without a father's name is not blocked, only asked to check (owner question)", () => {
     const withoutFathersName = without(BULGARIAN, 'middleName')
     expect(errorCodes(withoutFathersName)).toEqual([])
     expect(warningCodes(withoutFathersName)).toEqual([
@@ -120,7 +120,7 @@ describe('validateGuest: required fields', () => {
     ).toEqual(['documentNumber:document_number_invalid'])
   })
 
-  test('a Kosovo citizen can be saved, with the rules of the other group (D9)', () => {
+  test('a Kosovo citizen can be saved, with the rules of the other group', () => {
     const kosovar = { ...UKRAINIAN, citizenship: 'XK', documentCountry: 'XK' }
     expect(validateGuest(kosovar, CONTEXT)).toEqual({
       errors: [],

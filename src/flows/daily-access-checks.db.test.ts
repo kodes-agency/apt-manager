@@ -211,7 +211,7 @@ describe('runDailyAccessChecks', () => {
     ).toHaveLength(1)
   })
 
-  test('adds its SwitchBot calls to the stored count of the day (A7)', async () => {
+  test('adds its SwitchBot calls to the stored count of the day', async () => {
     await insertPoint()
     const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
     await db.execute(

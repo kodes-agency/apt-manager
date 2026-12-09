@@ -271,7 +271,7 @@ async function setCorrectionsInCsv(on: boolean): Promise<void> {
     on conflict (key) do update set value = excluded.value`)
 }
 
-describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
+describe('needs attention for departed stays', () => {
   afterAll(async () => {
     await db.execute(
       sql`delete from setting where key = 'esti.corrections_in_csv'`,
@@ -366,7 +366,7 @@ describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
     expect(reasons.has(departedResolved.id)).toBe(false)
   })
 
-  test('a departed stay whose guests were never entered stays on the list until ЕСТИ has rows reported, or the data is purged (AR-5)', async () => {
+  test('a departed stay whose guests were never entered stays on the list until ЕСТИ has rows reported, or the data is purged', async () => {
     const departedStay = async () => {
       const stay = await insertStay({
         arrivalOn: '2027-01-03',
@@ -408,7 +408,7 @@ describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
     ])
   })
 
-  test('a cancelled stay has no check-in pill to fill in (AR-8)', async () => {
+  test('a cancelled stay has no check-in pill to fill in', async () => {
     const stay = await insertStay()
     await setGuestCounts(stay.id, 2)
     await completeCheckIn(stay.id, NOW)

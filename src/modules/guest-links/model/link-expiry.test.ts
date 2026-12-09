@@ -7,7 +7,7 @@ import { resolveLink } from './resolve-link'
 // aLink expires at the end of 11 Jan (Sofia): aStay leaves on 10 Jan, one grace day.
 const base = Object.freeze({ link: aLink(), stay: aStay(), graceDays: 1 })
 
-describe('planExpiryUpdate (H1: the expiry follows the stay)', () => {
+describe('planExpiryUpdate (the expiry follows the stay)', () => {
   test('nothing to do when the expiry already matches the stay', () => {
     expect(planExpiryUpdate(base)).toEqual({
       ok: true,
@@ -48,7 +48,7 @@ describe('planExpiryUpdate (H1: the expiry follows the stay)', () => {
     })
   })
 
-  test('a link past its old expiry works again once the stay is extended (review sequence 1)', () => {
+  test('a link past its old expiry works again once the stay is extended', () => {
     const link = aLink({ expiresAt: new Date('2027-01-11T21:59:59.999Z') })
     const onTheFourteenth = new Date('2027-01-14T10:00:00Z')
     expect(linkState(link, onTheFourteenth)).toBe('expired')

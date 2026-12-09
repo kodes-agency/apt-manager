@@ -399,7 +399,7 @@ describe('write-back', () => {
     ).toHaveLength(1)
   })
 
-  test('lists never-tried links first, then the least recently tried (D1)', async () => {
+  test('lists never-tried links first, then the least recently tried', async () => {
     const triedFirst = await seedLink()
     const triedLater = await seedLink()
     await markWriteFailed(db, triedFirst.link.id, 'network')
@@ -567,7 +567,7 @@ describe('purgeLinksExpiredBefore', () => {
   })
 })
 
-describe('expiry follows the stay (H1)', () => {
+describe('expiry follows the stay', () => {
   test('a link past its old expiry, moved later, is listed for its write again', async () => {
     const { link } = await seedLink()
     const afterOldExpiry = new Date(link.expiresAt.getTime() + 60_000)
@@ -596,7 +596,7 @@ describe('expiry follows the stay (H1)', () => {
   })
 })
 
-describe('lastLinkWriteAt (M1 input for decideApply)', () => {
+describe('lastLinkWriteAt (input for decideApply)', () => {
   test('is null for a stay whose link was never written', async () => {
     const { stayId } = await seedLink()
     expect(await lastLinkWriteAt(db, stayId)).toBeNull()

@@ -170,7 +170,7 @@ describe('sendCodeMessages', () => {
     expect(logs).not.toContain('door code')
   })
 
-  test('a code the stay no longer wants is not sent: the stay was cancelled before the reconciler retired it (A5)', async () => {
+  test('a code the stay no longer wants is not sent: the stay was cancelled before the reconciler retired it', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(keypad())
@@ -184,7 +184,7 @@ describe('sendCodeMessages', () => {
     expect(result.gaveUp).toEqual([])
   })
 
-  test('a code for dates the stay no longer has is not sent (A5)', async () => {
+  test('a code for dates the stay no longer has is not sent', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(keypad())
@@ -198,7 +198,7 @@ describe('sendCodeMessages', () => {
   })
 })
 
-describe('chat send attempts (A6)', () => {
+describe('chat send attempts', () => {
   async function readyToSend() {
     await insertPoint()
     const stay = await insertStay()

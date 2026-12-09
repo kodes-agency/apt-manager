@@ -324,7 +324,7 @@ describe('deliverAlerts', () => {
     expect(logs).toContain('"kind":"unauthorized"')
   })
 
-  describe('a run that takes long or meets a channel that is down (A6)', () => {
+  describe('a run that takes long or meets a channel that is down', () => {
     const staleJob = (
       job: 'daily-checks' | 'pull-bookings' | 'purge-expired',
     ) => raiseDirect({ kind: 'job_stale', job, minutesSinceSuccess: 1500 }, T0)
@@ -441,7 +441,7 @@ describe('deliverAlerts', () => {
     )
   })
 
-  test('a send that cannot be recorded is logged and the run goes on (A8)', async () => {
+  test('a send that cannot be recorded is logged and the run goes on', async () => {
     const broken = await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
       T0,
@@ -474,7 +474,7 @@ describe('deliverAlerts', () => {
     expect(logs).toContain(`"alertId":"${broken.id}"`)
   })
 
-  describe('channels that are not configured (A10)', () => {
+  describe('channels that are not configured', () => {
     test('each missing channel is logged once per run', async () => {
       await raiseDirect({ kind: 'times_not_set' }, T0)
       await raiseDirect(

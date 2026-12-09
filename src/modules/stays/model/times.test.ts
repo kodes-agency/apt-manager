@@ -90,7 +90,7 @@ describe('linkExpiresAt', () => {
     )
   })
 
-  test('a late check-out after the usual expiry moves it to the check-out (D2)', () => {
+  test('a late check-out after the usual expiry moves it to the check-out', () => {
     const lateCheckOut = new Date('2027-01-14T10:00:00Z')
     expect(linkExpiresAt('2027-01-12', 1, lateCheckOut)).toEqual(lateCheckOut)
   })

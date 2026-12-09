@@ -149,7 +149,7 @@ describe('loadGuestAccess', () => {
     expect(logs).not.toContain(LOCKBOX)
   })
 
-  test('a check-in completed a minute ago with its code being created: "being prepared", no lockbox until the grace ends (GR-2)', async () => {
+  test('a check-in completed a minute ago with its code being created: "being prepared", no lockbox until the grace ends', async () => {
     await setUpPoints()
     const stay = await insertStay()
     const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
@@ -172,7 +172,7 @@ describe('loadGuestAccess', () => {
     expect(later?.fallback).toBe('code_not_confirmed')
   })
 
-  test('a confirmed code whose PIN cannot be read: "being prepared" and the lockbox fallback (A10)', async () => {
+  test('a confirmed code whose PIN cannot be read: "being prepared" and the lockbox fallback', async () => {
     const { door, lockbox } = await setUpPoints()
     const stay = await insertStay()
     await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))

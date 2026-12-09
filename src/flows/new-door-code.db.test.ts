@@ -151,7 +151,7 @@ describe('newDoorCode', () => {
     expect(await auditRows()).toEqual([])
   })
 
-  test('after "Revoke now", a booking confirmed again gets a code only when the owner asks: "New door code" plans one (A3)', async () => {
+  test('after "Revoke now", a booking confirmed again gets a code only when the owner asks: "New door code" plans one', async () => {
     await insertPoint()
     const stay = await insertStay()
     const provider = keypad()
@@ -194,7 +194,7 @@ describe('newDoorCode', () => {
     ).toBe('confirmed')
   })
 
-  test('two doors, the entrance revoked by the owner and the apartment door live again: both get new codes (C4)', async () => {
+  test('two doors, the entrance revoked by the owner and the apartment door live again: both get new codes', async () => {
     const entranceId = await insertPoint({
       apartmentId: null,
       name: 'Entrance',

@@ -330,7 +330,7 @@ describe('enter a guest', () => {
   })
 })
 
-describe('resolve a stay alert (final admin review ADM-1)', () => {
+describe('resolve a stay alert', () => {
   test('resolves an event alert in plain words; refuses one a check owns', async () => {
     const stayId = await bookedStay()
     const ref = {

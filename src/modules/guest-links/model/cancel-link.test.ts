@@ -78,7 +78,7 @@ describe('planReleaseHeld', () => {
   })
 })
 
-describe('planReinstate (cancelled stay booked again, M3)', () => {
+describe('planReinstate (cancelled stay booked again)', () => {
   const booked = aStay({ status: 'confirmed' })
 
   test('a held link is kept with the same token: only the hold is lifted', () => {
