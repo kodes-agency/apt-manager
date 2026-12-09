@@ -192,6 +192,28 @@ describe('the webhook is a signal: the booking is read back from Beds24', () => 
     expect(await stayOf(bookingId)).toMatchObject({ status: 'confirmed' })
   })
 
+  test('a booking that does not map is accepted with nothing applied, not retried: only a change in Beds24 can fix it', async () => {
+    const bookingId = newBookingId()
+    const { source, send } = postedBody(bookingId, snapshot({ bookingId }))
+    source.seedInvalid({ bookingId, fields: ['departure (custom)'] })
+
+    let result: Beds24WebhookResult | undefined
+    const logs = await captureLogs(async () => {
+      result = await send()
+    })
+
+    expect(result).toEqual({ kind: 'accepted' })
+    expect(await eventsOf(bookingId)).toEqual([])
+    expect(await stayOf(bookingId)).toBeNull()
+    const lines = logs.split('\n').filter((line) => line !== '')
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+      event: 'beds24_webhook_not_applied',
+      bookingId,
+      reason: 'unmappable',
+    })
+  })
+
   test('a booking Beds24 no longer has is accepted with nothing applied', async () => {
     const bookingId = newBookingId()
     const source = fakeSource([])

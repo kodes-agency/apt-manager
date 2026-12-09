@@ -51,6 +51,7 @@ const guestLinkItemId = (raw: Raw): number => {
 const withLinkRaw = firstRaw('booking-with-link')
 const withoutLinkRaw = firstRaw('booking-without-link')
 const UNKNOWN_ID = 99999999
+const UNMAPPABLE_ID = 99999998
 
 const facts: BookingFacts = {
   listed: rawBookings('bookings-list').map((b) => b.id as number),
@@ -60,6 +61,7 @@ const facts: BookingFacts = {
   },
   withoutLink: withoutLinkRaw.id as number,
   unknown: UNKNOWN_ID,
+  unmappable: UNMAPPABLE_ID,
 }
 
 /** What Beds24 shows of the booking without a link once our write has created the item. */
@@ -74,6 +76,21 @@ const afterCreate = (): Reply => {
     response: {
       ...base.response,
       body: bookingsPage([{ ...withoutLinkRaw, infoItems }]),
+    },
+  }
+}
+
+/** A booking Beds24 holds that does not map: it leaves on its arrival day (built inline, like `afterCreate`). */
+const unmappableReply = (): Reply => {
+  const base = exchanges.get('booking-without-link')
+  const arrival = withoutLinkRaw.arrival
+  return {
+    ...base,
+    response: {
+      ...base.response,
+      body: bookingsPage([
+        { ...withoutLinkRaw, id: UNMAPPABLE_ID, departure: arrival },
+      ]),
     },
   }
 }
@@ -208,6 +225,20 @@ const realHarness: BookingSourceHarness = {
   facts,
   healthy: () => Promise.resolve(adapter(healthyRoutes())),
   failing: (kind) => Promise.resolve(adapter(failingRoutes(kind))),
+  unmappable: () =>
+    Promise.resolve(
+      adapter([
+        ...healthyRoutes(),
+        {
+          method: 'GET',
+          path: BOOKINGS,
+          when: (url) => idParam(url) === String(UNMAPPABLE_ID),
+          // The recorded request was for another id; the reply is built here, so only its shape is replayed.
+          verify: false,
+          replies: [unmappableReply()],
+        },
+      ]),
+    ),
   webhooks: adapterWebhooks,
 }
 
@@ -240,6 +271,14 @@ const fakeHarness: BookingSourceHarness = {
     source.failNext('listChanged', error)
     source.failNext('getBooking', error)
     source.failNext('writeGuestLink', error)
+    return Promise.resolve({ source, problems: () => [] })
+  },
+  unmappable: () => {
+    const source = fakeSource()
+    source.seedInvalid({
+      bookingId: UNMAPPABLE_ID,
+      fields: ['departure (custom)'],
+    })
     return Promise.resolve({ source, problems: () => [] })
   },
   webhooks: () => {

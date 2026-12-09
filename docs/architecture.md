@@ -555,7 +555,8 @@ Errors log `errorName` and a short stack of file paths and function names (no me
    (`WEBHOOK_READ_TIMEOUT_MS`). **The webhook is a signal** (decision 156): Zod parses the body, allowing unknown fields
    (the schema is marked Alpha), but only the booking id is taken from it. The booking is read back with `getBooking`
    (one try, at most 5 s) and that is applied, so a body that holds the secret but not the truth changes nothing. A failed
-   read answers 500 so Beds24 retries; without the Beds24 API nothing is applied. Each webhook costs one Beds24 read
+   read (network, timeout, 5xx) answers 500 so Beds24 retries; a booking Beds24 returns that does not map answers 200 with
+   nothing applied and logs `beds24_webhook_not_applied` (decision 165); without the Beds24 API nothing is applied. Each webhook costs one Beds24 read
    (credits). A body that cannot be parsed gets 400, since
    a retry cannot fix it (the pull then meets the same booking and alerts the owner). A repeat `(booking id, modifiedTime)` in
    `beds24_event` gets 200 and stops. Otherwise `apply-booking` writes the stay changes **and** the

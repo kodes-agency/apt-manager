@@ -15,6 +15,8 @@ export interface BookingFacts {
   readonly withoutLink: number
   /** An id the vendor does not have. */
   readonly unknown: number
+  /** A booking the vendor has but that does not map to a snapshot (in the `unmappable` set-up). */
+  readonly unmappable: number
 }
 
 export const LINK_URL =
@@ -39,6 +41,8 @@ export interface BookingSourceHarness {
   readonly healthy: () => Promise<BookingSourceSetup>
   /** Every read and write fails the way the vendor reports `kind`. */
   readonly failing: (kind: SourceError['kind']) => Promise<BookingSourceSetup>
+  /** A healthy source where the booking `facts.unmappable` does not map (departure on the arrival day). */
+  readonly unmappable: () => Promise<BookingSourceSetup>
   /** Webhook requests for the booking `facts.withLink.bookingId`. */
   readonly webhooks: () => WebhookRequests
 }
@@ -153,6 +157,15 @@ export function bookingSourceContract(
           ok: true,
           value: null,
         })
+      })
+
+      test('a booking that does not map is invalid_response, not null', async () => {
+        const { source, problems } = await harness.unmappable()
+
+        const result = await source.getBooking(facts.unmappable)
+
+        expect(errorOf(result).kind).toBe('invalid_response')
+        expect(problems()).toEqual([])
       })
 
       test.each([0, -1, 1.5, Number.NaN])(
