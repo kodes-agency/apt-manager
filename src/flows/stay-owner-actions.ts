@@ -15,6 +15,7 @@ import {
   markNoShow,
   setTimeOverride,
 } from '#/modules/stays/index.server'
+import { overrideKeepsBookedDays } from '#/modules/stays'
 import type { StayRecord, StayTimeSettings, StayTimes } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -43,7 +44,11 @@ export interface OwnerActionDone {
   readonly expiryMoved: boolean
 }
 
-type Action<TError> = (tx: AppDb) => Promise<Result<void, TError>>
+/** The change, given the stay as it was before it (read under the lock). */
+type Action<TError> = (
+  tx: AppDb,
+  before: StayRecord,
+) => Promise<Result<void, TError>>
 /** The audit row of a change, from the stay as it was before it (read under the lock); null: nothing to audit. */
 type AuditOf = (before: StayRecord) => AuditEntry | null
 
@@ -65,7 +70,7 @@ async function ownerAction<TError extends string>(
         await lockStayLinks(tx, stayId, deps.lockWaitMs)
         const before = await getStayRecord(tx, deps.cipher, stayId)
         if (before === null) return err('not_found')
-        const changed = await change(tx)
+        const changed = await change(tx, before)
         if (!changed.ok) return changed
         const record = await getStayRecord(tx, deps.cipher, stayId)
         if (record === null) return err('not_found')
@@ -190,19 +195,28 @@ function overriddenFields(times: StayTimes): Array<'check_in' | 'check_out'> {
 
 /**
  * Early check-in / late check-out (decision 100): instants for this stay; a side left null keeps the settings time.
- * A late check-out past the grace day moves the link expiry with it.
+ * Each instant stays on its booked Sofia day (`not_booked_day` otherwise): only the time moves. The link expiry step
+ * still runs, so a check-out later than the grace day would move the expiry with it.
  */
 export function setStayTimeOverride(
   stayId: string,
   times: StayTimes,
   deps: StayOwnerActionDeps,
-): Promise<Result<OwnerActionDone, 'not_found' | 'invalid_times' | Busy>> {
+): Promise<
+  Result<
+    OwnerActionDone,
+    'not_found' | 'invalid_times' | 'not_booked_day' | Busy
+  >
+> {
   const fields = overriddenFields(times)
   return ownerAction(
     'times_overridden',
     stayId,
     deps,
-    (tx) => setTimeOverride(tx, stayId, times),
+    async (tx, before) =>
+      overrideKeepsBookedDays(times, before)
+        ? setTimeOverride(tx, stayId, times)
+        : err('not_booked_day' as const),
     // Both null is refused by setTimeOverride before the audit row is written.
     () =>
       fields.length === 0

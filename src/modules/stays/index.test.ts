@@ -12,6 +12,7 @@ describe('stays public API', () => {
       'effectiveStayTimes',
       'isWaitingForApartment',
       'linkExpiresAt',
+      'overrideKeepsBookedDays',
     ])
   })
 

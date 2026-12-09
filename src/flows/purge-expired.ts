@@ -1,10 +1,10 @@
 // The daily purge (architecture 7.6, data-model.md "Retention"; decisions 88, 92, 102). Each step runs on its own and
 // reports counts; a failing step is logged and reported, and the others still run. A second run changes nothing.
 // - stay personal data: for each stay due, in one transaction: guest identities (drafts included, decision 92) set
-//   empty with `purged_at`, `registration.row_hash` cleared, the house-rules evidence cleared, the Beds24 lead name
-//   cleared (also an unreadable one), the OTA reference and the owner's release note cleared and `stay.purged_at` set;
-//   one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts, citizenship groups and minor flags
-//   stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
+//   empty with `purged_at`, `registration.row_hash` and `esti_registration_id` cleared, the house-rules evidence
+//   cleared, the Beds24 lead name cleared (also an unreadable one), the OTA reference and the owner's release note
+//   cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
+//   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
 //   ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
 // - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts
 //   after 90 days, audit rows after 2 years (all assumptions in data-model.md, so constants here, not settings).
@@ -27,6 +27,7 @@ import {
   purgeRowHashes,
 } from '#/modules/registration/index.server'
 import {
+  getStayRecord,
   listStaysInWindow,
   purgeBeds24EventsBefore,
   purgeStayPersonalData,
@@ -186,14 +187,31 @@ const NO_TOTALS: StayStepTotals = {
   failedStays: 0,
 }
 
+/**
+ * The listed record only picks the candidates. Inside the transaction, under the check-in lock a reinstatement also
+ * takes, the stay is read again and judged again: one reinstated (or a no-show cleared) since the listing keeps its
+ * data, and one reinstated after this point waits for the lock and then reopens the purged stay as before.
+ */
 async function purgeOneStay(
   deps: PurgeExpiredDeps,
-  stay: StayRecord,
+  listed: StayRecord,
   now: Date,
 ): Promise<StayPurgeCounts | null> {
-  const reason = await stayPurgeReasonFor(deps.db, stay, deps.retention, now)
-  if (reason === null) return null
+  const listedReason = await stayPurgeReasonFor(
+    deps.db,
+    listed,
+    deps.retention,
+    now,
+  )
+  if (listedReason === null) return null
   return deps.db.transaction(async (tx) => {
+    await lockStayCheckIn(tx, listed.id)
+    const stay = await getStayRecord(tx, deps.cipher, listed.id, {
+      decryptName: false,
+    })
+    if (stay === null) return null
+    const reason = await stayPurgeReasonFor(tx, stay, deps.retention, now)
+    if (reason === null) return null
     const counts = await purgeStayPersonal(tx, stay.id, now)
     if (stay.purgedAt === null) {
       await recordAudit(tx, {

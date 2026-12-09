@@ -20,5 +20,9 @@ export type { ApplyContext, ApplyDecision, IgnoreReason } from './model/apply'
 export { isWaitingForApartment } from './model/stay-facts'
 export type { StayChangeType, StayFacts } from './model/stay-facts'
 export type { StayRecord } from './model/stay-record'
-export { effectiveStayTimes, linkExpiresAt } from './model/times'
+export {
+  effectiveStayTimes,
+  linkExpiresAt,
+  overrideKeepsBookedDays,
+} from './model/times'
 export type { StayTimeSettings, StayTimes } from './model/times'

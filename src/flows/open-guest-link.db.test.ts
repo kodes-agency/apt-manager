@@ -74,7 +74,7 @@ function open(
   now = NOW,
   clientKey: string | null = CLIENT,
 ) {
-  return openGuestLink({ db, now: () => now, limiter }, { token, clientKey })
+  return openGuestLink({ token, clientKey }, { db, now: () => now, limiter })
 }
 
 beforeEach(resetTables)
@@ -140,17 +140,40 @@ describe('openGuestLink', () => {
     expect((await openTimes(stayId)).first).toBeNull()
   })
 
-  test('a client that fails too often is blocked, even for a live link, while other clients are not', async () => {
-    const { token } = await stayWithLink()
+  test('a client that fails too often is blocked for every token that does not open, while other clients are not', async () => {
+    const revoked = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set revoked_at = now(), revoke_reason = 'rotated' where stay_id = ${revoked.stayId}`,
+    )
     const limiter = newLimiter()
     for (let i = 0; i < 3; i += 1) await open(newLinkToken(), limiter)
 
-    expect(await open(token, limiter)).toEqual({ kind: 'rate_limited' })
-    expect(await open(token, limiter, NOW, '198.51.100.9')).toMatchObject({
-      kind: 'ok',
+    expect(await open(newLinkToken(), limiter)).toEqual({
+      kind: 'rate_limited',
     })
-    expect(await open(token, limiter, minutesAfter(NOW, 16))).toMatchObject({
-      kind: 'ok',
+    expect(await open(revoked.token, limiter)).toEqual({
+      kind: 'rate_limited',
+    })
+    expect(await open('not a token', limiter)).toEqual({
+      kind: 'rate_limited',
+    })
+    expect(await open(newLinkToken(), limiter, NOW, '198.51.100.9')).toEqual({
+      kind: 'unavailable',
+    })
+    expect(await open(newLinkToken(), limiter, minutesAfter(NOW, 16))).toEqual({
+      kind: 'unavailable',
+    })
+  })
+
+  test('a live link still opens from a blocked address, and the open is recorded', async () => {
+    const { stayId, token } = await stayWithLink()
+    const limiter = newLimiter()
+    for (let i = 0; i < 3; i += 1) await open(newLinkToken(), limiter)
+
+    expect(await open(token, limiter)).toMatchObject({ kind: 'ok', stayId })
+    expect((await openTimes(stayId)).first).toBe(NOW.toISOString())
+    expect(await open(newLinkToken(), limiter)).toEqual({
+      kind: 'rate_limited',
     })
   })
 
@@ -161,9 +184,10 @@ describe('openGuestLink', () => {
       await open(newLinkToken(), limiter, NOW, null)
     }
 
-    expect(await open(token, limiter, NOW, null)).toEqual({
+    expect(await open(newLinkToken(), limiter, NOW, null)).toEqual({
       kind: 'rate_limited',
     })
+    expect(await open(token, limiter, NOW, null)).toMatchObject({ kind: 'ok' })
   })
 
   test('a cancelled stay with a held code still opens, flagged as held', async () => {

@@ -1,6 +1,11 @@
 // A stay's check-in and check-out instants (settings times on the booked days, or the owner's override, decision
 // 100) and when its guest link expires (23:59 Sofia time `links.grace_days` after check-out).
-import { addDays, endOfSofiaDay, sofiaWallTime } from '#/shared/sofia-time'
+import {
+  addDays,
+  endOfSofiaDay,
+  sofiaDateOf,
+  sofiaWallTime,
+} from '#/shared/sofia-time'
 
 /** `stay.check_in_time` and `stay.check_out_time` ('HH:MM' Sofia time); empty until the owner sets them. */
 export interface StayTimeSettings {
@@ -37,6 +42,24 @@ export function settingsStayTimes(
         ? null
         : sofiaWallTime(dates.departureOn, settings.checkOutTime),
   }
+}
+
+/**
+ * An override moves the time only, never the day (decision 100): the check-in stays on the booked arrival day and the
+ * check-out on the booked departure day, in Sofia. ЕСТИ is sent the booked day with the override's time, so another
+ * day would report a wrong date. A side left null keeps the settings time; an unreadable instant is the write's to
+ * refuse (as invalid times).
+ */
+export function overrideKeepsBookedDays(
+  times: StayTimes,
+  dates: StayDates,
+): boolean {
+  const onDay = (at: Date | null, day: string): boolean =>
+    at === null || Number.isNaN(at.getTime()) || sofiaDateOf(at) === day
+  return (
+    onDay(times.checkInAt, dates.arrivalOn) &&
+    onDay(times.checkOutAt, dates.departureOn)
+  )
 }
 
 /**

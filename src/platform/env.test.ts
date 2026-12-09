@@ -293,6 +293,50 @@ describe('parseEnv: environment safety on Railway', () => {
     ).toMatchObject({ OWNER_SECOND_FACTOR: 'off' })
   })
 
+  test('OWNER_SECOND_FACTOR=off is refused wherever SwitchBot keys are set, saying why', () => {
+    const staging = {
+      ...VALID,
+      ...STAGING,
+      ...SWITCHBOT,
+      ACCESS_CODE_PREFIX: 'aptm-s-',
+      OWNER_SECOND_FACTOR: 'off',
+    }
+    expect(() => parseEnv(staging)).toThrow(
+      /OWNER_SECOND_FACTOR: invalid \(must not be off while SWITCHBOT_TOKEN is set: it reaches real door codes\)/,
+    )
+    const { RAILWAY_ENVIRONMENT_NAME: _name, ...local } = staging
+    expect(() => parseEnv(local)).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('OWNER_SECOND_FACTOR=off is refused wherever a Beds24 token is set, saying why', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ...STAGING,
+        BEDS24_REFRESH_TOKEN: 'r'.repeat(40),
+        GUEST_ORIGIN: 'https://guest.example.com',
+        OWNER_SECOND_FACTOR: 'off',
+      }),
+    ).toThrow(
+      /OWNER_SECOND_FACTOR: invalid \(must not be off while BEDS24_REFRESH_TOKEN is set: it reaches real bookings\)/,
+    )
+  })
+
+  test('the keys alone are fine with the second factor on or unset', () => {
+    const keyed = {
+      ...VALID,
+      ...STAGING,
+      ...SWITCHBOT,
+      ACCESS_CODE_PREFIX: 'aptm-s-',
+      BEDS24_REFRESH_TOKEN: 'r'.repeat(40),
+      GUEST_ORIGIN: 'https://guest.example.com',
+    }
+    expect(parseEnv(keyed)).toMatchObject(STAGING)
+    expect(parseEnv({ ...keyed, OWNER_SECOND_FACTOR: 'on' })).toMatchObject({
+      OWNER_SECOND_FACTOR: 'on',
+    })
+  })
+
   test('OWNER_SECOND_FACTOR=on and unset are accepted in production', () => {
     expect(parseEnv({ ...VALID, ...PRODUCTION })).toMatchObject(PRODUCTION)
     expect(

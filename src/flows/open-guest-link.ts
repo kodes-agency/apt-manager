@@ -1,6 +1,8 @@
 // Opening /s/<token> (architecture 7.2 step 1): the token's hash finds the link, the link rules say whether it may
 // open, and the open is recorded. Every refusal gives the guest the same answer, so a guessed token cannot be told
-// from a real but dead one; refusals are counted per client address and block it for a while (decision 121).
+// from a real but dead one; refusals are counted per client address and block it for a while (decision 121). The
+// block refuses only tokens that would not open anyway: a live link is a 256-bit secret, so refusing it gains
+// nothing and would lock out a guest behind a shared address.
 import {
   findLinkByTokenHash,
   recordLinkOpen,
@@ -49,20 +51,21 @@ export type OpenGuestLinkOutcome =
   | { readonly kind: 'rate_limited' }
 
 export async function openGuestLink(
-  deps: OpenGuestLinkDeps,
   input: OpenGuestLinkInput,
+  deps: OpenGuestLinkDeps,
 ): Promise<OpenGuestLinkOutcome> {
   const now = deps.now()
   const clientKey = input.clientKey ?? NO_ADDRESS_KEY
-  if (deps.limiter.isBlocked(clientKey, now)) {
-    logInfo('guest_link_blocked')
-    return { kind: 'rate_limited' }
-  }
   const link = TOKEN_PATTERN.test(input.token)
     ? await findLinkByTokenHash(deps.db, hashToken(input.token))
     : null
   const resolved = resolveLink(link, now)
   if (!resolved.ok || link === null) {
+    // A blocked address gets the same answer for unknown, dead and malformed tokens alike.
+    if (deps.limiter.isBlocked(clientKey, now)) {
+      logInfo('guest_link_blocked')
+      return { kind: 'rate_limited' }
+    }
     deps.limiter.recordFailure(clientKey, now)
     logInfo('guest_link_refused', {
       reason: resolved.ok ? 'unknown' : resolved.error,

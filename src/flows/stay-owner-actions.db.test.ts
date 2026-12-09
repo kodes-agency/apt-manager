@@ -65,9 +65,9 @@ async function marksOf(stayId: string) {
 }
 
 describe('time override', () => {
-  test('a late check-out past the grace day moves the link expiry (audited); clearing moves it back', async () => {
+  test('a late check-out on the departure day is saved (audited) and keeps the link expiry; clearing goes back', async () => {
     const stayId = await bookedStay()
-    const lateCheckOut = at('2027-01-14T10:00:00Z')
+    const lateCheckOut = at('2027-01-12T14:00:00Z')
 
     const set = await setStayTimeOverride(
       stayId,
@@ -75,9 +75,12 @@ describe('time override', () => {
       deps,
     )
 
-    expect(set).toEqual({ ok: true, value: { expiryMoved: true } })
-    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: lateCheckOut })
-    expect(await marksOf(stayId)).toMatchObject({ timesOverridden: true })
+    expect(set).toEqual({ ok: true, value: { expiryMoved: false } })
+    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
+    expect(await marksOf(stayId)).toMatchObject({
+      timesOverridden: true,
+      checkOutAt: lateCheckOut,
+    })
     expect(await auditRows()).toEqual([
       {
         actor: 'owner',
@@ -89,7 +92,7 @@ describe('time override', () => {
     ])
 
     const cleared = await clearStayTimeOverride(stayId, deps)
-    expect(cleared).toEqual({ ok: true, value: { expiryMoved: true } })
+    expect(cleared).toEqual({ ok: true, value: { expiryMoved: false } })
     expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
     expect(await marksOf(stayId)).toMatchObject({ timesOverridden: false })
     expect((await auditRows()).at(-1)).toEqual({
@@ -99,6 +102,39 @@ describe('time override', () => {
       subjectId: stayId,
       details: { fields: ['check_out'] },
     })
+  })
+
+  // ЕСТИ takes the booked day with the override's time (decision 100), so a moved day would report the wrong date.
+  test('a time on another Sofia day than the booked one is refused without writes', async () => {
+    const stayId = await bookedStay()
+
+    const results = [
+      await setStayTimeOverride(
+        stayId,
+        { checkInAt: at('2027-01-09T10:00:00Z'), checkOutAt: null },
+        deps,
+      ),
+      await setStayTimeOverride(
+        stayId,
+        { checkInAt: null, checkOutAt: at('2027-01-14T10:00:00Z') },
+        deps,
+      ),
+      await setStayTimeOverride(
+        stayId,
+        {
+          checkInAt: at('2027-01-10T08:00:00Z'),
+          checkOutAt: at('2027-01-13T09:00:00Z'),
+        },
+        deps,
+      ),
+    ]
+
+    for (const result of results) {
+      expect(result).toEqual({ ok: false, error: 'not_booked_day' })
+    }
+    expect(await marksOf(stayId)).toMatchObject({ timesOverridden: false })
+    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
+    expect(await auditRows()).toEqual([])
   })
 
   test('clearing when there is no override writes no audit row', async () => {

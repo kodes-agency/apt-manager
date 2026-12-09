@@ -1,6 +1,7 @@
 // The guest pages' offline and contact behaviour, in Chromium against the production build:
 // - the night contact and the booking-chat line on the access page before check-in, from the arrival day;
-// - a throttled address gets 429 with Retry-After, not 404, and the phone keeps the saved door-code page;
+// - a throttled address gets 429 with Retry-After for a link that does not open, not 404, while a live link still
+//   opens; and the phone keeps the saved door-code page on a 429;
 // - check-in pages are never saved on the phone, and a stay's saved pages are pruned together 30 days after the last
 //   refresh of any of them;
 // - the saved access page says "slow or no connection" at the top, with a reload button;
@@ -185,7 +186,7 @@ describe('the access page before check-in', () => {
 })
 
 describe('a throttled address', () => {
-  test('gets 429 with Retry-After for a live, dead and malformed link alike; a dead link before that is 404', async () => {
+  test('gets 429 with Retry-After for a dead and a malformed link alike, a dead link before that is 404, and a live link still opens', async () => {
     const load = (address: string, link: string) =>
       fetch(`${server.url}/s/${link}/access`, {
         headers: { 'x-real-ip': address },
@@ -194,14 +195,16 @@ describe('a throttled address', () => {
     const dead = 'C'.repeat(43)
     for (let loads = 0; loads < 10; loads += 1)
       expect((await load(address, dead)).status).toBe(404)
-    for (const link of [duringStay.token, dead, 'not-a-token']) {
+    for (const link of [dead, 'not-a-token']) {
       const response = await load(address, link)
       expect(response.status).toBe(429)
       expect(response.headers.get('retry-after')).toBe('900')
       expect(await response.text()).not.toContain(DOOR_CODE)
     }
+    // A live link is a secret the block cannot guess at, so it opens from the throttled address too.
+    expect((await load(address, duringStay.token)).status).toBe(200)
     // Another address is not affected.
-    expect((await load('203.0.113.202', duringStay.token)).status).toBe(200)
+    expect((await load('203.0.113.202', dead)).status).toBe(404)
   })
 })
 

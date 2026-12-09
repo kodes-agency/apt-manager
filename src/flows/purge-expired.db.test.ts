@@ -257,6 +257,36 @@ describe('stay personal data', () => {
     expect((await stayRow(reported))?.purged_at).not.toBeNull()
   })
 
+  test('a stay reinstated after the listing but before its turn keeps its data and gets no audit row', async () => {
+    const cancelledAt = new Date('2027-01-02T10:00:00Z')
+    const stayId = await insertStay({ status: 'cancelled', cancelledAt })
+    const [leadId] = await checkedInCancelled(stayId)
+    // A Beds24 reinstatement that commits while the purge is between its listing and this stay's transaction.
+    const racing = dbWithHookBeforeFirstTransaction(async () => {
+      await db.execute(
+        sql`update stay set status = 'confirmed' where id = ${stayId}`,
+      )
+    })
+
+    const result = await purgeExpired({
+      ...depsAt(daysAfter(cancelledAt, 7)),
+      db: racing,
+    })
+
+    expect(step(result.steps, 'stay_personal_data')?.counts).toMatchObject({
+      staysPurged: 0,
+      failedStays: 0,
+    })
+    expect((await stayRow(stayId))?.purged_at).toBeNull()
+    expect((await stayRow(stayId))?.lead_name_enc).not.toBeNull()
+    expect(
+      (await guestRows(stayId)).find((g) => g.id === leadId)?.identity_enc,
+    ).not.toBeNull()
+    expect(
+      (await auditRows()).filter((r) => r.action === 'guest_data_erased'),
+    ).toEqual([])
+  })
+
   test('a second run is a no-op: same state, zero counts, no second audit row', async () => {
     const stayId = await insertStay()
     const [leadId] = await checkedIn(stayId)
@@ -291,6 +321,28 @@ describe('stay personal data', () => {
     expect(again?.failedSteps).toBe(0)
   })
 })
+
+/** The database, with `hook` run once just before the first transaction opens (a change committed by someone else). */
+function dbWithHookBeforeFirstTransaction(
+  hook: () => Promise<void>,
+): typeof db {
+  let fired = false
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'transaction') {
+        return async (...args: Parameters<typeof db.transaction>) => {
+          if (!fired) {
+            fired = true
+            await hook()
+          }
+          return target.transaction(...args)
+        }
+      }
+      const value: unknown = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
 
 /** Seeds a check-in on a cancelled stay by flipping it to confirmed for the guest steps and back. */
 async function checkedInCancelled(

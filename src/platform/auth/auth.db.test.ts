@@ -29,11 +29,16 @@ const db = drizzle(inject('databaseUrl'), { schema: authSchema })
 const app = createAuth(db, SETTINGS)
 const bootstrap = createAuth(db, { ...SETTINGS, ownerBootstrap: true })
 
+// The sign-in limits are on here as in production, so each call comes from its own address unless a test picks one.
+let lastIp = 0
+const nextIp = (): string => `192.0.2.${(lastIp = (lastIp % 250) + 1)}`
+
 async function call(
   auth: Auth,
   path: string,
   jar: CookieJar,
   body?: Record<string, unknown>,
+  ip: string = nextIp(),
 ): Promise<{ status: number; data: Record<string, unknown> | null }> {
   const response = await auth.handler(
     new Request(`${BASE_URL}/api/auth${path}`, {
@@ -42,6 +47,7 @@ async function call(
         'content-type': 'application/json',
         origin: BASE_URL,
         cookie: jar.header(),
+        'x-real-ip': ip,
       },
       body: body ? JSON.stringify(body) : undefined,
     }),
@@ -220,6 +226,31 @@ describe('signing in', () => {
     const stale = await call(app, '/passkey/generate-register-options', jar)
     expect(stale.status).toBe(403)
   })
+})
+
+describe('rate limits', () => {
+  // Set explicitly, so they hold whatever NODE_ENV says (this test runs with NODE_ENV=test).
+  test.each([
+    ['password sign-in', '/sign-in/email', { ...OWNER, password: 'wrong' }],
+    ['authenticator code', '/two-factor/verify-totp', { code: '000000' }],
+    ['recovery code', '/two-factor/verify-backup-code', { code: 'wrong' }],
+  ])(
+    'a fourth %s try from one address within 10 s is refused, and other addresses are not',
+    async (_name, path, body) => {
+      const ip = nextIp()
+      const statuses: number[] = []
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        statuses.push(
+          (await call(app, path, createCookieJar(), body, ip)).status,
+        )
+      }
+      expect(statuses.slice(0, 3)).not.toContain(429)
+      expect(statuses[3]).toBe(429)
+      expect((await call(app, path, createCookieJar(), body)).status).not.toBe(
+        429,
+      )
+    },
+  )
 })
 
 describe('with the second factor switched off (OWNER_SECOND_FACTOR=off)', () => {
