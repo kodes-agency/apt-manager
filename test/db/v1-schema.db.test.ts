@@ -493,27 +493,19 @@ describe('guests of a check-in', () => {
     await db.insert(guest).values(guestOf(where, { position: 2, isLead: true }))
   })
 
-  test('a guest cannot leave before arriving; no dates at all is fine', async () => {
+  test('a draft guest may hold crossed own dates while typing: the database has no rule on them', async () => {
     const where = await checkInOf()
     await db.insert(guest).values(guestOf(where, { position: 1 }))
     await db.insert(guest).values(
       guestOf(where, {
         position: 2,
-        arrivalOn: '2027-01-10',
+        arrivalOn: '2027-01-12',
         departureOn: '2027-01-10',
       }),
     )
     expect(
-      await pgCode(
-        db.insert(guest).values(
-          guestOf(where, {
-            position: 3,
-            arrivalOn: '2027-01-12',
-            departureOn: '2027-01-10',
-          }),
-        ),
-      ),
-    ).toBe(CHECK_VIOLATION)
+      await db.select().from(guest).where(eq(guest.checkInId, where.checkInId)),
+    ).toHaveLength(2)
   })
 })
 

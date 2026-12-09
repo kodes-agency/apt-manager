@@ -7,7 +7,6 @@ CREATE UNIQUE INDEX "guest_one_lead_per_check_in_uq" ON "guest" USING btree ("ch
 ALTER TABLE "guest" ADD CONSTRAINT "guest_check_in_position_uq" UNIQUE("check_in_id","position");--> statement-breakpoint
 ALTER TABLE "access_grant" ADD CONSTRAINT "access_grant_window_check" CHECK ("access_grant"."ends_at" > "access_grant"."starts_at") NOT VALID;--> statement-breakpoint
 ALTER TABLE "check_in" ADD CONSTRAINT "check_in_completed_at_check" CHECK ("check_in"."status" <> 'completed' or "check_in"."completed_at" is not null) NOT VALID;--> statement-breakpoint
-ALTER TABLE "guest" ADD CONSTRAINT "guest_dates_check" CHECK ("guest"."arrival_on" <= "guest"."departure_on") NOT VALID;--> statement-breakpoint
 ALTER TABLE "guest_link" ADD CONSTRAINT "guest_link_revoked_reason_check" CHECK (("guest_link"."revoked_at" is null) = ("guest_link"."revoke_reason" is null)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "registration" ADD CONSTRAINT "registration_void_has_reason_check" CHECK ("registration"."status" <> 'void' or "registration"."void_reason" is not null) NOT VALID;--> statement-breakpoint
 ALTER TABLE "registration" ADD CONSTRAINT "registration_reported_has_batch_check" CHECK ("registration"."status" not in ('exported', 'submitted') or "registration"."batch_id" is not null) NOT VALID;--> statement-breakpoint

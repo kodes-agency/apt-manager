@@ -1870,10 +1870,6 @@
         "guest_status_check": {
           "name": "guest_status_check",
           "value": "\"guest\".\"status\" in ('draft', 'confirmed')"
-        },
-        "guest_dates_check": {
-          "name": "guest_dates_check",
-          "value": "\"guest\".\"arrival_on\" <= \"guest\".\"departure_on\""
         }
       },
       "isRLSEnabled": false

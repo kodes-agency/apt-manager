@@ -11,7 +11,6 @@ const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const ROLLBACK = new Error('rollback')
 
 const CHECKS: ReadonlyArray<readonly [string, string]> = [
-  ['guest', 'guest_dates_check'],
   ['stay', 'stay_dates_check'],
   ['access_grant', 'access_grant_window_check'],
   ['check_in', 'check_in_completed_at_check'],
@@ -97,7 +96,6 @@ describe('scripts/check-constraints.sql', () => {
         'access_grant_window_check',
         'check_in_completed_at_check',
         'guest_check_in_position_uq',
-        'guest_dates_check',
         'guest_link_revoked_reason_check',
         'guest_one_lead_per_check_in_uq',
         'registration_reported_has_batch_check',

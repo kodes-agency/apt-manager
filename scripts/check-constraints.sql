@@ -25,11 +25,6 @@ group by check_in_id
 having count(*) > 1
 
 union all
-select 'guest_dates_check', 'guest', id, 'arrival_on ' || arrival_on || ' is after departure_on ' || departure_on
-from guest
-where arrival_on > departure_on
-
-union all
 select 'stay_dates_check', 'stay', id, 'arrival_on ' || arrival_on || ' is after departure_on ' || departure_on
 from stay
 where arrival_on > departure_on
