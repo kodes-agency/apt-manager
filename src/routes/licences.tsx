@@ -19,6 +19,7 @@ import {
   translator,
 } from '#/ui'
 import type { Locale } from '#/ui'
+import { PROPERTY_BRAND } from '#/shared/brand'
 
 interface LicencesSearch {
   readonly lang?: Locale
@@ -311,7 +312,7 @@ function Licences() {
     <PageShell
       variant="guest"
       locale={locale}
-      brand="Elegance Expo"
+      brand={PROPERTY_BRAND}
       languageSwitch={
         <LanguageSwitch current={locale} hrefFor={(next) => `?lang=${next}`} />
       }

@@ -7,6 +7,7 @@ import {
 
 import appCss from '../styles.css?url'
 import { htmlLangOf } from './-html-lang'
+import { PROPERTY_BRAND } from '#/shared/brand'
 // The one font file every page needs first (src/ui/styles/fonts.css): Manrope, Latin (digits and punctuation
 // are in it, so Bulgarian pages need it too).
 import textFont from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
@@ -22,7 +23,7 @@ export const Route = createRootRoute({
         content: 'width=device-width, initial-scale=1',
       },
       {
-        title: 'Elegance Expo',
+        title: PROPERTY_BRAND,
       },
     ],
     links: [

@@ -12,6 +12,7 @@ import { FormSection } from './-ui-gallery/FormSection'
 import { FeedbackSection } from './-ui-gallery/FeedbackSection'
 import { GuestSection } from './-ui-gallery/GuestSection'
 import { LedgerSection } from './-ui-gallery/LedgerSection'
+import { PROPERTY_BRAND, PROPERTY_CITY } from '#/shared/brand'
 
 interface GallerySearch {
   readonly shell?: ShellVariant
@@ -46,7 +47,7 @@ function Gallery() {
     <PageShell
       variant={shell}
       locale={lang}
-      brand="Elegance Expo"
+      brand={PROPERTY_BRAND}
       brandNote={shell === 'admin' ? 'Ledger' : 'Apartment 2 · Апартамент 2'}
       navLabel="Gallery"
       nav={
@@ -72,7 +73,7 @@ function Gallery() {
       }
       footer={
         shell === 'guest'
-          ? 'Elegance Expo · Sofia · Printed for your stay'
+          ? `${PROPERTY_BRAND} · ${PROPERTY_CITY.en} · Printed for your stay`
           : 'Design system gallery · owner only'
       }
     >

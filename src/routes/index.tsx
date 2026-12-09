@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { PROPERTY_BRAND, PROPERTY_CITY } from '#/shared/brand'
 import { Card, Heading, PageShell, Stack, Text } from '#/ui'
 
 export const Route = createFileRoute('/')({ component: Landing })
@@ -7,9 +8,9 @@ function Landing() {
   return (
     <PageShell
       variant="guest"
-      brand="Elegance Expo"
-      brandNote="Sofia · София"
-      footer="Elegance Expo · Sofia"
+      brand={PROPERTY_BRAND}
+      brandNote={`${PROPERTY_CITY.en} · ${PROPERTY_CITY.bg}`}
+      footer={`${PROPERTY_BRAND} · ${PROPERTY_CITY.en}`}
     >
       <Stack gap="xl">
         <Heading level={1} size="display" kicker="Guest book · Книга за гости">

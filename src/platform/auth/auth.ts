@@ -10,8 +10,8 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { count } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as authSchema from '#/platform/db/auth-schema'
+import { AUTH_APP_NAME } from '#/shared/brand'
 
-export const APP_NAME = 'Elegance Expo admin'
 export const MIN_PASSWORD_LENGTH = 12
 // Railway's edge puts the client address in X-Real-IP; the rate limits key on it.
 const CLIENT_IP_HEADER = 'x-real-ip'
@@ -109,10 +109,15 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
   const requiresSecondFactor =
     isBootstrap || settings.requireSecondFactor !== false
   const secondFactorPlugins = requiresSecondFactor
-    ? [twoFactor({ issuer: APP_NAME, skipVerificationOnEnable: isBootstrap })]
+    ? [
+        twoFactor({
+          issuer: AUTH_APP_NAME,
+          skipVerificationOnEnable: isBootstrap,
+        }),
+      ]
     : []
   return betterAuth({
-    appName: APP_NAME,
+    appName: AUTH_APP_NAME,
     secret: requiresSecondFactor
       ? settings.secret
       : passwordOnlySecret(settings.secret),
@@ -137,7 +142,7 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
       ...secondFactorPlugins,
       passkey({
         rpID: hostname,
-        rpName: APP_NAME,
+        rpName: AUTH_APP_NAME,
         origin: settings.baseURL,
         authenticatorSelection: PASSKEY_AUTHENTICATOR,
       }),
