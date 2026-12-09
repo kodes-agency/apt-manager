@@ -3,7 +3,19 @@
 // The partial unique index (one unrevoked link per stay) is the race guard: a conflict is a typed result, never a
 // database error crossing the module boundary.
 import { createHash } from 'node:crypto'
-import { and, asc, desc, eq, gte, isNull, lt, max, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNull,
+  lt,
+  lte,
+  max,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
 import type {
@@ -457,15 +469,22 @@ export async function markWriteFailed(
 
 // --- Opens and retention ---------------------------------------------------------------------------------------
 
+/** The last open is not moved for an open less than this long after the recorded one: a page load makes many. */
+const OPEN_RECORD_INTERVAL_MS = 60_000
+
 /**
  * Bookkeeping after a successful resolve (`recordOpen`). The stored first open always wins, even over a stale copy of
- * the record. Callers may skip this for opens seconds apart to save writes.
+ * the record. An open less than a minute after the recorded one writes nothing: the copy of the record read a moment
+ * ago says so without a query, and the UPDATE's own condition settles it when the copy is stale or two opens race, so
+ * this never reads and then writes.
  */
 export async function recordLinkOpen(
   db: GuestLinksDb,
   link: GuestLinkRecord,
   now: Date,
 ): Promise<void> {
+  const staleBefore = new Date(now.getTime() - OPEN_RECORD_INTERVAL_MS)
+  if (link.lastOpenedAt !== null && link.lastOpenedAt > staleBefore) return
   const times = recordOpen(link, now)
   await db
     .update(guestLink)
@@ -473,7 +492,15 @@ export async function recordLinkOpen(
       firstOpenedAt: sql`coalesce(${guestLink.firstOpenedAt}, ${times.firstOpenedAt.toISOString()}::timestamptz)`,
       lastOpenedAt: times.lastOpenedAt,
     })
-    .where(eq(guestLink.id, link.id))
+    .where(
+      and(
+        eq(guestLink.id, link.id),
+        or(
+          isNull(guestLink.lastOpenedAt),
+          lte(guestLink.lastOpenedAt, staleBefore),
+        ),
+      ),
+    )
 }
 
 /** Retention (data-model.md): links that expired before `cutoff` (expiry + 30 days) are deleted. Returns the count. */
