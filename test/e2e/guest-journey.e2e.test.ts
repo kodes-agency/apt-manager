@@ -23,6 +23,7 @@ import {
   seedStay,
 } from '../support/guest-pages-seed'
 import '../support/locator-matchers'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 import { sofiaWallTime } from '#/shared/sofia-time'
 
 const server = inject('server')
@@ -102,27 +103,11 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${address}`)
   expect(response?.status()).toBe(200)
   await hydrated(page)
   return { page, context, errors }
-}
-
-/** React has marked <main>: clicks and typing are handled. */
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -132,14 +117,6 @@ async function shot(page: Page, name: string): Promise<void> {
     path: join(SCREENS_DIR, `${name}.png`),
     fullPage: true,
   })
-}
-
-/** Waits until no animation runs: axe would read half-way colours. */
-async function settled(page: Page): Promise<void> {
-  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
-  await page.evaluate(() =>
-    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-  )
 }
 
 /** The checks every step of the journey passes. */

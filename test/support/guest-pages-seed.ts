@@ -12,6 +12,7 @@ import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { hashToken, newLinkToken } from '#/platform/crypto/tokens'
 import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { BOOKING_ID_START } from './e2e-booking-ids'
 import { A10_ID, insertStay } from './insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
@@ -45,7 +46,7 @@ export async function putSetting(key: string, value: unknown): Promise<void> {
     on conflict (key) do update set value = excluded.value`)
 }
 
-let bookingId = 91_000_000
+let bookingId = BOOKING_ID_START.guestPagesSeed
 
 export interface SeededStay {
   readonly stayId: string

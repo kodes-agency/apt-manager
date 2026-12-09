@@ -31,6 +31,7 @@ import {
 import type { SeededStay } from '../support/guest-pages-seed'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import '../support/locator-matchers'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
 const server = inject('server')
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
@@ -154,22 +155,9 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    // A 404 for a guide that is not open yet is the point of that test, not a page error.
-    if (message.type() === 'error' && !/404/.test(message.text()))
-      errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page, { ignore: /404/ })
   const response = await page.goto(`${server.url}${path}`)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
+  await hydrated(page)
   return { page, context, errors, status: response?.status() ?? 0 }
 }
 
@@ -180,14 +168,6 @@ async function shot(page: Page, name: string): Promise<void> {
     path: join(SCREENS_DIR, `${name}.png`),
     fullPage: true,
   })
-}
-
-/** Waits until no animation runs (a dialog's fade): axe would read the colours half-way. */
-async function settled(page: Page): Promise<void> {
-  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
-  await page.evaluate(() =>
-    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-  )
 }
 
 async function expectClean({ page, errors }: Visit): Promise<void> {

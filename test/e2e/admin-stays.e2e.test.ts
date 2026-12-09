@@ -19,6 +19,8 @@ import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -48,7 +50,7 @@ interface Visit {
 
 let browser: Browser
 let jar: CookieJar
-let bookingId = 96_000_000
+let bookingId = BOOKING_ID_START.adminStays
 
 beforeAll(async () => {
   browser = await chromium.launch()
@@ -75,21 +77,10 @@ async function visit(path: string, width: number): Promise<Visit> {
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
+  await hydrated(page)
   return { page, context, errors }
 }
 

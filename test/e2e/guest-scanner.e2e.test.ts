@@ -22,6 +22,8 @@ import {
 } from '#/platform/crypto/field-encryption'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -64,7 +66,7 @@ declare global {
 
 let workDir: string
 const browsers = new Map<CameraName | 'blocked', Browser>()
-let bookingId = 72_000_000
+let bookingId = BOOKING_ID_START.guestScanner
 
 /** RGBA pixels to one YUV 4:2:0 frame (BT.601, full range). */
 function toI420(rgba: Uint8Array, width: number, height: number): Buffer {
@@ -247,11 +249,7 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   // The OCR worker runs under its own CSP (the /ocr/ files' headers): its violations show on the worker's console.
   page.on('worker', (worker) => {
     worker.on('console', (message) => {
@@ -260,13 +258,7 @@ async function visit(
   })
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
+  await hydrated(page)
   return { page, context, errors, requests }
 }
 

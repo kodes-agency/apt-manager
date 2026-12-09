@@ -9,6 +9,7 @@ import type { Browser } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import type { CookieJar } from '../support/cookie-jar'
+import { hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 
@@ -69,13 +70,7 @@ describe('pages whose bundle holds zod validators', () => {
       })
       const response = await page.goto(`${server.url}${path}`)
       expect(response?.status()).toBeLessThan(500)
-      await page.waitForFunction(() => {
-        const main = document.querySelector('main')
-        return (
-          main !== null &&
-          Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-        )
-      })
+      await hydrated(page)
       // Lazy route chunks and server function modules load after hydration; let the network go quiet.
       await page.waitForLoadState('networkidle')
       expect(await page.evaluate(() => window.__cspViolations)).toEqual([])

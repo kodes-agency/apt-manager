@@ -28,6 +28,8 @@ import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -84,22 +86,11 @@ async function visit(path: string, width: number): Promise<Visit> {
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
   expect(new URL(page.url()).pathname).toBe(path)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
+  await hydrated(page)
   return { page, context, errors }
 }
 
@@ -117,14 +108,6 @@ async function shoot(page: Page, name: string): Promise<void> {
     path: join(SCREENS_DIR, `${name}.png`),
     fullPage: true,
   })
-}
-
-/** Running animations have finished: a sheet still sliding in would be read as half-drawn. */
-async function settled(page: Page): Promise<void> {
-  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
-  await page.evaluate(() =>
-    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-  )
 }
 
 /** The checks every page of this file passes at every width. */
@@ -167,7 +150,7 @@ async function raise(subject: AlertSubject, at: Date) {
   return (await raiseAlert(db, built.value, at)).alert
 }
 
-let bookingId = 95_000_000
+let bookingId = BOOKING_ID_START.adminOps
 
 /** A confirmed A10 stay that arrived yesterday, with one confirmed guest (made up). */
 async function seedReportableStay(): Promise<string> {

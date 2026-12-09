@@ -19,6 +19,8 @@ import {
 } from '#/platform/crypto/field-encryption'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -77,7 +79,7 @@ interface Visit {
 }
 
 let browser: Browser
-let bookingId = 71_000_000
+let bookingId = BOOKING_ID_START.guestCheckIn
 
 beforeAll(async () => {
   browser = await chromium.launch()
@@ -148,26 +150,11 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(expectedStatus)
   await hydrated(page)
   return { page, context, errors }
-}
-
-/** React has marked <main>: clicks and typing are handled. */
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -211,14 +198,6 @@ async function hasValue(locator: Locator, value: string): Promise<void> {
   await expect
     .poll(() => locator.inputValue(), { timeout: SHOW_MS })
     .toBe(value)
-}
-
-/** Running animations have finished: a dialog still fading in would be read as low contrast. */
-async function settled(page: Page): Promise<void> {
-  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
-  await page.evaluate(() =>
-    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-  )
 }
 
 async function expectAxeClean(page: Page): Promise<void> {
