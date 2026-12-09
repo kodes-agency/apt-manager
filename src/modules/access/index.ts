@@ -49,4 +49,4 @@ export type {
   ShownAccessPoint,
 } from './model/show'
 export { guestAccessView } from './model/show'
-export { PLATFORM_CHAT_CHANNELS, chatDecision } from './model/chat'
+export { chatDecision } from './model/chat'
