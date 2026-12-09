@@ -4,13 +4,14 @@ import { exportEstiFn } from '#/server/admin/esti'
 import type { ApartmentRows, ExportOutcome } from '#/server/admin/esti-work'
 import { Button, Card, Cluster, FactList, Text } from '#/ui'
 import { saveTextFile } from './save-text-file'
-import { ActionStatus, useAction } from './use-action'
-import type { ActionResult } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
+import type { ActionLine } from '../-shared/action-line'
 
 const plural = (count: number, word: string): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`
 
-export function describeExport(outcome: ExportOutcome): ActionResult {
+export function describeExport(outcome: ExportOutcome): ActionLine {
   switch (outcome.kind) {
     case 'file': {
       const more =
@@ -53,7 +54,7 @@ export function describeExport(outcome: ExportOutcome): ActionResult {
 
 function ApartmentCard({ apartment }: { readonly apartment: ApartmentRows }) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const total =
     apartment.waitingNew + apartment.waitingUpd + apartment.waitingDel
   const exportFile = () =>
@@ -97,7 +98,7 @@ function ApartmentCard({ apartment }: { readonly apartment: ApartmentRows }) {
           {total === 0 ? 'Export CSV' : `Export CSV (${total} waiting)`}
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </Card>
   )
 }

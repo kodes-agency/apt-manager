@@ -2,7 +2,7 @@
 // sees now. Actions: "Revoke now" for a held code and "New door code" (both confirmed in a dialog first), "Retry"
 // for a failed code, the ready chat message with the working codes (fetched on request: it holds the PIN), and
 // "Code sent by hand" while the automatic chat send has given up. Without SwitchBot set up, "New door code", "Retry"
-// and "Revoke now" are not offered (the server would refuse them) and a short note says why (final review ADM-13).
+// and "Revoke now" are not offered (the server would refuse them) and a short note says why.
 import { useState } from 'react'
 import {
   markCodeSentByHandFn,
@@ -10,13 +10,13 @@ import {
   retryCodeFn,
   revokeNowFn,
 } from '#/server/admin/stay-actions'
-import type { ActionResult } from '#/server/admin/stay-actions-work'
+import type { ActionResult } from '#/server/admin/action-result'
 import { getStayCodeMessage } from '#/server/admin/stays'
 import type { GrantView, StayDetail } from '#/server/admin/stays-work'
 import { Button, Card, Cluster, Dialog, Text, formatSofiaDateTime } from '#/ui'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
 import { ReadyMessage } from './ReadyMessage'
-import { useStayAction } from './use-stay-action'
 
 const GRANT_WORDS: Readonly<Record<GrantView['status'], string>> = {
   planned: 'Planned',
@@ -121,7 +121,7 @@ export function CodesSection({
   readonly detail: StayDetail
   readonly accessConfigured: boolean
 }) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const [revoking, setRevoking] = useState<GrantView | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [message, setMessage] = useState<Message | null>(null)
@@ -228,8 +228,8 @@ export function CodesSection({
           </Button>
         ) : null}
       </Cluster>
-      <ActionAnswer answer={action.answer} />
-      {message && action.answer?.action === 'message' ? (
+      <ActionAnswer line={action.line} />
+      {message && action.lastAction === 'message' ? (
         <ReadyMessage
           title="Door code message for the platform chat"
           messages={message}

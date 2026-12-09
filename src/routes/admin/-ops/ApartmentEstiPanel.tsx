@@ -1,4 +1,4 @@
-// The ЕСТИ fields of each apartment (final review lead item b): the place id ЕСТИ gave the property, the floor and
+// The ЕСТИ fields of each apartment: the place id ЕСТИ gave the property, the floor and
 // the default night price on the ЕСТИ rows. One form per apartment; the server checks every field and stores nothing
 // if one is wrong. A change applies to rows planned from now on (an exported row keeps what it reported).
 import { useRouter } from '@tanstack/react-router'
@@ -7,7 +7,8 @@ import type { SubmitEvent } from 'react'
 import { saveApartmentEstiFn } from '#/server/admin/apartments'
 import type { ApartmentEstiView } from '#/server/admin/apartments-work'
 import { Button, Card, Heading, Stack, Text, TextField } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const FIELDS = ['estiPlaceUin', 'floor', 'estiAvgNightPrice'] as const
 
@@ -17,7 +18,7 @@ function ApartmentEstiForm({
   readonly apartment: ApartmentEstiView
 }) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const title = `Apartment ${apartment.code}`
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -100,7 +101,7 @@ function ApartmentEstiForm({
           Save {apartment.code}
         </Button>
       </div>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </form>
   )
 }

@@ -15,7 +15,7 @@ import {
 import { ActionAnswer } from './ActionAnswer'
 import { ReadyMessage } from './ReadyMessage'
 import { LINK_WORDS } from './status-words'
-import { useStayAction } from './use-stay-action'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const WRITE_ERRORS: Readonly<Record<string, string>> = {
   network: 'Beds24 could not be reached',
@@ -29,12 +29,11 @@ const when = (iso: string | null): string =>
   iso === null ? 'Not yet' : formatSofiaDateTime(new Date(iso), 'en')
 
 export function LinkSection({ detail }: { readonly detail: StayDetail }) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const [isReplaceOpen, setIsReplaceOpen] = useState(false)
   const { link, stay } = detail
   const stayId = stay.id
-  const result = action.answer?.result
-  const shown = result?.ok && result.link ? result.link : null
+  const shown = action.line?.link ?? null
 
   const replace = async () => {
     setIsReplaceOpen(false)
@@ -91,7 +90,7 @@ export function LinkSection({ detail }: { readonly detail: StayDetail }) {
           Replace link
         </Button>
       </Cluster>
-      <ActionAnswer answer={action.answer} />
+      <ActionAnswer line={action.line} />
       {shown ? (
         <ReadyMessage
           title="Message for the platform chat"

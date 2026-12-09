@@ -1,6 +1,6 @@
 // Arrival and times: "Did not arrive" and "Left early" with their undo, and the check-in / check-out override for an
 // early check-in or late check-out the owner agreed in the chat (decision 100), with its clear. "Did not arrive" and
-// "Mark left early" ask first in the in-page danger dialog and say what follows (final admin review ADM-10).
+// "Mark left early" ask first in the in-page danger dialog and say what follows.
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import {
@@ -23,8 +23,8 @@ import {
   Text,
   TextField,
 } from '#/ui'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
-import { useStayAction } from './use-stay-action'
 
 /** The override side as the form shows it: its Sofia day and time, or empty when the side keeps the usual time. */
 function sideOf(
@@ -50,7 +50,7 @@ export interface ArrivalSectionProps {
 }
 
 export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const { stay, can } = detail
   const stayId = stay.id
   const [leftOn, setLeftOn] = useState(stay.leftEarlyOn ?? '')
@@ -230,7 +230,7 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
             ) : null}
           </Cluster>
         </form>
-        <ActionAnswer answer={action.answer} />
+        <ActionAnswer line={action.line} />
       </Stack>
       <Dialog
         isOpen={asking === 'no-show'}

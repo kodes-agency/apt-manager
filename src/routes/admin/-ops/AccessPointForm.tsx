@@ -19,7 +19,8 @@ import {
   TextField,
 } from '#/ui'
 import { defaultShowFrom } from './access-point-defaults'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 type Point = AccessPointsView['points'][number]
 
@@ -74,7 +75,7 @@ const SAVE_REFUSALS: Readonly<Record<string, string>> = {
 
 export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [method, setMethod] = useState<Point['method']>(
     point?.method ?? 'provider_code',
   )
@@ -292,7 +293,7 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
           Cancel
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </form>
   )
 }

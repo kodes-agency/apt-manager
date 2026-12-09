@@ -18,20 +18,16 @@ import {
   formatSofiaDateTime,
 } from '#/ui'
 import { BatchRows } from './EstiBatchRows'
-import { ActionStatus, useAction } from './use-action'
-
-const REASONS: Readonly<Record<string, string>> = {
-  already_submitted: 'This batch was already marked submitted.',
-  discarded: 'This batch was already discarded.',
-  not_found: 'This batch no longer exists.',
-}
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
+import { BATCH_REFUSALS } from './esti-refusals'
 
 const when = (iso: string | null): string =>
   iso === null ? '' : formatSofiaDateTime(new Date(iso), 'en')
 
 function BatchActions({ batch }: { readonly batch: BatchItem }) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [isAsking, setIsAsking] = useState(false)
   const act = (
     call: typeof markBatchSubmittedFn | typeof discardBatchFn,
@@ -44,7 +40,7 @@ function BatchActions({ batch }: { readonly batch: BatchItem }) {
         ? { tone: 'success', text: done }
         : {
             tone: 'danger',
-            text: REASONS[outcome.reason] ?? 'The batch was not changed.',
+            text: BATCH_REFUSALS[outcome.reason],
           }
     })
   return (
@@ -67,7 +63,7 @@ function BatchActions({ batch }: { readonly batch: BatchItem }) {
           Discard
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
       <Dialog
         isOpen={isAsking}
         onClose={() => setIsAsking(false)}
