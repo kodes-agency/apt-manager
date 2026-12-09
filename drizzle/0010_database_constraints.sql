@@ -1,3 +1,5 @@
+-- contract-step: the two unique rules cannot be NOT VALID; scripts/check-constraints.sql lists any duplicate before
+-- the deploy, and the guest table is small, so its index builds in a moment.
 -- Cross-column rules the code already keeps, now enforced by the database too.
 -- Production and staging already hold rows, so the CHECKs are added NOT VALID: they apply to every new and changed row
 -- and cannot fail this deploy on an old one. But an old row that breaks a rule can no longer be updated at all, not
