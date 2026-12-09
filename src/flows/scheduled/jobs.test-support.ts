@@ -16,7 +16,7 @@ import { pingHealthcheck } from '#/integrations/healthcheck'
 import type { JobName } from '#/modules/alerts'
 import type { BookingSnapshot } from '#/modules/stays'
 import { cipher, db, PREFIX } from '../access-flows.test-support'
-import { readStateValue } from '../integration-state'
+import { readStateValue } from '#/platform/state/integration-state'
 import { jobLastSuccessKey } from '../run-alert-checks'
 import type { AppServices } from '../services'
 

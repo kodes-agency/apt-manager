@@ -15,9 +15,11 @@ import type {
 import type { AppDb } from '#/platform/db/client'
 import { integrationState } from '#/platform/db/schema'
 import { logError } from '#/platform/log'
+import { assertStateKey } from '#/platform/state/keys'
+import type { StateKey } from '#/platform/state/keys'
 import type { AccessToken, TokenStore } from './token-store'
 
-export const BEDS24_ACCESS_TOKEN_KEY = 'beds24.access_token'
+export const BEDS24_ACCESS_TOKEN_KEY = 'beds24.access_token' satisfies StateKey
 
 /** The Drizzle client (or a transaction). */
 export type IntegrationStateDb = AppDb
@@ -27,8 +29,10 @@ const storedTokenSchema = z.object({ token: z.string().min(1) })
 export function createPostgresTokenStore(
   db: IntegrationStateDb,
   cipher: FieldCipher,
-  key: string = BEDS24_ACCESS_TOKEN_KEY,
+  key: StateKey = BEDS24_ACCESS_TOKEN_KEY,
 ): TokenStore {
+  // The table is read here directly (the token is in `value_enc`), so the key is checked against keys.ts here too.
+  assertStateKey(key)
   const where: FieldLocation = {
     table: 'integration_state',
     column: 'value_enc',

@@ -1,12 +1,15 @@
-// Small plain facts in `integration_state` (platform table, one row per key) that the access flows keep between runs:
-// the SwitchBot call count of the day, the time of the last daily keypad cleanup, the chat send attempts per grant and
-// the deletes of a grant's same-name keypad copies. Values are plain JSON, never a secret (secrets go in `value_enc`
-// through their own stores). No module owns this table, so flows use it directly.
+// Small plain facts in `integration_state` (platform table, one row per key) that the flows and adapters keep between
+// runs: the SwitchBot call count of the day, the time of the last daily keypad cleanup, the chat send attempts per
+// grant, the deletes of a grant's same-name keypad copies, the pull cursor and each job's last success. Values are
+// plain JSON, never a secret (secrets go in `value_enc` through their own stores). Every key is listed in keys.ts;
+// each function here refuses one that is not, before it touches the database.
 import { and, eq, like, notInArray, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { AppDb } from '#/platform/db/client'
 import { integrationState } from '#/platform/db/schema'
 import { logError } from '#/platform/log'
+import { assertStateKey, assertStateKeyPrefix } from './keys'
+import type { StateKey, StateKeyPrefix } from './keys'
 
 /** `{ day: 'YYYY-MM-DD' (UTC), calls }`: SwitchBot calls made that day (architecture 7.3 step 7). */
 export const SWITCHBOT_CALLS_KEY = 'switchbot.calls'
@@ -28,9 +31,10 @@ export type StateEntry<T> =
 /** The stored value under `key`, telling a missing value from one of the wrong shape (logged by key only). */
 export async function readStateEntry<T>(
   db: AppDb,
-  key: string,
+  key: StateKey,
   schema: z.ZodType<T>,
 ): Promise<StateEntry<T>> {
+  assertStateKey(key)
   const rows = await db
     .select({ value: integrationState.value })
     .from(integrationState)
@@ -46,7 +50,7 @@ export async function readStateEntry<T>(
 /** The stored value under `key`, or null when missing or not of the expected shape (logged by key only). */
 export async function readStateValue<T>(
   db: AppDb,
-  key: string,
+  key: StateKey,
   schema: z.ZodType<T>,
 ): Promise<T | null> {
   const entry = await readStateEntry(db, key, schema)
@@ -56,9 +60,10 @@ export async function readStateValue<T>(
 /** Every readable value whose key starts with `prefix`, by key (a value of the wrong shape is logged and left out). */
 export async function readStateValuesWithPrefix<T>(
   db: AppDb,
-  prefix: string,
+  prefix: StateKeyPrefix,
   schema: z.ZodType<T>,
 ): Promise<ReadonlyMap<string, T>> {
+  assertStateKeyPrefix(prefix)
   const rows = await db
     .select({ key: integrationState.key, value: integrationState.value })
     .from(integrationState)
@@ -76,9 +81,10 @@ export async function readStateValuesWithPrefix<T>(
 /** Stores a plain JSON value under `key`, replacing the old one. */
 export async function writeStateValue(
   db: AppDb,
-  key: string,
+  key: StateKey,
   value: Readonly<Record<string, string | number>>,
 ): Promise<void> {
+  assertStateKey(key)
   await db
     .insert(integrationState)
     .values({ key, value })
@@ -124,9 +130,10 @@ export async function addSwitchBotCalls(
 /** Removes the values under `prefix` whose key is not in `keep` (state no longer needed). Returns how many. */
 export async function deleteStateValuesExcept(
   db: AppDb,
-  prefix: string,
-  keep: readonly string[],
+  prefix: StateKeyPrefix,
+  keep: readonly StateKey[],
 ): Promise<number> {
+  assertStateKeyPrefix(prefix)
   const rows = await db
     .delete(integrationState)
     .where(
@@ -142,6 +149,10 @@ export async function deleteStateValuesExcept(
 }
 
 /** Removes the value under `key`, if any. */
-export async function deleteStateValue(db: AppDb, key: string): Promise<void> {
+export async function deleteStateValue(
+  db: AppDb,
+  key: StateKey,
+): Promise<void> {
+  assertStateKey(key)
   await db.delete(integrationState).where(eq(integrationState.key, key))
 }

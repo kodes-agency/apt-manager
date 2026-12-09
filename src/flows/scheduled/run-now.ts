@@ -27,7 +27,10 @@ import { createJobLease } from '#/platform/jobs/lease'
 import { LEASE_SECONDS } from '#/platform/jobs/run-job'
 import { logError, logInfo } from '#/platform/log'
 import { SWITCHBOT_CALLS_HIGH_SHARE } from '../access-alert-facts'
-import { SWITCHBOT_CALLS_KEY, readStateValue } from '../integration-state'
+import {
+  SWITCHBOT_CALLS_KEY,
+  readStateValue,
+} from '#/platform/state/integration-state'
 import type { AppServices } from '../services'
 import { EVERY_5_MINUTES, runOneStep } from './every-5-minutes'
 import type { NowStep } from './every-5-minutes'

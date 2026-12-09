@@ -27,7 +27,10 @@ import {
 } from './access-flows.test-support'
 import { runDailyAccessChecks } from './daily-access-checks'
 import type { DailyAccessChecksDeps } from './daily-access-checks'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from './integration-state'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
 import { reconcileAccess } from './reconcile-access'
 import { z } from 'zod'
 

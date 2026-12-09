@@ -20,7 +20,10 @@ import { logInfo } from '#/platform/log'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import { applyBooking } from './apply-booking'
 import type { ApplyBookingDeps, ApplyBookingOutcome } from './apply-booking'
-import { readStateValue, writeStateValue } from './integration-state'
+import {
+  readStateValue,
+  writeStateValue,
+} from '#/platform/state/integration-state'
 
 /** `{ at: ISO instant }`: when the last pull that applied everything started. */
 export const PULL_CURSOR_KEY = 'beds24.pull_cursor'

@@ -19,7 +19,7 @@ import {
   insertStay,
 } from '../access-flows.test-support'
 import { raiseDirect } from '../alert-flows.test-support'
-import { SWITCHBOT_CALLS_KEY } from '../integration-state'
+import { SWITCHBOT_CALLS_KEY } from '#/platform/state/integration-state'
 import { EVERY_5_MINUTES } from './every-5-minutes'
 import {
   KEYPAD_A10,

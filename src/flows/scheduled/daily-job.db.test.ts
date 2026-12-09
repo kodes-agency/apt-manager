@@ -15,7 +15,10 @@ import {
 } from '../access-flows.test-support'
 import { alertRows, openRows, raiseDirect } from '../alert-flows.test-support'
 import type { AccessRun } from '../services'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from '../integration-state'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
 import { dailyJob, runDailyJob } from './daily-job'
 import { every5Minutes } from './every-5-minutes'
 import {

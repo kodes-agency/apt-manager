@@ -45,7 +45,7 @@ import {
   keepCopyDeletesOnly,
   readCopyDeletes,
 } from './copy-deletes'
-import type { SwitchBotCalls } from './integration-state'
+import type { SwitchBotCalls } from '#/platform/state/integration-state'
 import { saveRunCalls } from './switchbot-calls'
 
 /** After one of these, no more SwitchBot calls this run (architecture 7.3 step 5): they hit the whole account. */

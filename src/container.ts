@@ -25,7 +25,8 @@ import {
   createSwitchBotProvider,
 } from '#/integrations/switchbot'
 import { createTelegramNotifier } from '#/integrations/telegram'
-import { writeStateValue } from '#/flows/integration-state'
+import { writeStateValue } from '#/platform/state/integration-state'
+import type { StateKey } from '#/platform/state/keys'
 import type { AccessServices, AppServices } from '#/flows/services'
 import { rowHashKeyFromEnv } from '#/platform/crypto/derive-key'
 import {
@@ -44,7 +45,7 @@ import {
 import type { ContainerConfig, SwitchBotSetup } from './container-config'
 
 /** `{ remaining?, resetsInSeconds?, requestCost?, at }`: Beds24's credit headers of the last call (plain numbers). */
-export const BEDS24_CREDITS_KEY = 'beds24.credits'
+export const BEDS24_CREDITS_KEY = 'beds24.credits' satisfies StateKey
 
 function creditsRecorder(db: AppDb) {
   return (credits: Beds24Credits): Promise<void> => {
