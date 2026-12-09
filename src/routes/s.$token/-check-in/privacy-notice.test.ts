@@ -9,11 +9,15 @@ import {
 import { LOCALES } from '#/ui'
 import { checkInMessages } from './messages'
 
-/** Every `privacy*` entry of the catalogue in both languages, in a fixed order, as one fingerprint. */
+// The notice's own entries, and the words its retention periods are written with (privacy-periods.ts).
+const isNoticeKey = (key: string): boolean =>
+  key.startsWith('privacy') || key.startsWith('period')
+
+/** Every notice entry of the catalogue in both languages, in a fixed order, as one fingerprint. */
 function privacyNoticeTextHash(): string {
   const entries = LOCALES.flatMap((locale) =>
     Object.entries(checkInMessages[locale])
-      .filter(([key]) => key.startsWith('privacy'))
+      .filter(([key]) => isNoticeKey(key))
       .map(([key, text]) => [locale, key, text]),
   ).sort(([aLocale, aKey], [bLocale, bKey]) =>
     `${aLocale}.${aKey}`.localeCompare(`${bLocale}.${bKey}`),
@@ -25,7 +29,7 @@ describe('the privacy notice words and their version', () => {
   test('are covered by the stored fingerprint, so a changed text needs a decision about the version', () => {
     expect(
       privacyNoticeTextHash(),
-      'The privacy notice text (the `privacy` entries in messages.ts, English or Bulgarian) changed. If its meaning ' +
+      'The privacy notice text (the `privacy` and `period` entries in messages.ts, English or Bulgarian) changed. If its meaning ' +
         'changed (controller, purposes, legal bases, recipients, what is kept, rights), raise PRIVACY_NOTICE_VERSION ' +
         `(now ${PRIVACY_NOTICE_VERSION}) in src/modules/check-in/model/privacy-notice.ts. A typo or layout change ` +
         'needs no new version. Either way, set PRIVACY_NOTICE_TEXT_HASH in the same file to the Received hash below.',
@@ -33,13 +37,11 @@ describe('the privacy notice words and their version', () => {
   })
 
   test('the fingerprint covers both languages and the whole notice', () => {
-    const t = Object.keys(checkInMessages.en).filter((k) =>
-      k.startsWith('privacy'),
-    )
+    const t = Object.keys(checkInMessages.en).filter(isNoticeKey)
     expect(t).toContain('privacyController')
     expect(t).toContain('privacyRights')
-    expect(
-      Object.keys(checkInMessages.bg).filter((k) => k.startsWith('privacy')),
-    ).toEqual(t)
+    expect(t).toContain('periodYears')
+    expect(t).toContain('periodDays')
+    expect(Object.keys(checkInMessages.bg).filter(isNoticeKey)).toEqual(t)
   })
 })

@@ -23,7 +23,6 @@ export const cipher = createFieldCipher(
 export const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 export const A11_ID = '019b0000-0000-7000-8000-000000000a11'
 export const FIRST_BOOKING = 7_100_000
-export const BOOKINGS = Array.from({ length: 30 }, (_, i) => FIRST_BOOKING + i)
 export const CONTEXT: ApplyContext = {
   propertyId: 369898,
   rooms: {

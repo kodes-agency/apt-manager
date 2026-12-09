@@ -23,6 +23,8 @@ import type { SettleSummary } from './esti-flows.test-support'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 

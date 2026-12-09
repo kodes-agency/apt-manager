@@ -508,7 +508,7 @@ describe('the 5-minute job', () => {
     expect(sentCount(doorCode.id)).toBe(2)
   })
 
-  test('paused door codes still judge the stay and settings alerts with no keypad call: they repeat while they hold and resolve once fixed', async () => {
+  test('paused door codes still judge the stay and settings alerts (stay_unassigned, times_not_set) with no keypad call: they are sent, repeat while they hold and resolve once fixed', async () => {
     await clearStayTimes()
     await bookedStayWithKeypad()
     const unplaced = await insertStay({ apartmentId: null })
@@ -542,6 +542,11 @@ describe('the 5-minute job', () => {
       (r) => r.kind === 'times_not_set',
     )
     expect(sentOf(`${timesAlert?.id}:`)).toBe(2)
+    const unassignedAlert = (await openRows()).find(
+      (r) => r.kind === 'stay_unassigned',
+    )
+    expect(unassignedAlert).toBeDefined()
+    expect(sentOf(`${unassignedAlert?.id}:`)).toBeGreaterThan(0)
 
     // The owner sets the times in Settings and the unplaced booking is cancelled in Beds24, both during the pause.
     await putStayTimes()

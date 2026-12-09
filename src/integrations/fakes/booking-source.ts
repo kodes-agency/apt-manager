@@ -38,7 +38,7 @@ export interface FakeCall {
 
 export interface FakeBookingSource extends BookingSource {
   readonly seed: (booking: BookingSnapshot) => void
-  /** A booking `listChanged` reports as one that did not map (never a snapshot). */
+  /** A booking `listChanged` reports as one that did not map (never a snapshot), and `getBooking` as `invalid_response`. */
   readonly seedInvalid: (booking: InvalidBooking) => void
   readonly bookings: () => ReadonlyArray<BookingSnapshot>
   readonly writtenLinks: () => ReadonlyArray<WrittenLink>
@@ -71,6 +71,10 @@ interface FakeState {
 }
 
 const REJECTED: SourceError = { kind: 'rejected', detail: 'Fake: refused' }
+const UNMAPPABLE: SourceError = {
+  kind: 'invalid_response',
+  detail: 'Fake: a booking did not map',
+}
 const FIRST_INFO_ITEM_ID = 1000
 
 function matches(booking: BookingSnapshot, q: ListQuery): boolean {
@@ -213,7 +217,12 @@ export function createFakeBookingSource(
         bookingId,
         isBookingId(bookingId),
       )
-      return failure ? err(failure) : ok(state.bookings.get(bookingId) ?? null)
+      if (failure) return err(failure)
+      // As the Beds24 adapter does: the one booking asked for does not map, so the read is an error, not "gone".
+      if (state.invalid.some((b) => b.bookingId === bookingId)) {
+        return err(UNMAPPABLE)
+      }
+      return ok(state.bookings.get(bookingId) ?? null)
     },
     async writeGuestLink(input) {
       const failure = begin(

@@ -405,7 +405,7 @@ its reason in a `comment` in the config. These 31 rules are errors:
 | `ui-is-presentation-only` | `ui/` importing `routes`, `flows`, `modules`, `integrations`, `platform` or `pwa` |
 | `modules-not-up-the-stack` | A module importing `flows`, `integrations` or `routes` |
 | `integrations-not-up-the-stack` | An integration importing `flows` or `routes` |
-| `drizzle-orm-only-in-the-data-layer` | A flow or a server function importing `drizzle-orm` (a type import is fine). Queries live in the module that owns the table, or in `platform/db`. The files named in `SQL_IN_FLOWS_AND_SERVER` (read models that join several modules' tables, the purge, the health check) are exempt, each with a reason in the config; a new file may not join the list, and an exempt file moves its query into its module when it is next changed (decision 161) |
+| `drizzle-orm-only-in-the-data-layer` | Any file in `src/` importing `drizzle-orm` (a type import is fine) except a module's server files, `platform/db`, the platform and integration files in `DATA_LAYER_OUTSIDE_MODULES` (the auth set-up and owner creation, the job lease, `integration_state`, the Beds24 token store) and tests. Queries live in the module that owns the table, or in `platform/db`. The files named in `SQL_IN_FLOWS_AND_SERVER` (read models that join several modules' tables, the purge, the health check) are exempt, each with a reason in the config; a new file may not join the list, and an exempt file moves its query into its module when it is next changed (decision 161) |
 | `business-code-not-into-the-server-layer` | `modules`, `flows`, `integrations`, `platform` or `shared` importing `src/server/` |
 | `server-layer-not-into-pages` | `src/server/` importing `routes` or `ui` |
 | `flows-not-to-integrations` | A flow importing an adapter; flows get adapters as `AppServices` |
@@ -555,7 +555,8 @@ Errors log `errorName` and a short stack of file paths and function names (no me
    (`WEBHOOK_READ_TIMEOUT_MS`). **The webhook is a signal** (decision 156): Zod parses the body, allowing unknown fields
    (the schema is marked Alpha), but only the booking id is taken from it. The booking is read back with `getBooking`
    (one try, at most 5 s) and that is applied, so a body that holds the secret but not the truth changes nothing. A failed
-   read answers 500 so Beds24 retries; without the Beds24 API nothing is applied. Each webhook costs one Beds24 read
+   read (network, timeout, 5xx) answers 500 so Beds24 retries; a booking Beds24 returns that does not map answers 200 with
+   nothing applied and logs `beds24_webhook_not_applied` (decision 165); without the Beds24 API nothing is applied. Each webhook costs one Beds24 read
    (credits). A body that cannot be parsed gets 400, since
    a retry cannot fix it (the pull then meets the same booking and alerts the owner). A repeat `(booking id, modifiedTime)` in
    `beds24_event` gets 200 and stops. Otherwise `apply-booking` writes the stay changes **and** the
@@ -1076,9 +1077,11 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
 - **Key ring and rotation** (decision 136). A stored value is `v<n>.<iv>.<ciphertext>` and names its own key, so several
   keys can be live at once. To rotate: (1) add `DATA_KEY_V2` (`openssl rand -hex 32`) in Railway and keep a copy in the
   password manager; (2) deploy, so every container can read both keys; (3) set `DATA_KEY_CURRENT=v2` and deploy, so new
-  values are written with the new key. **Keep `DATA_KEY_V1` set**: old values still name it and are re-encrypted only when
-  their row is written again, and there is no re-encryption script yet, so retiring a key is not possible until its
-  values are gone by retention. The ЕСТИ row-hash key stays derived from `DATA_KEY_V1`, never from the current key, because
+  values are written with the new key; (4) run `pnpm data:re-encrypt --yes` (against the database's public URL with
+  `?sslmode=no-verify`), which rewrites the old values under the current key in batches, prints counts only and is safe to
+  run again. **Keep `DATA_KEY_V1` set** even when no value names it any more: the start still requires it, the row hashes
+  come from it, and old backups still need it. Retiring it waits on `ROW_HASH_KEY` being pinned and on the start no
+  longer requiring `DATA_KEY_V1` (ADR 0003). The ЕСТИ row-hash key stays derived from `DATA_KEY_V1`, never from the current key, because
   a hash cannot be re-made without the guest's ID data and a changed hash would send a false correction to ЕСТИ. Before
   `DATA_KEY_V1` could ever be retired, run `scripts/print-row-hash-key.ts --yes` and pin the printed value in
   `ROW_HASH_KEY` (a secret as strong as the key itself). The step-by-step version is in [runbook.md](runbook.md).
@@ -1091,18 +1094,26 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
     `pnpm test:coverage` (the unit suite runs once, with coverage: it fails on any failing test and below the thresholds in
     `vitest.config.ts`; the tests get 30 s instead of 5 s under coverage because it slows the scanner's image loops),
     `pnpm build`, then `scripts/check-bundle-size.mjs`: the browser entry chunk, the script every page loads first, must
-    stay within its gzip budget (164,000 bytes; 143,951 measured after the second round of fixes, 148,865 on 2026-12-09
-    before them). The browser bundle builds its schemas with `zod/mini`; the server function validators are left out of
+    stay within its gzip budget (164,000 bytes; 143,951 measured on 2026-12-09 after the browser schemas moved to
+    `zod/mini`, 148,865 before that). The browser bundle builds its schemas with `zod/mini`; the server function validators are left out of
     it, so they keep full zod. When a change really needs more, raise the number in the same commit and say why.
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
-    guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops a table or column, renames,
-    sets NOT NULL (also `ADD COLUMN ... NOT NULL` without a default), changes a column type, drops a default, adds a CHECK
-    without `NOT VALID`, drops a constraint, an index or a type, alters a type, adds a foreign key without `NOT VALID`, adds
-    a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index without `CONCURRENTLY`, unless the file carries a
-    `-- contract-step: <reason>` line (below); constraints and indexes on a table created in the same migration are exempt, and fails any change to or deletion of a migration that already existed
-    (on a pull request, one the pull request itself added still counts as added); and `pnpm audit --prod` runs as an
-    advisory step that does not block.
+    guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops anything (every `DROP`
+    statement), renames, sets NOT NULL (also `ADD COLUMN ... NOT NULL` without a default), changes a column type, drops a
+    default, adds a CHECK without `NOT VALID`, adds a column with an inline `REFERENCES`, `UNIQUE`, `PRIMARY KEY` or `CHECK`,
+    drops a constraint, alters a type, adds a foreign key without `NOT VALID`, adds a `UNIQUE` or `PRIMARY KEY` constraint,
+    or creates an index on an existing table, unless the file carries a `-- contract-step: <reason>` line (below). It fails
+    closed: an `ALTER TABLE` clause passes only as a plain `ADD COLUMN`, a CHECK or foreign key added `NOT VALID` (each
+    clause on its own), `SET DEFAULT` or `VALIDATE CONSTRAINT`. `ALTER TABLE` and indexes on a table created in the same
+    migration are exempt (a `CREATE TABLE IF NOT EXISTS` of a table an earlier migration made creates nothing). It refuses
+    `CONCURRENTLY`, marker or not: drizzle runs every pending migration in one transaction, where Postgres refuses it. It
+    also fails any change to or deletion of a migration that already existed
+    (on a pull request, one the pull request itself added still counts as added). "The change" is everything since the
+    merge base on a pull request, and on a push to `master` everything since the commit of the last successful CI run on
+    `master` (the job looks it up with `gh run list`, so it has `actions: read`), not since the previous tip: Railway
+    deploys only green commits, so a migration in a red or cancelled run stays judged until a run passes with it. With no
+    green run yet it falls back to the previous tip. And `pnpm audit --prod` runs as an advisory step that does not block.
   - `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`.
   - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first). A failed browser
     test uploads its screenshot and, with `E2E_TRACE=1` or in CI, its trace (`test/support/failure-artifacts.ts`).
