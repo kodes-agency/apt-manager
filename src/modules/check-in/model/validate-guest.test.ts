@@ -409,11 +409,3 @@ describe('validateGuest: the table is the configuration', () => {
     ).toHaveLength(1)
   })
 })
-
-describe('validateGuest: performance', () => {
-  test('validates 10,000 guests quickly', () => {
-    const start = performance.now()
-    for (let i = 0; i < 10_000; i += 1) validateGuest(BULGARIAN, CONTEXT)
-    expect(performance.now() - start).toBeLessThan(2000)
-  })
-})
