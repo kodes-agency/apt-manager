@@ -5,8 +5,37 @@
  * No italics are shipped. unicode-range means a page downloads only the subsets its text uses.
  * src/routes/__root.tsx preloads two files, both needed on every page: the Latin Manrope (digits and punctuation
  * live in the Latin subset) and the Latin Cormorant Garamond (the property's name in the header is Latin on every
- * page, Bulgarian ones too). The other subsets load only when a page's text needs them.
+ * page, Bulgarian ones too). The other subsets load only when a page's text needs them; src/routes/s.$token/route.tsx
+ * preloads the Cyrillic Manrope on Bulgarian guest pages.
  */
+
+/* Drawn while a Manrope file is still on its way: a system sans sized to Manrope's width and line metrics at
+   weight 400, so the swap does not reflow the page. Manrope's Bulgarian letter forms are wider than its Latin, so
+   the Cyrillic range has its own size (measured on the guest pages' text with lang="bg"). Arial on iOS, macOS and
+   Windows, its metric twin Liberation Sans on Linux; where neither exists the stack goes on to the system font. */
+@font-face {
+  font-family: 'Manrope Fallback';
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'),
+    local('LiberationSans');
+  size-adjust: 101.6%;
+  ascent-override: 104.9%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
+}
+
+/* Declared after the general face, so it wins for the Cyrillic letters. */
+@font-face {
+  font-family: 'Manrope Fallback';
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'),
+    local('LiberationSans');
+  size-adjust: 108.5%;
+  ascent-override: 98.2%;
+  descent-override: 27.6%;
+  line-gap-override: 0%;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
 
 @font-face {
   font-family: 'Manrope';

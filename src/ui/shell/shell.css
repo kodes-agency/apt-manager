@@ -145,7 +145,7 @@
     z-index: 5;
     display: flex;
     justify-content: center;
-    padding: var(--space-2xs) var(--space-xs)
+    padding: var(--space-2xs) min(var(--space-xs), 8px)
       calc(var(--space-2xs) + env(safe-area-inset-bottom, 0px));
     background: var(--paper-raised);
     box-shadow: var(--shadow-bar);
@@ -160,11 +160,14 @@
     min-width: 0;
     max-width: 9rem;
     min-height: calc(var(--tabbar-height) - 2 * var(--space-2xs));
-    padding: var(--space-2xs);
+    padding: var(--space-2xs) min(var(--space-2xs), 4px);
     border-radius: var(--radius-control);
     color: var(--ink-soft);
     font-family: var(--font-sans);
-    font-size: var(--text-2xs);
+    /* With large text the label grows only while its longest word ("Регистрация", about 6.8em in bold) still
+       fits a third of the screen, as native tab bars cap theirs; the icons and the page heading carry the large
+       text, and full-page zoom still enlarges the label (WCAG 1.4.4). Unchanged at default text. */
+    font-size: min(var(--text-2xs), max(12px, 4vw));
     font-weight: 600;
     line-height: 1.2;
     text-align: center;
@@ -184,7 +187,7 @@
   /* The current tab's icon sits on a sage pill, so the place is marked by shape as well as colour. */
   .ui-shell--guest .ui-shell__nav a .ui-icon {
     box-sizing: content-box;
-    padding: var(--space-3xs) var(--space-md);
+    padding: var(--space-3xs) min(var(--space-md), 16px);
     border-radius: var(--radius-pill);
   }
 

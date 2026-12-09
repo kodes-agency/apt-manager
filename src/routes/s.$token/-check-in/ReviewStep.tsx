@@ -14,11 +14,12 @@ import { submitCheckInForm } from '#/server/guest/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import { displayName } from './form-model'
 import { checkInMessages } from './messages'
+import type { Refreshed } from './check-in-steps'
 
 interface ReviewStepProps {
   readonly token: string
   readonly form: CheckInFormView
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<Refreshed>
   readonly onUnavailable: () => void
   readonly onBack: () => void
 }
@@ -72,7 +73,9 @@ export function ReviewStep({
         setBlockers(outcome.blockers ?? [])
         return setHasFailed(outcome.reason !== 'blocked')
       }
-      await refresh()
+      // The check-in is complete on the server: if the page cannot read it back, a reload shows it rather than
+      // leaving the guest on this step with no answer.
+      if ((await refresh()) === 'failed') window.location.reload()
     } catch {
       setHasFailed(true)
     } finally {

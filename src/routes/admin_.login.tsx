@@ -206,6 +206,9 @@ function SecondFactorForm({
         inputMode={useRecoveryCode ? 'text' : 'numeric'}
         pattern={useRecoveryCode ? undefined : '[0-9]{6}'}
         required
+        // This form replaces the password form after the owner's own submit (or their switch to a recovery code), so
+        // focus follows them to the one field they must fill next.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
       />
       <div className="ui-cluster ui-gap-xs ui-cluster--align-center">

@@ -65,7 +65,7 @@
   /* --- Type ----------------------------------------------------------------------------------------------- */
   /* Display: large titles only (it is too fine below about 22px). Everything else is the sans. */
   --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
-  --font-sans: 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Manrope', 'Manrope Fallback', 'Segoe UI', system-ui, sans-serif;
 
   /* rem first in every clamp, so the phone's text size setting always scales the type. */
   --text-2xs: 0.75rem;
@@ -93,7 +93,11 @@
   --space-xl: 2.25rem;
   --space-2xl: 3.5rem;
   --space-section: clamp(2.5rem, 1.75rem + 3.5vw, 5rem);
-  --space-gutter: clamp(1rem, 0.6rem + 2vw, 2.5rem);
+  /* Side space grows with the phone's text size only up to its size at default text, then only with the screen
+     (5vw): at 200% text a 320 px phone keeps its width for words (decision 99; WCAG 1.4.4, 1.4.10). Large
+     cards and notices use the same cap, buttons give their padding back (button.css). Unchanged at default text
+     from 320 px up. */
+  --space-gutter: min(clamp(1rem, 0.6rem + 2vw, 2.5rem), max(5vw, 16px));
 
   --measure: 36rem; /* guest reading column, about 62 characters */
   --measure-wide: 76rem; /* admin working width */

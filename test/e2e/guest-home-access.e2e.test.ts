@@ -448,15 +448,66 @@ describe('the house rules on the home page', () => {
   })
 })
 
+/** Buttons whose label box (the width inside the padding) is under 5 of their own font size: the label breaks
+ * into a letter or two per line. */
+async function crampedButtons(page: Page): Promise<Array<string>> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.ui-button')]
+      .filter((button) => button.offsetParent !== null)
+      .map((button) => {
+        const style = getComputedStyle(button)
+        const box =
+          button.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight)
+        return { text: button.innerText, ems: box / parseFloat(style.fontSize) }
+      })
+      .filter(({ ems }) => ems < 5)
+      .map(({ text, ems }) => `"${text}" ${ems.toFixed(1)}em`),
+  )
+}
+
+/** Words in the visible tab labels that break across two lines. */
+async function splitTabWords(page: Page): Promise<Array<string>> {
+  return page.evaluate(() => {
+    const links = [
+      ...document.querySelectorAll<HTMLElement>('.ui-shell__nav a'),
+    ].filter((link) => link.offsetParent !== null)
+    return links.flatMap((link) => {
+      const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT)
+      const split: Array<string> = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent ?? '').matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          const tops = new Set(
+            [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+          )
+          if (tops.size > 1) split.push(word[0])
+        }
+      }
+      return split
+    })
+  })
+}
+
 describe('larger text on a small phone (decision 99; WCAG 1.4.4 and 1.4.10)', () => {
-  test.each([
-    ['home', ''],
-    ['access', '/access'],
-    ['check-in', '/check-in'],
-  ])(
-    '%s in Bulgarian at 320 px with the text at 200%%: no sideways scroll',
-    async (name, rest) => {
-      const visitor = await visit(path(beforeArrival, `${rest}?lang=bg`), 320)
+  test.each(
+    (['bg', 'en'] as const).flatMap((lang) =>
+      [
+        { name: 'home', rest: '' },
+        { name: 'access', rest: '/access' },
+        { name: 'check-in', rest: '/check-in' },
+      ].map((page) => ({ ...page, lang })),
+    ),
+  )(
+    '$name in $lang at 320 px with the text at 200%: no sideways scroll, room for button labels, whole tab words',
+    async ({ name, lang, rest }) => {
+      const visitor = await visit(
+        path(beforeArrival, `${rest}?lang=${lang}`),
+        320,
+      )
       const { page } = visitor
       // Through the CSSOM: the page's CSP refuses an added style sheet.
       await page.evaluate(() =>
@@ -493,13 +544,79 @@ describe('larger text on a small phone (decision 99; WCAG 1.4.4 and 1.4.10)', ()
             )
         )
       })
-      await shot(page, `s1-${name}-text-200-320`)
+      await shot(page, `s1-${name}-${lang}-text-200-320`)
       expect(await sidewaysOverflow(page), over.join('; ')).toBeLessThanOrEqual(
         0,
       )
+      // Horizontal space stops growing with the text, so the words keep the room (buttons, card, gutter).
+      expect(await crampedButtons(page)).toEqual([])
+      // The tab labels stop growing past what fits; the icons and the page heading carry the large text.
+      expect(await splitTabWords(page)).toEqual([])
       await visitor.context.close()
     },
   )
+})
+
+describe('fonts', () => {
+  const preloads = (page: Page): Promise<Array<string>> =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="font"]',
+        ),
+      ].map((link) => link.href),
+    )
+
+  test('a Bulgarian page preloads the Cyrillic text font, an English one does not', async () => {
+    const bg = await visit(path(beforeArrival, '?lang=bg'), 320)
+    expect(
+      (await preloads(bg.page)).filter((href) =>
+        href.includes('manrope-cyrillic'),
+      ),
+    ).toHaveLength(1)
+    await expectClean(bg)
+    await bg.context.close()
+
+    const en = await visit(path(beforeArrival, '?lang=en'), 320)
+    expect(
+      (await preloads(en.page)).filter((href) => href.includes('cyrillic')),
+    ).toEqual([])
+    await en.context.close()
+  })
+
+  test('the stand-in face before Manrope arrives is about as wide, so the swap barely moves the text', async () => {
+    const visitor = await visit(path(beforeArrival, '?lang=bg'), 320)
+    const ratios = await visitor.page.evaluate(async () => {
+      const samples = [
+        'Регистрацията на престоя е задължителна. Направете я преди пристигане и кодът ще се появи.',
+        'Check-in is required by law. Do it before you arrive and the door code will appear.',
+      ]
+      // A local() face loads too, though at once: wait for it before measuring.
+      await Promise.all(
+        samples.map((sample) =>
+          document.fonts.load('400 20px "Manrope Fallback"', sample),
+        ),
+      )
+      const width = (family: string, sample: string): number => {
+        const span = document.createElement('span')
+        span.style.cssText = `font: 400 20px ${family}; white-space: nowrap; position: absolute`
+        span.textContent = sample
+        document.body.append(span)
+        const result = span.getBoundingClientRect().width
+        span.remove()
+        return result
+      }
+      // monospace after the stand-in: a missing system face would show as a large difference. Measured inside the
+      // Bulgarian page, so Manrope draws its Bulgarian letter forms.
+      return samples.map(
+        (sample) =>
+          width('"Manrope Fallback", monospace', sample) /
+          width('Manrope', sample),
+      )
+    })
+    for (const ratio of ratios) expect(Math.abs(ratio - 1)).toBeLessThan(0.02)
+    await visitor.context.close()
+  })
 })
 
 describe('the access page', () => {

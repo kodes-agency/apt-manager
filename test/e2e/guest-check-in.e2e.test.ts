@@ -11,6 +11,7 @@ import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Locator, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
 import { issueLink } from '#/modules/guest-links'
+import { GUEST_FUNCTION_IDS } from '#/server/guest/function-ids'
 import { insertLink } from '#/modules/guest-links/index.server'
 import {
   createFieldCipher,
@@ -775,6 +776,75 @@ describe('keyboard', () => {
   })
 })
 
+describe('the step in the address', () => {
+  const stepInAddress = (page: Page): string | null =>
+    new URL(page.url()).searchParams.get('step')
+
+  test('Back goes to the step before, a reload stays on the step, and a language switch keeps it', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+    expect(stepInAddress(page)).toBe('rules')
+
+    await page.reload()
+    await hydrated(page)
+    await shows(page.getByRole('heading', { level: 2, name: 'House rules' }))
+
+    await page.goBack()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    expect(stepInAddress(page)).toBe('guests')
+    await page.goForward()
+    await shows(page.getByRole('heading', { level: 2, name: 'House rules' }))
+
+    await page.getByRole('link', { name: 'Български' }).click()
+    await shows(
+      page.getByRole('heading', { level: 2, name: 'Правила за дома' }),
+    )
+    expect(stepInAddress(page)).toBe('rules')
+    await expectClean(v)
+    await v.context.close()
+  })
+
+  test('a step asked for before the steps ahead of it are done opens the first one not done', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en&step=review`, 320)
+    const { page } = v
+    // Nothing saved yet: the start screen of the lead guest's part.
+    await shows(page.getByRole('button', { name: 'Start', exact: true }))
+    await hasCount(
+      page.getByRole('heading', { level: 2, name: 'Review and submit' }),
+      0,
+    )
+    await v.context.close()
+  })
+
+  test('when the re-read after submitting fails, the page reloads and shows the check-in complete', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+    await page.getByLabel(WORDS.en.accept).check()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await shows(
+      page.getByRole('heading', { level: 2, name: 'Tell the other guests' }),
+    )
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await shows(
+      page.getByRole('heading', { level: 2, name: 'Review and submit' }),
+    )
+
+    const formRead =
+      GUEST_FUNCTION_IDS[
+        'src/server/guest/check-in.ts--getCheckInForm_createServerFn_handler'
+      ]
+    await page.route(`**/_serverFn/${formRead}**`, (route) => route.abort())
+    await page.getByRole('button', { name: 'Submit check-in' }).click()
+    await shows(page.getByText('Check-in complete').first())
+    await v.context.close()
+  })
+})
+
 // Made-up rules: three forbidden, as on most stays, then more of both kinds to fill the list.
 const SIGNS = [
   {
@@ -970,6 +1040,38 @@ describe('house rules shown as signs', () => {
       await v.context.close()
     },
   )
+
+  test('Continue without the tick on a phone with 8 rules: focus moves to the tick box and its error is in sight', async () => {
+    await putRules({ ...RULES, version: SIGNS_VERSION, highlights: SIGNS })
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+    await page.getByRole('button', { name: WORDS.en.next }).click()
+    await shows(page.getByText('Accept the house rules to continue.'))
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.getAttribute('name')),
+      )
+      .toBe('accept-house-rules')
+    // In sight: inside the window and above the Continue bar fixed at the bottom edge.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const error = document.querySelector('.ui-check .ui-field__error')
+          const bar = document.querySelector('.check-in-actions')
+          if (!error || !bar) return 'missing'
+          const box = error.getBoundingClientRect()
+          return box.top >= 0 && box.bottom <= bar.getBoundingClientRect().top
+            ? 'in sight'
+            : `top ${Math.round(box.top)}, bar ${Math.round(bar.getBoundingClientRect().top)}`
+        }),
+      )
+      .toBe('in sight')
+    await expectClean(v)
+    await v.context.close()
+  })
 
   test('with none picked out the full text shows as before, with no link to it', async () => {
     await putRules({ ...RULES, highlights: [] })

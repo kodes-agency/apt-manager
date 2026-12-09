@@ -2,7 +2,7 @@
 // owner highlighted some, they show as signs and the full text opens from a link; otherwise the text shows as it
 // is. The server records the version and the time. A version the host replaced meanwhile is refused and the page
 // shows the new one.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Button,
   CheckboxField,
@@ -18,11 +18,12 @@ import { acceptCheckInRules } from '#/server/guest/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import { FullRulesDialog, RulesText, rulesIn } from '../-guest/HouseRules'
 import { checkInMessages } from './messages'
+import type { Refreshed } from './check-in-steps'
 
 interface RulesStepProps {
   readonly token: string
   readonly form: CheckInFormView
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<Refreshed>
   readonly onUnavailable: () => void
   readonly onBack: () => void
   readonly onNext: () => void
@@ -47,10 +48,19 @@ export function RulesStep({
   const [isBusy, setIsBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>(null)
   const [isFullOpen, setIsFullOpen] = useState(false)
+  const tickBox = useRef<HTMLInputElement>(null)
+
+  /** The box can sit under the Continue bar on a phone with a long list: bring it, and its error, into sight. Its
+   * aria-describedby points at the error, so a screen reader reads it out on focus. */
+  function showMissingTick() {
+    setProblem('missing')
+    tickBox.current?.focus({ preventScroll: true })
+    tickBox.current?.scrollIntoView({ block: 'center' })
+  }
 
   async function accept() {
     if (rules === null || alreadyAccepted) return onNext()
-    if (!isTicked) return setProblem('missing')
+    if (!isTicked) return showMissingTick()
     setIsBusy(true)
     try {
       const outcome = await acceptCheckInRules({
@@ -60,14 +70,18 @@ export function RulesStep({
       // Nothing was recorded; the tick stays, so the guest only presses again.
       if (outcome.kind === 'busy') return setProblem('busy')
       if (outcome.kind === 'refused') {
-        await refresh()
+        const refreshed = await refresh()
         setIsTicked(false)
+        // "Changed" only when the page could read the new version to show it.
         return setProblem(
-          outcome.reason === 'house_rules_changed' ? 'changed' : 'other',
+          outcome.reason === 'house_rules_changed' && refreshed === 'ok'
+            ? 'changed'
+            : 'other',
         )
       }
-      await refresh()
-      onNext()
+      const refreshed = await refresh()
+      if (refreshed === 'failed') return setProblem('other')
+      if (refreshed === 'ok') onNext()
     } catch {
       setProblem('other')
     } finally {
@@ -122,6 +136,7 @@ export function RulesStep({
             </Notice>
           ) : (
             <CheckboxField
+              ref={tickBox}
               name="accept-house-rules"
               label={t('rulesAccept')}
               required
