@@ -1,8 +1,8 @@
 // The alert catalogue: every kind with its default severity and repeat mode. Some kinds change with the situation
 // (a near arrival, an overlapping stay); build-alert.ts applies those cases. The list of kinds itself lives in the
 // table's schema.ts, which also checks it in the database.
-import { ALERT_KINDS } from '../schema'
-import type { ALERT_SEVERITIES } from '../schema'
+import { ALERT_KINDS } from './code-lists'
+import type { ALERT_SEVERITIES } from './code-lists'
 
 export { ALERT_KINDS }
 

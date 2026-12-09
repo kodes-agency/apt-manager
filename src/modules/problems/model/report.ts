@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { compareDays, sofiaDateOf, sofiaWallTime } from '#/shared/sofia-time'
-import { PROBLEM_CATEGORIES } from '../schema'
+import { PROBLEM_CATEGORIES } from './code-lists'
 
 /** The longest report text, in characters after trimming. */
 export const PROBLEM_MESSAGE_MAX = 2000

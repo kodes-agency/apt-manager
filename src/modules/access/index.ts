@@ -27,7 +27,7 @@ export {
   ACCESS_POINT_PROVIDERS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-} from './schema'
+} from './model/code-lists'
 
 export type {
   AccessPoint,

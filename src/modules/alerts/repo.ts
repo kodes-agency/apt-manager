@@ -32,7 +32,8 @@ import { isSubjectIdFor } from './model/validate-subject'
 import { upgradeOpenAlert } from './model/upgrade-open-alert'
 import type { SubjectType } from './model/alert-subject'
 import type { AlertDraft } from './model/build-alert'
-import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES, alert } from './schema'
+import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES } from './model/code-lists'
+import { alert } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AlertsDb = AppDb

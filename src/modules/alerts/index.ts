@@ -8,7 +8,7 @@ export type {
   KindDefaults,
   RepeatMode,
 } from './model/alert-kinds'
-export { ALERT_SUBJECT_TYPES } from './schema'
+export { ALERT_SUBJECT_TYPES } from './model/code-lists'
 export {
   BATTERY_DEVICES,
   BOOKING_IGNORED_REASONS,

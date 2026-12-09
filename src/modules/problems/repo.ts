@@ -3,8 +3,9 @@
 // (`message`) and the owner's note are cleared by the purge and by "Erase guest data now"; the row stays.
 import { and, count, desc, eq, gte, isNull, sql } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
-import { PROBLEM_CATEGORIES, problemReport } from './schema'
-import type { PROBLEM_REPORT_STATUSES } from './schema'
+import { PROBLEM_CATEGORIES } from './model/code-lists'
+import { problemReport } from './schema'
+import type { PROBLEM_REPORT_STATUSES } from './model/code-lists'
 
 export type ProblemsDb = AppDb
 export type ProblemCategory = (typeof PROBLEM_CATEGORIES)[number]

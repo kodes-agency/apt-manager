@@ -1,7 +1,7 @@
 // What an alert is about. Every field is non-personal by type: ids, codes, dates, counts and fixed lists. There is
 // no field for a name, an ID value, a PIN or free text, so such data cannot reach an alert's title or body.
 import type { ProblemCategory } from '#/modules/problems'
-import type { ALERT_SUBJECT_TYPES } from '../schema'
+import type { ALERT_SUBJECT_TYPES } from './code-lists'
 import type { AlertKind } from './alert-kinds'
 
 /** What an alert row points at: the table or fixed name the subject id belongs to. */

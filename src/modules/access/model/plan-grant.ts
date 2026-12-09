@@ -8,7 +8,7 @@ import { nextKeyName } from './key-name'
 import { generatePin, reusablePin } from './pin'
 import type { PinError, PinRandom } from './pin'
 import { isProtected } from './timing'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import type {
   AccessStay,
   CodeWindow,

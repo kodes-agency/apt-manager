@@ -43,9 +43,8 @@ import {
   CITIZENSHIP_GROUPS,
   GUEST_ENTRY_METHODS,
   GUEST_STATUSES,
-  checkIn,
-  guest,
-} from './schema'
+} from './model/code-lists'
+import { checkIn, guest } from './schema'
 
 /** The Drizzle client or a transaction: the platform's AppDb (accepts getDb() and its transactions). */
 export type CheckInDb = AppDb

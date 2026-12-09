@@ -8,7 +8,7 @@ import type {
   CHECK_IN_LOCALES,
   CHECK_IN_STATUSES,
   GUEST_ENTRY_METHODS,
-} from '../schema'
+} from './code-lists'
 import type { GuestStatus } from './guest-status'
 
 export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number]

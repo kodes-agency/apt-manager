@@ -1,7 +1,10 @@
 // Public API of the guest links module: the pure rules (no I/O) and the fixed lists. Its repository will live
 // inside this module and be exported from here too (D15); code outside src/modules/guest-links imports only this
 // file (schema.ts is open only to other schema.ts files, for foreign keys).
-export { GUEST_LINK_REVOKE_REASONS, LINK_WRITE_ERROR_KINDS } from './schema'
+export {
+  GUEST_LINK_REVOKE_REASONS,
+  LINK_WRITE_ERROR_KINDS,
+} from './model/code-lists'
 export { buildGuestUrl, parseGuestOrigin } from './model/guest-url'
 export type { GuestOriginError } from './model/guest-url'
 export { issueLink } from './model/issue-link'

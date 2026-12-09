@@ -28,8 +28,8 @@ import { recordWriteSuccess } from './model/write-back'
 import {
   GUEST_LINK_REVOKE_REASONS,
   LINK_WRITE_ERROR_KINDS,
-  guestLink,
-} from './schema'
+} from './model/code-lists'
+import { guestLink } from './schema'
 
 /** The Drizzle client or a transaction. */
 // The schema argument is `unknown`-valued so both getDb() (typed with the app schema) and a bare drizzle() fit.

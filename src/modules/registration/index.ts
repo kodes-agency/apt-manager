@@ -5,7 +5,7 @@ export {
   REGISTRATION_BATCH_CHANNELS,
   REGISTRATION_STATUSES,
   REGISTRATION_VOID_REASONS,
-} from './schema'
+} from './model/code-lists'
 export {
   buildDelContent,
   buildEstiContent,

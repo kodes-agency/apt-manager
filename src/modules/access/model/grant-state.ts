@@ -10,7 +10,7 @@
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import type { ProviderErrorKind } from '../provider'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import { isProtected } from './timing'
 import { OWNER_REVOKE_REASONS } from './types'
 import type {

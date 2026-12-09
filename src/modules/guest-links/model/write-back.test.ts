@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { aLink, aStay, now } from './fixtures.test-util'
-import { LINK_WRITE_ERROR_KINDS } from '../schema'
+import { LINK_WRITE_ERROR_KINDS } from './code-lists'
 import {
   linkFailureSignal,
   MAX_WRITE_TRIES,

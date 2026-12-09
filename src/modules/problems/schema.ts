@@ -3,19 +3,7 @@ import { index, pgTable, text, timestamp, check } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { media } from '#/modules/media/schema'
 import { apartment, stay } from '#/modules/stays/schema'
-
-// The categories a guest can pick; a fixed list keeps free text out (product spec 3.7, an assumption).
-export const PROBLEM_CATEGORIES = [
-  'door_access',
-  'heating_cooling',
-  'water',
-  'electricity',
-  'wifi',
-  'appliance',
-  'cleanliness',
-  'other',
-] as const
-export const PROBLEM_REPORT_STATUSES = ['open', 'resolved'] as const
+import { PROBLEM_CATEGORIES, PROBLEM_REPORT_STATUSES } from './model/code-lists'
 
 export const problemReport = pgTable(
   'problem_report',

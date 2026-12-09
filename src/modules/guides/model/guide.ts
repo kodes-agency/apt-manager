@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { ROW_ID_PATTERN } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { GUIDE_CATEGORIES, GUIDE_VISIBILITIES } from '../schema'
+import { GUIDE_CATEGORIES, GUIDE_VISIBILITIES } from './code-lists'
 import type { Bilingual } from './blocks'
 
 export const MAX_TITLE_LENGTH = 120

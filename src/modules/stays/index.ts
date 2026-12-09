@@ -1,6 +1,6 @@
 // Public face of the stays module: the Beds24 booking-source port, the stay read model and the pure stay rules
 // (apply, phase, times). Code outside src/modules/stays imports only from here.
-export { BEDS24_STATUSES, NO_SHOW_SOURCES } from './schema'
+export { BEDS24_STATUSES, NO_SHOW_SOURCES } from './model/code-lists'
 export { bookingSnapshotSchema } from './booking-source'
 export type {
   Beds24Status,

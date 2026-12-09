@@ -144,6 +144,10 @@ const ACTIONS = {
   }),
 } as const
 
+/** Who did it. schema.ts builds the actor CHECK from this list. */
+export const AUDIT_ACTORS = ['owner', 'guest', 'system'] as const
+export type AuditActor = (typeof AUDIT_ACTORS)[number]
+
 export type AuditAction = keyof typeof ACTIONS
 export type AuditDetails<TAction extends AuditAction> = z.infer<
   (typeof ACTIONS)[TAction]

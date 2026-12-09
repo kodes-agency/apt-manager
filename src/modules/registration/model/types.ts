@@ -6,7 +6,7 @@ import type {
   REGISTRATION_ACTIONS,
   REGISTRATION_STATUSES,
   REGISTRATION_VOID_REASONS,
-} from '../schema'
+} from './code-lists'
 
 export type RegistrationAction = (typeof REGISTRATION_ACTIONS)[number]
 export type RegistrationStatus = (typeof REGISTRATION_STATUSES)[number]

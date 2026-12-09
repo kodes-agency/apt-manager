@@ -9,7 +9,7 @@ import { MAX_CREATE_ATTEMPTS } from './grant-state'
 import type { GrantEvent, GrantRules } from './grant-state'
 import type { AccessSignal } from './signals'
 import { clampStart } from './timing'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import { isLiveStatus } from './types'
 import type { Grant, GrantStatus } from './types'
 

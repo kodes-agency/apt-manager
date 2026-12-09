@@ -8,7 +8,7 @@ export {
   CITIZENSHIP_GROUPS,
   GUEST_ENTRY_METHODS,
   GUEST_STATUSES,
-} from './schema'
+} from './model/code-lists'
 export type { CheckInLocale } from './model/completion'
 export { ADULT_AGE, isMinorOn } from './model/calendar'
 export {

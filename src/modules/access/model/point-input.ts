@@ -11,7 +11,7 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-} from '../schema'
+} from './code-lists'
 
 const MAX_NAME = 80
 const MAX_STATIC_CODE = 40

@@ -35,15 +35,14 @@ import { stayRecordOf } from './model/stay-record'
 import type { StayRecord } from './model/stay-record'
 import { settingsStayTimes } from './model/times'
 import type { StayTimeSettings, StayTimes } from './model/times'
-import type { BEDS24_EVENT_SOURCES } from './schema'
+import type { BEDS24_EVENT_SOURCES } from './model/code-lists'
 import {
   BEDS24_STATUSES,
   NO_SHOW_SOURCES,
   STAY_CHANNELS,
   STAY_STATUSES,
-  beds24Event,
-  stay,
-} from './schema'
+} from './model/code-lists'
+import { beds24Event, stay } from './schema'
 
 /** The Drizzle client or a transaction. */
 // The schema argument is `unknown`-valued so both getDb() (typed with the app schema) and a bare drizzle() fit.

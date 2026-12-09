@@ -6,6 +6,7 @@ export {
 } from './model/actions'
 export type {
   AuditAction,
+  AuditActor,
   AuditDetails,
   AuditSubjectType,
   SubjectTypeOf,
@@ -25,10 +26,4 @@ export {
   purgeAuditBefore,
   recordAudit,
 } from './repo'
-export type {
-  AuditActor,
-  AuditCursor,
-  AuditDb,
-  AuditEntry,
-  AuditRecord,
-} from './repo'
+export type { AuditCursor, AuditDb, AuditEntry, AuditRecord } from './repo'

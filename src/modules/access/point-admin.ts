@@ -31,8 +31,8 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-  accessPoint,
-} from './schema'
+} from './model/code-lists'
+import { accessPoint } from './schema'
 import type {
   AccessPointKind,
   AccessPointMethod,

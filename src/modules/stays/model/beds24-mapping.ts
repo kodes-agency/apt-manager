@@ -1,7 +1,7 @@
 // How Beds24 values map onto a stay: channel from apiSourceId, stay status from the Beds24 status, the noShow
 // sub-status, and which apartment (or none yet) a Beds24 room means (decisions 16, 64; docs/data-model.md).
 import type { BookingChannel, Beds24Status } from '../booking-source'
-import type { STAY_STATUSES } from '../schema'
+import type { STAY_STATUSES } from './code-lists'
 
 export type StayStatus = (typeof STAY_STATUSES)[number]
 

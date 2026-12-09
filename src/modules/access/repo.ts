@@ -50,9 +50,8 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-  accessGrant,
-  accessPoint,
-} from './schema'
+} from './model/code-lists'
+import { accessGrant, accessPoint } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AccessDb = AuditDb

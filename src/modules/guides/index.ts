@@ -5,7 +5,7 @@ export {
   GUIDE_CATEGORIES,
   GUIDE_STATUSES,
   GUIDE_VISIBILITIES,
-} from './schema'
+} from './model/code-lists'
 
 export type {
   Bilingual,

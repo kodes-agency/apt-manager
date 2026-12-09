@@ -25,9 +25,8 @@ import {
   GUIDE_CATEGORIES,
   GUIDE_STATUSES,
   GUIDE_VISIBILITIES,
-  guide,
-  guideBlock,
-} from './schema'
+} from './model/code-lists'
+import { guide, guideBlock } from './schema'
 
 export type GuidesDb = AuditDb
 
