@@ -5,7 +5,11 @@ import { setResponseStatus } from '@tanstack/react-start/server'
 import { getServices } from '#/container'
 import { loadGuestAccessAnswer, pressCodeNotWorkingAnswer } from './access-work'
 import type { GuestAccessAnswer, PressAnswer } from './access-work'
-import { guestTokenInput, openLinkForRequest } from './open-link'
+import {
+  answerRefusedOpen,
+  guestTokenInput,
+  openLinkForRequest,
+} from './open-link'
 
 const NOT_FOUND = 404
 
@@ -15,7 +19,7 @@ export const getGuestAccess = createServerFn({ method: 'POST' })
     const services = getServices()
     const opened = await openLinkForRequest(services, data.token)
     if (opened.kind !== 'ok') {
-      setResponseStatus(NOT_FOUND)
+      answerRefusedOpen(opened.kind)
       return { kind: 'unavailable' }
     }
     const answer = await loadGuestAccessAnswer(services, opened)
@@ -29,7 +33,7 @@ export const pressCodeNotWorkingFn = createServerFn({ method: 'POST' })
     const services = getServices()
     const opened = await openLinkForRequest(services, data.token)
     if (opened.kind !== 'ok') {
-      setResponseStatus(NOT_FOUND)
+      answerRefusedOpen(opened.kind)
       return { kind: 'unavailable' }
     }
     return pressCodeNotWorkingAnswer(services, opened)

@@ -177,6 +177,11 @@ export interface SavedGuideAnswer {
   readonly changed: boolean
   /** The guide's `updatedAt` after an edit, which the page sends with its next save; null for a new guide. */
   readonly updatedAt: string | null
+  /** The fields as stored after an edit, which the page records with that `updatedAt`; null for a new guide. */
+  readonly fields: Pick<
+    GuideEditorView['guide'],
+    'title' | 'category' | 'apartmentId' | 'visibility' | 'sortOrder'
+  > | null
 }
 
 /**
@@ -194,7 +199,13 @@ export async function saveGuide(
       lockWaitMs: services.lockWaitMs,
     })
     return made.ok
-      ? { ok: true, id: made.value.id, changed: true, updatedAt: null }
+      ? {
+          ok: true,
+          id: made.value.id,
+          changed: true,
+          updatedAt: null,
+          fields: null,
+        }
       : refused(made.error)
   }
   const saved = await updateGuide(services.db, guideId, values, {
@@ -207,6 +218,7 @@ export async function saveGuide(
         id: guideId,
         changed: saved.value.changed,
         updatedAt: saved.value.updatedAt.toISOString(),
+        fields: saved.value.fields,
       }
     : refused(saved.error)
 }

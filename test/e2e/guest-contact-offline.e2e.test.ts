@@ -1,7 +1,8 @@
 // The guest pages' offline and contact behaviour, in Chromium against the production build:
 // - the night contact and the booking-chat line on the access page before check-in, from the arrival day;
 // - a throttled address gets 429 with Retry-After for a link that does not open, not 404, while a live link still
-//   opens; and the phone keeps the saved door-code page on a 429;
+//   opens; past the lookup cap every guest read of a live link gets the 429 too; and the phone keeps the saved
+//   door-code page on a 429;
 // - check-in pages are never saved on the phone, and a stay's saved pages are pruned together 30 days after the last
 //   refresh of any of them;
 // - the saved access page says "slow or no connection" at the top, with a reload button;
@@ -197,6 +198,120 @@ describe('a throttled address', () => {
     expect((await load(address, duringStay.token)).status).toBe(200)
     // Another address is not affected.
     expect((await load('203.0.113.202', dead)).status).toBe(404)
+  })
+})
+
+describe('a live link from an address past the lookup cap', () => {
+  // The cap counts every lookup from a blocked address (decision 121), a live link's too. A page opens the link
+  // twice (the layout, then the page), so the cap can fall between the two: the page must then answer 429, which the
+  // phone's saved copy survives, never the 404 that deletes the stay's saved pages, door code included.
+  const CAP = 300 // GUEST_LINK_LOOKUP_LIMITS.maxFailures
+  const shellId =
+    GUEST_FUNCTION_IDS[
+      'src/server/guest/shell.ts--getGuestShell_createServerFn_handler'
+    ]
+
+  /** The guest server function input as the page sends it (Seroval's JSON form of `{ data, context }`). */
+  const payloadOf = (data: Readonly<Record<string, string>>): string => {
+    const keys = Object.keys(data)
+    const t = {
+      t: 10,
+      i: 0,
+      p: {
+        k: ['data', 'context'],
+        v: [
+          {
+            t: 10,
+            i: 1,
+            p: { k: keys, v: keys.map((key) => ({ t: 1, s: data[key] })) },
+            o: 0,
+          },
+          { t: 10, i: 2, p: { k: [], v: [] }, o: 0 },
+        ],
+      },
+      o: 0,
+    }
+    return JSON.stringify({ t, f: 127, m: [] })
+  }
+
+  const callFn = (
+    address: string,
+    id: string,
+    data: Readonly<Record<string, string>>,
+  ) =>
+    fetch(`${server.url}/_serverFn/${id}`, {
+      method: 'POST',
+      headers: {
+        'x-tsr-serverFn': 'true',
+        accept: 'application/json',
+        'content-type': 'application/json',
+        origin: server.origin,
+        'sec-fetch-site': 'same-origin',
+        'x-real-ip': address,
+      },
+      body: payloadOf(data),
+    })
+
+  /** Blocks the address, then spends all but one lookup of its cap on live opens. */
+  async function oneLookupUnderTheCap(address: string): Promise<void> {
+    const dead = `/s/${'D'.repeat(43)}`
+    for (let loads = 0; loads < 10; loads += 1) {
+      const response = await fetch(`${server.url}${dead}`, {
+        headers: { 'x-real-ip': address },
+      })
+      expect(response.status).toBe(404)
+    }
+    for (let opens = 1; opens < CAP; opens += 1) {
+      const response = await callFn(address, shellId, {
+        token: duringStay.token,
+      })
+      expect(response.status).toBe(200)
+    }
+  }
+
+  const expectThrottled = async (response: Response) => {
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBe('900')
+    expect(await response.text()).not.toContain(DOOR_CODE)
+  }
+
+  test.each([
+    ['access', '/access', '203.0.113.211'],
+    ['home', '', '203.0.113.212'],
+  ])(
+    'the %s page answers 429 with Retry-After when the cap falls between the layout and the page',
+    async (_name, rest, address) => {
+      await oneLookupUnderTheCap(address)
+      await expectThrottled(
+        await fetch(`${server.url}${path(duringStay, rest)}`, {
+          headers: { 'x-real-ip': address },
+        }),
+      )
+    },
+  )
+
+  test('every guest read answers 429 with Retry-After past the cap, with the same body as before', async () => {
+    const address = '203.0.113.213'
+    await oneLookupUnderTheCap(address)
+    const token = duringStay.token
+    const reads: ReadonlyArray<readonly [string, Record<string, string>]> = [
+      ['shell.ts--getGuestShell', { token }],
+      ['home.ts--getGuestHome', { token }],
+      ['access.ts--getGuestAccess', { token }],
+      ['access.ts--pressCodeNotWorkingFn', { token }],
+      ['guides.ts--getGuestGuide', { token, slug: 'welcome' }],
+      ['problems.ts--getGuestProblems', { token }],
+    ]
+    // The last lookup under the cap, then every read is refused.
+    expect((await callFn(address, shellId, { token })).status).toBe(200)
+    for (const [name, data] of reads) {
+      const id =
+        GUEST_FUNCTION_IDS[`src/server/guest/${name}_createServerFn_handler`]
+      const response = await callFn(address, id, data)
+      expect(response.status, name).toBe(429)
+      expect(response.headers.get('retry-after'), name).toBe('900')
+      expect(await response.text(), name).toContain('unavailable')
+    }
   })
 })
 

@@ -8,7 +8,11 @@ import { z } from 'zod'
 import { getServices } from '#/container'
 import { loadGuestGuideAnswer } from './guides-work'
 import type { GuestGuideAnswer } from './guides-work'
-import { guestTokenInput, openLinkForRequest } from './open-link'
+import {
+  answerRefusedOpen,
+  guestTokenInput,
+  openLinkForRequest,
+} from './open-link'
 
 const NOT_FOUND = 404
 const MAX_SLUG_INPUT = 100
@@ -19,7 +23,7 @@ export const getGuestGuide = createServerFn({ method: 'POST' })
     const services = getServices()
     const opened = await openLinkForRequest(services, data.token)
     if (opened.kind !== 'ok') {
-      setResponseStatus(NOT_FOUND)
+      answerRefusedOpen(opened.kind)
       return { kind: 'unavailable' }
     }
     const answer = await loadGuestGuideAnswer(services, opened, data.slug)

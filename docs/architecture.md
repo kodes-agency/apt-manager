@@ -1036,7 +1036,7 @@ required ones the first time they are read (not at build time) and names the mis
 
 | Variable | Purpose | Status |
 |---|---|---|
-| `DATABASE_URL` | Postgres; a reference to the Railway Postgres service in production. Must be local, Railway-private (`.railway.internal`) or carry an encrypting `sslmode` | Set |
+| `DATABASE_URL` | Postgres; a reference to the Railway Postgres service in production. Must be local, Railway-private (`.railway.internal`) or carry an encrypting `sslmode`, and carry no query parameter but one `sslmode` (node-postgres reads `host` and a repeated `sslmode` its own way); the app does not start otherwise. Railway's reference has none | Set |
 | `BEDS24_WEBHOOK_SECRET` | Secret header on `/webhooks/beds24` (at least 32 characters) | Set |
 | `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes (at least 32 characters). Changing it signs the owner out and makes the authenticator set-up unreadable | Set |
 | `BETTER_AUTH_SECRETS` | **Refused at start** (plural): Better Auth would use it instead of `BETTER_AUTH_SECRET` and ignore the app's secret | Never set |

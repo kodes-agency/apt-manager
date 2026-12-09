@@ -10,8 +10,9 @@ export interface LoadedSnapshot<T> {
   /** What the save is checked against, and what the inputs are filled from. */
   readonly loaded: T
   /**
-   * Records this form's own save: the load with the version the save wrote. The next save sends it at once, even before
-   * the reload brings the stored content back (the same version then takes that content).
+   * Records this form's own save: the load with the version the save wrote and the content the server answered as
+   * stored. The next save sends it at once, even before the reload brings the stored content back (the same version
+   * then takes that content).
    */
   readonly confirmSaved: (saved: T) => void
 }

@@ -21,10 +21,10 @@ describe('nextLoaded', () => {
     expect(nextLoaded(filled, newer, rules)).toBe(filled)
   })
 
-  test('takes a newer version that fills the inputs the same, such as a guide published or a block moved', () => {
-    const moved = { version: 'v2', text: 'First.' }
+  test('takes a newer version that fills the inputs the same, such as another save that left them as they were', () => {
+    const same = { version: 'v2', text: 'First.' }
 
-    expect(nextLoaded(filled, moved, rules)).toBe(moved)
+    expect(nextLoaded(filled, same, rules)).toBe(same)
   })
 
   test("takes the stored content of the version this form's own save recorded", () => {
@@ -46,6 +46,15 @@ describe('nextLoaded', () => {
     const later = { version: 'v3', text: 'Saved elsewhere after.' }
 
     expect(nextLoaded(recorded, later, rules)).toBe(recorded)
+  })
+
+  test("takes a later save's version when its content is what this form's own save stored", () => {
+    // The form recorded its save with the fields the server stored; a later write that left those fields alone
+    // committed before the reload, which brings its newer version with the same fields.
+    const recorded = { version: 'v2', text: 'Typed here.' }
+    const later = { version: 'v3', text: 'Typed here.' }
+
+    expect(nextLoaded(recorded, later, rules)).toBe(later)
   })
 
   test('keeps the same object for the same version and content, so a re-render stores nothing', () => {

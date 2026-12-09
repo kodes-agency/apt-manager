@@ -99,7 +99,14 @@ function HouseRulesFields({
         }
       }
       if (!outcome.ok) return { tone: 'danger', text: outcome.message }
-      confirmSaved({ ...loaded, version: outcome.version })
+      // Recorded with the rules as stored, not as loaded: a later write that leaves them alone then moves the form on.
+      confirmSaved({
+        ...loaded,
+        version: outcome.version,
+        en: outcome.en,
+        bg: outcome.bg,
+        highlights: outcome.highlights,
+      })
       await router.invalidate()
       return {
         tone: 'success',

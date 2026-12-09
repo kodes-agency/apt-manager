@@ -50,7 +50,7 @@ function orderOf(typed: string): number {
   return Number.isFinite(value) ? value : -1
 }
 
-/** The fields this form shows; publishing changes `updatedAt` but none of these. */
+/** The fields this form shows; only a save of these changes `updatedAt` (a publish keeps it). */
 const fieldsOf = (guide: Guide | null): string =>
   guide === null
     ? ''
@@ -126,8 +126,10 @@ function GuideMetaFields({
         }
       }
       setIssues({})
-      if (guide !== null && saved.updatedAt !== null)
-        confirmSaved({ ...guide, updatedAt: saved.updatedAt })
+      // Recorded with the fields as stored, not as typed or as loaded: a later write that leaves them alone then
+      // moves the form on to its version.
+      if (guide !== null && saved.updatedAt !== null && saved.fields !== null)
+        confirmSaved({ ...guide, ...saved.fields, updatedAt: saved.updatedAt })
       await router.invalidate()
       await onSaved?.(saved.id)
       return {
