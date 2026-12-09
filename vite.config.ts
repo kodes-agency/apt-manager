@@ -7,6 +7,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import { nitro } from 'nitro/vite'
 import { SECURITY_HEADERS } from './src/platform/security-headers'
+import { guestFunctionId } from './src/server/guest/function-ids'
 
 // Static files: the built files and whatever is in public/. Only these get SECURITY_HEADERS from Nitro's route
 // rules: on a successful answer h3 lets route rule headers override the ones the answer sets itself, so a rule on
@@ -57,6 +58,9 @@ const config = defineConfig({
     }),
 
     tanstackStart({
+      // Guest server functions keep their ids across moves and renames (src/server/guest/function-ids.ts): the
+      // offline problem outbox replays to the id it knew.
+      serverFns: { generateFunctionId: guestFunctionId },
       importProtection: {
         // A denied file in the browser build fails it, in dev too, rather than shipping a mock.
         behavior: 'error',
