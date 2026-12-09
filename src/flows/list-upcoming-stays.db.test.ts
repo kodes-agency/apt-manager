@@ -23,6 +23,7 @@ import {
   setGuestCounts,
   setLeadName,
 } from './alert-flows.test-support'
+import { batchFor } from './check-in-flows.test-support'
 import { listStaysForAdmin } from './list-upcoming-stays'
 
 /** 2027-01-09 14:00 Sofia. */
@@ -253,11 +254,12 @@ async function insertRow(
 ): Promise<void> {
   // A row with an arrival day carries a whole snapshot, as the planner writes it.
   const filled = row.arrivalOn !== undefined
+  const batchId = await batchFor(row.status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash,
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash,
       arrival_on, departure_on, check_in_at, check_out_at, room, avg_night_price)
     values (${crypto.randomUUID()}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${crypto.randomUUID()},
-      ${row.action}, ${row.status}, ${'h'.repeat(64)}, ${row.arrivalOn ?? null},
+      ${row.action}, ${row.status}, ${batchId}, ${'h'.repeat(64)}, ${row.arrivalOn ?? null},
       ${filled ? '2027-01-20' : null}, ${filled ? '2027-01-12T13:00:00Z' : null},
       ${filled ? '2027-01-20T09:00:00Z' : null}, ${filled ? 'A10' : null}, ${filled ? '120.00' : null})`)
 }

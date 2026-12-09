@@ -153,6 +153,10 @@ export const accessGrant = pgTable(
       'access_grant_revoke_reason_check',
       oneOf(table.revokeReason, ACCESS_GRANT_REVOKE_REASONS),
     ),
+    check(
+      'access_grant_window_check',
+      sql`${table.endsAt} > ${table.startsAt}`,
+    ),
     // One live grant per stay and access point. A held or revoking grant does not block its replacement.
     uniqueIndex('access_grant_one_live_per_stay_point_uq')
       .on(table.stayId, table.accessPointId)

@@ -9,6 +9,7 @@ import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
 import type { Identity } from '#/modules/check-in'
 import { newId } from '#/shared/ids'
 import { cipher, db } from './access-flows.test-support'
+import { batchFor } from './check-in-flows.test-support'
 import type { RaiseAlertsDeps } from './raise-alerts'
 
 export const ADMIN_ORIGIN = 'https://admin.example.test'
@@ -187,10 +188,11 @@ export async function insertRegistration(
   guestId: string,
   status: 'pending' | 'exported' | 'submitted' | 'done_in_portal' | 'void',
 ): Promise<void> {
+  const batchId = await batchFor(status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash)
     values (${newId()}, ${stayId}, ${guestId}, '019b0000-0000-7000-8000-000000000a10', '123456', ${newId()}, 'NEW',
-      ${status}, ${'h'.repeat(64)})`)
+      ${status}, ${batchId}, ${'h'.repeat(64)})`)
 }
 
 /** Overwrites a stored state value with something of the wrong shape. */

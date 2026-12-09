@@ -77,7 +77,7 @@ async function makeStayWithGuests(
     insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
     values (${stayId}, ${bookingCounter}, 761494, ${apartmentId}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
   await db.execute(
-    sql`insert into check_in (id, stay_id, status) values (${checkInId}, ${stayId}, 'completed')`,
+    sql`insert into check_in (id, stay_id, status, completed_at, completed_by) values (${checkInId}, ${stayId}, 'completed', now(), 'guest')`,
   )
   const guests = await Promise.all(
     identities.map(async (identity, index) => {

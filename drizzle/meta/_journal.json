@@ -71,6 +71,13 @@
       "when": 1796770133504,
       "tag": "0009_alert_kinds_link_missing_no_access_point",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796796331930,
+      "tag": "0010_database_constraints",
+      "breakpoints": true
     }
   ]
 }
