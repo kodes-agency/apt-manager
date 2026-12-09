@@ -5,6 +5,8 @@ export const BOOKING_ID_RANGE = 1_000_000
 
 export const BOOKING_ID_START = {
   guestCheckIn: 71_000_000,
+  guestCheckInVariants: 73_000_000,
+  guestCheckInRules: 74_000_000,
   guestScanner: 72_000_000,
   /** The seeding helpers of the guest page files (test/support/guest-pages-seed.ts). */
   guestPagesSeed: 91_000_000,
