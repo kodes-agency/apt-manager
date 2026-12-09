@@ -1,6 +1,6 @@
 // The guides on the guest home page: a contents page of the welcome book, grouped by category in reading order, each
 // title in the guest's language (English when the Bulgarian one is empty). Shows nothing when no guide is open yet.
-import type { GuestGuideLink } from '#/flows/guest-guides'
+import type { GuestGuideLink } from '#/server/guest/guides'
 import { Card, Icon, Stack, useLocale, useT } from '#/ui'
 import type { Locale } from '#/ui'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from './categories'

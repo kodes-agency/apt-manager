@@ -1,7 +1,7 @@
 // One guide as a page of the welcome book (decision 48): the category as a gilt kicker, the serif title with a rule
 // under it, then the blocks. The guest page and the owner's preview render it the same way.
 import { useId } from 'react'
-import type { GuestGuide } from '#/flows/guest-guides'
+import type { GuestGuide } from '#/server/guest/guides'
 import { Heading, useLocale, useT } from '#/ui'
 import type { HeadingLevel } from '#/ui'
 import { CATEGORY_LABELS } from './categories'

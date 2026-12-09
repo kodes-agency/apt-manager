@@ -13,6 +13,9 @@ import { nightContactFor } from './night-contact'
 import { guestTokenInput, openLinkForRequest } from './open-link'
 import { canReportProblem } from './problems-work'
 
+// Re-exported so pages import their view types from here, never from src/flows.
+export type { GuestAccessItem } from '#/flows/load-guest-access'
+
 const NOT_FOUND = 404
 
 /**

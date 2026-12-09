@@ -12,6 +12,9 @@ import type { GuestGuide } from '#/flows/guest-guides'
 import { SLUG_PATTERN } from '#/modules/guides'
 import { guestTokenInput, openLinkForRequest } from './open-link'
 
+// Re-exported so pages import their view types from here, never from src/flows.
+export type { GuestGuide, GuestGuideLink } from '#/flows/guest-guides'
+
 const NOT_FOUND = 404
 const MAX_SLUG_INPUT = 100
 

@@ -1,6 +1,6 @@
 // The guides the owner linked to the access points (the gate, the keypad), on the access page: one link per guide the
 // guest may read now, under the ways in. Shows nothing when no point links one.
-import type { GuestAccessItem } from '#/flows/load-guest-access'
+import type { GuestAccessItem } from '#/server/guest/access'
 import { Icon, useLocale, useT } from '#/ui'
 import type { Locale } from '#/ui'
 import { guideMessages } from './guide-messages'
