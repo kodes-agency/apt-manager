@@ -87,8 +87,9 @@ describe('scripts/check-constraints.sql', () => {
       await tx.execute(sql`
         insert into access_point (id, apartment_id, name, kind, method) values ('p1', ${A10_ID}, 'door', 'apartment_door', 'provider_code')`)
       await tx.execute(sql`
-        insert into access_grant (id, stay_id, access_point_id, apartment_id, provider_key_name, starts_at, ends_at)
-        values ('a1', 's1', 'p1', ${A10_ID}, 'k1', '2027-01-10T12:00:00Z', '2027-01-10T12:00:00Z')`)
+        insert into access_grant (id, stay_id, access_point_id, apartment_id, provider_key_name, status, starts_at, ends_at)
+        values ('a1', 's1', 'p1', ${A10_ID}, 'k1', 'planned', '2027-01-10T12:00:00Z', '2027-01-10T11:59:00Z'),
+          ('a2', 's1', 'p1', ${A10_ID}, 'k2', 'expired', '2027-01-10T12:00:00Z', '2027-01-10T12:00:00Z')`)
     })
 
     expect([...rules].sort()).toEqual(
