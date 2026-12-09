@@ -313,7 +313,6 @@ export async function updateGuest(
         ...(identity === undefined
           ? {}
           : { identityEnc: encryptIdentity(cipher, ref.guestId, identity) }),
-        updatedAt: new Date(),
       })
       .where(
         and(
@@ -335,7 +334,7 @@ async function updateCheckIn(
   const row = (
     await db
       .update(checkIn)
-      .set({ ...values, updatedAt: new Date() })
+      .set(values)
       .where(eq(checkIn.id, checkInId))
       .returning()
   ).at(0)
@@ -378,7 +377,6 @@ export async function markCheckInCompleted(
       status: 'completed',
       completedBy: completion.completedBy,
       completedAt: completion.at,
-      updatedAt: new Date(),
     })
     .where(and(eq(checkIn.id, checkInId), ne(checkIn.status, 'completed')))
     .returning({ id: checkIn.id })
@@ -397,7 +395,6 @@ export async function markCheckInReleased(
       status: 'released',
       releasedAt: release.at,
       releasedNote: release.note ?? null,
-      updatedAt: new Date(),
     })
     .where(and(eq(checkIn.id, checkInId), eq(checkIn.status, 'not_started')))
     .returning({ id: checkIn.id })
@@ -418,7 +415,6 @@ export async function clearHouseRulesRecord(
       houseRulesVersion: null,
       houseRulesAcceptedAt: null,
       releasedNote: null,
-      updatedAt: new Date(),
     })
     .where(eq(checkIn.stayId, stayId))
     .returning({ id: checkIn.id })
@@ -433,7 +429,7 @@ export async function eraseGuestIdentity(
 ): Promise<boolean> {
   const rows = await db
     .update(guest)
-    .set({ identityEnc: null, purgedAt: at, updatedAt: new Date() })
+    .set({ identityEnc: null, purgedAt: at })
     .where(and(eq(guest.id, guestId), isNull(guest.purgedAt)))
     .returning({ id: guest.id })
   return rows.length > 0
@@ -447,7 +443,7 @@ export async function purgeStayGuestIdentities(
 ): Promise<number> {
   const rows = await db
     .update(guest)
-    .set({ identityEnc: null, purgedAt: at, updatedAt: new Date() })
+    .set({ identityEnc: null, purgedAt: at })
     .where(and(eq(guest.stayId, stayId), isNull(guest.purgedAt)))
     .returning({ id: guest.id })
   return rows.length
@@ -484,13 +480,13 @@ export async function reopenPurgedCheckIn(
     .returning({ id: guest.id })
   const kept = await db
     .update(guest)
-    .set({ status: 'draft', isLead: false, updatedAt: new Date() })
+    .set({ status: 'draft', isLead: false })
     .where(purged)
     .returning({ id: guest.id })
   // The privacy confirmation belongs to the data that was purged: the guest is asked for it again.
   await db
     .update(checkIn)
-    .set({ privacyConfirmedAt: null, updatedAt: new Date() })
+    .set({ privacyConfirmedAt: null })
     .where(eq(checkIn.stayId, stayId))
   await db
     .update(checkIn)
@@ -499,7 +495,6 @@ export async function reopenPurgedCheckIn(
       completedAt: null,
       completedBy: null,
       guestsScanned: 0,
-      updatedAt: new Date(),
     })
     .where(and(eq(checkIn.stayId, stayId), eq(checkIn.status, 'completed')))
   return { guestsRemoved: removed.length, guestsKept: kept.length }
@@ -536,7 +531,7 @@ export async function syncMinorFlags(
   for (const { id, isMinor } of changed) {
     await db
       .update(guest)
-      .set({ isMinor, updatedAt: new Date() })
+      .set({ isMinor })
       .where(and(eq(guest.id, id), eq(guest.stayId, stay.id)))
   }
   return changed.length

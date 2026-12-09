@@ -308,7 +308,7 @@ async function voidRows(
     if (ids.length === 0) continue
     await db
       .update(registration)
-      .set({ status: 'void', voidReason: reason, updatedAt: new Date() })
+      .set({ status: 'void', voidReason: reason })
       .where(
         and(inArray(registration.id, ids), eq(registration.status, 'pending')),
       )
@@ -368,7 +368,6 @@ export async function createExportBatch(
       status: 'exported',
       batchId: batch.id,
       exportedAt: input.at,
-      updatedAt: new Date(),
     })
     .where(inArray(registration.id, ids))
   return ok(toBatch(batch))
@@ -401,7 +400,7 @@ export async function markBatchSubmitted(
   if (!open.ok) return open
   await db
     .update(registration)
-    .set({ status: 'submitted', updatedAt: new Date() })
+    .set({ status: 'submitted' })
     .where(
       and(
         eq(registration.batchId, batchId),
@@ -425,7 +424,6 @@ export async function discardBatch(
       status: 'pending',
       batchId: null,
       exportedAt: null,
-      updatedAt: new Date(),
     })
     .where(
       and(
@@ -444,7 +442,7 @@ async function setBatchTime(
   const batch = (
     await db
       .update(registrationBatch)
-      .set({ ...values, updatedAt: new Date() })
+      .set(values)
       .where(eq(registrationBatch.id, batchId))
       .returning()
   ).at(0)
@@ -460,7 +458,7 @@ export async function markDoneInPortal(
 ): Promise<Result<void, DoneInPortalError>> {
   const updated = await db
     .update(registration)
-    .set({ status: 'done_in_portal', doneAt: at, updatedAt: new Date() })
+    .set({ status: 'done_in_portal', doneAt: at })
     .where(
       and(
         eq(registration.id, registrationId),
@@ -520,7 +518,7 @@ export async function purgeRowHashes(
 ): Promise<number> {
   const rows = await db
     .update(registration)
-    .set({ rowHash: null, updatedAt: new Date() })
+    .set({ rowHash: null })
     .where(
       and(eq(registration.stayId, stayId), isNotNull(registration.rowHash)),
     )
@@ -556,7 +554,7 @@ export async function setEstiRegistrationId(
   const updated = (
     await db
       .update(registration)
-      .set({ estiRegistrationId: value, updatedAt: new Date() })
+      .set({ estiRegistrationId: value })
       .where(
         and(
           eq(registration.id, registrationId),

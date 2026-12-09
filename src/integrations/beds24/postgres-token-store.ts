@@ -70,7 +70,7 @@ export function createPostgresTokenStore(
       .values({ key, ...values })
       .onConflictDoUpdate({
         target: integrationState.key,
-        set: { ...values, updatedAt: new Date() },
+        set: values,
       })
   }
 

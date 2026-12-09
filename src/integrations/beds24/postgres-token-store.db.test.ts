@@ -66,6 +66,19 @@ describe('createPostgresTokenStore', () => {
     expect(count).toBe(1)
   })
 
+  test('a replaced token moves updated_at on (the upsert does not stamp it by hand)', async () => {
+    const store = createPostgresTokenStore(db, cipher)
+    await store.set(TOKEN)
+    const old = new Date('2020-01-01T00:00:00Z')
+    await db
+      .update(integrationState)
+      .set({ updatedAt: old })
+      .where(eq(integrationState.key, BEDS24_ACCESS_TOKEN_KEY))
+    await store.set({ ...TOKEN, token: 'V'.repeat(160) })
+    const row = await rowOf(BEDS24_ACCESS_TOKEN_KEY)
+    expect(row?.updatedAt.getTime()).toBeGreaterThan(old.getTime())
+  })
+
   test('a value moved to another key does not decrypt and reads as no token', async () => {
     await createPostgresTokenStore(db, cipher).set(TOKEN)
     const row = await rowOf(BEDS24_ACCESS_TOKEN_KEY)
