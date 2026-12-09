@@ -172,6 +172,13 @@ function loadedAt(iso: string | undefined): Date | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at
 }
 
+export interface SavedGuideAnswer {
+  readonly id: string
+  readonly changed: boolean
+  /** The guide's `updatedAt` after an edit, which the page sends with its next save; null for a new guide. */
+  readonly updatedAt: string | null
+}
+
 /**
  * `guideId` set: edit that guide; null: create a draft. `loadedUpdatedAt` is the guide's `updatedAt` the page
  * loaded: when the guide was saved again since, the save is refused as `changed_elsewhere`.
@@ -181,13 +188,13 @@ export async function saveGuide(
   guideId: string | null,
   values: unknown,
   loadedUpdatedAt?: string,
-): Promise<SaveOutcome<{ readonly id: string; readonly changed: boolean }>> {
+): Promise<SaveOutcome<SavedGuideAnswer>> {
   if (guideId === null) {
     const made = await createGuide(services.db, values, {
       lockWaitMs: services.lockWaitMs,
     })
     return made.ok
-      ? { ok: true, id: made.value.id, changed: true }
+      ? { ok: true, id: made.value.id, changed: true, updatedAt: null }
       : refused(made.error)
   }
   const saved = await updateGuide(services.db, guideId, values, {
@@ -195,7 +202,12 @@ export async function saveGuide(
     expectedUpdatedAt: loadedAt(loadedUpdatedAt),
   })
   return saved.ok
-    ? { ok: true, id: guideId, changed: saved.value.changed }
+    ? {
+        ok: true,
+        id: guideId,
+        changed: saved.value.changed,
+        updatedAt: saved.value.updatedAt.toISOString(),
+      }
     : refused(saved.error)
 }
 

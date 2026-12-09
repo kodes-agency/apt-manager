@@ -7,3 +7,7 @@ export const CHANGED_ELSEWHERE = 'changed_elsewhere'
 
 export const CHANGED_ELSEWHERE_MESSAGE =
   'This was changed in another tab or by another save. Reload to see the latest, then save again.'
+
+/** The same refusal in a form that offers "Load the latest" (it fills the form again from the newest data). */
+export const CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE =
+  'This was changed in another tab or by another save, so nothing was saved. Load the latest to see it (it replaces what you typed here), then save again.'

@@ -13,6 +13,8 @@ export interface ActionLine {
   readonly text: string
   /** The session ended: the line offers "Sign in again". */
   readonly signIn?: boolean
+  /** A save was refused because what it edits changed since the form was filled: the line offers "Load the latest". */
+  readonly loadLatest?: boolean
   /** Enter / edit guest: the fields the rules refused, each in plain words. */
   readonly fieldErrors?: Refusal['fieldErrors']
   /** Resend / Replace: the link with the ready chat messages. */

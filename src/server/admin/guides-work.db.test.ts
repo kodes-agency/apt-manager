@@ -223,6 +223,30 @@ test('a guide save from a page loaded before another save is refused and writes 
   expect(reloaded).toMatchObject({ ok: true, changed: true })
 })
 
+test('a guide edit answers its new updatedAt, which the same page sends with its next save', async () => {
+  const id = await newGuide()
+  const loaded = (await editorOf(id)).guide.updatedAt
+  const first = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 5 },
+    loaded,
+  )
+  if (!first.ok || first.updatedAt === null) throw new Error('not saved')
+  const reloaded = (await editorOf(id)).guide.updatedAt
+
+  const second = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 6 },
+    first.updatedAt,
+  )
+
+  expect(first.updatedAt).toBe(reloaded)
+  expect(first.updatedAt).not.toBe(loaded)
+  expect(second).toMatchObject({ ok: true, changed: true })
+})
+
 test('a guide save without what the page loaded still works, and an unchanged stale save is not an error', async () => {
   const id = await newGuide()
   const loaded = (await editorOf(id)).guide.updatedAt

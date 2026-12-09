@@ -95,6 +95,13 @@ export interface GuideSaveOptions {
   readonly expectedUpdatedAt?: Date
 }
 
+/** What an edit of a guide answers; `updatedAt` is the row's after the edit, the version the page checks next. */
+export interface SavedGuide {
+  readonly changed: boolean
+  readonly slug: string
+  readonly updatedAt: Date
+}
+
 /** Whether the row is no longer the one the page loaded (compared to the millisecond, as the page got it). */
 function isChangedSince(row: { readonly updatedAt: Date }, expected?: Date) {
   return (
@@ -407,9 +414,7 @@ export async function updateGuide(
   id: string,
   value: unknown,
   options: GuideSaveOptions = {},
-): Promise<
-  Result<{ readonly changed: boolean; readonly slug: string }, SaveGuideError>
-> {
+): Promise<Result<SavedGuide, SaveGuideError>> {
   const parsed = parseGuideInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
   const input = parsed.value
@@ -421,19 +426,21 @@ export async function updateGuide(
       if (row === undefined) return err(NOT_FOUND)
       const fields = changedFields(row, input)
       const [first, ...rest] = fields
-      if (fields.length === 0) return ok({ changed: false, slug: row.slug })
+      if (fields.length === 0)
+        return ok({ changed: false, slug: row.slug, updatedAt: row.updatedAt })
       if (isChangedSince(row, options.expectedUpdatedAt))
         return err({ kind: 'changed_elsewhere' } as const)
       const slug =
         readTitle(row).en === input.title.en
           ? row.slug
           : await freeSlug(tx, input.title.en, id)
-      await tx
+      const [saved] = await tx
         .update(guide)
         .set({ ...columnsOf(input), slug })
         .where(eq(guide.id, id))
+        .returning({ updatedAt: guide.updatedAt })
       await audit(tx, id, { action: 'guide_changed', fields: [first, ...rest] })
-      return ok({ changed: true, slug })
+      return ok({ changed: true, slug, updatedAt: saved.updatedAt })
     })
   } catch (error) {
     const refusal = saveRefusal(error)

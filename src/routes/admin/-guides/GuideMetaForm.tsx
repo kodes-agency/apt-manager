@@ -1,19 +1,26 @@
 // A guide's own fields: the title in both languages, the category, the apartment (or shared), when guests see it and
-// its place in the list. Used for a new guide (list page) and in the editor.
+// its place in the list. Used for a new guide (list page) and in the editor. A save sends the `updatedAt` the inputs
+// were filled from, not the page's newest one (use-loaded-snapshot.ts).
 import { useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { GUIDE_CATEGORIES } from '#/modules/guides'
 import {
   CHANGED_ELSEWHERE,
-  CHANGED_ELSEWHERE_MESSAGE,
+  CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE,
 } from '#/shared/changed-elsewhere'
 import { saveGuideFn } from '#/server/admin/guides'
 import type { ApartmentOption } from '#/server/admin/access-points-work'
 import type { GuideEditorView } from '#/server/admin/guides-work'
 import { Button, Cluster, SelectField, TextField } from '#/ui'
 import { ActionStatus } from '../-shared/ActionStatus'
+import type { SnapshotRules } from '../-shared/loaded-snapshot'
 import { useAdminAction } from '../-shared/use-admin-action'
+import {
+  useFocusFirstField,
+  useLoadedSnapshot,
+  useRestart,
+} from '../-shared/use-loaded-snapshot'
 import {
   CATEGORY_NAMES,
   VISIBILITY_HINTS,
@@ -33,7 +40,7 @@ interface Props {
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   unknown_apartment: 'That apartment is not known.',
   not_found: 'This guide no longer exists.',
-  [CHANGED_ELSEWHERE]: CHANGED_ELSEWHERE_MESSAGE,
+  [CHANGED_ELSEWHERE]: CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE,
   busy: 'Another save of the guidebook is still running. Nothing was saved: try again in a moment.',
 }
 
@@ -43,9 +50,51 @@ function orderOf(typed: string): number {
   return Number.isFinite(value) ? value : -1
 }
 
-export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
+/** The fields this form shows; publishing changes `updatedAt` but none of these. */
+const fieldsOf = (guide: Guide | null): string =>
+  guide === null
+    ? ''
+    : JSON.stringify([
+        guide.title,
+        guide.category,
+        guide.apartmentId,
+        guide.visibility,
+        guide.sortOrder,
+      ])
+
+const RULES: SnapshotRules<Guide | null> = {
+  versionOf: (guide) => guide?.updatedAt ?? null,
+  isSameContent: (a, b) => fieldsOf(a) === fieldsOf(b),
+}
+
+export function GuideMetaForm(props: Props) {
+  const { generation, restart } = useRestart()
+  return (
+    <GuideMetaFields
+      key={generation}
+      {...props}
+      onLoadLatest={restart}
+      isRestarted={generation > 0}
+    />
+  )
+}
+
+function GuideMetaFields({
+  guide: current,
+  apartments,
+  onSaved,
+  onCancel,
+  onLoadLatest,
+  isRestarted,
+}: Props & {
+  readonly onLoadLatest: () => Promise<void>
+  readonly isRestarted: boolean
+}) {
   const router = useRouter()
+  const formRef = useRef<HTMLFormElement>(null)
+  useFocusFirstField(formRef, isRestarted)
   const { isBusy, line, run, clear } = useAdminAction()
+  const { loaded: guide, confirmSaved } = useLoadedSnapshot(current, RULES)
   const [issues, setIssues] = useState<Readonly<Record<string, string>>>({})
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -73,9 +122,12 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
           text:
             REFUSALS[saved.kind] ??
             'Nothing was saved. Check the marked fields.',
+          loadLatest: saved.kind === CHANGED_ELSEWHERE,
         }
       }
       setIssues({})
+      if (guide !== null && saved.updatedAt !== null)
+        confirmSaved({ ...guide, updatedAt: saved.updatedAt })
       await router.invalidate()
       await onSaved?.(saved.id)
       return {
@@ -86,6 +138,7 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
   }
   return (
     <form
+      ref={formRef}
       className="ui-stack ui-gap-md"
       aria-label={guide === null ? 'New guide' : 'Guide details'}
       onSubmit={submit}
@@ -166,7 +219,7 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
           </Button>
         ) : null}
       </Cluster>
-      <ActionStatus line={line} />
+      <ActionStatus line={line} onLoadLatest={onLoadLatest} />
     </form>
   )
 }
