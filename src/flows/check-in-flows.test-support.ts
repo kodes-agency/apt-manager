@@ -7,6 +7,7 @@ import { inject, vi } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
+import { lockStayCheckIn } from './check-in-support'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -222,5 +223,33 @@ export async function captureLogs(run: () => Promise<void>): Promise<string> {
   } finally {
     out.mockRestore()
     errOut.mockRestore()
+  }
+}
+
+/** The lock wait the busy tests use where production waits LOCK_WAIT_MS (5 s). */
+export const SHORT_LOCK_WAIT_MS = 200
+
+/** Holds the stay's check-in lock in its own transaction until `release` (another write of that stay in flight). */
+export async function holdCheckInLock(
+  stayId: string,
+): Promise<{ readonly release: () => Promise<void> }> {
+  let release: () => void = () => undefined
+  let held: () => void = () => undefined
+  const isHeld = new Promise<void>((resolve) => {
+    held = resolve
+  })
+  const holder = db.transaction(async (tx) => {
+    await lockStayCheckIn(tx, stayId)
+    held()
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+  })
+  await isHeld
+  return {
+    release: async () => {
+      release()
+      await holder
+    },
   }
 }

@@ -20,7 +20,9 @@ import {
   checkInRow,
   cipher,
   db,
+  SHORT_LOCK_WAIT_MS,
   guestRows,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
   resetTables,
@@ -162,6 +164,29 @@ describe('enterGuest', () => {
     ])
     expect(await guestRows(stayId)).toHaveLength(1)
     expect(await auditRows()).toEqual([])
+  })
+})
+
+describe('a stay whose check-in is being written elsewhere', () => {
+  test('entering or editing a guest answers busy once the lock wait runs out, and writes nothing', async () => {
+    const stayId = await releasedStay()
+    const lock = await holdCheckInLock(stayId)
+    const shortWait = { ...deps, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    try {
+      const entered = await enterGuest(
+        { stayId, isLead: true, identity: BG_LEAD },
+        shortWait,
+      )
+      const edited = await editGuest(
+        { stayId, guestId: UNKNOWN_ID, identity: BG_LEAD },
+        shortWait,
+      )
+      expect(entered).toEqual({ ok: false, error: { kind: 'busy' } })
+      expect(edited).toEqual({ ok: false, error: { kind: 'busy' } })
+    } finally {
+      await lock.release()
+    }
+    expect(await guestRows(stayId)).toEqual([])
   })
 })
 

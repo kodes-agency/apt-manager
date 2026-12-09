@@ -39,8 +39,23 @@ export const QUERY_TIMEOUT_MS = 45_000
 export const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000
 
 /**
+ * Logs an error a connection reports while a query or transaction holds it. The pool listens on a connection only
+ * while it is idle (its own listener, see `createPool`), so one the server ends mid-transaction (Postgres restart,
+ * failover, `idle_in_transaction_session_timeout`) would otherwise throw as an uncaught exception, which the crash
+ * handler turns into an exit. The transaction still fails on its next query; the pool then drops the connection.
+ */
+function logCheckedOutConnectionErrors(client: pg.PoolClient): void {
+  client.on('error', (error) => {
+    // A second listener is the pool's own idle one: it reports the error as `db_idle_connection_lost`.
+    if (client.listenerCount('error') > 1) return
+    logError('db_connection_lost', error)
+  })
+}
+
+/**
  * The connection pool. An idle connection that drops (Postgres restart, proxy reset) is reported as an `error`
- * event on the pool; without a listener Node would end the process. The next query opens a new connection.
+ * event on the pool; without a listener Node would end the process. The next query opens a new connection. A
+ * connection that drops while in use is logged by its own listener (`logCheckedOutConnectionErrors`).
  * Idle connections do not keep the process alive (`allowExitOnIdle`): after SIGTERM the server ends once in-flight
  * queries are done, instead of lingering for pg's 10 s idle timeout (longer if a job ran meanwhile). While the
  * server listens, the listening socket keeps the process alive anyway.
@@ -58,6 +73,7 @@ export function createPool(connectionString: string): pg.Pool {
     application_name: 'apt-manager',
   })
   pool.on('error', (error) => logError('db_idle_connection_lost', error))
+  pool.on('connect', logCheckedOutConnectionErrors)
   return pool
 }
 

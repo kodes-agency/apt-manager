@@ -20,7 +20,7 @@ import type { StepStatus } from './job-steps'
 import { pullFailureIsLasting } from './pull-failures'
 
 export const PULL_BOOKINGS = 'pull-bookings'
-/** A pull still going after this is failed (its lease kept): shorter than the 15-minute interval, as long as the lease. */
+/** A pull still going after this is failed (its lease kept, see `leaseSecondsFor`): shorter than the 15-minute interval. */
 export const PULL_DEADLINE_MS = 10 * 60_000
 
 /** The alert's cause: the Beds24 error kind, or why the pull stopped. */

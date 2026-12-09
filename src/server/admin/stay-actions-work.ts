@@ -423,11 +423,17 @@ export async function revokeNowAction(
         not_held: 'That code is not held any more. Reload the page.',
       }),
     )
+  // While door codes are paused no keypad call is made, removals included: the code keeps opening the door.
+  const paused = !services.doorCodesEnabled
   const parts = [
-    'The code is being removed from the keypad on the next five-minute run.',
+    paused
+      ? 'Door codes are paused (DOOR_CODES=off): the code stays on the keypad and keeps opening the door until door codes are switched back on; the first five-minute run after that removes it.'
+      : 'The code is being removed from the keypad on the next five-minute run.',
     result.value.replacementLive
       ? 'The guest still has a working code on that door.'
-      : 'The guest has no working code on that door now.',
+      : paused
+        ? ''
+        : 'The guest has no working code on that door now.',
     result.value.linkRevoked ? 'The held guest link is revoked too.' : '',
   ]
   return done(parts.filter((p) => p !== '').join(' '))

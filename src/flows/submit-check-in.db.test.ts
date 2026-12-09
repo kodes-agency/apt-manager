@@ -659,6 +659,38 @@ describe('a guest added later with their own dates (decision 81)', () => {
     })
   })
 
+  test('crossed own dates are kept in the draft while the guest types, and block "Save guest"', async () => {
+    const stayId = await insertStay({
+      arrivalOn: '2027-01-10',
+      departureOn: '2027-01-15',
+    })
+    await addLead(stayId)
+    const crossed = { arrivalOn: '2027-01-12', departureOn: '2027-01-11' }
+
+    const draft = valueOf(
+      await saveGuestDraft(
+        { stayId, entryMethod: 'typed', identity: DE_ADULT, ...crossed },
+        deps,
+      ),
+    )
+    const confirm = await confirmCheckInGuest(
+      { stayId, guestId: draft.guest.id, identity: DE_ADULT, ...crossed },
+      deps,
+    )
+
+    expect(draft.errors).toEqual([
+      { field: 'departureOn', code: 'departure_not_after_arrival' },
+    ])
+    expect(draft.guest).toMatchObject({ status: 'draft', ...crossed })
+    expect(confirm).toEqual({
+      ok: false,
+      error: {
+        kind: 'invalid',
+        issues: [{ field: 'departureOn', code: 'departure_not_after_arrival' }],
+      },
+    })
+  })
+
   test('own dates outside the stay block "Save guest"; an invalid day is refused outright', async () => {
     const stayId = await insertStay({
       arrivalOn: '2027-01-10',

@@ -1102,7 +1102,7 @@
         },
         "access_grant_window_check": {
           "name": "access_grant_window_check",
-          "value": "\"access_grant\".\"ends_at\" > \"access_grant\".\"starts_at\""
+          "value": "\"access_grant\".\"ends_at\" >= \"access_grant\".\"starts_at\""
         }
       },
       "isRLSEnabled": false
@@ -1870,10 +1870,6 @@
         "guest_status_check": {
           "name": "guest_status_check",
           "value": "\"guest\".\"status\" in ('draft', 'confirmed')"
-        },
-        "guest_dates_check": {
-          "name": "guest_dates_check",
-          "value": "\"guest\".\"arrival_on\" <= \"guest\".\"departure_on\""
         }
       },
       "isRLSEnabled": false

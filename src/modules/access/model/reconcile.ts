@@ -111,11 +111,16 @@ const pinDiffers = (g: Grant, code: ProviderCode): boolean =>
   code.pin !== null && g.pin !== null && code.pin !== g.pin
 
 function create(g: Grant, now: Date): Step {
+  const startsAt = clampStart(g.startsAt, now)
+  // In the last minute before the end the start rounds up to the end (or past it): no window is left, so the grant
+  // is as good as ended. Nothing is sent and its stored window never becomes empty; the next run, past the end,
+  // marks it expired (`ended` refuses an earlier time).
+  if (startsAt.getTime() >= g.endsAt.getTime()) return NOTHING
   if (g.pin === null) return NOTHING // the PIN could not be decrypted; the flow logs it, the unconfirmed alert follows
   const code = {
     name: g.providerKeyName,
     pin: g.pin,
-    startsAt: clampStart(g.startsAt, now),
+    startsAt,
     endsAt: g.endsAt,
   }
   return {

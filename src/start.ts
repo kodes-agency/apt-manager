@@ -1,6 +1,7 @@
 // App-wide request middleware, outermost first:
 // 0. Request id: every log line written while the request is handled carries it (src/platform/log.ts), and the
 //    answer returns it in `x-request-id`, so a report can be matched to its log lines (src/platform/request-id.ts).
+//    The id is always the app's own; a safe incoming `x-request-id` is logged beside it as `clientRequestId`.
 // 1. Security headers on every response the app produces, errors included (Nitro's route rules skip errors), and
 //    Cache-Control: no-store for admin, auth, server functions and the check-in pages; private, no-cache for the
 //    other guest pages (the ones the service worker may save). It also makes
@@ -29,7 +30,7 @@ import { createNonce } from '#/platform/csp'
 import { appCsrfOptions } from '#/platform/csrf'
 import { getEnv } from '#/platform/env'
 import { runWithLogContext } from '#/platform/log'
-import { REQUEST_ID_HEADER, requestIdOf } from '#/platform/request-id'
+import { REQUEST_ID_HEADER, requestIdsOf } from '#/platform/request-id'
 import {
   cacheControlFor,
   withSecurityHeaders,
@@ -41,9 +42,9 @@ import {
 import { hideServerErrors } from '#/platform/server-fn-errors'
 
 const requestIds = createMiddleware().server(async ({ next, request }) => {
-  const requestId = requestIdOf(request.headers.get(REQUEST_ID_HEADER))
-  const result = await runWithLogContext({ requestId }, () => next())
-  result.response.headers.set(REQUEST_ID_HEADER, requestId)
+  const ids = requestIdsOf(request.headers.get(REQUEST_ID_HEADER))
+  const result = await runWithLogContext(ids, () => next())
+  result.response.headers.set(REQUEST_ID_HEADER, ids.requestId)
   return result
 })
 

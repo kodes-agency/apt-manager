@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { runJob } from './run-job'
+import { LEASE_SECONDS, runJob } from './run-job'
 import type { DeadlineTimer, JobDeps, JobLease } from './run-job'
 
 interface LogLine {
@@ -21,6 +21,24 @@ function inMemoryLease(): JobLease & { readonly held: Map<string, string> } {
       if (held.get(name) === holder) held.delete(name)
     },
   }
+}
+
+/** A lease that expires like the Postgres one, against a clock the test moves by hand. */
+function expiringLease() {
+  let nowMs = 0
+  const held = new Map<string, { holder: string; expiresAtMs: number }>()
+  const lease: JobLease = {
+    take: async (name, holder, ttlSeconds) => {
+      const current = held.get(name)
+      if (current !== undefined && current.expiresAtMs > nowMs) return false
+      held.set(name, { holder, expiresAtMs: nowMs + ttlSeconds * 1000 })
+      return true
+    },
+    release: async (name, holder) => {
+      if (held.get(name)?.holder === holder) held.delete(name)
+    },
+  }
+  return { lease, advance: (ms: number) => (nowMs += ms) }
 }
 
 /** A deadline the test ends by hand (the injected clock): nothing waits on real time. */
@@ -200,6 +218,58 @@ describe('runJob', () => {
         fields: { job: 'every-5-minutes', deadlineMs: DEADLINE_MS },
       },
     ])
+  })
+
+  test.each([4 * 60_000, 10 * 60_000, 30 * 60_000])(
+    'a late run keeps the lease well past its deadline (%i ms), so the next mark cannot overlap it',
+    async (deadlineMs) => {
+      const clock = expiringLease()
+      const late = setUp(clock.lease)
+      const running = runJob(
+        'pull-bookings',
+        () => new Promise<void>(() => {}),
+        {
+          ...late.deps,
+          deadlineMs,
+        },
+      )
+      await settle()
+      late.deadline.expire()
+      expect(await running).toEqual({ status: 'failed' })
+
+      // The next mark comes after the deadline and after as long again: the late run may still be working.
+      clock.advance(2 * deadlineMs)
+      let ran = false
+      const next = await runJob(
+        'pull-bookings',
+        async () => {
+          ran = true
+        },
+        { ...setUp(clock.lease).deps, newHolder: () => 'next-run' },
+      )
+
+      expect(next).toEqual({ status: 'skipped' })
+      expect(ran).toBe(false)
+    },
+  )
+
+  test('a run that dies holds the lease for at least the usual lease time, and no longer than needed', async () => {
+    const ttls: number[] = []
+    const lease = inMemoryLease()
+    const recording: JobLease = {
+      ...lease,
+      take: (name, holder, ttlSeconds) => {
+        ttls.push(ttlSeconds)
+        return lease.take(name, holder, ttlSeconds)
+      },
+    }
+    await runJob('every-5-minutes', async () => {}, setUp(recording).deps)
+    await runJob('pull-bookings', async () => {}, {
+      ...setUp(recording).deps,
+      deadlineMs: 10 * 60_000,
+    })
+
+    expect(ttls).toEqual([LEASE_SECONDS, 2 * 10 * 60 + 60])
   })
 
   test('a late run that settles releases only its own lease, never a newer holder', async () => {

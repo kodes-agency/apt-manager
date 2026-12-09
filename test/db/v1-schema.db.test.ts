@@ -493,27 +493,19 @@ describe('guests of a check-in', () => {
     await db.insert(guest).values(guestOf(where, { position: 2, isLead: true }))
   })
 
-  test('a guest cannot leave before arriving; no dates at all is fine', async () => {
+  test('a draft guest may hold crossed own dates while typing: the database has no rule on them', async () => {
     const where = await checkInOf()
     await db.insert(guest).values(guestOf(where, { position: 1 }))
     await db.insert(guest).values(
       guestOf(where, {
         position: 2,
-        arrivalOn: '2027-01-10',
+        arrivalOn: '2027-01-12',
         departureOn: '2027-01-10',
       }),
     )
     expect(
-      await pgCode(
-        db.insert(guest).values(
-          guestOf(where, {
-            position: 3,
-            arrivalOn: '2027-01-12',
-            departureOn: '2027-01-10',
-          }),
-        ),
-      ),
-    ).toBe(CHECK_VIOLATION)
+      await db.select().from(guest).where(eq(guest.checkInId, where.checkInId)),
+    ).toHaveLength(2)
   })
 })
 
@@ -530,15 +522,24 @@ describe('status and column rules', () => {
     ).toBe(CHECK_VIOLATION)
   })
 
-  test('an access grant window must end after it starts', async () => {
+  test('an access grant window must not end before it starts; an empty one (older rows) stays writable', async () => {
     const stayId = await makeStay()
     const pointId = await makeAccessPoint()
     const values = grantValues(stayId, pointId)
+    const before = new Date(values.startsAt.getTime() - 60_000)
     expect(
       await pgCode(
-        db.insert(accessGrant).values({ ...values, endsAt: values.startsAt }),
+        db.insert(accessGrant).values({ ...values, endsAt: before }),
       ),
     ).toBe(CHECK_VIOLATION)
+    // The reconciler could store a start rounded up to the end; such a row must still take its later updates.
+    await db.insert(accessGrant).values({ ...values, endsAt: values.startsAt })
+    const updated = await db
+      .update(accessGrant)
+      .set({ status: 'expired' })
+      .where(eq(accessGrant.id, values.id))
+      .returning({ id: accessGrant.id })
+    expect(updated).toHaveLength(1)
   })
 
   test('a guest link has a revoke reason exactly when it is revoked', async () => {

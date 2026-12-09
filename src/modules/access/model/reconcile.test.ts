@@ -77,6 +77,30 @@ describe('creating codes', () => {
     })
   })
 
+  test.each([
+    ['planned', makeGrant()],
+    [
+      'retrying',
+      makeGrant({
+        status: 'creating',
+        attempts: 1,
+        lastAttemptAt: at('2027-01-12T08:00:00Z'),
+      }),
+    ],
+  ])(
+    'a %s grant whose start would round up to its end is not sent with an empty window; the next run ends it',
+    (_name, grant) => {
+      expect(run([grant], [], at('2027-01-12T08:59:30Z')).actions).toEqual([])
+      expect(run([grant], [], STAY_END).actions).toEqual([
+        {
+          kind: 'transition',
+          grantId: 'grant-1',
+          event: { type: 'ended', at: STAY_END },
+        },
+      ])
+    },
+  )
+
   test('a late-appearing code is adopted, not created again', () => {
     expect(run([makeGrant()], [listed()]).actions).toEqual([
       {

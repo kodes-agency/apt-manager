@@ -12,6 +12,8 @@ export type LogFields = Readonly<Record<string, string | number | boolean>>
 /** The ids every line written inside `runWithLogContext` carries. */
 export interface LogContext {
   readonly requestId?: string
+  /** The caller's own `x-request-id`, when it sent a safe one (never used as `requestId`). */
+  readonly clientRequestId?: string
   readonly runId?: string
 }
 

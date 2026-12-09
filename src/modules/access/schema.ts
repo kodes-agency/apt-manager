@@ -153,9 +153,11 @@ export const accessGrant = pgTable(
       'access_grant_revoke_reason_check',
       oneOf(table.revokeReason, ACCESS_GRANT_REVOKE_REASONS),
     ),
+    // Never ends before it starts. An empty window is allowed: the reconciler used to store a start rounded up to
+    // the end in the last minute, and such old rows must stay writable (a CHECK applies to every later update).
     check(
       'access_grant_window_check',
-      sql`${table.endsAt} > ${table.startsAt}`,
+      sql`${table.endsAt} >= ${table.startsAt}`,
     ),
     // One live grant per stay and access point. A held or revoking grant does not block its replacement.
     uniqueIndex('access_grant_one_live_per_stay_point_uq')

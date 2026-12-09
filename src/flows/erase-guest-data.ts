@@ -15,7 +15,7 @@ import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { lockStayCheckIn } from './check-in-support'
+import { busyOnLockTimeout, lockStayCheckIn } from './check-in-support'
 import { purgeStayPersonal, stayPurgeReasonFor } from './purge-expired'
 import type { RetentionSettings } from './purge-expired'
 
@@ -24,6 +24,8 @@ export interface EraseGuestDataDeps {
   readonly cipher: FieldCipher
   readonly now: () => Date
   readonly retention: Pick<RetentionSettings, 'idDays' | 'cancelledGraceDays'>
+  /** How long to wait for the stay's check-in lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
 
 export interface EraseSummary {
@@ -42,7 +44,7 @@ async function eraseInTx(
   deps: EraseGuestDataDeps,
   now: Date,
 ): Promise<Result<EraseSummary, 'stay_not_found'>> {
-  await lockStayCheckIn(tx, stayId)
+  await lockStayCheckIn(tx, stayId, deps.lockWaitMs)
   const stay = await getStayRecord(tx, deps.cipher, stayId)
   if (stay === null) return err('stay_not_found')
   const reason = await stayPurgeReasonFor(tx, stay, deps.retention, now)
@@ -84,10 +86,13 @@ async function purgedSummary(
 export async function eraseGuestData(
   input: { readonly stayId: string },
   deps: EraseGuestDataDeps,
-): Promise<Result<EraseSummary, 'stay_not_found'>> {
+): Promise<Result<EraseSummary, 'stay_not_found' | 'busy'>> {
   const now = deps.now()
-  const result = await deps.db.transaction((tx) =>
-    eraseInTx(tx, input.stayId, deps, now),
+  const result = await busyOnLockTimeout<
+    EraseSummary,
+    'stay_not_found' | 'busy'
+  >({ action: 'erase_guest_data', stayId: input.stayId }, 'busy', () =>
+    deps.db.transaction((tx) => eraseInTx(tx, input.stayId, deps, now)),
   )
   if (result.ok) {
     logInfo('guest_data_erased', {

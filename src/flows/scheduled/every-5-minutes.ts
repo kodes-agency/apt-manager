@@ -18,7 +18,7 @@ import {
 import { deliverAlerts } from '../deliver-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
-import { raiseAlertsFrom } from '../raise-alerts'
+import { isDoorCodeAlert, raiseAlertsFrom } from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
 import { reconcileAccess } from '../reconcile-access'
 import { recordJobSuccess, runAlertChecks } from '../run-alert-checks'
@@ -89,7 +89,7 @@ async function reconcileStep({
   // The facts plus what this run could not judge, passed on as raiseAlertsFrom's options unchanged.
   const { facts, ...judged } = reconcileAlertInput(result)
   await raiseAlertsFrom('reconcile_access', facts, raise, judged)
-  await reportSwitchBotCredentials(result.providerError, raise)
+  await reportSwitchBotCredentials(result, raise)
   if (!isCleanProviderOutcome(result.providerError)) {
     logInfo('job_step_not_clean', {
       job: JOB,
@@ -172,7 +172,10 @@ async function alertChecksStep({
   return 'ok'
 }
 
-/** Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. */
+/**
+ * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. While
+ * door codes are paused, the door-code alerts are not re-checked, so their repeats wait for the pause to end.
+ */
 async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
   await deliverAlerts({
     db: services.db,
@@ -180,6 +183,7 @@ async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
     repeatMinutes: settings.repeatMinutes,
     adminOrigin: services.adminOrigin,
     notifiers: services.notifiers,
+    ...(services.doorCodesEnabled ? {} : { holdRepeats: isDoorCodeAlert }),
   })
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)

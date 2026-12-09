@@ -6,7 +6,9 @@
 --
 -- The two unique rules (guest_check_in_position_uq, guest_one_lead_per_check_in_uq) are built when the migration runs,
 -- so a duplicate stops the deploy. The CHECK rules are added NOT VALID: an old row that breaks one does not stop the
--- deploy, and only new or changed rows are checked. Fix the rows listed here, then check the old rows too with
+-- deploy, but from then on that row cannot be updated at all, even in a column the rule does not name (the nightly
+-- purge, "Erase guest data now" and reopening a check-in would fail on it every time). So this is a required step:
+-- fix every row listed here before deploying, then check the old rows too with
 --   ALTER TABLE <table> VALIDATE CONSTRAINT <rule>;
 -- (it does not block writes).
 
@@ -25,19 +27,14 @@ group by check_in_id
 having count(*) > 1
 
 union all
-select 'guest_dates_check', 'guest', id, 'arrival_on ' || arrival_on || ' is after departure_on ' || departure_on
-from guest
-where arrival_on > departure_on
-
-union all
 select 'stay_dates_check', 'stay', id, 'arrival_on ' || arrival_on || ' is after departure_on ' || departure_on
 from stay
 where arrival_on > departure_on
 
 union all
-select 'access_grant_window_check', 'access_grant', id, 'ends_at is not after starts_at'
+select 'access_grant_window_check', 'access_grant', id, 'ends_at is before starts_at'
 from access_grant
-where not (ends_at > starts_at)
+where ends_at < starts_at
 
 union all
 select 'check_in_completed_at_check', 'check_in', id, 'status is completed but completed_at is empty'

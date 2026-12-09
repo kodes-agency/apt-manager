@@ -1,14 +1,21 @@
 import { describe, expect, test } from 'vitest'
-import { requestIdOf } from './request-id'
+import { requestIdsOf } from './request-id'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-describe('requestIdOf', () => {
-  test("keeps the edge's id when it is a short, plain token", () => {
-    expect(requestIdOf('Ab12_cd-34.ef:56')).toBe('Ab12_cd-34.ef:56')
+describe('requestIdsOf', () => {
+  test('always makes its own id; a short, plain incoming id is kept apart as clientRequestId', () => {
+    const ids = requestIdsOf('Ab12_cd-34.ef:56')
+    expect(ids.requestId).toMatch(UUID)
+    expect(ids.clientRequestId).toBe('Ab12_cd-34.ef:56')
   })
 
-  test('makes a new id when there is none, or the incoming one is unsafe', () => {
+  test('an incoming id that looks like one of ours is still never used as ours', () => {
+    const someoneElses = '0b9c1f2e-4a5d-4e6f-8a7b-9c0d1e2f3a4b'
+    expect(requestIdsOf(someoneElses).requestId).not.toBe(someoneElses)
+  })
+
+  test('no clientRequestId when there is none, or the incoming one is unsafe', () => {
     for (const incoming of [
       null,
       '',
@@ -18,11 +25,13 @@ describe('requestIdOf', () => {
       'quote"injected',
       'line\nbreak-here',
     ]) {
-      expect(requestIdOf(incoming)).toMatch(UUID)
+      const ids = requestIdsOf(incoming)
+      expect(ids.requestId).toMatch(UUID)
+      expect(ids).not.toHaveProperty('clientRequestId')
     }
   })
 
   test('a new id differs per request', () => {
-    expect(requestIdOf(null)).not.toBe(requestIdOf(null))
+    expect(requestIdsOf(null).requestId).not.toBe(requestIdsOf(null).requestId)
   })
 })

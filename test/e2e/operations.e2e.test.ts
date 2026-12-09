@@ -80,15 +80,15 @@ describe('the request id', () => {
     )
   })
 
-  test("the edge's own id is kept when it is a plain token, and replaced when it is not", async () => {
-    const kept = await fetch(`${url}/healthz`, {
+  test('an incoming id is never taken as ours, plain token or not (it is only logged beside ours)', async () => {
+    const plain = await fetch(`${url}/healthz`, {
       headers: { 'x-request-id': 'edge-id-1234abcd' },
     })
-    const replaced = await fetch(`${url}/healthz`, {
+    const unsafe = await fetch(`${url}/healthz`, {
       headers: { 'x-request-id': 'x'.repeat(200) },
     })
-    expect(kept.headers.get('x-request-id')).toBe('edge-id-1234abcd')
-    expect(replaced.headers.get('x-request-id')).toMatch(UUID)
+    expect(plain.headers.get('x-request-id')).toMatch(UUID)
+    expect(unsafe.headers.get('x-request-id')).toMatch(UUID)
   })
 })
 

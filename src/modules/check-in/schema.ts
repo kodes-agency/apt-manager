@@ -108,8 +108,8 @@ export const guest = pgTable(
       oneOf(table.entryMethod, GUEST_ENTRY_METHODS),
     ),
     check('guest_status_check', oneOf(table.status, GUEST_STATUSES)),
-    // The guest's own dates, when set, never end before they start (empty = the whole stay).
-    check('guest_dates_check', sql`${table.arrivalOn} <= ${table.departureOn}`),
+    // No rule on the guest's own dates in the database: a draft is saved as the guest types (decision 92), so it can
+    // hold crossed dates for a while. "Save guest" refuses them (departure_not_after_arrival).
     // Positions are handed out one after the other under the check-in's lock; the index catches a missed lock.
     unique('guest_check_in_position_uq').on(table.checkInId, table.position),
     // At most one lead among the guests still present: a purged guest row keeps its flag and is not a guest any more

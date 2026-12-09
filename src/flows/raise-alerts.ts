@@ -13,6 +13,7 @@ import {
   resolveAlertsOfKindsExcept,
 } from '#/modules/alerts'
 import type {
+  Alert,
   AlertKind,
   AlertSubject,
   BookingIgnoredReason,
@@ -227,6 +228,25 @@ const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
     dedupeKeyOf({ kind: 'sync_failing', source: 'switchbot' }),
   ],
   stored_names: [dedupeKeyOf({ kind: 'sync_failing', source: 'data_key' })],
+}
+
+/** The kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
+const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set([
+  ...SOURCE_KINDS.reconcile_access,
+  ...SOURCE_KINDS.daily_access,
+])
+const DOOR_CODE_KEYS: ReadonlySet<string> = new Set(
+  KEYED_SOURCES.switchbot_credentials,
+)
+
+/**
+ * Whether only the door-code steps re-check this alert: while door codes are paused (`DOOR_CODES=off`) nothing
+ * resolves or confirms it, so its repeats are held until the pause ends.
+ */
+export function isDoorCodeAlert(
+  alert: Pick<Alert, 'kind' | 'dedupeKey'>,
+): boolean {
+  return DOOR_CODE_KINDS.has(alert.kind) || DOOR_CODE_KEYS.has(alert.dedupeKey)
 }
 
 /** Every `sync_failing` key the pull owns, for a failed pull that must not resolve the other one. */
