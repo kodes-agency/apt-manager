@@ -32,6 +32,17 @@ function newLimiter(): FailureLimiter {
   })
 }
 
+const LOOKUP_CAP = 6
+
+function newLookupLimiter(): FailureLimiter {
+  return createFailureLimiter({
+    maxFailures: LOOKUP_CAP,
+    windowMs: 10 * MINUTE,
+    blockMs: 10 * MINUTE,
+    maxKeys: 100,
+  })
+}
+
 async function stayWithLink(): Promise<{ stayId: string; token: string }> {
   const stayId = await insertStay()
   const issued = issueLink({
@@ -73,8 +84,12 @@ function open(
   limiter: FailureLimiter,
   now = NOW,
   clientKey: string | null = CLIENT,
+  lookupLimiter: FailureLimiter = newLookupLimiter(),
 ) {
-  return openGuestLink({ token, clientKey }, { db, now: () => now, limiter })
+  return openGuestLink(
+    { token, clientKey },
+    { db, now: () => now, limiter, lookupLimiter },
+  )
 }
 
 beforeEach(resetTables)
@@ -175,6 +190,59 @@ describe('openGuestLink', () => {
     expect(await open(newLinkToken(), limiter)).toEqual({
       kind: 'rate_limited',
     })
+  })
+
+  test('a blocked address gets lookups only up to the cap, then every token is refused until the window ends', async () => {
+    const { stayId, token } = await stayWithLink()
+    const limiter = newLimiter()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < 3; i += 1) {
+      await open(newLinkToken(), limiter, NOW, CLIENT, lookups)
+    }
+    for (let i = 0; i < LOOKUP_CAP - 1; i += 1) {
+      await open(newLinkToken(), limiter, NOW, CLIENT, lookups)
+    }
+    expect(await open(token, limiter, NOW, CLIENT, lookups)).toMatchObject({
+      kind: 'ok',
+      stayId,
+    })
+
+    const logs = await captureLogs(async () => {
+      expect(await open(token, limiter, NOW, CLIENT, lookups)).toEqual({
+        kind: 'rate_limited',
+      })
+    })
+
+    expect(logs).not.toContain(token)
+    expect(
+      await open(token, limiter, NOW, '198.51.100.9', lookups),
+    ).toMatchObject({ kind: 'ok', stayId })
+    expect(
+      await open(token, limiter, minutesAfter(NOW, 16), CLIENT, lookups),
+    ).toMatchObject({ kind: 'ok', stayId })
+  })
+
+  test('an address that is not blocked is not counted toward the lookup cap', async () => {
+    const { token } = await stayWithLink()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < LOOKUP_CAP * 2; i += 1) {
+      expect(
+        await open(token, newLimiter(), NOW, CLIENT, lookups),
+      ).toMatchObject({ kind: 'ok' })
+    }
+
+    expect(lookups.size()).toBe(0)
+  })
+
+  test('a malformed token is never looked up, so it does not count toward the lookup cap', async () => {
+    const limiter = newLimiter()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < LOOKUP_CAP * 2; i += 1) {
+      await open('not a token', limiter, NOW, CLIENT, lookups)
+    }
+
+    expect(limiter.isBlocked(CLIENT, NOW)).toBe(true)
+    expect(lookups.size()).toBe(0)
   })
 
   test('requests without a client address share one count', async () => {

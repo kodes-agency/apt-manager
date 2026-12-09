@@ -1136,7 +1136,7 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
 **Guest link.** 32 random bytes, base64url, in the path `/s/<token>`. Only its SHA-256 hash is
 stored. Expires at the later of 23:59 Sofia time on the check-out day plus `links.grace_days` and the stay's check-out time (`linkExpiresAt`, decision 106); revoked on
 cancellation (held while the stay's code is protected); rotated on **replace** (resend does not
-change it). Failed lookups are rate-limited per client address, in memory per process (decision 121; `platform/rate-limit.ts`, used by `server/guest/open-link.ts`). Guest pages send `Referrer-Policy: same-origin` (the token never leaves the site, while the page's own calls carry the `Referer` the CSRF check needs) and `noindex`, and never return ID
+change it). Failed lookups are rate-limited per client address, and the lookups a blocked address still makes are capped at a much higher rate, in memory per process (decision 121; `platform/rate-limit.ts`, used by `server/guest/open-link.ts`). Guest pages send `Referrer-Policy: same-origin` (the token never leaves the site, while the page's own calls carry the `Referer` the CSRF check needs) and `noindex`, and never return ID
 data.
 
 **Field encryption.** AES-256-GCM with `node:crypto` (synchronous, so repos map rows without awaits; decision 103),
