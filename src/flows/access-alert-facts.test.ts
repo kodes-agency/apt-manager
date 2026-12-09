@@ -6,7 +6,7 @@ import {
   reconcileAlertInput,
 } from './access-alert-facts'
 import type { DailyAccessChecksResult } from './daily-access-checks'
-import { SOURCE_KINDS } from './raise-alerts'
+import { SOURCE_KINDS } from '#/modules/alerts'
 import type { ReconcileAccessResult } from './reconcile-access'
 import type { WriteBackResult } from './write-back-links'
 

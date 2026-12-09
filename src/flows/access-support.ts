@@ -4,11 +4,7 @@ import type { AccessSettings, AccessStay, GrantRules } from '#/modules/access'
 import { getCheckIn } from '#/modules/check-in/index.server'
 import type { CheckInStatus } from '#/modules/check-in'
 import { effectiveStayTimes } from '#/modules/stays'
-import {
-  getStayRecord,
-  listApartments,
-  listStaysInWindow,
-} from '#/modules/stays/index.server'
+import { getStayRecord, listStaysInWindow } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -115,14 +111,4 @@ export async function loadStaysForReconcile(
       toAccessStay(r, await checkInStatusOf(db, r.id), times),
     ),
   )
-}
-
-/** The apartment's code (A10) for audit details and alert subjects, or undefined when unknown. */
-export async function apartmentCodeOf(
-  db: AppDb,
-  apartmentId: string | null,
-): Promise<string | undefined> {
-  if (apartmentId === null) return undefined
-  const apartments = await listApartments(db)
-  return apartments.find((row) => row.id === apartmentId)?.code
 }

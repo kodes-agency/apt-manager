@@ -4,12 +4,15 @@
 // register (every field, the date of issue included) is `viewGuestRegister`, which writes one `guest_data_viewed`
 // audit row per view. PINs are never in the view: `loadCodeMessage` returns the ready chat message on request.
 // Never logs a name, ID value or PIN.
-import { sql } from 'drizzle-orm'
-import { z } from 'zod'
 import { codeWindow, guestAccessView } from '#/modules/access'
-import { loadGuestAccessData } from '#/modules/access/index.server'
+import {
+  listPointNamesByIds,
+  loadGuestAccessData,
+} from '#/modules/access/index.server'
 import type { Grant, GrantStatus } from '#/modules/access'
-import type { AlertKind } from '#/modules/alerts'
+import { ownerActionsFor } from '#/modules/alerts'
+import type { AlertKind, RepeatMode } from '#/modules/alerts'
+import { listOpenAlertsForSubject } from '#/modules/alerts/index.server'
 import { recordAudit } from '#/modules/audit/index.server'
 import { getCheckIn, listGuests } from '#/modules/check-in/index.server'
 import type { CheckInLocale, Identity } from '#/modules/check-in'
@@ -21,7 +24,11 @@ import { listStayRegistrations } from '#/modules/registration/index.server'
 import { countOpenStayReports } from '#/modules/problems/index.server'
 import { getSetting } from '#/modules/settings'
 import { effectiveStayTimes } from '#/modules/stays'
-import { getStayRecord } from '#/modules/stays/index.server'
+import {
+  getApartmentCode,
+  getStayRecord,
+  listApartments,
+} from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -30,7 +37,6 @@ import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { toAccessStay } from './access-support'
 import { isRowDueForExport } from './esti-due-rule'
 import { maskedNameOf } from './masked-name'
-import { isOwnerResolvable } from './resolve-alert'
 import { codeMessageText } from './send-code-message'
 import type { ChatCode } from './send-code-message'
 import { stayAdminStatus } from './stay-admin-status'
@@ -174,83 +180,55 @@ export interface StayDetail {
 
 const iso = (date: Date | null): string | null => date?.toISOString() ?? null
 
-const alertRow = z.object({
-  id: z.string(),
-  kind: z.string(),
-  severity: z.enum(['urgent', 'normal']),
-  title: z.string(),
-  created_at: z.union([z.string(), z.date()]),
-  acknowledged_at: z.union([z.string(), z.date()]).nullable(),
-  repeats: z.coerce.number().int(),
-})
-
-/** The stay's open alerts, urgent first, then newest (the alerts module has no read by subject yet). */
-type StoredStayAlert = StayAlertView & { readonly repeats: number }
+/** The stay's open alerts, urgent first, then newest, with what the owner may do with each. */
+type StoredStayAlert = StayAlertView & { readonly repeats: RepeatMode }
 
 async function openStayAlerts(
   db: AppDb,
   stayId: string,
 ): Promise<readonly StoredStayAlert[]> {
-  const result = await db.execute(sql`
-    select id, kind, severity, title, created_at, acknowledged_at, repeats from alert
-    where subject_type = 'stay' and subject_id = ${stayId} and resolved_at is null
-    order by (severity = 'urgent') desc, created_at desc, id desc`)
-  return result.rows.map((raw) => {
-    const row = alertRow.parse(raw)
+  const open = await listOpenAlertsForSubject(db, { type: 'stay', id: stayId })
+  return open.map((alert) => {
+    const actions = ownerActionsFor(alert)
     return {
-      id: row.id,
-      kind: row.kind as AlertKind,
-      severity: row.severity,
-      title: row.title,
-      createdAt: new Date(row.created_at).toISOString(),
-      acknowledgedAt:
-        row.acknowledged_at === null
-          ? null
-          : new Date(row.acknowledged_at).toISOString(),
-      // Mode 1 stops on acknowledge; mode 2 repeats until resolved, so a button would do nothing.
-      canAcknowledge: row.repeats === 1 && row.acknowledged_at === null,
-      canResolve: isOwnerResolvable(row.kind as AlertKind),
-      repeats: row.repeats,
+      id: alert.id,
+      kind: alert.kind,
+      severity: alert.severity,
+      title: alert.title,
+      createdAt: alert.createdAt.toISOString(),
+      acknowledgedAt: iso(alert.acknowledgedAt),
+      canAcknowledge: actions.canAcknowledge,
+      canResolve: actions.canResolve,
+      repeats: alert.repeats,
     }
   })
 }
 
-const pointRow = z.object({
-  id: z.string(),
-  name: z.string(),
-  code: z.string().nullable(),
-})
+interface PointName {
+  readonly name: string
+  readonly apartmentCode: string | null
+}
 
 /** Names of the points the grants use (a moved stay's old door too), and their apartment codes. Nothing decrypted. */
 async function pointNames(
   db: AppDb,
   ids: readonly string[],
-): Promise<ReadonlyMap<string, z.infer<typeof pointRow>>> {
-  if (ids.length === 0) return new Map()
-  const result = await db.execute(sql`
-    select p.id, p.name, a.code from access_point p left join apartment a on a.id = p.apartment_id
-    where p.id in (${sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    )})`)
+): Promise<ReadonlyMap<string, PointName>> {
+  const points = await listPointNamesByIds(db, ids)
+  if (points.size === 0) return new Map()
+  const codes = new Map((await listApartments(db)).map((a) => [a.id, a.code]))
   return new Map(
-    result.rows.map((raw) => {
-      const row = pointRow.parse(raw)
-      return [row.id, row]
-    }),
+    [...points.values()].map((point) => [
+      point.id,
+      {
+        name: point.name,
+        apartmentCode:
+          point.apartmentId === null
+            ? null
+            : (codes.get(point.apartmentId) ?? null),
+      },
+    ]),
   )
-}
-
-async function apartmentCode(
-  db: AppDb,
-  apartmentId: string | null,
-): Promise<string | null> {
-  if (apartmentId === null) return null
-  const result = await db.execute(
-    sql`select code from apartment where id = ${apartmentId}`,
-  )
-  const code = result.rows.at(0)?.code
-  return typeof code === 'string' ? code : null
 }
 
 function guestViewOf(guest: GuestRecord): GuestView {
@@ -305,7 +283,7 @@ function stayFactsView(
 
 function grantViewOf(
   grant: Grant,
-  points: ReadonlyMap<string, z.infer<typeof pointRow>>,
+  points: ReadonlyMap<string, PointName>,
   shown: ReadonlySet<string>,
   accessConfigured: boolean,
 ): GrantView {
@@ -313,7 +291,7 @@ function grantViewOf(
   return {
     id: grant.id,
     accessPointName: point?.name ?? 'Unknown door',
-    apartmentCode: point?.code ?? null,
+    apartmentCode: point?.apartmentCode ?? null,
     status: grant.status,
     revokeHeld: grant.revokeHeld,
     startsAt: grant.startsAt.toISOString(),
@@ -374,7 +352,7 @@ export async function loadStayDetail(
       findCurrentLink(deps.db, stayId),
       listStayRegistrations(deps.db, stayId),
       openStayAlerts(deps.db, stayId),
-      apartmentCode(deps.db, record.apartmentId),
+      getApartmentCode(deps.db, record.apartmentId),
       getSetting(deps.db, 'esti.corrections_in_csv'),
     ])
   const openProblemReports = await countOpenStayReports(deps.db, stayId)
@@ -572,7 +550,7 @@ export async function loadCodeMessage(
       (g) => g.status === 'confirmed' && !g.revokeHeld && g.pin !== null,
     )
     if (working.length === 0) return null
-    const points = await pointNames(
+    const points = await listPointNamesByIds(
       tx,
       working.map((g) => g.accessPointId),
     )

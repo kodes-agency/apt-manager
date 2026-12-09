@@ -14,6 +14,7 @@ import {
   listAlertsDueForRepeat,
   listAlertsDueForSend,
   listOpenAlerts,
+  listOpenAlertsForSubject,
   nextAlertCursor,
   purgeResolvedAlertsBefore,
   raiseAlert,
@@ -580,6 +581,34 @@ describe('listAlertsDueForRepeat', () => {
 
   test('refuses a repeat interval that is not a positive whole number', async () => {
     await expect(listAlertsDueForRepeat(db, T0, 0)).rejects.toThrow(/Repeat/)
+  })
+})
+
+describe('listOpenAlertsForSubject', () => {
+  test("lists one subject's open alerts, urgent first, then newest", async () => {
+    const stay = stayRef()
+    const urgentOld = await raised(heldCode(stay, false), T0)
+    const urgentNew = await raised(unconfirmed(stay), minutesAfter(T0, 1))
+    const normalNewest = await raised(
+      revokeUnverified(stay, false),
+      minutesAfter(T0, 2),
+    )
+    const resolvedDraft = draftFor({ kind: 'code_failed', stay })
+    await raised(resolvedDraft, minutesAfter(T0, 3))
+    await resolveAlertsByDedupeKey(db, resolvedDraft.dedupeKey, T0)
+    await raised(unconfirmed(), minutesAfter(T0, 4))
+    await raised(batteryLow(), minutesAfter(T0, 5))
+
+    const listed = await listOpenAlertsForSubject(db, {
+      type: 'stay',
+      id: stay.id,
+    })
+
+    expect(listed.map((a) => a.id)).toEqual([
+      urgentNew.id,
+      urgentOld.id,
+      normalNewest.id,
+    ])
   })
 })
 

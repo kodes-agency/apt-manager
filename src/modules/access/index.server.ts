@@ -1,11 +1,17 @@
 // The server door of the access module: the queries on `access_point` and `access_grant`, the owner's access-point
 // admin and the PIN randomness. Server code only; Start refuses a `*.server.*` file in the browser build.
-export type { AccessPointContent, ApplyError, ApplyFailure } from './repo'
+export type {
+  AccessPointContent,
+  AccessPointName,
+  ApplyError,
+  ApplyFailure,
+} from './repo'
 export {
   applyDiffActions,
   hasLiveGrant,
   listAccessPoints,
   listGrantIdsForStay,
+  listPointNamesByIds,
   loadAccessPointContent,
   loadGrantsForNewCode,
   loadGrantsForStay,

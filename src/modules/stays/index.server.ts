@@ -24,6 +24,7 @@ export type {
   StayWindow,
 } from './repo'
 export {
+  getApartmentCode,
   listApartments,
   parseApartmentEsti,
   updateApartmentEsti,

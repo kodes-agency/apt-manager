@@ -17,11 +17,14 @@ import {
 import type { Alert } from '#/modules/alerts/index.server'
 import type { AlertDraft } from '#/modules/alerts'
 import { recordAudit } from '#/modules/audit/index.server'
-import { markFallbackShown } from '#/modules/stays/index.server'
+import {
+  getApartmentCode,
+  markFallbackShown,
+} from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
-import { apartmentCodeOf, loadAccessStay } from './access-support'
+import { loadAccessStay } from './access-support'
 
 /** An acknowledged alert is raised again only when the guest presses at least this long after the owner's tap. */
 export const REPORT_AGAIN_AFTER_MINUTES = 5
@@ -94,11 +97,11 @@ export async function pressCodeNotWorking(
     grants: data.grants,
     now,
   })
-  const apartmentCode = await apartmentCodeOf(deps.db, record.apartmentId)
+  const apartmentCode = await getApartmentCode(deps.db, record.apartmentId)
   if (
     view.kind !== 'access' ||
     !view.canReportCodeNotWorking ||
-    apartmentCode === undefined
+    apartmentCode === null
   ) {
     return { kind: 'not_available' }
   }

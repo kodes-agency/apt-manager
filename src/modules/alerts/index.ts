@@ -2,7 +2,7 @@
 // repeating an alert, and the Notifier port. Safe in the browser: no Drizzle, no repo. The queries on the `alert`
 // table are behind index.server.ts.
 export { ALERT_KINDS } from './model/code-lists'
-export type { AlertKind } from './model/alert-kinds'
+export type { AlertKind, RepeatMode } from './model/alert-kinds'
 export { JOB_NAMES, KEYPAD_DEVICES, isJobName } from './model/alert-subject'
 export type {
   AlertSubject,
@@ -38,6 +38,12 @@ export {
 } from './model/due-times'
 export type { EstiReminderInput, LinkAlertSettings } from './model/due-times'
 export { stopsRepeating } from './model/repeat'
+export {
+  OWNER_RESOLVABLE_KINDS,
+  SOURCE_KINDS,
+  ownerActionsFor,
+} from './model/owner-actions'
+export type { AlertSource, OwnerActions } from './model/owner-actions'
 export { NOTIFY_ERROR_KINDS, toNotifyMessage } from './notifier'
 export type {
   Notifier,

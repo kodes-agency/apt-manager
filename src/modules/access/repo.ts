@@ -219,6 +219,30 @@ export async function listAccessPoints(
   return rows.map(pointFromRow)
 }
 
+/** A point's name and apartment, for the owner's stay page (a moved stay's old door too; nothing decrypted). */
+export interface AccessPointName {
+  readonly id: string
+  readonly name: string
+  readonly apartmentId: string | null
+}
+
+/** The names of the points with these ids, active or not; unknown ids are left out. */
+export async function listPointNamesByIds(
+  db: AccessDb,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, AccessPointName>> {
+  if (ids.length === 0) return new Map()
+  const rows = await db
+    .select({
+      id: accessPoint.id,
+      name: accessPoint.name,
+      apartmentId: accessPoint.apartmentId,
+    })
+    .from(accessPoint)
+    .where(inArray(accessPoint.id, [...ids]))
+  return new Map(rows.map((row) => [row.id, row]))
+}
+
 export interface ReconcilerGrantsQuery {
   readonly now: Date
   /** The stays the diff looks at: all their grants load, so key names are never reused (any status). */

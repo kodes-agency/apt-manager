@@ -7,7 +7,8 @@
 //   `booking_ignored` is derived from the recorded Beds24 events on every alert-check run (ignored-booking-alerts.ts,
 //   review wave 4 B4), so it survives a failed pull or a lost webhook answer. The old one-shot `unknown_room` alert
 //   is no longer raised: one booking would otherwise have two alerts.
-import { raiseAlertsFrom, SOURCE_KINDS } from './raise-alerts'
+import { SOURCE_KINDS } from '#/modules/alerts'
+import { raiseAlertsFrom } from './raise-alerts'
 import type { AccessFact, RaiseAlertsDeps } from './raise-alerts'
 import type { OwnerFact } from './pull-bookings'
 import { logInfo } from '#/platform/log'

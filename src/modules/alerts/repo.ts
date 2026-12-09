@@ -477,6 +477,29 @@ export async function listOpenAlerts(
   return rows.map(toAlert)
 }
 
+/** The open alerts about one subject (a stay's page lists them), urgent first, then newest. */
+export async function listOpenAlertsForSubject(
+  db: AlertsDb,
+  subject: AlertSubjectRef,
+): Promise<readonly Alert[]> {
+  const rows = await db
+    .select()
+    .from(alert)
+    .where(
+      and(
+        isNull(alert.resolvedAt),
+        eq(alert.subjectType, subject.type),
+        eq(alert.subjectId, subject.id),
+      ),
+    )
+    .orderBy(
+      desc(sql`${alert.severity} = 'urgent'`),
+      desc(alert.createdAt),
+      desc(alert.id),
+    )
+  return rows.map(toAlert)
+}
+
 /** How many open alerts are urgent: the number in the admin header. */
 export async function countOpenUrgentAlerts(db: AlertsDb): Promise<number> {
   const row = (

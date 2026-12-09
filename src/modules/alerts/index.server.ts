@@ -9,6 +9,7 @@ export {
   listAlertsDueForRepeat,
   listAlertsDueForSend,
   listOpenAlerts,
+  listOpenAlertsForSubject,
   listResolvedAlertsSince,
   purgeResolvedAlertsBefore,
   raiseAlert,

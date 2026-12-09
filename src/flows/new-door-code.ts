@@ -31,13 +31,14 @@ import type {
 import type { ApplyFailure } from '#/modules/access/index.server'
 import { recordAudit } from '#/modules/audit/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
+import { getApartmentCode } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logError, logInfo } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { apartmentCodeOf, grantRules, loadAccessStay } from './access-support'
+import { grantRules, loadAccessStay } from './access-support'
 
 export interface NewDoorCodeDeps {
   readonly db: AppDb
@@ -260,8 +261,8 @@ async function auditRenewal(
   stayId: string,
   renewed: Plan['renewed'][number],
 ): Promise<void> {
-  const apartmentCode = await apartmentCodeOf(db, renewed.apartmentId)
-  if (apartmentCode === undefined) throw new Error('Grant apartment not found')
+  const apartmentCode = await getApartmentCode(db, renewed.apartmentId)
+  if (apartmentCode === null) throw new Error('Grant apartment not found')
   await recordAudit(db, {
     actor: 'owner',
     action: 'door_code_renewed',

@@ -8,13 +8,12 @@ import {
   getOrCreateCheckIn,
   markCheckInReleased,
 } from '#/modules/check-in/index.server'
-import { getStayRecord } from '#/modules/stays/index.server'
+import { getApartmentCode, getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { apartmentCodeOf } from './access-support'
 
 /** A short free-text reminder for the owner; longer input is refused. */
 export const MAX_RELEASE_NOTE_LENGTH = 500
@@ -45,14 +44,14 @@ function noteOf(note: string | null | undefined): string | null {
 async function auditRelease(
   db: AppDb,
   stayId: string,
-  apartmentCode: string | undefined,
+  apartmentCode: string | null,
 ): Promise<void> {
   await recordAudit(db, {
     actor: 'owner',
     action: 'access_released',
     subjectType: 'stay',
     subjectId: stayId,
-    details: apartmentCode === undefined ? {} : { apartmentCode },
+    details: apartmentCode === null ? {} : { apartmentCode },
   })
 }
 
@@ -86,7 +85,7 @@ export async function releaseAccess(
       await auditRelease(
         tx,
         stay.id,
-        await apartmentCodeOf(tx, stay.apartmentId),
+        await getApartmentCode(tx, stay.apartmentId),
       )
       return ok({ stayId: stay.id })
     },
