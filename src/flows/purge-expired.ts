@@ -27,6 +27,7 @@ import {
   purgeRowHashes,
 } from '#/modules/registration/index.server'
 import {
+  getStayRecord,
   listStaysInWindow,
   purgeBeds24EventsBefore,
   purgeStayPersonalData,
@@ -186,14 +187,31 @@ const NO_TOTALS: StayStepTotals = {
   failedStays: 0,
 }
 
+/**
+ * The listed record only picks the candidates. Inside the transaction, under the check-in lock a reinstatement also
+ * takes, the stay is read again and judged again: one reinstated (or a no-show cleared) since the listing keeps its
+ * data, and one reinstated after this point waits for the lock and then reopens the purged stay as before.
+ */
 async function purgeOneStay(
   deps: PurgeExpiredDeps,
-  stay: StayRecord,
+  listed: StayRecord,
   now: Date,
 ): Promise<StayPurgeCounts | null> {
-  const reason = await stayPurgeReasonFor(deps.db, stay, deps.retention, now)
-  if (reason === null) return null
+  const listedReason = await stayPurgeReasonFor(
+    deps.db,
+    listed,
+    deps.retention,
+    now,
+  )
+  if (listedReason === null) return null
   return deps.db.transaction(async (tx) => {
+    await lockStayCheckIn(tx, listed.id)
+    const stay = await getStayRecord(tx, deps.cipher, listed.id, {
+      decryptName: false,
+    })
+    if (stay === null) return null
+    const reason = await stayPurgeReasonFor(tx, stay, deps.retention, now)
+    if (reason === null) return null
     const counts = await purgeStayPersonal(tx, stay.id, now)
     if (stay.purgedAt === null) {
       await recordAudit(tx, {
