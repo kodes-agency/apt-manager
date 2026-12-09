@@ -10,9 +10,9 @@ import type {
   FieldWarning,
   RequiredFieldsTable,
 } from '#/modules/check-in'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import type { RuleHighlight } from '#/modules/settings'
-import { getStayRecord } from '#/modules/stays'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { AppServices } from '#/flows/services'
 import {
   reconcileAfterCheckIn,
@@ -178,15 +178,18 @@ export async function loadCheckInForm(
   stayId: string,
   locale: PageLocale,
 ): Promise<FormOutcome> {
-  const houseRules = await houseRulesOf(services)
+  // Three reads that need nothing from each other, each on its own pooled connection; the check-in starts after them
+  // because it needs the house-rules version. None of them reads what starting the check-in writes.
+  const [houseRules, scanEnabled, stay] = await Promise.all([
+    houseRulesOf(services),
+    getSetting(services.db, 'checkin.scan_enabled'),
+    getStayRecord(services.db, services.cipher, stayId),
+  ])
   const started = await startCheckIn(
     { stayId, locale },
     depsOf(services, houseRules),
   )
-  if (!started.ok) return UNAVAILABLE
-  const stay = await getStayRecord(services.db, services.cipher, stayId)
-  if (stay === null) return UNAVAILABLE
-  const scanEnabled = await getSetting(services.db, 'checkin.scan_enabled')
+  if (!started.ok || stay === null) return UNAVAILABLE
   return {
     kind: 'ok',
     form: {

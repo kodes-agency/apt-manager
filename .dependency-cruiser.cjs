@@ -32,8 +32,7 @@ const CONTAINER_EDGES = [
 
 // A module has two doors. index.ts is pure: types, code lists, rules and ports, safe to load in the browser.
 // index.server.ts holds the repo queries and anything else that touches the database; Start's import protection
-// refuses any `*.server.*` file in the browser build. The settings module keeps a single index.ts for now, because
-// the settings pages are being redesigned; it splits when they land.
+// refuses any `*.server.*` file in the browser build.
 const MODULE_DOOR = '^src/modules/[^/]+/index(\\.server)?\\.ts$'
 // The server side of a module: its tables, its queries, its server door, and the few helpers beside them that touch
 // the database (apartments, ignored bookings, the access-point admin) or draw random numbers with node:crypto (the
@@ -44,7 +43,7 @@ const MODULE_DOOR = '^src/modules/[^/]+/index(\\.server)?\\.ts$'
 const MODULE_SERVER_NAMES =
   '(schema|repo(-writes)?|index\\.server|apartments|ignored-bookings|point-admin|pin-random)'
 const MODULE_SERVER_FILES = `^src/modules/[^/]+/${MODULE_SERVER_NAMES}\\.ts$`
-const PURE_MODULE_FILES = `^src/modules/(?!settings/)[^/]+/(?!${MODULE_SERVER_NAMES}\\.ts$).+\\.tsx?$`
+const PURE_MODULE_FILES = `^src/modules/[^/]+/(?!${MODULE_SERVER_NAMES}\\.ts$).+\\.tsx?$`
 const SERVER_CODE = [
   MODULE_SERVER_FILES,
   '\\.server\\.ts$',
@@ -61,24 +60,11 @@ const NODE_BUILTINS = `^(node:)?(${require('node:module')
 // registration door says so in its header and is for server code and tests only; no page imports it.
 const PURE_FILES_ALLOWED_A_BUILTIN =
   '^src/modules/registration/model/row-hash\\.ts$'
-
-// Pure doors that still re-export a few server names, because files that cannot change yet (the e2e tests and
-// pages the redesign is rewriting, and the settings repo) import them from index.ts. Each block is marked in its
-// index.ts. When those files import from index.server.ts, delete the block and the module's entry here.
-const DOORS_WITH_SERVER_NAMES = [
-  'alerts',
-  'audit',
-  'check-in',
-  'guest-links',
-  'stays',
-]
-// Pure doors whose rules import one of the doors above at run time, so they load its server names too until that
-// block goes (registration/model/person-columns.ts takes isMinorOn from check-in).
-const DOORS_THAT_REACH_THEM = ['registration']
-// Pure doors that take only types from the doors above. `import type` loads nothing at run time, but the transitive
-// check below counts type edges too (tsPreCompilationDeps), so it would flag them; they are left out of it, and the
-// rule `pure-doors-take-only-types-from-listed-doors` checks instead that every such edge stays type-only.
-const DOORS_THAT_TAKE_THEIR_TYPES = ['access']
+// The doors that reach a built-in on purpose, and so are for server code and tests only (each says so in its
+// header; no page imports them): registration through the row hash, guest-links through the link token, which is
+// drawn and hashed with node:crypto (platform/crypto/tokens.ts).
+const DOORS_ALLOWED_A_BUILTIN =
+  '^src/modules/(registration|guest-links)/index\\.ts$'
 
 // Server-only routes: no page code, never in the browser bundle.
 const SERVER_ROUTES = [
@@ -146,15 +132,8 @@ module.exports = {
         'Every module file outside MODULE_SERVER_FILES (index.ts, model/, the ports the door re-exports) is the ' +
         'pure door: rules, types and interfaces a page may load too. They may not import a schema.ts, a repo, a ' +
         'server helper, a *.server.ts file, the database client or Drizzle, or the pure door would drag the ' +
-        'database into whatever imports it. (The doors in DOORS_WITH_SERVER_NAMES have the one exception in the ' +
-        'rule below.)',
-      from: {
-        path: PURE_MODULE_FILES,
-        pathNot: [
-          `^src/modules/(${DOORS_WITH_SERVER_NAMES.join('|')})/index\\.ts$`,
-          ...TEST_FILES,
-        ],
-      },
+        'database into whatever imports it.',
+      from: { path: PURE_MODULE_FILES, pathNot: TEST_FILES },
       to: { path: SERVER_CODE },
     },
     {
@@ -172,54 +151,26 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
-      name: 'listed-pure-doors-take-only-their-own-server-names',
-      severity: 'error',
-      comment:
-        'The pure doors in DOORS_WITH_SERVER_NAMES still re-export a few server names from their own ' +
-        'index.server.ts, for files that cannot change yet. They may take nothing else from the server side.',
-      from: {
-        path: `^src/modules/(${DOORS_WITH_SERVER_NAMES.join('|')})/index\\.ts$`,
-      },
-      to: {
-        path: SERVER_CODE,
-        pathNot: '^src/modules/$1/index\\.server\\.ts$',
-      },
-    },
-    {
       name: 'pure-door-stays-pure',
       severity: 'error',
       comment:
         'Proves the pure door is pure all the way down: nothing it imports, directly or through other files and ' +
-        'modules, is a schema, a repo, a *.server.ts file, the database client, Drizzle or a Node built-in. ' +
-        'Modules in ' +
-        'DOORS_WITH_SERVER_NAMES and DOORS_THAT_REACH_THEM are left out until their blocks go; those in ' +
-        'DOORS_THAT_TAKE_THEIR_TYPES are checked by the rule below instead.',
-      from: {
-        path: '^src/modules/[^/]+/index\\.ts$',
-        pathNot: `^src/modules/(settings|${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM, ...DOORS_THAT_TAKE_THEIR_TYPES].join('|')})/`,
-      },
-      to: { path: [...SERVER_CODE, NODE_BUILTINS], reachable: true },
+        'modules, is a schema, a repo, a *.server.ts file, the database client or Drizzle.',
+      from: { path: '^src/modules/[^/]+/index\\.ts$' },
+      to: { path: SERVER_CODE, reachable: true },
     },
     {
-      name: 'pure-doors-take-only-types-from-listed-doors',
+      name: 'pure-door-loads-no-node-builtins',
       severity: 'error',
       comment:
-        'The modules in DOORS_THAT_TAKE_THEIR_TYPES are left out of the transitive check only because they import ' +
-        'types from a door that still carries server names. A value import from such a door would load its repo ' +
-        'at run time, so only `import type` is allowed. (access/model/test-fixtures.ts is test set-up that no door ' +
-        'imports.)',
+        'The same check for Node built-ins, which do not exist in the browser. The doors in ' +
+        'DOORS_ALLOWED_A_BUILTIN are the exceptions: they use node:crypto on purpose and are for server code and ' +
+        'tests only.',
       from: {
-        path: `^src/modules/(${DOORS_THAT_TAKE_THEIR_TYPES.join('|')})/`,
-        pathNot: [
-          MODULE_SERVER_FILES,
-          '^src/modules/access/model/test-fixtures\\.ts$',
-          ...TEST_FILES,
-        ],
+        path: '^src/modules/[^/]+/index\\.ts$',
+        pathNot: DOORS_ALLOWED_A_BUILTIN,
       },
-      to: {
-        path: `^src/modules/(${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM].join('|')})/index\\.ts$`,
-        dependencyTypesNot: ['type-only'],
-      },
+      to: { path: NODE_BUILTINS, reachable: true },
     },
     {
       name: 'pages-not-to-module-server-doors',
@@ -442,13 +393,7 @@ module.exports = {
         'import protection (vite.config.ts) refuses the same files in the client build.',
       from: {
         path: '^src/(routes|ui|pwa)/',
-        pathNot: [
-          ...SERVER_ROUTES,
-          // Holds a server function (the owner session check), so its server imports stay on the server. Belongs
-          // in src/server/admin/; moved when the admin pages are next changed.
-          '^src/routes/admin/-owner-status\\.ts$',
-          ...TEST_FILES,
-        ],
+        pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
       to: {
         path: '^src/(container\\.ts$|flows/|platform/|integrations/|server/.*-work\\.ts$)',
@@ -464,18 +409,10 @@ module.exports = {
       severity: 'error',
       comment:
         'Pages take their view types from the server function files (src/server/<area>/), which re-export what a ' +
-        'page needs, so moving or renaming a flow never touches page code. The listed guest page files predate ' +
-        'the rule; they switch when the guest pages are next changed (GuestAccessItem is already re-exported ' +
-        'from src/server/guest/access.ts; the home view types still need a re-export in home.ts).',
+        'page needs, so moving or renaming a flow never touches page code.',
       from: {
         path: '^src/(routes|ui|pwa)/',
-        pathNot: [
-          '^src/routes/s\\.\\$token/-guest/AccessPage\\.tsx$',
-          '^src/routes/s\\.\\$token/-guest/HomePage\\.tsx$',
-          '^src/routes/s\\.\\$token/-guest/preparing-refresh\\.ts$',
-          ...SERVER_ROUTES,
-          ...TEST_FILES,
-        ],
+        pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
       to: { path: '^src/flows/' },
     },

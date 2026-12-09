@@ -26,7 +26,8 @@ every rule has its reason in a comment); do not weaken a rule to make an import 
 
 Each module has `index.ts` (pure: types, code lists, rules, ports; safe in the browser) and `index.server.ts` (repo
 queries, anything that touches the database). Nothing else of a module may be imported from outside. Status and kind lists
-live once in `model/code-lists.ts`. Settings has a single `index.ts` for now (its pages are being redesigned).
+live once in `model/code-lists.ts`. The registration and guest-links doors use `node:crypto`, so they are for server code
+and tests, not pages.
 
 ## File conventions
 

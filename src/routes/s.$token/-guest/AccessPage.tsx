@@ -4,8 +4,7 @@
 import { useEffect, useState } from 'react'
 import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
-import type { GuestAccessItem } from '#/flows/load-guest-access'
-import type { GuestAccessScreen } from '#/server/guest/access'
+import type { GuestAccessItem, GuestAccessScreen } from '#/server/guest/access'
 import {
   Button,
   Card,

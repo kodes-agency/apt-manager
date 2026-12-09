@@ -7,7 +7,7 @@ import { eraseGuestData } from '#/flows/erase-guest-data'
 import { readRetentionSettings } from '#/flows/flow-settings'
 import type { AppServices } from '#/flows/services'
 import type { FieldError, FieldErrorCode } from '#/modules/check-in'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import { done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
 

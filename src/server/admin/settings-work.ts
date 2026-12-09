@@ -8,10 +8,12 @@ import {
   MAX_RULE_DETAIL,
   MAX_RULE_HIGHLIGHTS,
   MAX_RULE_TITLE,
+} from '#/modules/settings'
+import {
   getSettings,
   saveHouseRules,
   setSetting,
-} from '#/modules/settings'
+} from '#/modules/settings/index.server'
 import type { RuleHighlight, SettingKey } from '#/modules/settings'
 import {
   EDITABLE_KEYS,

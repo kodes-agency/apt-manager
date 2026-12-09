@@ -11,13 +11,17 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { buildAlert } from '#/modules/alerts'
+import type { AlertSubject } from '#/modules/alerts'
 import {
-  buildAlert,
   raiseAlert,
   resolveAlertsByDedupeKey,
-} from '#/modules/alerts'
-import type { AlertSubject } from '#/modules/alerts'
-import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
+} from '#/modules/alerts/index.server'
+import {
+  addGuest,
+  getOrCreateCheckIn,
+  updateGuest,
+} from '#/modules/check-in/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
@@ -299,7 +303,7 @@ describe('alerts', () => {
     await v.context.close()
   })
 
-  test('the owner resolves an event alert; one a check owns clears by itself (ADM-1)', async () => {
+  test('the owner resolves an event alert; one a check owns clears by itself', async () => {
     const v = await visit('/admin/alerts', 1440)
     const open = v.page.getByRole('list', { name: 'Open alerts' })
     const sync = open.getByRole('listitem').filter({ hasText: /sync/i })
@@ -328,10 +332,10 @@ const dmy = (day: string): string =>
   `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}`
 
 /**
- * The file the export must hand the browser for the seeded guest, byte for byte (final review ADM-14): UTF-8 BOM,
- * the header in the portal's column order, one CRLF, the guest's row (Italian passport, so no personal number) with
- * DD.MM.YYYY dates and HH:MM times, no line break at the end. Written out here, not by the app's own CSV code; the
- * place id, floor and the entry's register id are read from the database.
+ * The file the export must hand the browser for the seeded guest, byte for byte: UTF-8 BOM, the header in the
+ * portal's column order, one CRLF, the guest's row (Italian passport, so no personal number) with DD.MM.YYYY dates
+ * and HH:MM times, no line break at the end. Written out here, not by the app's own CSV code; the place id, floor
+ * and the entry's register id are read from the database.
  */
 async function expectedCsv(): Promise<Buffer> {
   const today = sofiaDateOf(new Date())
@@ -491,7 +495,7 @@ describe('ЕСТИ', () => {
     await v.context.close()
   })
 
-  test('stores the id ЕСТИ shows on a batch row; the correction names the guest, the change and that id (ADM-7, ADM-8)', async () => {
+  test('stores the id ЕСТИ shows on a batch row; the correction names the guest, the change and that id', async () => {
     const v = await visit('/admin/esti', 1440)
     const history = v.page.getByRole('table', {
       name: 'Submitted and discarded batches',

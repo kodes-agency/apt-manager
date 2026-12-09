@@ -67,7 +67,7 @@ export const PUBLIC_SERVER_FNS: ReadonlyArray<{
 }> = [
   {
     name: 'getOwnerStatus',
-    file: 'src/routes/admin/-owner-status.ts',
+    file: 'src/server/admin/owner-status.ts',
     reason:
       'Public by design: the sign-in page and the admin layout call it to learn whether the caller is signed in, so it ' +
       'must answer before there is a session. It returns three booleans about the session of the caller and no other data.',

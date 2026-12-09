@@ -1,7 +1,7 @@
 // The settings the scheduled jobs and the webhook pass to the flows, read from the settings repo in one query per run
 // (or per webhook request) and shaped into each flow's settings type. Defaults come from the settings module.
 import type { AccessSettings } from '#/modules/access'
-import { getSettings } from '#/modules/settings'
+import { getSettings } from '#/modules/settings/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

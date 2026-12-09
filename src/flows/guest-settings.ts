@@ -1,5 +1,5 @@
 // The settings the guest pages need, read once per request (defaults come from the settings module).
-import { getSettings } from '#/modules/settings'
+import { getSettings } from '#/modules/settings/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 

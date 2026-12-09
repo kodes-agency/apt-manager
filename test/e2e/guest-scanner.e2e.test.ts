@@ -14,7 +14,8 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Locator, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { insertLink, issueLink } from '#/modules/guest-links'
+import { issueLink } from '#/modules/guest-links'
+import { insertLink } from '#/modules/guest-links/index.server'
 import {
   createFieldCipher,
   keyRingFromEnv,
