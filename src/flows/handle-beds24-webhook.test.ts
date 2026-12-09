@@ -37,6 +37,7 @@ function send(onApplied?: (o: ApplyBookingOutcome) => void | Promise<void>) {
   return handleBeds24Webhook(source.webhookRequest(42, SECRET), {
     ...applyDeps,
     source,
+    reader: source,
     onApplied,
   })
 }
@@ -96,6 +97,7 @@ describe('handleBeds24Webhook results', () => {
     await handleBeds24Webhook(source.webhookRequest(42, SECRET), {
       ...applyDeps,
       source,
+      reader: source,
       onApplied: (_o, snapshot) => {
         seen.push(snapshot.roomId)
       },
@@ -121,7 +123,12 @@ describe('handleBeds24Webhook results', () => {
       bookings: [booking],
       webhookSecret: SECRET,
     })
-    const deps = { ...applyDeps, source, settings: loadSettings }
+    const deps = {
+      ...applyDeps,
+      source,
+      reader: source,
+      settings: loadSettings,
+    }
 
     const refused = await handleBeds24Webhook(
       source.webhookRequest(42, 'wrong'),
@@ -154,6 +161,7 @@ describe('handleBeds24Webhook results', () => {
       {
         ...applyDeps,
         source,
+        reader: source,
         settings: () => Promise.reject(new Error('db down')),
       },
     )

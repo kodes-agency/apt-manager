@@ -37,7 +37,7 @@ import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { toAccessStay } from './access-support'
 import { isRowDueForExport } from './esti-due-rule'
 import { maskedNameOf } from './masked-name'
-import { codeMessageText } from './send-code-message'
+import { codeMessageText, kindOf } from './send-code-message'
 import type { ChatCode } from './send-code-message'
 import { stayAdminStatus } from './stay-admin-status'
 import type { StayAdminStatus, StayStatusFacts } from './stay-admin-status'
@@ -556,6 +556,7 @@ export async function loadCodeMessage(
     )
     const codes = working.map((g): ChatCode => ({
       name: points.get(g.accessPointId)?.name ?? '',
+      kind: kindOf(data.accessPoints, g.accessPointId),
       pin: g.pin ?? '',
       window: { startsAt: g.startsAt, endsAt: g.endsAt },
     }))

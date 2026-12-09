@@ -1,22 +1,25 @@
 // The 5-minute job (architecture section 7, `*/5`), one lease. Steps in order, each isolated (a step that throws or
 // fails is logged and the next still runs; deliver-alerts always runs): reconcile door codes → send door codes in
-// the chat → write guest links back to Beds24 → time and job-health alert checks → deliver alerts. Each step records
-// its own `last_success`; only a run with no failed step records `every-5-minutes` and pings the external monitor.
-// Settings are read once per run. A step whose integration has no env vars is skipped and logged (in production it
-// fails instead, as does a run with no monitor URL or no alert channel); the two steps that write to Beds24 are
-// skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on
-// purpose (the DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings):
-// those steps report "paused" and the run still counts.
+// the chat → write guest links back to Beds24 → time and job-health alert checks (with the door-code pause reminder)
+// → deliver alerts. Each step records its own `last_success`; only a run with no failed step records
+// `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
+// env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
+// channel), and a run where alerts were due and every alert channel went down fails its delivery step; the two
+// steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
+// DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
+// report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
+// raises the pause reminder.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
-import { logError, logInfo } from '#/platform/log'
+import { logError, logErrorFields, logInfo } from '#/platform/log'
 import {
   chatAlertInput,
   linkWriteAlertInput,
   reconcileAlertInput,
 } from '../access-alert-facts'
 import { deliverAlerts } from '../deliver-alerts'
+import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
 import { isDoorCodeAlert, raiseAlertsFrom } from '../raise-alerts'
@@ -193,20 +196,28 @@ async function alertChecksStep({
       ? {}
       : { watchSince: services.startedAt }),
   })
+  await raiseDoorCodePauseAlerts({
+    ...raise,
+    stayTimes: settings.stayTimes,
+    doorCodesPaused: isPaused(pauses, 'door_codes'),
+  })
   await recordJobSuccess(services.db, 'run-alert-checks', services.now())
   return 'ok'
 }
 
 /**
- * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. While
- * door codes are paused, the door-code alerts are not re-checked, so their repeats wait for the pause to end.
+ * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. A run
+ * where alerts were due and every channel it tried was down (a revoked token, a spent quota) fails the step: the run
+ * is then not clean, the monitor is not pinged, and the external monitor tells the owner what the channels cannot.
+ * One channel down while the other delivers is a log line only. While door codes are paused, the door-code alerts are
+ * not re-checked, so their repeats wait for the pause to end.
  */
 async function deliverStep({
   services,
   settings,
   pauses,
 }: Run): Promise<StepStatus> {
-  await deliverAlerts({
+  const result = await deliverAlerts({
     db: services.db,
     now: services.now,
     repeatMinutes: settings.repeatMinutes,
@@ -217,6 +228,14 @@ async function deliverStep({
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)
     return notConfigured(services, JOB, 'deliver-alerts', 'alert_channel')
+  if (result.noChannelReached) {
+    logErrorFields('alerts_undeliverable', {
+      job: JOB,
+      failed: result.failed,
+      skippedChannelDown: result.skippedChannelDown,
+    })
+    return 'failed'
+  }
   return 'ok'
 }
 

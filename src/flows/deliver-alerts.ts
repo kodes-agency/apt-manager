@@ -4,7 +4,8 @@
 // sent and recorded on its own: a send happens outside any transaction, and its outcome is saved right after with
 // `recordDelivery` (one short transaction), so a failure on one channel never holds back or re-sends the other.
 // A channel without its env vars is passed as absent: counted and logged once per run; no channel at all while alerts
-// are due is an error (and in the result). A run stops starting sends after its time budget, skips a channel that is
+// are due is an error (and in the result), and so is a run where every channel it tried was down and nothing got
+// through (`noChannelReached`). A run stops starting sends after its time budget, skips a channel that is
 // down (network, unauthorized, rate limited) for the rest of the run, and re-reads an alert right before a repeat.
 // Logs ids, channels and error kinds only.
 import {
@@ -86,6 +87,12 @@ export interface DeliverAlertsResult {
   readonly repeatsHeld: number
   /** Alerts were due but no channel is configured: nothing can reach the owner (logged as an error here too). */
   readonly noChannelConfigured: boolean
+  /**
+   * Sends were tried, none got through, and every channel tried went down (`network`, `unauthorized`,
+   * `rate_limited`): configured channels that reach nobody, as silent as having none. One channel down while another
+   * delivers is not this.
+   */
+  readonly noChannelReached: boolean
 }
 
 /** The origin to build buttons from, or undefined when it is not https (local dev): the link stays in the text. */
@@ -170,9 +177,10 @@ interface Send {
   readonly isRepeat: boolean
 }
 
-/** What the run has done so far, plus the channels it learned are down or not configured. */
+/** What the run has done so far, plus the channels it tried and those it learned are down or not configured. */
 interface RunState {
   readonly result: DeliverAlertsResult
+  readonly tried: readonly NotifyChannel[]
   readonly down: readonly NotifyChannel[]
   readonly unconfigured: Readonly<Record<NotifyChannel, number>>
 }
@@ -187,11 +195,15 @@ const EMPTY_RESULT: DeliverAlertsResult = {
   repeatsStopped: 0,
   repeatsHeld: 0,
   noChannelConfigured: false,
+  noChannelReached: false,
 }
 
 const count = (
   state: RunState,
-  field: Exclude<keyof DeliverAlertsResult, 'noChannelConfigured'>,
+  field: Exclude<
+    keyof DeliverAlertsResult,
+    'noChannelConfigured' | 'noChannelReached'
+  >,
   by = 1,
 ): RunState => ({
   ...state,
@@ -236,8 +248,11 @@ async function sendAndRecord(
 ): Promise<RunState> {
   const outcome = await sendOn(notifier, send.alert, deps, deps.now())
   await recordSafely(deps, send.alert, outcome)
+  const tried = state.tried.includes(send.channel)
+    ? state
+    : { ...state, tried: [...state.tried, send.channel] }
   if (outcome.error === null) {
-    const sent = count(state, 'sent')
+    const sent = count(tried, 'sent')
     return send.isRepeat ? count(sent, 'repeated') : sent
   }
   logInfo('alert_send_failed', {
@@ -245,7 +260,7 @@ async function sendAndRecord(
     channel: send.channel,
     kind: outcome.error.kind,
   })
-  const failed = count(state, 'failed')
+  const failed = count(tried, 'failed')
   return CHANNEL_DOWN_KINDS.has(outcome.error.kind)
     ? { ...failed, down: [...failed.down, send.channel] }
     : failed
@@ -305,6 +320,15 @@ function reportUnconfigured(
   return { ...state, result: { ...state.result, noChannelConfigured: none } }
 }
 
+/** Nothing got through and every channel that was tried is down for the run. */
+function noChannelReached(state: RunState): boolean {
+  return (
+    state.result.sent === 0 &&
+    state.tried.length > 0 &&
+    state.tried.every((c) => state.down.includes(c))
+  )
+}
+
 /**
  * Sends every due alert and repeat once, channel by channel, until the time budget is spent (the rest wait for the
  * next run). A channel that fails with `network`, `unauthorized` or `rate_limited` is not tried again in this run.
@@ -332,6 +356,7 @@ export async function deliverAlerts(
       ...EMPTY_RESULT,
       repeatsHeld: dueRepeats.length - repeats.length,
     },
+    tried: [],
     down: [],
     unconfigured: { telegram: 0, email: 0 },
   }
@@ -345,7 +370,11 @@ export async function deliverAlerts(
     }
     state = await deliverOne(send, deps, state)
   }
-  const { result } = reportUnconfigured(state, deps, sends.length)
+  const reported = reportUnconfigured(state, deps, sends.length)
+  const result = {
+    ...reported.result,
+    noChannelReached: noChannelReached(reported),
+  }
   logInfo('alerts_delivered', { ...result })
   return result
 }

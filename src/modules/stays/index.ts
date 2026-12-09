@@ -2,6 +2,7 @@
 // facts and times. These import no Drizzle and no repo; the queries on `stay`, `apartment` and the Beds24 change log
 // are behind index.server.ts.
 export { BEDS24_STATUSES } from './model/code-lists'
+export type { StayChannel } from './model/code-lists'
 export { bookingSnapshotSchema } from './booking-source'
 export type {
   BookingList,

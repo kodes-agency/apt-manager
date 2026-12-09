@@ -126,6 +126,8 @@ export function subjectKey(subject: AlertSubject): SubjectKey {
       return { type: 'integration', id: `switchbot:device:${subject.deviceId}` }
     case 'times_not_set':
       return { type: 'integration', id: 'settings:stay_times' }
+    case 'door_codes_paused':
+      return { type: 'integration', id: 'automation:door_codes' }
     case 'switchbot_calls_high':
       return { type: 'integration', id: `switchbot:${subject.day}` }
     case 'sync_failing':

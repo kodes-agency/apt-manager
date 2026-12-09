@@ -21,6 +21,7 @@ export { ACCESS_GRANT_REVOKE_REASONS } from './model/code-lists'
 
 export type {
   AccessPoint,
+  AccessPointKind,
   AccessSettings,
   AccessStay,
   CodeWindow,

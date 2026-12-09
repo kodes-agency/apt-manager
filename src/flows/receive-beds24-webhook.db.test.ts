@@ -103,7 +103,7 @@ describe('receiveBeds24Webhook', () => {
     expect(await linkCount(String(stayId))).toBe(0)
   })
 
-  test('a same-second tie is read with the short-budget source (linkWriter), not the full one', async () => {
+  test('the booking is read back, and a same-second tie read, with the short-budget source (linkWriter) only', async () => {
     const booking = bookingSnapshot()
     const t = testServices(NOW)
     const linkWriterReads: number[] = []
@@ -129,9 +129,14 @@ describe('receiveBeds24Webhook', () => {
 
     expect(await send()).toEqual({ kind: 'accepted' })
 
-    expect(linkWriterReads).toEqual([booking.bookingId])
+    // Each webhook reads the booking back, and the second one's tie reads it once more: all through the linkWriter.
+    expect(linkWriterReads).toEqual([
+      booking.bookingId,
+      booking.bookingId,
+      booking.bookingId,
+    ])
     expect(
       t.source.calls().filter((c) => c.method === 'getBooking'),
-    ).toHaveLength(1)
+    ).toHaveLength(linkWriterReads.length)
   })
 })

@@ -171,6 +171,14 @@ function badSystemAlert(subject: AlertSubject): string | null {
         (isJobName(subject.job) ? null : 'job is not a known job') ??
         badCount('minutesSinceSuccess', subject.minutesSinceSuccess)
       )
+    case 'door_codes_paused':
+      return (
+        badCount('staysArrivingSoon', subject.staysArrivingSoon) ??
+        badCount('codesToRemove', subject.codesToRemove) ??
+        (subject.firstArrivalOn === null
+          ? null
+          : badDay('firstArrivalOn', subject.firstArrivalOn))
+      )
     case 'unknown_room':
       return badBeds24Id('roomId', subject.roomId)
     case 'booking_ignored':
@@ -223,6 +231,7 @@ const FIXED_INTEGRATION_IDS: readonly string[] = [
   'settings:stay_times',
   'switchbot:credentials',
   'data_key:lead_names',
+  'automation:door_codes',
 ]
 
 function isIntegrationSubjectId(id: string): boolean {

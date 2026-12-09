@@ -99,6 +99,27 @@ function syncFailingText({
   }
 }
 
+function doorCodesPausedText({
+  staysArrivingSoon,
+  codesToRemove,
+  firstArrivalOn,
+}: SubjectOf<'door_codes_paused'>): AlertText {
+  const arriving =
+    staysArrivingSoon === 0
+      ? ''
+      : ` ${plural(staysArrivingSoon, 'stay')} ${staysArrivingSoon === 1 ? 'arrives' : 'arrive'} within a day${
+          firstArrivalOn === null ? '' : ` (first on ${firstArrivalOn})`
+        } and no new door code is made for ${staysArrivingSoon === 1 ? 'it' : 'them'}.`
+  const removing =
+    codesToRemove === 0
+      ? ''
+      : ` ${plural(codesToRemove, 'door code')} that should be removed still ${codesToRemove === 1 ? 'opens' : 'open'} the door.`
+  return {
+    title: 'Door codes are paused',
+    body: `Door codes are paused, so nothing is made or removed on the keypads.${arriving}${removing} Resume door codes in Settings (or set DOOR_CODES=on in Railway), or acknowledge if the pause is meant.`,
+  }
+}
+
 const TEXTS: TextTable = {
   link_not_written: ({ stay }) =>
     stayText(
@@ -249,6 +270,7 @@ const TEXTS: TextTable = {
       'No way in set up',
       'The apartment has no active access point (keypad, lockbox or instructions), so the guest would see no way in. Add one in Settings before arrival.',
     ),
+  door_codes_paused: doorCodesPausedText,
   device_missing: ({ deviceId }) => ({
     title: `Keypad device missing: ${deviceId}`,
     body: `SwitchBot device ${deviceId} has door codes but is not in the device list, or is listed without its list of codes (an unreadable reply). Check that the keypad is still bound to the hub and shows in the SwitchBot app. If it does, this clears by itself on the next good read.`,

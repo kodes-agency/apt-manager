@@ -1,6 +1,6 @@
 // The door code in the platform chat (decision 94; data-model `chat_sent_at`): once check-in is complete and the
 // code is confirmed, one message per stay with every code that `chatDecision` says to send (only codes the stay still
-// wants: booked, its door, its window), through the GuestMessenger port (Beds24 message API). Once, with at most one
+// wants: booked, its door, its window, and only for a booking channel with a platform chat), through the GuestMessenger port (Beds24 message API). Once, with at most one
 // duplicate: the grants are marked with `markChatSent` right after a successful send, and the flow runs inside the
 // 5-minute job's lease, so two runs never send at the same time. A crash between the send and the mark sends the
 // message once more on the next run, which then marks it; it is never resent beyond that. (A write-ahead mark would
@@ -19,6 +19,7 @@ import {
 } from '#/modules/access/index.server'
 import type {
   AccessPoint,
+  AccessPointKind,
   CodeWindow,
   Grant,
   GuestMessenger,
@@ -66,10 +67,19 @@ export interface SendCodeMessagesResult {
 }
 
 export interface ChatCode {
+  /** The access point's name; when empty, the line names the point's kind instead. */
   readonly name: string
+  readonly kind: AccessPointKind
   readonly pin: string
   /** The grant's own window (its start may be later than check-in when it was created late). */
   readonly window: CodeWindow
+}
+
+interface ChatWords {
+  readonly intro: string
+  readonly valid: (from: string, until: string) => string
+  /** What a door is called when its access point has no name. */
+  readonly kinds: Readonly<Record<AccessPointKind, string>>
 }
 
 const TEXT = {
@@ -77,13 +87,25 @@ const TEXT = {
     intro: 'Your door code is ready.',
     valid: (from: string, until: string) =>
       `Valid from ${from} until ${until} (local time).`,
+    kinds: {
+      apartment_door: 'Apartment door',
+      building_entrance: 'Building entrance',
+      lockbox: 'Lockbox',
+      other: 'Door',
+    },
   },
   bg: {
     intro: 'Кодът за вратата е готов.',
     valid: (from: string, until: string) =>
       `Валиден от ${from} до ${until} (местно време).`,
+    kinds: {
+      apartment_door: 'Врата на апартамента',
+      building_entrance: 'Входна врата на сградата',
+      lockbox: 'Кутия за ключове',
+      other: 'Врата',
+    },
   },
-} as const
+} as const satisfies Readonly<Record<CheckInLocale, ChatWords>>
 
 function sofiaStamp(instant: Date): string {
   const [, month, day] = sofiaDateOf(instant).split('-')
@@ -109,10 +131,21 @@ export function codeMessageText(
   const shared =
     first !== undefined &&
     codes.every((c) => sameWindow(c.window, first.window))
+  // A point saved without a name is called by its kind, so no line is a bare ": 1234".
+  const line = (c: ChatCode) =>
+    `${c.name.trim() === '' ? text.kinds[c.kind] : c.name}: ${c.pin}`
   const lines = shared
-    ? [...codes.map((c) => `${c.name}: ${c.pin}`), validity(first.window)]
-    : codes.flatMap((c) => [`${c.name}: ${c.pin}`, validity(c.window)])
+    ? [...codes.map(line), validity(first.window)]
+    : codes.flatMap((c) => [line(c), validity(c.window)])
   return [text.intro, ...lines].join('\n')
+}
+
+/** The kind of a grant's access point; `other` (a plain "Door") when the point is not in the list. */
+export function kindOf(
+  points: readonly Pick<AccessPoint, 'id' | 'kind'>[],
+  accessPointId: string,
+): AccessPointKind {
+  return points.find((p) => p.id === accessPointId)?.kind ?? 'other'
 }
 
 interface StayOutcome {
@@ -127,6 +160,7 @@ async function composeText(
   deps: SendCodeMessageDeps,
   loaded: LoadedStay,
   grants: readonly Grant[],
+  points: readonly AccessPoint[],
 ): Promise<string> {
   const contents = await loadAccessPointContent(
     deps.db,
@@ -140,6 +174,7 @@ async function composeText(
       : [
           {
             name: contents.get(g.accessPointId)?.name ?? '',
+            kind: kindOf(points, g.accessPointId),
             pin: g.pin,
             window: { startsAt: g.startsAt, endsAt: g.endsAt },
           },
@@ -170,6 +205,7 @@ async function wantedGrants(
         grant,
         stayGrants,
         stay: loaded.stay,
+        channel: loaded.record.channel,
         window: window.ok ? window.value : null,
         accessPoints: points,
         now,
@@ -228,7 +264,7 @@ async function sendForStay(
     .filter((w) => w.readiness === 'ready')
     .map((w) => w.grant)
   if (ready.length === 0) return { ...none, gaveUp: gaveUpBefore, waiting }
-  const text = await composeText(deps, loaded, ready)
+  const text = await composeText(deps, loaded, ready, points)
   const result = await deps.messenger.sendGuestMessage({
     bookingId: loaded.record.beds24BookingId,
     text,

@@ -165,6 +165,19 @@ export type AlertSubject =
   | StayOnly<'link_missing'>
   /** The stay's apartment has no active access point of any kind, so the guest would see no way in. */
   | StayOnly<'no_access_point'>
+  /**
+   * Door codes are paused (decisions 132, 152) while a booked stay arrives within about a day or a door code waits to
+   * be removed. Counts and the first arrival day only, as found when the alert was raised.
+   */
+  | {
+      readonly kind: 'door_codes_paused'
+      /** Booked stays whose check-in is within the reminder window and not yet a day past. */
+      readonly staysArrivingSoon: number
+      /** Door codes that have not ended and should be removed (a revoke not done, or a stay no longer booked). */
+      readonly codesToRemove: number
+      /** The arrival day of the first of those stays (`YYYY-MM-DD`), or null when none arrives soon. */
+      readonly firstArrivalOn: string | null
+    }
   /** A Beds24 booking that was not applied (ids only; the room is null when the reason is not about the room). */
   | {
       readonly kind: 'booking_ignored'

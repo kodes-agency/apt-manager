@@ -5,6 +5,7 @@ export type {
   AccessPointName,
   ApplyError,
   ApplyFailure,
+  UnendedSentGrant,
 } from './repo'
 export {
   applyDiffActions,
@@ -12,6 +13,7 @@ export {
   listAccessPoints,
   listGrantIdsForStay,
   listPointNamesByIds,
+  listUnendedSentGrants,
   loadAccessPointContent,
   loadGrantsForNewCode,
   loadGrantsForStay,

@@ -55,4 +55,6 @@ export const ALERT_CATALOGUE: Readonly<Record<AlertKind, KindDefaults>> = {
   // A stay arrives soon and the guest has no link, or no way in: the owner must act before the guest does.
   link_missing: URGENT_WAY_IN,
   no_access_point: URGENT_WAY_IN,
+  // Door codes are paused while a guest arrives or a code should go: a forgotten pause must not stay silent.
+  door_codes_paused: URGENT_WAY_IN,
 }

@@ -291,6 +291,7 @@ describe('new snapshot and source columns', () => {
       'booking_ignored',
       'link_missing',
       'no_access_point',
+      'door_codes_paused',
     ]) {
       await db.update(alert).set({ kind })
     }

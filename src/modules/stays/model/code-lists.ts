@@ -9,6 +9,8 @@ export const STAY_CHANNELS = [
   'direct',
   'other',
 ] as const
+/** The booking channel of a stay (Beds24's `apiSourceId`, mapped). */
+export type StayChannel = (typeof STAY_CHANNELS)[number]
 // Who set no_show_at: Beds24's noShow sub-status, or the owner by hand.
 export const NO_SHOW_SOURCES = ['beds24', 'owner'] as const
 // The booking statuses Beds24 sends.

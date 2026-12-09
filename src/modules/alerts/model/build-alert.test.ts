@@ -124,6 +124,12 @@ const SAMPLES: Readonly<Record<AlertKind, AlertSubject>> = Object.freeze({
   },
   link_missing: { kind: 'link_missing', stay: STAY },
   no_access_point: { kind: 'no_access_point', stay: STAY },
+  door_codes_paused: {
+    kind: 'door_codes_paused',
+    staysArrivingSoon: 1,
+    codesToRemove: 0,
+    firstArrivalOn: '2026-12-10',
+  },
 })
 
 function build(subject: AlertSubject, context: AlertContext = CONTEXT) {
@@ -164,6 +170,7 @@ describe('catalogue', () => {
     ['booking_ignored', 'normal', 0],
     ['link_missing', 'urgent', 1],
     ['no_access_point', 'urgent', 1],
+    ['door_codes_paused', 'urgent', 1],
   ] as const)('%s is %s with repeat mode %i', (kind, severity, repeats) => {
     const alert = build(SAMPLES[kind])
     expect(alert.severity).toBe(severity)

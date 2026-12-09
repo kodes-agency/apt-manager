@@ -25,6 +25,7 @@ const SETTINGS_KINDS: ReadonlySet<AlertKind> = new Set([
   'keypad_nearly_full',
   'device_missing',
   'no_access_point',
+  'door_codes_paused',
 ])
 
 /** Where the owner goes for this alert, or null when the alert says it all (a job, a sync, an unknown room). */

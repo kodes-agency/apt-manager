@@ -1,6 +1,9 @@
 // The phase-1 Beds24 webhook against a real Postgres and the fake booking source: results (decision 65; the route
-// maps them to HTTP) and what is stored behind each.
+// maps them to HTTP) and what is stored behind each. The webhook is a signal: what is applied is the booking read
+// back from Beds24, never the posted body.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import type { BookingSnapshot } from '#/modules/stays'
+import { ok } from '#/shared/result'
 import {
   WEBHOOK_SECRET,
   applyDeps,
@@ -31,7 +34,12 @@ afterAll(async () => {
 function setUp(over: Partial<HandleWebhookDeps> = {}) {
   const bookingId = newBookingId()
   const source = fakeSource([snapshot({ bookingId })])
-  const deps: HandleWebhookDeps = { ...applyDeps(), source, ...over }
+  const deps: HandleWebhookDeps = {
+    ...applyDeps(),
+    source,
+    reader: source,
+    ...over,
+  }
   const send = (secret = WEBHOOK_SECRET) =>
     handleBeds24Webhook(source.webhookRequest(bookingId, secret), deps)
   return { bookingId, source, deps, send }
@@ -63,7 +71,7 @@ describe('handleBeds24Webhook', () => {
     const source = fakeSource([snapshot({ bookingId, status: 'black' })])
     const result = await handleBeds24Webhook(
       source.webhookRequest(bookingId, WEBHOOK_SECRET),
-      { ...applyDeps(), source },
+      { ...applyDeps(), source, reader: source },
     )
     expect(result).toEqual({ kind: 'accepted' })
     expect(await eventsOf(bookingId)).toEqual([
@@ -82,7 +90,7 @@ describe('handleBeds24Webhook', () => {
   })
 
   test('a failed apply asks for a retry, records nothing, and the retry applies it', async () => {
-    const broken = setUp({ ...applyDeps(at('2027-01-03T10:00:00Z')) })
+    const broken = setUp({ now: () => at('2027-01-03T10:00:00Z') })
     const failing: HandleWebhookDeps = {
       ...broken.deps,
       settings: { ...applyDeps().settings, graceDays: -1 },
@@ -101,5 +109,123 @@ describe('handleBeds24Webhook', () => {
 
     expect(await broken.send()).toEqual({ kind: 'accepted' })
     expect(await eventsOf(broken.bookingId)).toHaveLength(1)
+  })
+})
+
+describe('the webhook is a signal: the booking is read back from Beds24', () => {
+  /** A source whose webhook parser hands out `posted` (an authenticated but untrue body) for every request. */
+  function postedBody(bookingId: number, posted: BookingSnapshot) {
+    const source = fakeSource([snapshot({ bookingId })])
+    const forging = {
+      ...source,
+      parseWebhook: () => Promise.resolve(ok(posted)),
+    }
+    const deps: HandleWebhookDeps = {
+      ...applyDeps(),
+      source: forging,
+      reader: source,
+    }
+    const send = () =>
+      handleBeds24Webhook(
+        source.webhookRequest(bookingId, WEBHOOK_SECRET),
+        deps,
+      )
+    return { source, deps, send }
+  }
+
+  test('a body that differs from Beds24 is not applied: the booking Beds24 returns is', async () => {
+    const bookingId = newBookingId()
+    const { send } = postedBody(
+      bookingId,
+      snapshot({
+        bookingId,
+        status: 'cancelled',
+        modifiedAt: at('2027-01-03T09:59:00Z'),
+      }),
+    )
+
+    expect(await send()).toEqual({ kind: 'accepted' })
+
+    expect(await stayOf(bookingId)).toMatchObject({ status: 'confirmed' })
+    expect(await eventsOf(bookingId)).toEqual([
+      { outcome: 'applied', source: 'webhook' },
+    ])
+  })
+
+  test("Beds24's newer state is applied even when the body is older", async () => {
+    const bookingId = newBookingId()
+    const { source, send } = postedBody(bookingId, snapshot({ bookingId }))
+    source.seed(
+      snapshot({
+        bookingId,
+        departure: '2027-01-14',
+        modifiedAt: at('2027-01-02T12:00:00Z'),
+      }),
+    )
+
+    expect(await send()).toEqual({ kind: 'accepted' })
+
+    expect(await stayOf(bookingId)).toMatchObject({
+      departureOn: '2027-01-14',
+    })
+  })
+
+  test('a failed read back applies and records nothing and asks Beds24 to retry; the retry applies it', async () => {
+    const bookingId = newBookingId()
+    const { source, send } = postedBody(
+      bookingId,
+      snapshot({ bookingId, status: 'cancelled' }),
+    )
+    source.failNext('getBooking', { kind: 'network', detail: 'timeout' })
+
+    let result: Beds24WebhookResult | undefined
+    const logs = await captureLogs(async () => {
+      result = await send()
+    })
+
+    expect(result).toEqual({ kind: 'retry_later' })
+    expect(logs).toContain('beds24_webhook_reread_failed')
+    expect(await eventsOf(bookingId)).toEqual([])
+    expect(await stayOf(bookingId)).toBeNull()
+
+    expect(await send()).toEqual({ kind: 'accepted' })
+    expect(await stayOf(bookingId)).toMatchObject({ status: 'confirmed' })
+  })
+
+  test('a booking Beds24 no longer has is accepted with nothing applied', async () => {
+    const bookingId = newBookingId()
+    const source = fakeSource([])
+    const deps: HandleWebhookDeps = {
+      ...applyDeps(),
+      source: {
+        parseWebhook: () => Promise.resolve(ok(snapshot({ bookingId }))),
+      },
+      reader: source,
+    }
+
+    const result = await handleBeds24Webhook(
+      source.webhookRequest(bookingId, WEBHOOK_SECRET),
+      deps,
+    )
+
+    expect(result).toEqual({ kind: 'accepted' })
+    expect(await eventsOf(bookingId)).toEqual([])
+    expect(await stayOf(bookingId)).toBeNull()
+  })
+
+  test('without the Beds24 API nothing can be read back: accepted, nothing applied, and it says so in the log', async () => {
+    const { bookingId, source } = setUp()
+
+    let result: Beds24WebhookResult | undefined
+    const logs = await captureLogs(async () => {
+      result = await handleBeds24Webhook(
+        source.webhookRequest(bookingId, WEBHOOK_SECRET),
+        { ...applyDeps(), source, reader: null },
+      )
+    })
+
+    expect(result).toEqual({ kind: 'accepted' })
+    expect(logs).toContain('beds24_webhook_not_applied')
+    expect(await eventsOf(bookingId)).toEqual([])
   })
 })

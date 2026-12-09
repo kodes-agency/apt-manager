@@ -139,6 +139,14 @@ export interface LockboxCodeChangeFact {
   readonly stayId: string
 }
 
+/** Door codes are paused while a stay arrives soon or a code waits to be removed (door-code-pause-alerts.ts). */
+export interface DoorCodesPausedFact {
+  readonly kind: 'door_codes_paused'
+  readonly staysArrivingSoon: number
+  readonly codesToRemove: number
+  readonly firstArrivalOn: string | null
+}
+
 /** What each source reports. */
 export interface AlertFactsBySource {
   readonly reconcile_access: AccessFact
@@ -153,6 +161,7 @@ export interface AlertFactsBySource {
   readonly beds24_ignored: BookingIgnoredFact
   readonly beds24_changes: NearStayChangedFact
   readonly lockbox: LockboxCodeChangeFact
+  readonly door_code_pause: DoorCodesPausedFact
 }
 export type AlertSourceName = keyof AlertFactsBySource
 // Fails to compile when the sources here and the alerts module's ALERT_SOURCES drift apart.
@@ -175,6 +184,7 @@ type AnyFact =
   | BookingIgnoredFact
   | NearStayChangedFact
   | LockboxCodeChangeFact
+  | DoorCodesPausedFact
 
 /**
  * `sync_failing` is shared by several sources, so each of these resolves only its own keys, never another's. The pull
@@ -195,11 +205,22 @@ const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
   stored_names: [dedupeKeyOf({ kind: 'sync_failing', source: 'data_key' })],
 }
 
-/** The kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
-const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set([
-  ...SOURCE_KINDS.reconcile_access,
-  ...SOURCE_KINDS.daily_access,
+/**
+ * Kinds the reconciler owns that are about the stay or the settings, not the keypad (no room, no stay times, a window
+ * that cannot be built). The owner fixes them in Beds24 or the settings whether or not door codes are paused, so their
+ * repeats go on during a pause.
+ */
+const NOT_KEYPAD_KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>([
+  'stay_unassigned',
+  'times_not_set',
+  'window_invalid',
 ])
+/** The keypad kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
+const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set(
+  [...SOURCE_KINDS.reconcile_access, ...SOURCE_KINDS.daily_access].filter(
+    (kind) => !NOT_KEYPAD_KINDS.has(kind),
+  ),
+)
 const DOOR_CODE_KEYS: ReadonlySet<string> = new Set(
   KEYED_SOURCES.switchbot_credentials,
 )
@@ -392,6 +413,7 @@ async function subjectOf(
     case 'job_stale':
     case 'booking_ignored':
     case 'switchbot_calls_high':
+    case 'door_codes_paused':
       return subjectOk(fact)
     case 'device_missing':
     case 'keypad_nearly_full':

@@ -335,6 +335,37 @@ describe('the 5-minute job', () => {
     )
   })
 
+  test('alerts due and every alert channel down: the delivery step fails, the run is unclean and the monitor is not pinged', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    const t = testServices(NOW)
+    t.telegram.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+    t.email.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps.deliverAlerts).toBe('failed')
+    expect(result?.clean).toBe(false)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(t.ping.urls()).toEqual([])
+    expect(logs).toMatch(/"level":"error".*alerts_undeliverable/)
+  })
+
+  test('one alert channel down while the other delivers: the run stays clean', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    const t = testServices(NOW)
+    t.telegram.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+
+    const result = await every5Minutes(t.services)
+
+    expect(result.steps.deliverAlerts).toBe('ok')
+    expect(result.clean).toBe(true)
+    expect(t.email.sent).toHaveLength(1)
+    expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
   test('in production a missing monitor alone still makes the run unclean', async () => {
     const t = testServices(NOW, { isProduction: true, pingHealthcheck: null })
 
@@ -474,6 +505,55 @@ describe('the 5-minute job', () => {
     await every5Minutes(at(later, true))
 
     expect(sentCount(doorCode.id)).toBe(2)
+  })
+
+  test('paused door codes do not hold the repeats of alerts that are not about the keypad (times not set, window invalid)', async () => {
+    const timesNotSet = await raiseDirect({ kind: 'times_not_set' }, NOW)
+    const windowInvalid = await raiseDirect(
+      { kind: 'window_invalid', stay: fakeStayRef() },
+      NOW,
+    )
+    const { services: first, telegram } = testServices(NOW)
+    const paused = (now: Date) =>
+      testServices(now, { doorCodesEnabled: false, notifiers: first.notifiers })
+        .services
+    const sentCount = (id: string) =>
+      telegram.sent.filter((m) => m.idempotencyKey?.startsWith(`${id}:`)).length
+
+    await every5Minutes(paused(NOW))
+    await every5Minutes(paused(minutesAfter(NOW, 10)))
+
+    expect(sentCount(timesNotSet.id)).toBe(2)
+    expect(sentCount(windowInvalid.id)).toBe(2)
+  })
+
+  test('paused door codes with a guest arriving within a day: the pause reminder is raised, repeats while paused, and resolves when unpaused', async () => {
+    await bookedStayWithKeypad()
+    await putSetting('automation.door_codes_paused', true)
+    // Check-in 2027-01-10 15:00 Sofia is 23 hours ahead.
+    const soon = minutesAfter(NOW, 120)
+    const { services: first, telegram } = testServices(soon)
+    const at = (now: Date) =>
+      testServices(now, { notifiers: first.notifiers }).services
+    const reminders = () =>
+      telegram.sent.filter((m) => m.title === 'Door codes are paused')
+
+    const raised = await every5Minutes(at(soon))
+    await every5Minutes(at(minutesAfter(soon, 10)))
+
+    expect(raised.clean).toBe(true)
+    const open = (await openRows()).filter(
+      (r) => r.kind === 'door_codes_paused',
+    )
+    expect(open.map((r) => r.severity)).toEqual(['urgent'])
+    expect(reminders()).toHaveLength(2)
+
+    await putSetting('automation.door_codes_paused', false)
+    await every5Minutes(at(minutesAfter(soon, 15)))
+
+    expect(
+      (await openRows()).filter((r) => r.kind === 'door_codes_paused'),
+    ).toEqual([])
   })
 
   test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {
