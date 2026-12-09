@@ -65,6 +65,7 @@ export function BlockItem({
               guideId={guideId}
               blockId={block.id}
               block={block.content}
+              loadedUpdatedAt={block.updatedAt}
               onDone={onEditDone}
             />
           ) : (

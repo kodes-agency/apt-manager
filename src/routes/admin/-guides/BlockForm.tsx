@@ -4,6 +4,10 @@ import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
+import {
+  CHANGED_ELSEWHERE,
+  CHANGED_ELSEWHERE_MESSAGE,
+} from '#/shared/changed-elsewhere'
 import { saveBlockFn } from '#/server/admin/guides'
 import { Button, Cluster, SelectField, TextAreaField, TextField } from '#/ui'
 import { ActionStatus } from '../-shared/ActionStatus'
@@ -16,12 +20,15 @@ interface Props {
   /** The block to edit; null adds a new one at the end. */
   readonly blockId: string | null
   readonly block: GuideBlockContent | null
+  /** The block's `updatedAt` as this page loaded it (null for a new block); the server refuses the edit if it moved on. */
+  readonly loadedUpdatedAt: string | null
   readonly onDone: () => void
 }
 
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   not_found: 'This block or guide no longer exists.',
   too_many_blocks: 'This guide has as many blocks as it can hold.',
+  [CHANGED_ELSEWHERE]: CHANGED_ELSEWHERE_MESSAGE,
 }
 
 function TypeFields({
@@ -137,7 +144,13 @@ function TypeFields({
   }
 }
 
-export function BlockForm({ guideId, blockId, block, onDone }: Props) {
+export function BlockForm({
+  guideId,
+  blockId,
+  block,
+  loadedUpdatedAt,
+  onDone,
+}: Props) {
   const router = useRouter()
   const { isBusy, line, run, clear } = useAdminAction()
   const [type, setType] = useState<EditableBlockType>(block?.type ?? 'text')
@@ -151,7 +164,12 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
     const value = blockFromForm(type, (name) => String(data.get(name) ?? ''))
     void run(async () => {
       const saved = await saveBlockFn({
-        data: { guideId, blockId, block: value },
+        data: {
+          guideId,
+          blockId,
+          block: value,
+          loadedUpdatedAt: loadedUpdatedAt ?? undefined,
+        },
       })
       if (!saved.ok) {
         setIssues(formIssues(type, saved.issues))

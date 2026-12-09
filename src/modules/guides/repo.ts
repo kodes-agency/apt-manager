@@ -68,6 +68,8 @@ export interface StoredBlock {
   readonly id: string
   readonly type: string
   readonly content: GuideBlockContent | null
+  /** When the block was last saved: an edit sends it back, and is refused if the block was saved again since. */
+  readonly updatedAt: Date
 }
 
 export interface GuideRecord extends GuideSummary {
@@ -78,12 +80,26 @@ export type SaveGuideError =
   | { readonly kind: 'invalid'; readonly issues: readonly GuideIssue[] }
   | { readonly kind: 'unknown_apartment' }
   | { readonly kind: 'not_found' }
+  /** The guide was saved again since the page loaded it: nothing was saved. */
+  | { readonly kind: 'changed_elsewhere' }
   /** The guide or the slug picker stayed locked past the wait (another save in flight): nothing was saved. */
   | { readonly kind: 'busy' }
 
 /** How long a guide save waits for its locks (default LOCK_WAIT_MS, 5 s); tests shorten it. */
 export interface GuideSaveOptions {
   readonly lockWaitMs?: number
+  /**
+   * The guide's `updatedAt` as the page loaded it. A save over a guide saved again since is refused. Missing means
+   * no check: a page from before this check sends none, and a deploy can land while the owner has the page open.
+   */
+  readonly expectedUpdatedAt?: Date
+}
+
+/** Whether the row is no longer the one the page loaded (compared to the millisecond, as the page got it). */
+function isChangedSince(row: { readonly updatedAt: Date }, expected?: Date) {
+  return (
+    expected !== undefined && row.updatedAt.getTime() !== expected.getTime()
+  )
 }
 
 /** A save's failure that is an answer, not a bug: an unknown apartment, or a lock that stayed taken. */
@@ -96,6 +112,8 @@ export type SaveBlockError =
   | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'too_many_blocks' }
+  /** The block was saved again since the page loaded it: nothing was saved. */
+  | { readonly kind: 'changed_elsewhere' }
 
 /** A published guide keeps at least one block a guest can see: unpublish it first to empty it. */
 export type DeleteBlockError =
@@ -136,7 +154,7 @@ function blockOf(row: BlockRow): StoredBlock {
   const content = readStoredBlock(row.type, row.content)
   if (content === null && row.type !== 'video')
     logErrorFields('guide_block_invalid', { blockId: row.id, type: row.type })
-  return { id: row.id, type: row.type, content }
+  return { id: row.id, type: row.type, content, updatedAt: row.updatedAt }
 }
 
 const GUIDE_ORDER = [asc(guide.sortOrder), asc(guide.slug)] as const
@@ -404,6 +422,8 @@ export async function updateGuide(
       const fields = changedFields(row, input)
       const [first, ...rest] = fields
       if (fields.length === 0) return ok({ changed: false, slug: row.slug })
+      if (isChangedSince(row, options.expectedUpdatedAt))
+        return err({ kind: 'changed_elsewhere' } as const)
       const slug =
         readTitle(row).en === input.title.en
           ? row.slug
@@ -526,6 +546,7 @@ export async function updateBlock(
   guideId: string,
   blockId: string,
   value: unknown,
+  options: { readonly expectedUpdatedAt?: Date } = {},
 ): Promise<Result<{ readonly changed: boolean }, SaveBlockError>> {
   const parsed = parseBlockInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
@@ -538,6 +559,8 @@ export async function updateBlock(
       JSON.stringify(readStoredBlock(row.type, row.content)) ===
         JSON.stringify(parsed.value)
     if (same) return ok({ changed: false })
+    if (isChangedSince(row, options.expectedUpdatedAt))
+      return err({ kind: 'changed_elsewhere' } as const)
     await tx
       .update(guideBlock)
       .set({ type: parsed.value.type, content: parsed.value.content })
