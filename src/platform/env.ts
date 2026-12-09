@@ -146,8 +146,9 @@ const envSchema = z.object({
   ACCESS_CODE_PREFIX: z.string().regex(ACCESS_CODE_PREFIX_FORMAT).optional(),
   // The property-branded origin guest links use (decision 79), e.g. https://stay.example.com.
   GUEST_ORIGIN: z.string().refine(isBareOrigin).optional(),
-  // 'off' lets the owner's password alone open the admin, for testing only (staging). Unset or 'on' asks for the
-  // authenticator app or a recovery code after the password. Only these two values, so a typo cannot switch it off.
+  // 'off' lets the owner's password alone open the admin, for testing only (staging without SwitchBot or Beds24 keys).
+  // Unset or 'on' asks for the authenticator app or a recovery code after the password. Only these two values, so a
+  // typo cannot switch it off.
   OWNER_SECOND_FACTOR: z.enum(['on', 'off']).optional(),
   // Deliberate pauses, for keypad work or a guest-message problem: 'off' stops that automation and its step reports
   // "paused" (not a failure, not a stale job); unset or 'on' runs it. Only these two values, so a typo cannot pause.
@@ -180,6 +181,8 @@ const ENV_REQUIRES: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
 
 type CheckedEnv = z.infer<typeof envSchema>
 
+const SAYS_WHY = 'saysWhy'
+
 function refuse(
   context: z.RefinementCtx,
   variable: EnvKey,
@@ -188,9 +191,59 @@ function refuse(
   context.addIssue({ code: 'custom', path: [variable], message })
 }
 
+/** Like refuse, but the start-up error shows the reason too: only for fixed text that names no value. */
+function refuseSayingWhy(
+  context: z.RefinementCtx,
+  variable: EnvKey,
+  message: string,
+): void {
+  context.addIssue({
+    code: 'custom',
+    path: [variable],
+    message,
+    params: { [SAYS_WHY]: true },
+  })
+}
+
+/**
+ * Credentials that reach the real world: with either one, the admin area can hand out a working door code or show a
+ * real guest's booking, so it needs more than a password whatever the environment is called.
+ */
+const LIVE_CREDENTIALS: ReadonlyArray<readonly [EnvKey, string]> = [
+  ['SWITCHBOT_TOKEN', 'real door codes'],
+  ['BEDS24_REFRESH_TOKEN', 'real bookings'],
+]
+
+/** The second factor may be off only where nothing real sits behind the password. */
+function checkSecondFactor(
+  env: CheckedEnv,
+  context: z.RefinementCtx,
+  isProductionLike: boolean,
+): void {
+  if (env.OWNER_SECOND_FACTOR !== 'off') return
+  if (isProductionLike) {
+    refuse(
+      context,
+      'OWNER_SECOND_FACTOR',
+      'must not be off in the production environment',
+    )
+    return
+  }
+  const live = LIVE_CREDENTIALS.find(([key]) => env[key] !== undefined)
+  if (live !== undefined) {
+    const [key, reach] = live
+    refuseSayingWhy(
+      context,
+      'OWNER_SECOND_FACTOR',
+      `must not be off while ${key} is set: it reaches ${reach}`,
+    )
+  }
+}
+
 /**
  * The rules that keep one environment from acting as another. Both signals are independent: Railway's own
- * environment name, and the door-code prefix. `off` is refused in production and wherever the production prefix is.
+ * environment name, and the door-code prefix. `off` is refused in production, wherever the production prefix is, and
+ * wherever live SwitchBot or Beds24 credentials are.
  * On Railway the production prefix belongs to the production environment and to nothing else: a staging service with
  * it would delete production's door codes as orphans, a production one without it never cleans up.
  */
@@ -201,16 +254,7 @@ function checkEnvironmentSafety(
   const name = env.RAILWAY_ENVIRONMENT_NAME
   const isProduction = name === PRODUCTION_ENVIRONMENT_NAME
   const hasProductionPrefix = env.ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX
-  if (
-    env.OWNER_SECOND_FACTOR === 'off' &&
-    (isProduction || hasProductionPrefix)
-  ) {
-    refuse(
-      context,
-      'OWNER_SECOND_FACTOR',
-      'must not be off in the production environment',
-    )
-  }
+  checkSecondFactor(env, context, isProduction || hasProductionPrefix)
   if (
     name !== undefined &&
     env.ACCESS_CODE_PREFIX !== undefined &&
@@ -293,10 +337,14 @@ function withoutEmpty(
 export function parseEnv(source: Record<string, string | undefined>): Env {
   const result = checkedEnvSchema.safeParse(withoutEmpty(source))
   if (!result.success) {
-    const problems = result.error.issues.map(
-      (issue) =>
-        `${issue.path.join('.')}: ${issue.code === 'invalid_type' ? 'missing' : 'invalid'}`,
-    )
+    // Messages may quote the value, so only those marked by refuseSayingWhy are shown.
+    const problems = result.error.issues.map((issue) => {
+      const variable = issue.path.join('.')
+      if (issue.code === 'invalid_type') return `${variable}: missing`
+      if (issue.code === 'custom' && issue.params?.[SAYS_WHY] === true)
+        return `${variable}: invalid (${issue.message})`
+      return `${variable}: invalid`
+    })
     throw new Error(`Invalid environment: ${problems.join('; ')}`)
   }
   return Object.freeze(result.data)
