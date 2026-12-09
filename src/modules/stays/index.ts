@@ -1,6 +1,8 @@
 // The pure door of the stays module: the BookingSource port, the Beds24 status mapping, the apply decision, stay
-// facts and times. Safe in the browser: no Drizzle, no repo. The queries on `stay`, `apartment` and the Beds24 change
-// log are behind index.server.ts.
+// facts and times. These import no Drizzle and no repo; the queries on `stay`, `apartment` and the Beds24 change log
+// are behind index.server.ts. Not yet safe in the browser, though: the transitional line at the bottom re-exports
+// getStayRecord for a server file that cannot change yet, so loading this door loads the repo until that line goes
+// (the guest-links rules reach it too, through linkExpiresAt).
 export { BEDS24_STATUSES } from './model/code-lists'
 export { bookingSnapshotSchema } from './booking-source'
 export type {

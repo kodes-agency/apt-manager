@@ -1,6 +1,8 @@
 // The pure door of the alerts module: the kinds and catalogue, subjects, the rules for building, timing and
-// repeating an alert, and the Notifier port. Safe in the browser: no Drizzle, no repo. The queries on the `alert`
-// table are behind index.server.ts.
+// repeating an alert, and the Notifier port. These rules import no Drizzle and no repo; the queries on the `alert`
+// table are behind index.server.ts. Not yet safe in the browser, though: the transitional block at the bottom
+// re-exports two server names for an e2e test that cannot change yet, so loading this door loads the repo until that
+// block goes.
 export { ALERT_KINDS } from './model/code-lists'
 export type { AlertKind, RepeatMode } from './model/alert-kinds'
 export { JOB_NAMES, KEYPAD_DEVICES, isJobName } from './model/alert-subject'
