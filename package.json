@@ -26,6 +26,7 @@
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/migrate.mjs",
     "db:studio": "drizzle-kit studio",
     "owner:create": "tsx scripts/create-owner.ts",
+    "seed:dev": "tsx scripts/seed-dev.ts",
     "test:coverage": "COVERAGE=1 vitest run --coverage"
   },
   "dependencies": {
