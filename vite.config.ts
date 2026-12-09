@@ -38,7 +38,6 @@ const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
     nitro({
-      rollupConfig: { external: [/^@sentry\//] },
       // Gzip copies of the static files (built files and public/), served to browsers that accept them: the OCR
       // files are about 2.8 MB gzip instead of 5.3 MB.
       compressPublicAssets: { gzip: true },
