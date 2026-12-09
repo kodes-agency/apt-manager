@@ -21,10 +21,10 @@ describe('nextLoaded', () => {
     expect(nextLoaded(filled, newer, rules)).toBe(filled)
   })
 
-  test('takes a newer version that fills the inputs the same, such as a guide published or a block moved', () => {
-    const moved = { version: 'v2', text: 'First.' }
+  test('takes a newer version that fills the inputs the same, such as another save that left them as they were', () => {
+    const same = { version: 'v2', text: 'First.' }
 
-    expect(nextLoaded(filled, moved, rules)).toBe(moved)
+    expect(nextLoaded(filled, same, rules)).toBe(same)
   })
 
   test("takes the stored content of the version this form's own save recorded", () => {

@@ -1,7 +1,7 @@
 // The owner's save checks in Chromium against the production build. A form sends back what its inputs were filled
 // from, not the page's newest data: another card's save reloads the page, and a stale form must still be refused.
-// A change in this tab that leaves the form's own values alone (a guide published, a block moved) must not refuse
-// it, and a second save in a row must go through. After a refusal, "Load the latest" fills the form again from the
+// A change that leaves the form's own values alone (a guide published, a block moved, in this tab or another) keeps
+// the version and must not refuse it, and a second save in a row must go through. After a refusal, "Load the latest" fills the form again from the
 // newest data. "Another tab" is a direct database write here. Made-up content only.
 import { sql } from 'drizzle-orm'
 import type { Locator } from 'playwright'

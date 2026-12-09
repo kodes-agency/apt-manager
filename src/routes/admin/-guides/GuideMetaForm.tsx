@@ -50,7 +50,7 @@ function orderOf(typed: string): number {
   return Number.isFinite(value) ? value : -1
 }
 
-/** The fields this form shows; publishing changes `updatedAt` but none of these. */
+/** The fields this form shows; only a save of these changes `updatedAt` (a publish keeps it). */
 const fieldsOf = (guide: Guide | null): string =>
   guide === null
     ? ''

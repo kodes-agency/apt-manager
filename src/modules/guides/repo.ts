@@ -9,7 +9,17 @@ import {
   withLockTimeout,
 } from '#/platform/db/lock-timeout'
 import { readEnum } from '#/platform/db/read-enum'
-import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  like,
+  or,
+  sql,
+} from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAudit } from '#/modules/audit/index.server'
 import type { AuditDb } from '#/modules/audit/index.server'
@@ -478,9 +488,15 @@ export async function publishGuide(
     const blocks = await blocksOf(tx, id)
     if (!blocks.some((block) => block.content !== null))
       return err({ kind: 'no_blocks' } as const)
+    // The version stays (an explicit value wins over $onUpdate): it guards the details form, and a publish does not
+    // change what that form shows, so a details save open in another tab still goes through.
     await tx
       .update(guide)
-      .set({ status: 'published', publishedAt: now })
+      .set({
+        status: 'published',
+        publishedAt: now,
+        updatedAt: sql`${guide.updatedAt}`,
+      })
       .where(eq(guide.id, id))
     await audit(tx, id, { action: 'guide_published' })
     return ok({ changed: true })
@@ -498,9 +514,14 @@ export async function unpublishGuide(
     const row = await lockGuide(tx, id)
     if (row === undefined) return err(NOT_FOUND)
     if (row.status === 'draft') return ok({ changed: false })
+    // Keeps the version, as a publish does.
     await tx
       .update(guide)
-      .set({ status: 'draft', publishedAt: null })
+      .set({
+        status: 'draft',
+        publishedAt: null,
+        updatedAt: sql`${guide.updatedAt}`,
+      })
       .where(eq(guide.id, id))
     await audit(tx, id, { action: 'guide_unpublished' })
     return ok({ changed: true })
@@ -616,19 +637,22 @@ export async function moveBlock(
 > {
   return db.transaction(async (tx) => {
     if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
-    const ids = (await blockRowsOf(tx, guideId)).map((row) => row.id)
-    const from = ids.indexOf(blockId)
+    const rows = await blockRowsOf(tx, guideId)
+    const from = rows.findIndex((row) => row.id === blockId)
     if (from === -1) return err(NOT_FOUND)
     const to = direction === 'up' ? from - 1 : from + 1
-    if (to < 0 || to >= ids.length) return ok({ moved: false })
-    const order = ids.map((id, index) =>
-      index === from ? ids[to] : index === to ? ids[from] : id,
+    if (to < 0 || to >= rows.length) return ok({ moved: false })
+    const order = rows.map((row, index) =>
+      index === from ? rows[to] : index === to ? rows[from] : row,
     )
-    for (const [index, id] of order.entries()) {
+    // Only a row whose place changes is written, and it keeps its version: a block's version guards its form, and a
+    // move does not change what that form shows, so an edit open in another tab still saves.
+    for (const [index, row] of order.entries()) {
+      if (row.sortOrder === index) continue
       await tx
         .update(guideBlock)
-        .set({ sortOrder: index })
-        .where(eq(guideBlock.id, id))
+        .set({ sortOrder: index, updatedAt: sql`${guideBlock.updatedAt}` })
+        .where(eq(guideBlock.id, row.id))
     }
     await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
     return ok({ moved: true })

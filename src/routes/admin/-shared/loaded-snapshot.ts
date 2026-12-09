@@ -25,8 +25,9 @@ function isNewer(a: Version, b: Version): boolean {
  * The load the form's next save is checked against: `loaded` is the one it holds now, `current` the page's newest data.
  * The newest is taken only when that hides nothing from the owner: it is the same version with other content (the
  * form's own save, recorded with its new version before the reload brought the stored content), or a newer version
- * that fills the inputs the same (a guide published, a block moved). Otherwise the form keeps the load its inputs came
- * from, and a save over a newer edit is refused.
+ * that fills the inputs the same (another save that left these values as they were). A guide's publish and a block's
+ * move keep the version, so they never get this far. Otherwise the form keeps the load its inputs came from, and a
+ * save over a newer edit is refused.
  */
 export function nextLoaded<T>(
   loaded: T,

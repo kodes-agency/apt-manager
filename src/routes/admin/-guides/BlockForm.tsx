@@ -156,7 +156,7 @@ interface Loaded {
   readonly updatedAt: string | null
 }
 
-/** A move changes the block's `updatedAt` but not its content. */
+/** Only an edit of the block's content changes its `updatedAt`; a move keeps it. */
 const RULES: SnapshotRules<Loaded> = {
   versionOf: (loaded) => loaded.updatedAt,
   isSameContent: (a, b) => JSON.stringify(a.block) === JSON.stringify(b.block),
