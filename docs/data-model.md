@@ -121,6 +121,7 @@ carries `noShow`. `esti_price_override` overrides the apartment's default ЕСТ
 | documentNumber | Up to 20 characters, letters A–Z and digits only (decision 108) |
 | documentCountry | ISO 3166-1 alpha-2 (`XK` for Kosovo) |
 | documentIssuedOn | `YYYY-MM-DD`. Required for the groups `bg`, `eea_ch` and `oecd`, not for `other` (decision 83). For Bulgarian documents the scanner suggests it from the MRZ expiry date, and the guest confirms or types it (decision 77); other documents are typed. Shown in the admin register; the ЕСТИ CSV has no column for it. The expiry date itself is not stored |
+| issueDateNotPrinted | `yes` or absent. The answer "the document prints no date of issue", which stands in for a required `documentIssuedOn` (decision 154). Dropped when a date is given; never turned into a date |
 
 The four citizenship groups are Bulgarian (`bg`), EU/EEA/Switzerland (`eea_ch`), OECD (`oecd`) and
 other (decision 83). Which fields are required per group is one table in `modules/check-in`, so
