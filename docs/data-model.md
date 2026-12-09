@@ -284,7 +284,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 Readable on purpose: statuses, dates, counts, `citizenship_group`, `is_minor`, apartment and
 channel. The link token exists only as a SHA-256 hash. Whether Railway encrypts the database volume and
 bucket objects at rest is not stated in our notes (open question 15); the app-level encryption does not depend on it. The data keys (`DATA_KEY_V1`, and `DATA_KEY_V2`…`V9` after a rotation) are Railway variables in production, with a copy in the owner's
-password manager: without the key a value names, it cannot be read. A value is re-encrypted with `DATA_KEY_CURRENT` only when its row is written again; there is no re-encryption script yet, so an old key stays set until the values that name it are gone (architecture, section 8).
+password manager: without the key a value names, it cannot be read. A value is re-encrypted with `DATA_KEY_CURRENT` when its row is written again, and after a rotation the owner runs `pnpm data:re-encrypt --yes` to rewrite the rest ([runbook](runbook.md#a-data-key-leaked-or-a-routine-rotation)). `DATA_KEY_V1` stays set even then: retiring it waits on `ROW_HASH_KEY` being pinned and on the start no longer requiring `DATA_KEY_V1` (ADR 0003; architecture, section 8).
 
 **Never stored:** document photos, raw MRZ text, document expiry dates (used on the phone only, decision 77), guest email or phone,
 Beds24 webhook payloads (only the P0.2 diagnostic summary above), ЕСТИ CSV files, plain link tokens.

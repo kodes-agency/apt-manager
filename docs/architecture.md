@@ -1076,9 +1076,11 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
 - **Key ring and rotation** (decision 136). A stored value is `v<n>.<iv>.<ciphertext>` and names its own key, so several
   keys can be live at once. To rotate: (1) add `DATA_KEY_V2` (`openssl rand -hex 32`) in Railway and keep a copy in the
   password manager; (2) deploy, so every container can read both keys; (3) set `DATA_KEY_CURRENT=v2` and deploy, so new
-  values are written with the new key. **Keep `DATA_KEY_V1` set**: old values still name it and are re-encrypted only when
-  their row is written again, and there is no re-encryption script yet, so retiring a key is not possible until its
-  values are gone by retention. The ЕСТИ row-hash key stays derived from `DATA_KEY_V1`, never from the current key, because
+  values are written with the new key; (4) run `pnpm data:re-encrypt --yes` (against the database's public URL with
+  `?sslmode=no-verify`), which rewrites the old values under the current key in batches, prints counts only and is safe to
+  run again. **Keep `DATA_KEY_V1` set** even when no value names it any more: the start still requires it, the row hashes
+  come from it, and old backups still need it. Retiring it waits on `ROW_HASH_KEY` being pinned and on the start no
+  longer requiring `DATA_KEY_V1` (ADR 0003). The ЕСТИ row-hash key stays derived from `DATA_KEY_V1`, never from the current key, because
   a hash cannot be re-made without the guest's ID data and a changed hash would send a false correction to ЕСТИ. Before
   `DATA_KEY_V1` could ever be retired, run `scripts/print-row-hash-key.ts --yes` and pin the printed value in
   `ROW_HASH_KEY` (a secret as strong as the key itself). The step-by-step version is in [runbook.md](runbook.md).
