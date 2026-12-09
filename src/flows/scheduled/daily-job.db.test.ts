@@ -201,6 +201,25 @@ describe('the daily job', () => {
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
   })
 
+  test("the owner's pause setting stops the keypad checks as the environment switch does, and unticking it resumes them", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    const t = testServices(NOW, { isProduction: true })
+
+    const pausedRun = await dailyJob(t.services)
+
+    expect(pausedRun.steps).toEqual({
+      dailyAccessChecks: 'paused',
+      purgeExpired: 'ok',
+    })
+    expect(t.provider.calls).toEqual([])
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
+
+    await putSetting('automation.door_codes_paused', false)
+    const resumed = await dailyJob(t.services)
+
+    expect(resumed.steps.dailyAccessChecks).toBe('ok')
+  })
+
   test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()

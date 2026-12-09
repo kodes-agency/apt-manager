@@ -45,6 +45,12 @@ export const SETTING_GROUPS = [
     title: 'Keeping data',
     intro: 'How long data stays before the nightly purge removes it.',
   },
+  {
+    id: 'pauses',
+    title: 'Pauses',
+    intro:
+      'Stop an automation on purpose, for keypad work or a chat problem. A pause changes no code: a code already on a keypad keeps opening the door. The header says what is paused.',
+  },
 ] as const
 
 export type SettingGroupId = (typeof SETTING_GROUPS)[number]['id']
@@ -220,6 +226,18 @@ export const FIELD_SPECS: Readonly<Record<EditableKey, FieldSpec>> = {
     label: 'Problem reports',
     input: 'number',
     unit: 'days',
+  },
+  'automation.door_codes_paused': {
+    group: 'pauses',
+    label: 'Pause door codes',
+    hint: 'No code is made, changed or deleted on the keypads, and the daily keypad checks stop. Untick to resume: the next run brings the keypads in line.',
+    input: 'checkbox',
+  },
+  'automation.guest_messages_paused': {
+    group: 'pauses',
+    label: 'Pause door-code messages in the booking chat',
+    hint: 'Guests get their code on the guest page only.',
+    input: 'checkbox',
   },
 }
 

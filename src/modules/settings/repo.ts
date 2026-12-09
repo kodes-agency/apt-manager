@@ -90,6 +90,21 @@ export async function getSettings<const TKeys extends readonly SettingKey[]>(
   }
 }
 
+/**
+ * Whether a value is stored for the key, without reading it: for a setup check that must not fail on a stored value
+ * that no longer parses (the house rules have no default, so their read throws then).
+ */
+export async function hasSetting(
+  db: SettingsDb,
+  key: SettingKey,
+): Promise<boolean> {
+  const rows = await db
+    .select({ key: setting.key })
+    .from(setting)
+    .where(eq(setting.key, key))
+  return rows.length > 0
+}
+
 /** `null` clears the key: the row goes, and a read gives the default again (null for the keys that can be cleared). */
 async function upsertWithAudit(
   db: SettingsDb,

@@ -100,6 +100,41 @@ describe('saveSettings', () => {
     expect(valueOf('contact.emergency_phone')).toBe('')
   })
 
+  test("the owner's pauses are their own group of checkboxes, off by default, and each change is audited by key name", async () => {
+    const before = await loadSettingsView(services())
+    const pauses = before.groups.find((g) => g.id === 'pauses')
+    expect(pauses?.fields.map((f) => [f.key, f.input, f.value])).toEqual([
+      ['automation.door_codes_paused', 'checkbox', false],
+      ['automation.guest_messages_paused', 'checkbox', false],
+    ])
+
+    const paused = await saveSettings(services(), {
+      'automation.door_codes_paused': true,
+      'automation.guest_messages_paused': false,
+    })
+    const resumed = await saveSettings(services(), {
+      'automation.door_codes_paused': false,
+      'automation.guest_messages_paused': false,
+    })
+
+    expect(paused).toEqual({ ok: true, changed: 1 })
+    expect(resumed).toEqual({ ok: true, changed: 1 })
+    expect(
+      (await audit()).map((r) => [r.action, r.subject_id, r.details]),
+    ).toEqual([
+      [
+        'settings_changed',
+        'automation.door_codes_paused',
+        { key: 'automation.door_codes_paused' },
+      ],
+      [
+        'settings_changed',
+        'automation.door_codes_paused',
+        { key: 'automation.door_codes_paused' },
+      ],
+    ])
+  })
+
   test('refuses a key that is not editable here, house rules included', async () => {
     const saved = await saveSettings(services(), {
       'checkin.house_rules': '{}',

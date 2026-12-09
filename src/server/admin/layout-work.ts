@@ -1,12 +1,15 @@
 // What the admin header shows on every page: the open urgent alerts, each watched job's last success (stale ones
 // marked, by the rule of run-alert-checks), whether any alert channel is configured at all, the production setup
-// that is missing and the automations paused on purpose. Plain functions; layout.ts wraps them in the server function.
+// that is missing and the automations paused on purpose (by an environment switch or the owner's setting). Plain
+// functions; layout.ts wraps them in the server function.
 import { z } from 'zod'
 import { readStateEntry } from '#/platform/state/integration-state'
 import { jobLastSuccessKey, staleMinutes } from '#/flows/run-alert-checks'
 import { watchedJobs } from '#/flows/scheduled/job-steps'
 import { FREQUENT_JOB_MINUTES } from '#/flows/scheduled/cadence'
-import type { Pause } from '#/flows/scheduled/job-steps'
+import { PAUSES, isPaused } from '#/flows/scheduled/pauses'
+import type { Pause, Pauses } from '#/flows/scheduled/pauses'
+import { readPauses } from '#/flows/flow-settings'
 import type { AppServices } from '#/flows/services'
 import {
   countOpenUrgentAlerts,
@@ -14,7 +17,8 @@ import {
 } from '#/modules/alerts/index.server'
 import type { JobName } from '#/modules/alerts'
 import { countOpenReports } from '#/modules/problems/index.server'
-import { getSetting } from '#/modules/settings/index.server'
+import { getSetting, hasSetting } from '#/modules/settings/index.server'
+import { pausedStepWords } from './action-result'
 
 const MS_PER_MINUTE = 60_000
 const lastSuccessSchema = z.object({ at: z.iso.datetime() })
@@ -45,22 +49,23 @@ export interface JobHealthItem {
   readonly minutesSince: number | null
 }
 
-/** Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice). */
+/**
+ * Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice).
+ * Most are variables; the cut-over date and the house rules are set on the Settings page.
+ */
 export type MissingSetupItem =
-  'beds24' | 'link_cutover' | 'switchbot' | 'alert_channel' | 'healthcheck'
+  | 'beds24'
+  | 'link_cutover'
+  | 'switchbot'
+  | 'alert_channel'
+  | 'healthcheck'
+  | 'house_rules'
 
-/** An automation switched off on purpose (an env switch), with the words the header shows for it. */
+/** An automation switched off on purpose (an environment switch or the owner's setting), with the header's words. */
 export interface PausedStepItem {
   readonly pause: Pause
+  /** Worded as a deliberate pause, not a fault, naming the switch that ends it (action-result.ts). */
   readonly words: string
-}
-
-/** Worded as a deliberate pause, not a fault, with the switch that ends it. Built here so the page only shows them. */
-export const PAUSE_WORDS: Readonly<Record<Pause, string>> = {
-  door_codes:
-    'Door codes are paused on purpose (DOOR_CODES=off): no code is made, changed or deleted on the keypads, and the daily keypad checks do not run. Remove the variable in Railway to resume.',
-  guest_messages:
-    'Door-code messages in the booking chat are paused on purpose (GUEST_MESSAGES=off): guests get their code on the guest page only. Remove the variable in Railway to resume.',
 }
 
 export interface AdminLayoutView {
@@ -79,29 +84,33 @@ export interface AdminLayoutView {
   readonly pausedSteps: readonly PausedStepItem[]
 }
 
-function pausedStepsOf(services: AppServices): readonly PausedStepItem[] {
-  const pauses: ReadonlyArray<readonly [Pause, boolean]> = [
-    ['door_codes', !services.doorCodesEnabled],
-    ['guest_messages', !services.guestMessagesEnabled],
-  ]
-  return pauses.flatMap(([pause, isPaused]) =>
-    isPaused ? [{ pause, words: PAUSE_WORDS[pause] }] : [],
+function pausedStepsOf(pauses: Pauses): readonly PausedStepItem[] {
+  return PAUSES.flatMap((pause) =>
+    isPaused(pauses, pause)
+      ? [{ pause, words: pausedStepWords(pause, pauses[pause]) }]
+      : [],
   )
 }
 
 /**
  * Only production is held to this: staging has no Beds24 on purpose, a laptop has no SwitchBot. The cut-over date is
  * listed because an empty one is the shadow week (no link is written, and `link_missing` stays silent), which must end
- * on purpose; it matters only once Beds24 is connected.
+ * on purpose; it matters only once Beds24 is connected. Without saved house rules a guest finishes check-in without
+ * accepting any, so their absence is listed too (only whether a value is stored: a stored value that no longer parses
+ * must not stop every admin page).
  */
 async function missingSetupOf(
   services: AppServices,
 ): Promise<readonly MissingSetupItem[]> {
   if (!services.isProduction) return []
   const { notifiers } = services
-  const cutoverEmpty =
+  const isCutoverEmpty = async () =>
     services.bookingSource !== null &&
     (await getSetting(services.db, 'links.cutover_on')) === ''
+  const [cutoverEmpty, hasHouseRules] = await Promise.all([
+    isCutoverEmpty(),
+    hasSetting(services.db, 'checkin.house_rules'),
+  ])
   const missing: ReadonlyArray<readonly [MissingSetupItem, boolean]> = [
     ['beds24', services.bookingSource === null],
     ['link_cutover', cutoverEmpty],
@@ -111,6 +120,7 @@ async function missingSetupOf(
       notifiers.telegram === undefined && notifiers.email === undefined,
     ],
     ['healthcheck', services.pingHealthcheck === null],
+    ['house_rules', !hasHouseRules],
   ]
   return missing.flatMap(([item, isMissing]) => (isMissing ? [item] : []))
 }
@@ -171,14 +181,19 @@ export async function loadAdminLayout(
   services: AppServices,
   now: Date,
 ): Promise<AdminLayoutView> {
-  const grace = await getSetting(services.db, 'jobs.monitor_grace_minutes')
+  const [grace, pauses] = await Promise.all([
+    getSetting(services.db, 'jobs.monitor_grace_minutes'),
+    readPauses(services),
+  ])
   const [urgentAlerts, undeliveredAlerts, openProblems, jobs, missingSetup] =
     await Promise.all([
       countOpenUrgentAlerts(services.db),
       countUndeliveredAlerts(services.db),
       countOpenReports(services.db),
       Promise.all(
-        watchedJobs(services).map((job) => jobItem(services, job, now, grace)),
+        watchedJobs(services, pauses).map((job) =>
+          jobItem(services, job, now, grace),
+        ),
       ),
       missingSetupOf(services),
     ])
@@ -192,6 +207,6 @@ export async function loadAdminLayout(
       services.notifiers.telegram !== undefined ||
       services.notifiers.email !== undefined,
     missingSetup,
-    pausedSteps: pausedStepsOf(services),
+    pausedSteps: pausedStepsOf(pauses),
   }
 }

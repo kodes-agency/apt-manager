@@ -34,7 +34,7 @@ import {
   submitCheckIn,
 } from './submit-check-in'
 
-const RETENTION = { idDays: 730, cancelledGraceDays: 7 }
+const RETENTION = { idDays: 732, cancelledGraceDays: 7 }
 const depsAt = (now: Date): EraseGuestDataDeps => ({
   db,
   cipher,
@@ -146,7 +146,7 @@ describe('eraseGuestData', () => {
 
     const result = await eraseGuestData(
       { stayId },
-      depsAt(new Date('2029-01-11T10:00:00Z')),
+      depsAt(new Date('2029-01-13T10:00:00Z')),
     )
 
     expect(result).toEqual({

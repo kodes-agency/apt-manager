@@ -1,9 +1,13 @@
 // When a stay's personal data is due for the purge (data-model.md, Retention; decisions 88, 102): pure rule tests.
 import { describe, expect, test } from 'vitest'
+import { defaultFor } from '#/modules/settings'
 import { stayPurgeReason } from './purge-expired'
 import type { PurgeStayFacts } from './purge-expired'
 
-const RETENTION = { idDays: 730, cancelledGraceDays: 7 }
+const RETENTION = {
+  idDays: defaultFor('retention.id_days'),
+  cancelledGraceDays: 7,
+}
 const BOOKED: PurgeStayFacts = {
   status: 'confirmed',
   departureOn: '2027-01-12',
@@ -14,13 +18,13 @@ const CANCELLED_AT = new Date('2027-01-02T10:00:00Z')
 
 describe('stayPurgeReason', () => {
   test('a booked stay is kept until check-out day + id_days (Sofia days), then purged', () => {
-    // 2027-01-12 + 730 days = 2029-01-11 (2028 is a leap year).
+    // 2027-01-12 + 732 days = 2029-01-13 (2028 is a leap year): purged from midnight Sofia on that day.
     expect(
       stayPurgeReason(
         BOOKED,
         false,
         RETENTION,
-        new Date('2029-01-10T21:59:00Z'),
+        new Date('2029-01-12T21:59:00Z'),
       ),
     ).toBeNull()
     expect(
@@ -28,7 +32,28 @@ describe('stayPurgeReason', () => {
         BOOKED,
         false,
         RETENTION,
-        new Date('2029-01-10T22:30:00Z'),
+        new Date('2029-01-12T22:30:00Z'),
+      ),
+    ).toBe('retention')
+  })
+
+  test('the default keeps two calendar years across a 29 February: a 2027-03-01 check-out is kept through 2029-03-01', () => {
+    const march = { ...BOOKED, departureOn: '2027-03-01' }
+    // The last minute of 2029-03-01 in Sofia (UTC+2), then the night purge of 2029-03-02.
+    const lastMinute = new Date('2029-03-01T21:59:00Z')
+    const nextNight = new Date('2029-03-02T01:30:00Z')
+
+    expect(stayPurgeReason(march, false, RETENTION, lastMinute)).toBeNull()
+    expect(stayPurgeReason(march, false, RETENTION, nextNight)).toBe(
+      'retention',
+    )
+    // The old default, 730 days, would have purged it on 2029-02-28, a day short of two years.
+    expect(
+      stayPurgeReason(
+        march,
+        false,
+        { ...RETENTION, idDays: 730 },
+        new Date('2029-02-28T01:30:00Z'),
       ),
     ).toBe('retention')
   })
@@ -78,7 +103,7 @@ describe('stayPurgeReason', () => {
         cancelled,
         true,
         RETENTION,
-        new Date('2029-01-11T12:00:00Z'),
+        new Date('2029-01-13T12:00:00Z'),
       ),
     ).toBe('retention')
   })

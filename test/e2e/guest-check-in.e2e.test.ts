@@ -345,7 +345,9 @@ describe('the whole path in English', () => {
       await shows(full.getByText(/Tourism Act, Art. 116/))
       await shows(full.getByText(/Our processors are Railway/))
       await shows(full.getByText(/Commission for Personal Data Protection/))
-      await shows(full.getByText('Kept: 90 days after check-out'))
+      // The retention lines come from the settings (the defaults here: 732 and 90 days).
+      await shows(full.getByText('Kept: 3 months after check-out'))
+      await shows(full.getByText('Kept: 2 years after check-out').first())
       await expectAxeClean(page)
       await shot(page, `${tag}-1b-full-notice`)
       await full.getByRole('button', { name: 'Back to check-in' }).click()

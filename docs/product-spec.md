@@ -438,7 +438,8 @@ apartment" are derived from the stay's data, not stored (see the data model).
 The admin header shows when the reconciler and the Beds24 pull last succeeded. It also lists, apart from missing setup, any
 automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and door-code messages in the booking chat
 (`GUEST_MESSAGES=off`). A paused automation is not an outage and raises no alert; the stay page says so when an action
-(for example "Revoke now") has to wait for the pause to end. The switches are set in Railway, and owner-editable pauses are a later change.
+(for example "Revoke now") has to wait for the pause to end. The owner can set the same two pauses under Settings
+(decision 152), and the header says which switch holds each one.
 
 "Needs attention" lists: held codes whose window overlaps another stay (pinned at the top),
 unassigned Booking.com stays, "guests missing", unconfirmed, failed or "revoke unverified" codes, near-stay changes
@@ -515,7 +516,7 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
   (3.8); SwitchBot holds the door PINs under stay-named labels; Beds24 holds the booking, the link
   and the door-code message (decision 94).
 - **Purge:** ID fields, including the date of issue, are deleted automatically **2 years after
-  check-out** (`retention.id_days` = 730, provisional; decision 88). The Ministry's order asks for
+  check-out** (`retention.id_days` = 732, so a 29 February cannot cut it short; provisional, decision 88). The Ministry's order asks for
   at least 2 years, and the owner's question to ЕСТИ support and the accountant (question 7) can
   still change it. Stays and guest counts are kept.
   - **Cancelled and no-show stays:** if nothing was submitted to ЕСТИ (no registration row with
@@ -527,7 +528,7 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
     (problem-report text and photos, house-rules records) is erased (decision 101).
   - Guests entered during check-in but never confirmed are purged on the normal schedule
     (decision 92).
-  - **House-rules acceptance** is kept as long as the stay's ID fields (730 days from check-out,
+  - **House-rules acceptance** is kept as long as the stay's ID fields (732 days from check-out,
     decision 88), as evidence of what was accepted. "Erase guest data now" clears
     `house_rules_version` and `house_rules_accepted_at` too (decision 101).
 - **Audit log:** viewing, entering, editing or exporting ID data, releasing access without

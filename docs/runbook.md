@@ -80,9 +80,11 @@ The next scheduled mark takes the lease again.
 
 ## Pause door codes or guest messages on purpose
 
-Set `DOOR_CODES=off` (no SwitchBot calls from the jobs: use it for keypad work) or `GUEST_MESSAGES=off` (no door code in the
-booking chat) on the `web` service in Railway and redeploy. Remove the variable (or set `on`) and redeploy to resume. The
-admin header lists what is paused, and nothing alerts about a pause. While door codes are paused, "Revoke now" does not touch
+Tick "Pause door codes" (no SwitchBot calls from the jobs: use it for keypad work) or "Pause door-code messages in the
+booking chat" under Settings, Pauses; it applies at the next run, and unticking it resumes. The same pauses can be set
+with `DOOR_CODES=off` or `GUEST_MESSAGES=off` on the `web` service in Railway and a redeploy; remove the variable (or set
+`on`) and redeploy to resume. Either one pauses. The admin header lists what is paused and which switch holds it, and
+nothing alerts about a pause. While door codes are paused, "Revoke now" does not touch
 the keypad: the code keeps working until door codes are switched back on. Only the values `on` and `off` are accepted.
 
 ## Before deploying a migration with new database rules

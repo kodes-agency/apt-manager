@@ -383,6 +383,69 @@ describe('the 5-minute job', () => {
     )
   })
 
+  test("the owner's pause settings stop the door codes and the chat messages exactly as the environment switches do", async () => {
+    const stayId = await bookedStayWithKeypad()
+    await completeCheckIn(stayId, NOW)
+    await putSetting('automation.door_codes_paused', true)
+    await putSetting('automation.guest_messages_paused', true)
+    const t = testServices(NOW, {
+      startedAt: new Date(NOW.getTime() - 120 * 60_000),
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toMatchObject({
+      reconcileAccess: 'paused',
+      sendCodeMessages: 'paused',
+    })
+    expect(result?.clean).toBe(true)
+    expect(t.provider.calls).toEqual([])
+    expect(t.messenger.attempts).toBe(0)
+    expect(logs).toMatch(/step_paused.*"pause":"door_codes".*"by":"setting"/)
+    expect(logs).toMatch(
+      /step_paused.*"pause":"guest_messages".*"by":"setting"/,
+    )
+    expect(await lastSuccess('reconcile-access')).toBeNull()
+    expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
+    const stale = (await openRows()).filter((r) => r.kind === 'job_stale')
+    expect(stale.map((r) => r.dedupeKey)).not.toContain(
+      'job_stale:reconcile-access',
+    )
+  })
+
+  test("unticking the owner's pause resumes them: the next run makes the code and sends it in the chat", async () => {
+    const stayId = await bookedStayWithKeypad()
+    await completeCheckIn(stayId, NOW)
+    await putSetting('automation.door_codes_paused', true)
+    await putSetting('automation.guest_messages_paused', true)
+    const t = testServices(NOW)
+    await every5Minutes(t.services)
+    expect(t.provider.calls).toEqual([])
+
+    await putSetting('automation.door_codes_paused', false)
+    await putSetting('automation.guest_messages_paused', false)
+    // Two runs on the same keypad and chat: the code is made, confirmed on a keypad read, then sent.
+    const resumed = await every5Minutes(t.services)
+    await every5Minutes(
+      testServices(
+        minutesAfter(NOW, 5),
+        { guestMessenger: t.messenger },
+        t.provider,
+      ).services,
+    )
+
+    expect(resumed.steps).toMatchObject({
+      reconcileAccess: 'ok',
+      sendCodeMessages: 'ok',
+    })
+    expect(t.provider.calls.map((c) => c.method)).toContain('createCode')
+    expect(t.messenger.attempts).toBeGreaterThan(0)
+    expect(await lastSuccess('reconcile-access')).not.toBeNull()
+  })
+
   test('paused door codes hold the repeats of door-code alerts (nothing re-checks them) and resume them when unpaused', async () => {
     // Both repeat until acknowledged; only the reconciler re-checks the first, a guest reported the second.
     const doorCode = await raiseDirect(

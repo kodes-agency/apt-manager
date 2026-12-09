@@ -261,7 +261,9 @@ describe('with door codes paused, no answer promises a keypad change on the next
 
   /** A paused answer names the pause and says the keypad catches up on the first run after it ends. */
   function expectPausedWording(message: string): void {
-    expect(message).toMatch(/Door codes are paused \(DOOR_CODES=off\)/)
+    expect(message).toMatch(
+      /Door codes are paused \(DOOR_CODES=off in Railway\)/,
+    )
     expect(message).toMatch(new RegExp(`first ${FREQUENT_RUN} after that`))
   }
 
@@ -341,6 +343,31 @@ describe('with door codes paused, no answer promises a keypad change on the next
     expect(result.message).toContain(
       `Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}`,
     )
+  })
+
+  test("the owner's pause setting is worded the same way, naming the setting instead of the variable", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    await insertPoint()
+    const stay = await insertStay()
+    const released = await releaseAccessAction(
+      testServices(at).services,
+      stay.id,
+      null,
+    )
+    const marked = await markNoShowAction(
+      testServices(at).services,
+      (await insertStay()).id,
+    )
+    for (const result of [released, marked]) {
+      expect(result.ok).toBe(true)
+      expect(result.message).toMatch(
+        /Door codes are paused \("Pause door codes" in Settings\)/,
+      )
+      expect(result.message).not.toMatch(/DOOR_CODES/)
+      expect(result.message).toMatch(
+        new RegExp(`first ${FREQUENT_RUN} after that`),
+      )
+    }
   })
 })
 

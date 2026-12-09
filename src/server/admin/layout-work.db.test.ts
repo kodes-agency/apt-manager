@@ -14,6 +14,11 @@ import { loadAdminLayout } from './layout-work'
 const NOW = new Date('2027-01-10T12:00:00Z')
 const minutesAgo = (minutes: number): Date =>
   new Date(NOW.getTime() - minutes * 60_000)
+const HOUSE_RULES = {
+  version: 1,
+  text: { en: 'No parties.', bg: 'Без партита.' },
+  highlights: [],
+}
 
 beforeEach(resetJobTables)
 afterAll(async () => {
@@ -126,12 +131,31 @@ describe('loadAdminLayout', () => {
       'switchbot',
       'alert_channel',
       'healthcheck',
+      'house_rules',
     ])
     expect(elsewhere.missingSetup).toEqual([])
   })
 
+  test('lists missing house rules in production until they are saved, without reading a stored value', async () => {
+    const production = () =>
+      loadAdminLayout(testServices(NOW, { isProduction: true }).services, NOW)
+    await putSetting('links.cutover_on', '2027-01-01')
+
+    const none = await production()
+    await putSetting('checkin.house_rules', HOUSE_RULES)
+    const saved = await production()
+    // A stored value that no longer parses still counts as saved here: the header must not fail on it.
+    await putSetting('checkin.house_rules', { version: 'broken' })
+    const unreadable = await production()
+
+    expect(none.missingSetup).toEqual(['house_rules'])
+    expect(saved.missingSetup).toEqual([])
+    expect(unreadable.missingSetup).toEqual([])
+  })
+
   test('a complete production server lists nothing, and one channel is enough', async () => {
     await putSetting('links.cutover_on', '2027-01-01')
+    await putSetting('checkin.house_rules', HOUSE_RULES)
     const complete = await loadAdminLayout(
       testServices(NOW, { isProduction: true }).services,
       NOW,
@@ -149,6 +173,7 @@ describe('loadAdminLayout', () => {
   })
 
   test('lists the unset cut-over date in production once Beds24 is connected, and not before or elsewhere', async () => {
+    await putSetting('checkin.house_rules', HOUSE_RULES)
     const production = await loadAdminLayout(
       testServices(NOW, { isProduction: true }).services,
       NOW,
@@ -192,6 +217,30 @@ describe('loadAdminLayout', () => {
     )
     expect(paused.missingSetup).toEqual([])
     expect(running.pausedSteps).toEqual([])
+  })
+
+  test("lists the owner's pauses with words that name the setting, and both sources when both pause", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    await putSetting('automation.guest_messages_paused', true)
+
+    const bySetting = await loadAdminLayout(testServices(NOW).services, NOW)
+    const byBoth = await loadAdminLayout(
+      testServices(NOW, { doorCodesEnabled: false }).services,
+      NOW,
+    )
+
+    expect(bySetting.pausedSteps.map((p) => p.pause)).toEqual([
+      'door_codes',
+      'guest_messages',
+    ])
+    expect(bySetting.pausedSteps[0]?.words).toMatch(
+      /paused on purpose \("Pause door codes" in Settings\).*Untick the setting to resume\./,
+    )
+    expect(bySetting.pausedSteps[0]?.words).not.toMatch(/DOOR_CODES/)
+    expect(bySetting.jobs.map((j) => j.job)).not.toContain('reconcile-access')
+    expect(byBoth.pausedSteps[0]?.words).toMatch(
+      /DOOR_CODES=off in Railway and "Pause door codes" in Settings/,
+    )
   })
 
   test('paused door codes leave the door-code job out of the job health list', async () => {

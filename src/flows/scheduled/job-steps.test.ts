@@ -5,13 +5,13 @@ import { describe, expect, test, vi } from 'vitest'
 import * as log from '#/platform/log'
 import { allClean, notConfigured, paused, watchedJobs } from './job-steps'
 import type { JobWatchServices } from './job-steps'
+import { NO_PAUSES } from './pauses'
 
 const NOT_PRODUCTION: JobWatchServices = {
   access: null,
   bookingSource: null,
   beds24WritesEnabled: true,
   isProduction: false,
-  doorCodesEnabled: true,
 }
 const PRODUCTION: JobWatchServices = { ...NOT_PRODUCTION, isProduction: true }
 const CONFIGURED: JobWatchServices = {
@@ -28,7 +28,6 @@ const CONFIGURED: JobWatchServices = {
   },
   beds24WritesEnabled: true,
   isProduction: false,
-  doorCodesEnabled: true,
 }
 
 describe('notConfigured', () => {
@@ -129,12 +128,16 @@ describe('notConfigured', () => {
 describe('paused', () => {
   test('reports paused, says so in the log, and does not make the run unclean', () => {
     const info = vi.spyOn(log, 'logInfo').mockReturnValue()
-    const status = paused('every-5-minutes', 'reconcile-access', 'door_codes')
+    const status = paused('every-5-minutes', 'reconcile-access', 'door_codes', [
+      'environment',
+      'setting',
+    ])
     expect(status).toBe('paused')
     expect(info).toHaveBeenCalledWith('step_paused', {
       job: 'every-5-minutes',
       step: 'reconcile-access',
       pause: 'door_codes',
+      by: 'environment+setting',
     })
     expect(allClean(['ok', status, 'skipped'])).toBe(true)
     info.mockRestore()
@@ -150,11 +153,11 @@ describe('watchedJobs', () => {
   ]
 
   test('outside production an integration that is not configured drops its jobs from the watch', () => {
-    expect(watchedJobs(NOT_PRODUCTION)).toEqual(ALWAYS)
+    expect(watchedJobs(NOT_PRODUCTION, NO_PAUSES)).toEqual(ALWAYS)
   })
 
   test('in production the jobs of a missing integration stay watched, so they go stale and alert', () => {
-    expect(watchedJobs(PRODUCTION)).toEqual([
+    expect(watchedJobs(PRODUCTION, NO_PAUSES)).toEqual([
       ...ALWAYS,
       'reconcile-access',
       'write-back-links',
@@ -163,7 +166,7 @@ describe('watchedJobs', () => {
   })
 
   test('configured integrations are watched everywhere', () => {
-    expect(watchedJobs(CONFIGURED)).toEqual([
+    expect(watchedJobs(CONFIGURED, NO_PAUSES)).toEqual([
       ...ALWAYS,
       'reconcile-access',
       'write-back-links',
@@ -173,18 +176,20 @@ describe('watchedJobs', () => {
 
   test('with Beds24 writes off the link write-back is not watched: it never runs', () => {
     expect(
-      watchedJobs({ ...CONFIGURED, beds24WritesEnabled: false }),
+      watchedJobs({ ...CONFIGURED, beds24WritesEnabled: false }, NO_PAUSES),
     ).not.toContain('write-back-links')
     expect(
-      watchedJobs({ ...CONFIGURED, beds24WritesEnabled: false }),
+      watchedJobs({ ...CONFIGURED, beds24WritesEnabled: false }, NO_PAUSES),
     ).toContain('pull-bookings')
   })
 
-  test('paused door codes drop the door-code job from the watch, even in production', () => {
+  test('paused door codes drop the door-code job from the watch, even in production, whatever paused them', () => {
     for (const services of [CONFIGURED, PRODUCTION]) {
-      expect(
-        watchedJobs({ ...services, doorCodesEnabled: false }),
-      ).not.toContain('reconcile-access')
+      for (const by of [['environment'], ['setting']] as const) {
+        expect(
+          watchedJobs(services, { ...NO_PAUSES, door_codes: by }),
+        ).not.toContain('reconcile-access')
+      }
     }
   })
 })

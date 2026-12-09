@@ -33,6 +33,7 @@ import {
   submitForm,
 } from './check-in-work'
 import type { CheckInFormView } from './check-in-work'
+import { PRIVACY_NOTICE_VERSION } from '#/modules/check-in'
 
 // The stays are written with the check-in test support's cipher, so the services use it too.
 const { services, provider } = testServices(NOW, { cipher })
@@ -105,6 +106,42 @@ describe('loadCheckInForm', () => {
     await putSetting('checkin.scan_enabled', false)
     expect((await formOf(await insertStay())).scanEnabled).toBe(false)
     await putSetting('checkin.scan_enabled', true)
+  })
+
+  test('carries the retention settings for the privacy notice: the defaults, then what the owner stored', async () => {
+    expect((await formOf(await insertStay())).retention).toEqual({
+      idDays: 732,
+      problemDays: 90,
+    })
+    await putSetting('retention.id_days', 730)
+    await putSetting('retention.problem_days', 30)
+    expect((await formOf(await insertStay())).retention).toEqual({
+      idDays: 730,
+      problemDays: 30,
+    })
+  })
+
+  test('the privacy confirmation stores the notice version once, with its time', async () => {
+    const stayId = await insertStay()
+    await formOf(stayId)
+    const stored = async () =>
+      (
+        await db.execute<{ version: number | null; confirmed: boolean }>(sql`
+          select privacy_notice_version as version, privacy_confirmed_at is not null as confirmed
+          from check_in where stay_id = ${stayId}`)
+      ).rows[0]
+
+    expect(await stored()).toEqual({ version: null, confirmed: false })
+    expect(await confirmPrivacy(services, stayId)).toEqual({ kind: 'ok' })
+    expect(await stored()).toEqual({
+      version: PRIVACY_NOTICE_VERSION,
+      confirmed: true,
+    })
+    expect(await confirmPrivacy(services, stayId)).toEqual({ kind: 'ok' })
+    expect(await stored()).toEqual({
+      version: PRIVACY_NOTICE_VERSION,
+      confirmed: true,
+    })
   })
 
   test('carries the rules the owner picked out as signs, in their order', async () => {

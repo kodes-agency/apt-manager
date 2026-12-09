@@ -35,10 +35,12 @@ describe('settings keys', () => {
     ['links.cutover_on', ''],
     ['esti.reminder_time', '20:00'],
     ['esti.corrections_in_csv', false],
-    ['retention.id_days', 730],
+    ['retention.id_days', 732],
     ['retention.cancelled_grace_days', 7],
     ['retention.problem_days', 90],
     ['checkin.scan_enabled', true],
+    ['automation.door_codes_paused', false],
+    ['automation.guest_messages_paused', false],
   ] as const)('default of %s', (key, expected) => {
     expect(defaultFor(key)).toEqual(expected)
   })
@@ -111,6 +113,8 @@ describe('settings keys', () => {
     ['jobs.monitor_grace_minutes', 1441, false],
     ['links.grace_days', 31, false],
     ['links.grace_days', 30, true],
+    // A value stored before the default became 732 stays valid (decision 88: the period can still change).
+    ['retention.id_days', 730, true],
     ['retention.id_days', 3650, true],
     ['retention.id_days', 3651, false],
     ['retention.cancelled_grace_days', 0, true],

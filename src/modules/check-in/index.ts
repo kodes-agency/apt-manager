@@ -31,6 +31,7 @@ export {
   type Identity,
   type IdentityField,
 } from './model/identity'
+export { PRIVACY_NOTICE_VERSION } from './model/privacy-notice'
 export {
   REQUIRED_FIELDS,
   fieldNeed,

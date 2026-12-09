@@ -5,7 +5,8 @@
 // Settings are read once per run. A step whose integration has no env vars is skipped and logged (in production it
 // fails instead, as does a run with no monitor URL or no alert channel); the two steps that write to Beds24 are
 // skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on
-// purpose (DOOR_CODES=off, GUEST_MESSAGES=off): those steps report "paused" and the run still counts.
+// purpose (the DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings):
+// those steps report "paused" and the run still counts.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -39,6 +40,8 @@ import {
 } from './job-steps'
 import type { StepStatus } from './job-steps'
 import { scheduledJobTimes } from './job-times'
+import { isPaused, pausesOf } from './pauses'
+import type { Pauses } from './pauses'
 
 export const EVERY_5_MINUTES = 'every-5-minutes'
 const JOB = EVERY_5_MINUTES
@@ -48,7 +51,20 @@ export const EVERY_5_MINUTES_DEADLINE_MS = 4 * 60_000
 interface Run {
   readonly services: AppServices
   readonly settings: JobSettings
+  /** The environment switches and the owner's pauses, as this run's settings read them. */
+  readonly pauses: Pauses
   readonly raise: RaiseAlertsDeps
+}
+
+/** Settings are read once per run, so every step of it sees the same pauses. */
+async function openRun(services: AppServices): Promise<Run> {
+  const settings = await readJobSettings(services.db)
+  return {
+    services,
+    settings,
+    pauses: pausesOf(services, settings.ownerPauses),
+    raise: raiseDepsOf(services, settings.linkFailureUrgentHours),
+  }
 }
 
 export interface Every5MinutesResult {
@@ -68,11 +84,12 @@ export interface Every5MinutesResult {
 async function reconcileStep({
   services,
   settings,
+  pauses,
   raise,
 }: Run): Promise<StepStatus> {
   const { access } = services
-  if (!services.doorCodesEnabled)
-    return paused(JOB, 'reconcile-access', 'door_codes')
+  if (isPaused(pauses, 'door_codes'))
+    return paused(JOB, 'reconcile-access', 'door_codes', pauses.door_codes)
   if (access === null)
     return notConfigured(services, JOB, 'reconcile-access', 'switchbot')
   const { provider, callCount } = access.openRun()
@@ -110,11 +127,17 @@ async function reconcileStep({
 async function codeMessagesStep({
   services,
   settings,
+  pauses,
   raise,
 }: Run): Promise<StepStatus> {
   const { guestMessenger } = services
-  if (!services.guestMessagesEnabled)
-    return paused(JOB, 'send-code-messages', 'guest_messages')
+  if (isPaused(pauses, 'guest_messages'))
+    return paused(
+      JOB,
+      'send-code-messages',
+      'guest_messages',
+      pauses.guest_messages,
+    )
   if (guestMessenger === null)
     return notConfigured(services, JOB, 'send-code-messages', 'beds24')
   if (writesOff(services)) return beds24WritesOff(JOB, 'send-code-messages')
@@ -156,13 +179,14 @@ async function writeBackStep({
 async function alertChecksStep({
   services,
   settings,
+  pauses,
   raise,
 }: Run): Promise<StepStatus> {
   await runAlertChecks({
     ...raise,
     settings: settings.alertChecks,
     stayTimes: settings.stayTimes,
-    jobs: watchedJobs(services),
+    jobs: watchedJobs(services, pauses),
     // Staging and local never write links (writes off, or no Beds24): a missing link is not a fault there.
     linkWritesPossible: services.bookingSource !== null && !writesOff(services),
     ...(services.startedAt === undefined
@@ -177,14 +201,18 @@ async function alertChecksStep({
  * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. While
  * door codes are paused, the door-code alerts are not re-checked, so their repeats wait for the pause to end.
  */
-async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
+async function deliverStep({
+  services,
+  settings,
+  pauses,
+}: Run): Promise<StepStatus> {
   await deliverAlerts({
     db: services.db,
     now: services.now,
     repeatMinutes: settings.repeatMinutes,
     adminOrigin: services.adminOrigin,
     notifiers: services.notifiers,
-    ...(services.doorCodesEnabled ? {} : { holdRepeats: isDoorCodeAlert }),
+    ...(isPaused(pauses, 'door_codes') ? { holdRepeats: isDoorCodeAlert } : {}),
   })
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)
@@ -235,12 +263,7 @@ export async function runOneStep(
   services: AppServices,
   name: NowStep,
 ): Promise<StepStatus> {
-  const settings = await readJobSettings(services.db)
-  const run: Run = {
-    services,
-    settings,
-    raise: raiseDepsOf(services, settings.linkFailureUrgentHours),
-  }
+  const run = await openRun(services)
   return runStep(JOB, name, () => NOW_STEPS[name](run))
 }
 
@@ -248,12 +271,7 @@ export async function runOneStep(
 export async function every5Minutes(
   services: AppServices,
 ): Promise<Every5MinutesResult> {
-  const settings = await readJobSettings(services.db)
-  const run: Run = {
-    services,
-    settings,
-    raise: raiseDepsOf(services, settings.linkFailureUrgentHours),
-  }
+  const run = await openRun(services)
   const step = (name: string, work: (r: Run) => Promise<StepStatus>) =>
     runStep(JOB, name, () => work(run))
   const steps = {

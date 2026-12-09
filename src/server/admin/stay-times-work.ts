@@ -1,7 +1,7 @@
 // The owner's marks on a stay's dates and times: did not arrive, left early, and the agreed check-in and check-out
 // times. Each calls one flow (stay-owner-actions) and answers an ActionResult; stay-actions.ts wraps each one in a POST
 // admin server function.
-import { readJobSettings } from '#/flows/flow-settings'
+import { readJobSettings, readPauses } from '#/flows/flow-settings'
 import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
 import {
@@ -15,7 +15,7 @@ import {
 import type { StayOwnerActionDeps } from '#/flows/stay-owner-actions'
 import { getSetting } from '#/modules/settings/index.server'
 import { isCalendarDay, isWallTime, sofiaWallTime } from '#/shared/sofia-time'
-import { DOOR_CODES_PAUSED, done, refused, wordsFor } from './action-result'
+import { done, doorCodesPausedNote, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
 
 async function ownerActionDeps(
@@ -35,10 +35,11 @@ async function ownerActionDeps(
 }
 
 /** What follows a change to the stay's dates: while door codes are paused, only the ЕСТИ rows do. */
-function afterStayChange(services: AppServices): string {
-  return services.doorCodesEnabled
+async function afterStayChange(services: AppServices): Promise<string> {
+  const paused = doorCodesPausedNote(await readPauses(services))
+  return paused === null
     ? ` Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}.`
-    : ` ЕСТИ rows follow on the next ${FREQUENT_RUN}. ${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that brings the door codes in line.`
+    : ` ЕСТИ rows follow on the next ${FREQUENT_RUN}. ${paused} The first ${FREQUENT_RUN} after that brings the door codes in line.`
 }
 
 export async function markNoShowAction(
@@ -47,7 +48,7 @@ export async function markNoShowAction(
 ): Promise<ActionResult> {
   const result = await markStayNoShow(stayId, await ownerActionDeps(services))
   return result.ok
-    ? done(`Marked as did not arrive.${afterStayChange(services)}`)
+    ? done(`Marked as did not arrive.${await afterStayChange(services)}`)
     : refused(wordsFor(result.error))
 }
 
@@ -57,7 +58,7 @@ export async function clearNoShowAction(
 ): Promise<ActionResult> {
   const result = await clearStayNoShow(stayId, await ownerActionDeps(services))
   return result.ok
-    ? done(`"Did not arrive" is undone.${afterStayChange(services)}`)
+    ? done(`"Did not arrive" is undone.${await afterStayChange(services)}`)
     : refused(
         wordsFor(result.error, {
           not_owner_mark:
@@ -77,7 +78,7 @@ export async function markLeftEarlyAction(
     await ownerActionDeps(services),
   )
   return result.ok
-    ? done(`Marked as left early.${afterStayChange(services)}`)
+    ? done(`Marked as left early.${await afterStayChange(services)}`)
     : refused(
         wordsFor(result.error, {
           invalid_day:
@@ -95,7 +96,7 @@ export async function clearLeftEarlyAction(
     await ownerActionDeps(services),
   )
   return result.ok
-    ? done(`"Left early" is undone.${afterStayChange(services)}`)
+    ? done(`"Left early" is undone.${await afterStayChange(services)}`)
     : refused(wordsFor(result.error))
 }
 
@@ -132,18 +133,19 @@ export async function setTimeOverrideAction(
     { checkInAt, checkOutAt },
     await ownerActionDeps(services),
   )
-  return result.ok
-    ? done(
-        services.doorCodesEnabled
-          ? `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`
-          : `The new times are saved. ${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that recreates the door code for them.`,
-      )
-    : refused(
-        wordsFor(result.error, {
-          invalid_times:
-            'Those times do not work: the check-out must come after the check-in.',
-        }),
-      )
+  if (!result.ok)
+    return refused(
+      wordsFor(result.error, {
+        invalid_times:
+          'Those times do not work: the check-out must come after the check-in.',
+      }),
+    )
+  const paused = doorCodesPausedNote(await readPauses(services))
+  return done(
+    paused === null
+      ? `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`
+      : `The new times are saved. ${paused} The first ${FREQUENT_RUN} after that recreates the door code for them.`,
+  )
 }
 
 export async function clearTimeOverrideAction(
@@ -156,7 +158,7 @@ export async function clearTimeOverrideAction(
   )
   return result.ok
     ? done(
-        `Back to the usual check-in and check-out times.${afterStayChange(services)}`,
+        `Back to the usual check-in and check-out times.${await afterStayChange(services)}`,
       )
     : refused(wordsFor(result.error))
 }
