@@ -61,8 +61,8 @@ const NODE_BUILTINS = `^(node:)?(${require('node:module')
 const PURE_FILES_ALLOWED_A_BUILTIN =
   '^src/modules/registration/model/row-hash\\.ts$'
 // The doors that reach a built-in on purpose, and so are for server code and tests only (each says so in its
-// header; no page imports them): registration through the row hash, guest-links through the link token, which is
-// drawn and hashed with node:crypto (platform/crypto/tokens.ts).
+// header, and the rule pages-not-to-module-server-doors keeps pages out): registration through the row hash,
+// guest-links through the link token, which is drawn and hashed with node:crypto (platform/crypto/tokens.ts).
 const DOORS_ALLOWED_A_BUILTIN =
   '^src/modules/(registration|guest-links)/index\\.ts$'
 
@@ -178,12 +178,18 @@ module.exports = {
       comment:
         'Pages (routes/, ui/, pwa/) take rules and types from a module index.ts and data from the server ' +
         'functions, never from a module index.server.ts. Start import protection refuses the file in the client ' +
-        'build anyway; this names the mistake before the build does.',
+        'build anyway; this names the mistake before the build does. The doors in DOORS_ALLOWED_A_BUILTIN count as ' +
+        'server doors here: they reach node:crypto, which does not exist in the browser.',
       from: {
         path: '^src/(routes|ui|pwa)/',
         pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
-      to: { path: '^src/modules/[^/]+/index\\.server\\.ts$' },
+      to: {
+        path: [
+          '^src/modules/[^/]+/index\\.server\\.ts$',
+          DOORS_ALLOWED_A_BUILTIN,
+        ],
+      },
     },
 
     // --- Layers ---------------------------------------------------------------------------------------------
