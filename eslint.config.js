@@ -41,17 +41,39 @@ export default [
   },
   {
     files: ['src/**/*.tsx'],
-    // Accessibility checks on markup, as warnings: each is fixed or listed, none blocks a build.
+    // Accessibility checks on markup, as warnings; `pnpm lint` allows none (--max-warnings 0), so each is fixed or
+    // turned off here or at its line with the reason.
     plugins: { 'jsx-a11y': jsxA11y },
     languageOptions: jsxA11y.flatConfigs.recommended.languageOptions,
-    rules: Object.fromEntries(
-      Object.entries(jsxA11y.flatConfigs.recommended.rules).map(
-        ([name, setting]) => [
-          name,
-          Array.isArray(setting) ? ['warn', ...setting.slice(1)] : 'warn',
-        ],
+    rules: {
+      ...Object.fromEntries(
+        Object.entries(jsxA11y.flatConfigs.recommended.rules).map(
+          ([name, setting]) => [
+            name,
+            Array.isArray(setting) ? ['warn', ...setting.slice(1)] : 'warn',
+          ],
+        ),
       ),
-    ),
+      // Deprecated in the plugin (replaced by label-has-associated-control, which stays on); it asks for nesting
+      // and an id at once.
+      'jsx-a11y/label-has-for': 'off',
+      // Explicit roles on purpose: Safari drops list and table semantics when CSS restyles them (no markers, the
+      // admin table as cards on a phone).
+      'jsx-a11y/no-redundant-roles': [
+        'warn',
+        {
+          ul: ['list'],
+          ol: ['list'],
+          thead: ['rowgroup'],
+          tbody: ['rowgroup'],
+        },
+      ],
+      // The same reason for role="cell" on a table cell; the plugin's own exceptions are kept.
+      'jsx-a11y/no-interactive-element-to-noninteractive-role': [
+        'warn',
+        { tr: ['none', 'presentation'], canvas: ['img'], td: ['cell'] },
+      ],
+    },
   },
   {
     ignores: [
