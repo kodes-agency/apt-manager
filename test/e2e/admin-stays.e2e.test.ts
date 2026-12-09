@@ -283,7 +283,7 @@ describe('the stay page', () => {
     await form.getByLabel('Document type').selectOption('PAS')
     await form.getByLabel('Document number').fill('X1234567')
     await form.getByLabel('Document country').selectOption('DE')
-    await form.getByLabel('Date of issue').fill('2020-01-01')
+    await form.getByLabel('Date of issue', { exact: true }).fill('2020-01-01')
     expect(await form.getByLabel('This is the lead guest').isChecked()).toBe(
       true,
     )
