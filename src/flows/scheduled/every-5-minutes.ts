@@ -10,7 +10,7 @@
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
-import { logError, logInfo } from '#/platform/log'
+import { logError, logErrorFields, logInfo } from '#/platform/log'
 import {
   chatAlertInput,
   linkWriteAlertInput,
@@ -198,15 +198,18 @@ async function alertChecksStep({
 }
 
 /**
- * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. While
- * door codes are paused, the door-code alerts are not re-checked, so their repeats wait for the pause to end.
+ * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. A run
+ * where alerts were due and every channel it tried was down (a revoked token, a spent quota) fails the step: the run
+ * is then not clean, the monitor is not pinged, and the external monitor tells the owner what the channels cannot.
+ * One channel down while the other delivers is a log line only. While door codes are paused, the door-code alerts are
+ * not re-checked, so their repeats wait for the pause to end.
  */
 async function deliverStep({
   services,
   settings,
   pauses,
 }: Run): Promise<StepStatus> {
-  await deliverAlerts({
+  const result = await deliverAlerts({
     db: services.db,
     now: services.now,
     repeatMinutes: settings.repeatMinutes,
@@ -217,6 +220,14 @@ async function deliverStep({
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)
     return notConfigured(services, JOB, 'deliver-alerts', 'alert_channel')
+  if (result.noChannelReached) {
+    logErrorFields('alerts_undeliverable', {
+      job: JOB,
+      failed: result.failed,
+      skippedChannelDown: result.skippedChannelDown,
+    })
+    return 'failed'
+  }
   return 'ok'
 }
 

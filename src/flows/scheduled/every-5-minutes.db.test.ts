@@ -335,6 +335,37 @@ describe('the 5-minute job', () => {
     )
   })
 
+  test('alerts due and every alert channel down: the delivery step fails, the run is unclean and the monitor is not pinged', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    const t = testServices(NOW)
+    t.telegram.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+    t.email.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps.deliverAlerts).toBe('failed')
+    expect(result?.clean).toBe(false)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(t.ping.urls()).toEqual([])
+    expect(logs).toMatch(/"level":"error".*alerts_undeliverable/)
+  })
+
+  test('one alert channel down while the other delivers: the run stays clean', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+    const t = testServices(NOW)
+    t.telegram.failAlways({ kind: 'unauthorized', detail: 'revoked' })
+
+    const result = await every5Minutes(t.services)
+
+    expect(result.steps.deliverAlerts).toBe('ok')
+    expect(result.clean).toBe(true)
+    expect(t.email.sent).toHaveLength(1)
+    expect(t.ping.urls()).toEqual([PING_URL])
+  })
+
   test('in production a missing monitor alone still makes the run unclean', async () => {
     const t = testServices(NOW, { isProduction: true, pingHealthcheck: null })
 

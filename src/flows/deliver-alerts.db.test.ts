@@ -395,6 +395,55 @@ describe('deliverAlerts', () => {
       expect(result).toMatchObject({ failed: 1, skippedChannelDown: 1 })
     })
 
+    test('every channel it tried went down before anything got through: no channel reached', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'unauthorized', detail: 'x' })
+      fakes.email.failAlways(DOWN)
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 0,
+        failed: 2,
+        noChannelReached: true,
+      })
+    })
+
+    test('one channel down while the other delivers is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'unauthorized', detail: 'x' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 1,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('a message one channel refuses is not a channel down, and nothing due is not a failure', async () => {
+      const fakes = channels()
+      expect((await deliverAlerts(deps(T0, fakes))).noChannelReached).toBe(
+        false,
+      )
+
+      await raiseDirect(
+        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+        T0,
+      )
+      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
+      const refused = await deliverAlerts(deps(T0, { email: fakes.email }))
+
+      expect(refused).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
     test.each(['acknowledged', 'resolved'] as const)(
       'an alert %s during the run is not repeated',
       async (change) => {
