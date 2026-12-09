@@ -43,7 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The whole history: the guard below compares with the merge base (pull request) or the previous tip (push).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       # A schema change must come with its generated migration: generating again must find nothing to write. Checked
       # with git status, not git diff, because a new migration is an untracked file.
@@ -53,6 +56,12 @@ jobs:
           test -z "$(git status --porcelain drizzle)" || { git status --porcelain drizzle; echo "Run pnpm db:generate and commit the migration"; exit 1; }
       - name: Migration history is consistent
         run: pnpm exec drizzle-kit check
+      # Expand/contract: a migration added by this change that drops, renames or tightens something needs a
+      # "-- contract-step: <reason>" comment (scripts/check-migrations.mjs). Old migrations are not looked at again.
+      - name: Destructive migrations are acknowledged
+        run: node scripts/check-migrations.mjs
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
       # Advisory: a new advisory in a runtime dependency should not block unrelated work, but it should show up here.
       - name: Audit runtime dependencies (does not block)
         run: pnpm audit --prod
