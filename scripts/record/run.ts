@@ -1,10 +1,12 @@
-// The common frame of the `record:<vendor>` scripts: refuse production, check the staging variables are there, let the
-// vendor script make its calls through a recording fetch, then redact every kept exchange, refuse to write anything if
-// a leak check fails, and write `test/fixtures/<vendor>/recorded/<name>.json`. Secrets and replies are never printed.
-// `--dry-run` makes the calls and runs the checks but writes nothing.
+// The common frame of the `record:<vendor>` scripts: refuse production (or, for a vendor with only a live account, a
+// run that has not said it knows that), check the needed variables are there, let the vendor script make its calls
+// through a recording fetch, then redact every kept exchange, refuse to write anything if a leak check fails, and write
+// `test/fixtures/<vendor>/recorded/<name>.json`. Secrets and replies are never printed. `--dry-run` makes the calls
+// and runs the checks but writes nothing.
 import { writeExchange } from '../../test/support/exchange'
 import type { Exchange } from '../../test/support/exchange'
-import { refusalReason } from './guard'
+import { environmentLabel, liveAccountRefusal, refusalReason } from './guard'
+import type { RecordingAccount } from './guard'
 import { createRecorder, toExchange } from './recorder'
 import type { Captured, Recorder } from './recorder'
 import { findLeaks, redactExchange } from './redact'
@@ -31,7 +33,9 @@ export interface RecordingResult {
 
 export interface RecordingSpec {
   readonly vendor: string
-  /** Variables that must be set (their values are secrets or staging identifiers; only the names are printed). */
+  /** Whose credentials the run uses (scripts/record/guard.ts); staging unless the vendor has only a live account. */
+  readonly account?: RecordingAccount
+  /** Variables that must be set (their values are secrets or account identifiers; only the names are printed). */
   readonly requiredVars: readonly string[]
   /** Variables whose values are removed from every kept exchange. */
   readonly secretVars: readonly string[]
@@ -48,8 +52,14 @@ function stop(message: string): never {
 
 export async function runRecording(spec: RecordingSpec): Promise<void> {
   const args = process.argv.slice(2)
-  const refusal = refusalReason(process.env)
+  const account = spec.account ?? 'staging'
+  const refusal =
+    account === 'live'
+      ? liveAccountRefusal(spec.vendor, args)
+      : refusalReason(process.env)
   if (refusal !== null) stop(`Refusing to record: ${refusal}`)
+  if (account === 'live')
+    console.log(`Recording from the live ${spec.vendor} account.`)
   const missing = spec.requiredVars.filter((name) => !process.env[name])
   if (missing.length > 0) stop(`Missing variables: ${missing.join(', ')}`)
 
@@ -87,7 +97,7 @@ export async function runRecording(spec: RecordingSpec): Promise<void> {
     const meta: Exchange['meta'] = {
       source: 'recorded',
       recordedAt,
-      environment: process.env.RAILWAY_ENVIRONMENT_NAME ?? 'unknown',
+      environment: environmentLabel(account, process.env),
       ...(checks === undefined ? {} : { checks }),
     }
     return { name, exchange: redactExchange(toExchange(captured, meta), plan) }

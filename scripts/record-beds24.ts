@@ -1,17 +1,18 @@
 // Records Beds24 API V2 replies into test/fixtures/beds24/recorded/ (redacted), by running the real adapters through a
-// recording fetch. The contract suites then replay them (test/contracts). Refuses to run for production
-// (scripts/record/guard.ts). Needs the refresh token of the account the staging environment uses:
+// recording fetch. The contract suites then replay them (test/contracts).
 //
-//   RAILWAY_ENVIRONMENT_NAME=staging  BEDS24_REFRESH_TOKEN
+// Beds24 has one account, the LIVE one production uses; staging has no Beds24 token. So this script always runs
+// against the live account, and says so: it refuses to start without `--live-account`, and every file it writes is
+// labelled `live-account`, never staging. It needs only the live refresh token:
 //
-//   railway run --environment staging pnpm record:beds24
-//   railway run --environment staging pnpm record:beds24 --send-message-to-booking <your own booking id>
+//   BEDS24_REFRESH_TOKEN=... pnpm record:beds24 --live-account
 //
-// It only reads bookings (the source is built with writes off), plus one message to a booking id that does not exist,
-// which shows the shape of a refusal without reaching a guest. `--send-message-to-booking <id>` sends ONE REAL chat
-// message ("Contract recording: please ignore") to that booking's guest: use a booking of your own. Guest names,
-// contact data, notes and prices are blanked, other info-item texts too, and the guest-link token is masked; the file
-// keeps only the fields the adapter reads. `--dry-run` makes the calls and checks but writes no file.
+// Read-only by default: it lists recent bookings, reads one with and one without a guest link and one that does not
+// exist (the source is built with writes off), and checks that a wrong refresh token is refused. It never sends a real
+// message. `--probe-message-refusal` adds one POST: a chat message to booking 999 999 999, which does not exist, to
+// record the shape of a refusal; it reaches no guest. Guest names, contact data, notes and prices are blanked, other
+// info-item texts too, and the guest-link token is masked; the file keeps only the fields the adapter reads.
+// `--dry-run` makes the calls and checks but writes no file.
 import {
   createBeds24BookingSource,
   createBeds24GuestMessenger,
@@ -24,6 +25,8 @@ import type { RecordingSession } from './record/run'
 const DAY_MS = 86_400_000
 const UNKNOWN_BOOKING = 999_999_999
 const RECORDING_TEXT = 'Contract recording: please ignore this test message.'
+/** The opt-in for the one write: a message to UNKNOWN_BOOKING, to record how Beds24 refuses it. */
+const PROBE_MESSAGE_REFUSAL = '--probe-message-refusal'
 /** The booking fields the adapters read, plus harmless ones; anything else of a booking is blanked. */
 const BOOKING_FIELDS: ReadonlySet<string> = new Set([
   'id',
@@ -65,6 +68,7 @@ function config(refreshToken: string, session: RecordingSession) {
 
 await runRecording({
   vendor: 'beds24',
+  account: 'live',
   requiredVars: ['BEDS24_REFRESH_TOKEN'],
   secretVars: ['BEDS24_REFRESH_TOKEN', 'BEDS24_WEBHOOK_SECRET'],
   knownNames: BEDS24_EXCHANGE_NAMES,
@@ -133,35 +137,21 @@ await runRecording({
       )
     }
 
-    const { http: _http, ...messengerConfig } = config(refreshToken, session)
-    const messenger = createBeds24GuestMessenger({
-      ...messengerConfig,
-      writesEnabled: true,
-    })
-    await messenger.sendGuestMessage({
-      bookingId: UNKNOWN_BOOKING,
-      text: RECORDING_TEXT,
-    })
-    session.keep('message-refused', latest(session))
-
-    const flag = session.args.indexOf('--send-message-to-booking')
-    const target = Number(session.args[flag + 1])
-    if (flag === -1) {
-      console.log(
-        'No real message was sent: add --send-message-to-booking <id> to record message-sent.',
-      )
-    } else if (Number.isInteger(target) && target > 0) {
-      const sent = await messenger.sendGuestMessage({
-        bookingId: target,
+    if (session.args.includes(PROBE_MESSAGE_REFUSAL)) {
+      const { http: _http, ...messengerConfig } = config(refreshToken, session)
+      const messenger = createBeds24GuestMessenger({
+        ...messengerConfig,
+        writesEnabled: true,
+      })
+      await messenger.sendGuestMessage({
+        bookingId: UNKNOWN_BOOKING,
         text: RECORDING_TEXT,
       })
-      if (sent.ok) session.keep('message-sent', latest(session))
-      else
-        console.log(
-          `The real message was not accepted (${sent.error.kind}): message-sent not recorded.`,
-        )
+      session.keep('message-refused', latest(session))
     } else {
-      throw new Error('--send-message-to-booking needs a booking id')
+      console.log(
+        `No message was sent (read-only): add ${PROBE_MESSAGE_REFUSAL} to record message-refused.`,
+      )
     }
 
     return { extraSecrets: accessToken === undefined ? [] : [accessToken] }

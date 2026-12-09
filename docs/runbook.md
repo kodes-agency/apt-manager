@@ -116,15 +116,17 @@ backup is lost (stays, guests, check-ins, alerts), so decide first, and prefer r
 
 ## Refresh the contract fixtures
 
-Only from the **staging** environment, never production. This sends real, harmless requests (and for some vendors a test message).
+SwitchBot, Telegram and Resend only from the **staging** environment, never production. Beds24 has one account, the live one
+(staging has no Beds24 token), so its recorder reads the live account and needs `--live-account` to say you know that. This
+sends real, harmless requests (and for some vendors a test message).
 
 ```sh
 railway run --environment staging pnpm record:switchbot            # reads only; add --with-writes to create and delete one test code
-railway run --environment staging pnpm record:beds24               # reads; --send-message-to-booking <your own booking id> sends one real chat message
+BEDS24_REFRESH_TOKEN=... pnpm record:beds24 --live-account         # live account, reads only; --probe-message-refusal adds one message to a booking that does not exist
 railway run --environment staging pnpm record:telegram            # two short messages to the staging chat
 railway run --environment staging pnpm record:resend              # one email to the staging inbox
 ```
 
-Add `--dry-run` to see what would be written without writing. The scripts refuse to run when the environment is production or not
-named, redact credentials and identifiers, and write nothing if a leak check fails. Then run `pnpm test` and commit the files
+Add `--dry-run` to see what would be written without writing. The staging scripts refuse to run when the environment is
+production or not named; all of them redact credentials and identifiers, and write nothing if a leak check fails. Then run `pnpm test` and commit the files
 in `test/fixtures/<vendor>/recorded/`.

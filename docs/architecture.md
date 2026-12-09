@@ -1154,13 +1154,15 @@ and lines, 37% functions, `pnpm test:coverage`) and goes up as the gaps close. T
 | Guards | Every server function and server route is guarded or listed with a reason; guest function ids match the frozen list; the service worker's saveable-page list matches the server's; the schema and the migrations agree; `.env.example` names every variable | Vitest (`server-fn-guards`, `function-ids`, `service-worker-lists`, `env` tests), CI `migrations` job |
 
 **Refreshing the contract fixtures** (`record:switchbot`, `record:beds24`, `record:telegram`, `record:resend`). Each script runs
-the real adapter through a recording `fetch` against the **staging** credentials and writes redacted exchanges to
-`test/fixtures/<vendor>/recorded/<name>.json`. Run it as `railway run --environment staging pnpm record:<vendor>`. It
-refuses to run when `RAILWAY_ENVIRONMENT_NAME` is `production` or unset, when the code prefix is the production one, or
-when a needed variable is missing (`scripts/record/guard.ts`). Reads only by default; `record:switchbot --with-writes`
-creates and deletes one test code on the first keypad, `record:beds24 --send-message-to-booking <id>` sends one real chat
-message to a booking of the owner's own, and `record:telegram` and `record:resend` send short test messages to the staging
-chat and inbox. `--dry-run` makes the calls and checks but writes nothing. Credentials, chat and booking ids, names and
+the real adapter through a recording `fetch` and writes redacted exchanges to `test/fixtures/<vendor>/recorded/<name>.json`.
+SwitchBot, Telegram and Resend use the **staging** credentials: run them as
+`railway run --environment staging pnpm record:<vendor>`. They refuse to run when `RAILWAY_ENVIRONMENT_NAME` is
+`production` or unset, when the code prefix is the production one, or when a needed variable is missing
+(`scripts/record/guard.ts`). Beds24 has one account, the live one, and staging has no Beds24 token, so `record:beds24`
+always reads the **live** account: it refuses to start without `--live-account` and labels its files `live-account`. It is
+read-only by default and never sends a real message; `--probe-message-refusal` adds one message to a booking id that does
+not exist, to record the refusal. `record:switchbot --with-writes` creates and deletes one test code on the first keypad,
+and `record:telegram` and `record:resend` send short test messages to the staging chat and inbox. `--dry-run` makes the calls and checks but writes nothing. Credentials, chat and booking ids, names and
 tokens are redacted, and a leak check refuses to write anything if one value survives. After a run, `pnpm test`
 (`recordings.contract.test.ts` checks every file has the name of an exchange the suites use) and the contract suites show
 whether the real replies still match what the fakes do; commit the new files.
