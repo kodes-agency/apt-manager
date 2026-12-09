@@ -30,10 +30,20 @@ const cipher = createFieldCipher({
   current: 'v1',
   keys: { v1: Buffer.alloc(32, 7) },
 })
+const ROW_HASH_KEY = new Uint8Array(32).fill(9)
+
+describe('buildServices: ЕСТИ', () => {
+  test('the export gets its channel and row-hash key from the services, not from env', () => {
+    const services = buildServices(CONFIG, db, cipher, ROW_HASH_KEY)
+
+    expect(services.rowHashKey).toBe(ROW_HASH_KEY)
+    expect(services.estiChannel.mode).toBe('manual_file')
+  })
+})
 
 describe('buildServices: SwitchBot', () => {
   test('each run opens its own adapter with its own call count (C2)', () => {
-    const access = buildServices(CONFIG, db, cipher).access
+    const access = buildServices(CONFIG, db, cipher, ROW_HASH_KEY).access
     if (access === null) throw new Error('switchbot not configured')
 
     const first = access.openRun()
@@ -46,7 +56,8 @@ describe('buildServices: SwitchBot', () => {
 
   test('no SwitchBot env: no access services', () => {
     expect(
-      buildServices({ ...CONFIG, switchbot: null }, db, cipher).access,
+      buildServices({ ...CONFIG, switchbot: null }, db, cipher, ROW_HASH_KEY)
+        .access,
     ).toBeNull()
   })
 })
@@ -59,8 +70,8 @@ describe('buildServices: Beds24 writes', () => {
   })
 
   test('carry the environment into the services', () => {
-    const on = buildServices(withBeds24(true), db, cipher)
-    const off = buildServices(withBeds24(false), db, cipher)
+    const on = buildServices(withBeds24(true), db, cipher, ROW_HASH_KEY)
+    const off = buildServices(withBeds24(false), db, cipher, ROW_HASH_KEY)
     expect([on.isProduction, on.beds24WritesEnabled]).toEqual([true, true])
     expect([off.isProduction, off.beds24WritesEnabled]).toEqual([false, false])
   })
@@ -73,7 +84,12 @@ describe('buildServices: Beds24 writes', () => {
       return Promise.reject(new Error('no network in tests'))
     }
     try {
-      const services = buildServices(withBeds24(false), db, cipher)
+      const services = buildServices(
+        withBeds24(false),
+        db,
+        cipher,
+        ROW_HASH_KEY,
+      )
       const write = {
         bookingId: 81000001,
         infoItemId: null,

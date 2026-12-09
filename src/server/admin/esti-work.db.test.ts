@@ -32,10 +32,8 @@ import {
 } from './esti-work'
 import type { EstiOwnerDeps, ExportOutcome } from './esti-work'
 
-const HASH_KEY = new Uint8Array(32).fill(9)
-
 function ownerDeps(now: Date = ARRIVAL_EVENING): EstiOwnerDeps {
-  return { services: testServices(now).services, hashKey: HASH_KEY }
+  return { services: testServices(now).services }
 }
 
 async function fileOf(

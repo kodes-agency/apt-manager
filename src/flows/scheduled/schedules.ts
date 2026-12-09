@@ -1,6 +1,6 @@
-// Every scheduled job, with its cron in UTC (architecture section 7). Started by nitro-plugin.ts. Each run takes its
-// services (adapters built from env by src/container.ts) when it starts, so starting the schedules reads no env.
-import { getServices } from '#/container'
+// Every scheduled job, with its cron in UTC (architecture section 7). Started by nitro-plugin.ts, which hands in the
+// container's getServices: a flow never fetches its services itself. Each run takes its services (adapters built
+// from env by src/container.ts) when it starts, so starting the schedules reads no env.
 import type { Schedule } from '#/platform/jobs/scheduler'
 import type { AppServices } from '../services'
 import { DAILY_CHECKS, runDailyJob } from './daily-job'
@@ -30,5 +30,3 @@ export function schedulesFor(
     },
   ]
 }
-
-export const SCHEDULES: ReadonlyArray<Schedule> = schedulesFor(getServices)

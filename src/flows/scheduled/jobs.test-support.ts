@@ -3,6 +3,7 @@
 // ping. Builds on the door-code and alert test support (same throwaway database). Nothing in the app imports it.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import type { FakeAccessProvider } from '#/integrations/fakes/access-provider'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
@@ -25,6 +26,8 @@ export const WEBHOOK_SECRET = 'test-webhook-secret'
 export const PING_URL = 'https://hc.example.test/ping/check-id'
 /** A SwitchBot-shaped device id (12 upper-case hex digits), so device alerts are not dropped. */
 export const KEYPAD_A10 = 'AABBCCDDEE10'
+/** The ЕСТИ row-hash key; the same bytes as HASH_KEY in esti-flows.test-support.ts, so the two agree on hashes. */
+const ROW_HASH_KEY = new Uint8Array(32).fill(9)
 
 export async function resetJobTables(): Promise<void> {
   await db.execute(
@@ -121,6 +124,8 @@ export function testServices(
     notifiers: { telegram, email },
     pingHealthcheck: () =>
       pingHealthcheck({ url: PING_URL, fetchImpl: ping.fetchImpl }),
+    estiChannel: createEstiCsvChannel(),
+    rowHashKey: ROW_HASH_KEY,
     beds24WritesEnabled: true,
     ...over,
   }

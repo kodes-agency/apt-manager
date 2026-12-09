@@ -3,6 +3,7 @@
 // integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
 // and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`). Which ones
 // are on, and whether Beds24 may be written to, is decided by container-config.ts (pure, unit-tested).
+import type { HashKey } from '#/modules/registration'
 import type { BookingSource } from '#/modules/stays'
 import {
   SHORT_CALL_BUDGET,
@@ -16,6 +17,7 @@ import type {
   Beds24Credits,
   TokenStore,
 } from '#/integrations/beds24'
+import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { pingHealthcheck } from '#/integrations/healthcheck'
 import { createResendNotifier } from '#/integrations/resend'
 import {
@@ -25,6 +27,7 @@ import {
 import { createTelegramNotifier } from '#/integrations/telegram'
 import { writeStateValue } from '#/flows/integration-state'
 import type { AccessServices, AppServices } from '#/flows/services'
+import { rowHashKeyFromEnv } from '#/platform/crypto/derive-key'
 import {
   createFieldCipher,
   keyRingFromEnv,
@@ -118,6 +121,7 @@ export function buildServices(
   config: ContainerConfig,
   db: AppDb,
   cipher: AppServices['cipher'],
+  rowHashKey: HashKey,
 ): AppServices {
   const tokenStore = createPostgresTokenStore(db, cipher)
   const onCredits = creditsRecorder(db)
@@ -168,6 +172,8 @@ export function buildServices(
       healthcheckUrl === null
         ? null
         : () => pingHealthcheck({ url: healthcheckUrl }),
+    estiChannel: createEstiCsvChannel(),
+    rowHashKey,
     isProduction: config.isProduction,
     // Without a Beds24 token there is no adapter to write with, so this only matters when there is one.
     beds24WritesEnabled: beds24?.writesEnabled ?? config.isProduction,
@@ -185,6 +191,7 @@ export function getServices(): AppServices {
     config,
     getDb(),
     createFieldCipher(keyRingFromEnv(env)),
+    rowHashKeyFromEnv(env),
   )
   logInfo('integrations_configured', integrationSwitches(config))
   for (const integration of missingRequiredIntegrations(config)) {

@@ -3,6 +3,7 @@
 // A null adapter means "not configured": the step that needs it is skipped and logged (no fakes in production).
 import type { AccessProvider, GuestMessenger } from '#/modules/access'
 import type { Notifier } from '#/modules/alerts'
+import type { HashKey, RegistrationChannel } from '#/modules/registration'
 import type { BookingSource } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -60,6 +61,13 @@ export interface AppServices {
     readonly email?: Notifier
   }
   readonly pingHealthcheck: HealthcheckPing | null
+  /** Writes the ЕСТИ upload file (the CSV channel); built in the container like every other adapter. */
+  readonly estiChannel: RegistrationChannel
+  /**
+   * The key of the ЕСТИ row hash (what was last sent for each row), derived from the data key in the container so
+   * no server function reads the secret itself.
+   */
+  readonly rowHashKey: HashKey
   /**
    * True in the production environment only (`RAILWAY_ENVIRONMENT_NAME`, see container-config.ts). There a missing
    * Beds24 or SwitchBot is a failed step, not a skipped one (job-steps.ts). Absent means false.
