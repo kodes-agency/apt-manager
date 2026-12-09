@@ -4,7 +4,12 @@ import type { DeduceInput } from './issue-date'
 import { VALIDITY_RULES } from './issue-date-rules'
 import type { RuleTable } from './issue-date-rules'
 import { suggestCheckIn } from './suggestions'
-import { BG_ID_2010, BG_ID_2024, BG_PASSPORT, parsedMrz } from './test-fixtures'
+import {
+  BG_ID_2010,
+  BG_ID_2024,
+  BG_PASSPORT,
+  parsedMrz,
+} from './test-fixtures.test-support'
 
 // A made-up state's rules, so these tests pin down the method, not any country's law: minors 5 years, adults 10.
 const XXX_ID = Object.freeze({

@@ -4,7 +4,7 @@ import type { MrzParse } from './parse'
 import type { ParsedMrz } from './types'
 import { td1, td3 } from './mrz-lines.test-support'
 import type { Td3Spec } from './mrz-lines.test-support'
-import { egn } from './test-fixtures'
+import { egn } from './test-fixtures.test-support'
 
 // The real parser, loaded the way the app loads it (dynamic import only). Assigning it here also checks that the
 // `mrz` package's parse() fits the MrzParse type.
