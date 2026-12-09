@@ -8,11 +8,18 @@ import { getCheckInForm } from '#/server/guest/check-in'
 import type { FormOutcome } from '#/server/guest/check-in'
 import { isLocale } from '#/ui'
 import { CheckInPage, UnavailableView } from './-check-in/CheckInPage'
+import { STEP_IDS } from './-check-in/check-in-steps'
+import type { StepId } from './-check-in/check-in-steps'
 import { LicencesLink } from './-check-in/scanner/LicencesLink'
 import { guestPageTitle } from './-guest/page-titles'
 import './-check-in/check-in.css'
 
-const searchSchema = z.object({ lang: z.string().max(8).optional() })
+// The step is in the address so Back and a reload stay in check-in; an unknown one is dropped (the page then opens
+// where a returning guest starts), and the page holds a known one back until the steps before it are done.
+const searchSchema = z.object({
+  lang: z.string().max(8).optional(),
+  step: z.enum(STEP_IDS).optional().catch(undefined),
+})
 const UNAVAILABLE: FormOutcome = { kind: 'unavailable' }
 
 export const Route = createFileRoute('/s/$token/check-in')({
@@ -38,14 +45,20 @@ export const Route = createFileRoute('/s/$token/check-in')({
 
 function CheckIn() {
   const { token } = Route.useParams()
-  const { lang } = Route.useSearch()
+  const { lang, step } = Route.useSearch()
   const outcome = Route.useLoaderData()
+  const navigate = Route.useNavigate()
+  // Each step is a history entry: the phone's Back button goes to the step before.
+  const goToStep = (id: StepId) =>
+    void navigate({ search: (previous) => ({ ...previous, step: id }) })
   return outcome.kind === 'ok' ? (
     <>
       <CheckInPage
         token={token}
         lang={isLocale(lang) ? lang : undefined}
         initial={outcome.form}
+        requestedStep={step}
+        onStep={goToStep}
       />
       <LicencesLink />
     </>

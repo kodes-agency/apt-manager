@@ -1,7 +1,7 @@
 // The guest layout (/s/<token>/...): opens the link once before anything under it loads, then frames the pages
 // with the property name, the English/Bulgarian switch and the three-page navigation (decisions 86, 119). Any
 // failure shows the one generic page and nothing else. The pages themselves (home, check-in, access) are children.
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
 // Bulgarian pages set their text in the Cyrillic Manrope: preloaded on those pages only, so the words are drawn in
 // it from the start instead of swapping in late (the root preloads the Latin files every page needs).
 import cyrillicTextFont from '@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2?url'
@@ -19,6 +19,7 @@ import type { Locale } from '#/ui'
 import { GuestLink } from './-guest/guest-link'
 import { DroppedNotice } from './-guest/DroppedNotice'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { languageHref } from './-guest/language-href'
 import { OutboxSync } from './-guest/report-outbox'
 import { shellMessages } from './-guest/shell-messages'
 
@@ -67,6 +68,7 @@ function GuestLayout() {
   const { lang } = Route.useSearch()
   const { shell } = Route.useRouteContext()
   const t = translator(shellMessages, shell.locale)
+  const search = useRouterState({ select: (state) => state.location.searchStr })
   return (
     <PageShell
       variant="guest"
@@ -76,7 +78,7 @@ function GuestLayout() {
       languageSwitch={
         <LanguageSwitch
           current={shell.locale}
-          hrefFor={(locale) => `?lang=${locale}`}
+          hrefFor={(locale) => languageHref(search, locale)}
         />
       }
       navLabel={t('navLabel')}

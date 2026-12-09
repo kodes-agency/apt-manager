@@ -8,11 +8,12 @@ import { DraftCard } from './DraftCard'
 import { displayName } from './form-model'
 import { checkInMessages } from './messages'
 import { PrivacyNotice } from './PrivacyNotice'
+import type { Refreshed } from './check-in-steps'
 
 interface GuestsSectionProps {
   readonly token: string
   readonly form: CheckInFormView
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<Refreshed>
   readonly onUnavailable: () => void
 }
 
@@ -26,8 +27,16 @@ export function GuestsSection({
 }: GuestsSectionProps) {
   const t = useT(checkInMessages)
   const [editing, setEditing] = useState<Editing>(null)
+  const [hasRefreshFailed, setHasRefreshFailed] = useState(false)
   const { guests, counts } = form.checkIn
   const shown = guests.filter((guest) => !guest.purged)
+
+  // Back to the list, read again; if the read fails the list says so (it may be behind).
+  async function closeCard() {
+    const refreshed = await refresh()
+    setHasRefreshFailed(refreshed === 'failed')
+    setEditing(null)
+  }
 
   if (editing !== null) {
     const draft = shown.find((guest) => guest.id === editing.guestId)
@@ -41,12 +50,8 @@ export function GuestsSection({
           form={form}
           isLead={draft?.isLead ?? false}
           guestId={editing.guestId}
-          onConfirmed={() => {
-            void refresh().then(() => setEditing(null))
-          }}
-          onCancel={() => {
-            void refresh().then(() => setEditing(null))
-          }}
+          onConfirmed={() => void closeCard()}
+          onCancel={() => void closeCard()}
           onUnavailable={onUnavailable}
         />
       </Stack>
@@ -55,6 +60,9 @@ export function GuestsSection({
 
   return (
     <Stack gap="md">
+      {hasRefreshFailed ? (
+        <Notice tone="danger">{t('generalError')}</Notice>
+      ) : null}
       <Text>
         {t('guestsEntered', {
           confirmed: counts.confirmed,

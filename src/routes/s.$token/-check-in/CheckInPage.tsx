@@ -1,7 +1,8 @@
 // The online check-in page (product spec 3.2): a "before you start" screen with the short privacy notice, the lead
 // guest's card, other guests, house rules, the privacy notice and a review, then "complete". One short screen at a
 // time; on a phone the tab bar gives way to the step's own action at the bottom edge (check-in.css). Once submitted, only names and a "complete" mark show (spec 3.1, 3.2); the other
-// guests can still be added through the link. The container holds the form view and re-reads it after each change.
+// guests can still be added through the link. The container holds the form view and re-reads it after each change;
+// the step is in the address (check-in-steps.ts).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -28,6 +29,13 @@ import { PrivacyNotice } from './PrivacyNotice'
 import { PrivacyStep } from './PrivacyStep'
 import { ReviewStep } from './ReviewStep'
 import { RulesStep } from './RulesStep'
+import {
+  LAST_STEP,
+  STEP_IDS,
+  progressOf,
+  stepFromSearch,
+} from './check-in-steps'
+import type { Refreshed, StepId } from './check-in-steps'
 import { displayName } from './form-model'
 import { bookedParty, checkInMessages } from './messages'
 
@@ -36,11 +44,11 @@ interface CheckInPageProps {
   /** The guest's language choice from the address, kept on links to the other guest pages. */
   readonly lang: Locale | undefined
   readonly initial: CheckInFormView
+  /** The step in the address; the page holds it back until the steps before it are done. */
+  readonly requestedStep: StepId | undefined
+  /** Moves to a step (a new history entry). */
+  readonly onStep: (id: StepId) => void
 }
-
-const STEP_IDS = ['you', 'guests', 'rules', 'privacy', 'review'] as const
-type StepId = (typeof STEP_IDS)[number]
-const LAST_STEP = STEP_IDS.length - 1
 
 /** The page for a link that cannot be used: one generic text for every reason (decision 119). */
 export function UnavailableView() {
@@ -53,7 +61,13 @@ export function UnavailableView() {
   )
 }
 
-export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
+export function CheckInPage({
+  token,
+  lang,
+  initial,
+  requestedStep,
+  onStep,
+}: CheckInPageProps) {
   const t = useT(checkInMessages)
   const locale = useLocale()
   const [form, setForm] = useState(initial)
@@ -61,7 +75,8 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
   const lead = form.checkIn.guests.find(
     (guest) => guest.isLead && !guest.purged,
   )
-  const [step, setStep] = useState(lead?.status === 'confirmed' ? 1 : 0)
+  const step = stepFromSearch(requestedStep, progressOf(form))
+  const [hasLeadRefreshFailed, setHasLeadRefreshFailed] = useState(false)
   // A guest who comes back to a draft goes straight to the card. The draft may have been started on another phone,
   // so this one may never have shown the first screen: the card then carries the short privacy notice itself
   // (GDPR Art. 13, before anything is typed here).
@@ -70,14 +85,20 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
   const stepHeading = useRef<HTMLDivElement>(null)
   const isFirstRender = useRef(true)
 
-  const refresh = useCallback(async () => {
+  // A failed re-read is told to the caller, which shows the general error instead of moving on with old data.
+  const refresh = useCallback(async (): Promise<Refreshed> => {
+    let outcome: Awaited<ReturnType<typeof getCheckInForm>>
     try {
-      const outcome = await getCheckInForm({ data: { token } })
-      if (outcome.kind === 'ok') setForm(outcome.form)
-      else setIsUnavailable(true)
+      outcome = await getCheckInForm({ data: { token } })
     } catch {
-      // The page keeps what it has; the next action reports the problem.
+      return 'failed'
     }
+    if (outcome.kind !== 'ok') {
+      setIsUnavailable(true)
+      return 'unavailable'
+    }
+    setForm(outcome.form)
+    return 'ok'
   }, [token])
   const onUnavailable = useCallback(() => setIsUnavailable(true), [])
 
@@ -94,8 +115,13 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
 
   const isComplete = form.checkIn.status === 'completed'
 
-  const next = () => setStep((current) => Math.min(current + 1, LAST_STEP))
-  const back = () => setStep((current) => Math.max(current - 1, 0))
+  const next = () => onStep(STEP_IDS[Math.min(step + 1, LAST_STEP)] ?? 'you')
+  const back = () => onStep(STEP_IDS[Math.max(step - 1, 0)] ?? 'you')
+  const onLeadSaved = async () => {
+    const refreshed = await refresh()
+    setHasLeadRefreshFailed(refreshed === 'failed')
+    if (refreshed === 'ok') next()
+  }
   const stepProps = { token, form, refresh, onUnavailable }
 
   const isAtStart = !isComplete && step === 0 && !hasStarted
@@ -170,7 +196,8 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
           hasStarted={hasStarted}
           isResumed={isResumed}
           onStart={() => setHasStarted(true)}
-          onSaved={() => void refresh().then(next)}
+          hasRefreshFailed={hasLeadRefreshFailed}
+          onSaved={() => void onLeadSaved()}
           onNext={next}
         />
       )
@@ -246,6 +273,8 @@ interface LeadStepProps {
   readonly hasStarted: boolean
   /** The draft was there when the page opened: the first screen was skipped, so the card shows the short notice. */
   readonly isResumed: boolean
+  /** The card was saved but the form could not be read again. */
+  readonly hasRefreshFailed: boolean
   readonly onStart: () => void
   readonly onSaved: () => void
   readonly onNext: () => void
@@ -263,6 +292,7 @@ function LeadStep({
   lead,
   hasStarted,
   isResumed,
+  hasRefreshFailed,
   onStart,
   onSaved,
   onNext,
@@ -314,6 +344,9 @@ function LeadStep({
   return (
     <Stack gap="lg">
       <Text>{t('leadLede')}</Text>
+      {hasRefreshFailed ? (
+        <Notice tone="danger">{t('generalError')}</Notice>
+      ) : null}
       {isResumed ? <PrivacyNotice /> : null}
       <DraftCard
         token={token}
