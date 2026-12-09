@@ -4,7 +4,7 @@
 // → deliver alerts. Each step that has a monitor (reconcile, link write-back, alert checks) records its own `last_success`; only a run with no failed step records
 // `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
 // env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
-// channel), and a run where alerts were due and every alert channel went down fails its delivery step; the two
+// channel), and a run where alerts were due and no send got through fails its delivery step; the two
 // steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
 // DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
 // report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
@@ -207,9 +207,10 @@ async function alertChecksStep({
 
 /**
  * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. A run
- * where alerts were due and every channel it tried was down (a revoked token, a spent quota) fails the step: the run
- * is then not clean, the monitor is not pinged, and the external monitor tells the owner what the channels cannot.
- * One channel down while the other delivers is a log line only. While door codes are paused, the door-code alerts are
+ * where sends were tried and none got through (a revoked token, a spent quota, a wrong chat id, a vendor outage)
+ * fails the step: the run is then not clean, the monitor is not pinged, and the external monitor tells the owner what
+ * the channels cannot. One failed run alone does not: the monitor's grace outlasts it. One channel failing while the
+ * other delivers is a log line only. While door codes are paused, the door-code alerts are
  * not re-checked, so their repeats wait for the pause to end.
  */
 async function deliverStep({

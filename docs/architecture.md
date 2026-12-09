@@ -911,9 +911,10 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 - **Test alert** (go-live gate 6): "Send a test alert" on the settings page sends one fixed message, with no guest
   data and no link, through each configured channel and shows sent, failed (the error kind in plain words) or not set
   up per channel. Audited as `test_alert_sent` (outcomes only); at most one test per 30 s, kept in memory.
-- **Undeliverable alerts** (decision 158): when alerts were due in a run and every alert channel it tried was down (a revoked
-  token, a spent mail quota), the delivery step fails (`alerts_undeliverable` in the log), so the run is not clean and the
-  external monitor is not pinged. One channel down while the other delivers is a log line only.
+- **Undeliverable alerts** (decision 158): when sends were tried in a run and none got through, whatever the error (a revoked
+  token, a spent mail quota, a wrong chat id, a vendor outage), the delivery step fails (`alerts_undeliverable` in the log),
+  so the run is not clean and the external monitor is not pinged. One failed run is enough: the monitor's 20-minute grace
+  absorbs a single transient failure. One channel failing while the other delivers is a log line only.
 - **Job health:** if the scheduler breaks, the alerts it runs break too. Each successful
   5-minute run pings an external monitor (for example a free Healthchecks.io check), which
   notifies the owner after 20 minutes without a ping (`jobs.monitor_grace_minutes`). The admin header shows the last reconcile and
