@@ -19,6 +19,7 @@ import {
   resolveProblemReport,
 } from './repo'
 import type { NewProblemReport } from './repo'
+import { insertStay as insertStayRow } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher({
@@ -30,17 +31,9 @@ const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const T0 = new Date('2027-01-11T09:00:00Z')
 const minutesAfter = (minutes: number): Date =>
   new Date(T0.getTime() + minutes * 60_000)
-let bookingId = 84_100_000
 
 async function insertStay(departureOn = '2027-01-12'): Promise<string> {
-  const id = newId()
-  bookingId += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      '2027-01-10', ${departureOn}, now(), now())`)
-  return id
+  return (await insertStayRow(db, { departureOn })).id
 }
 
 function draft(

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { expiryDateOf, resolveBirthDate } from './birth-date'
-import { BG_PASSPORT, egn, parsedMrz } from './test-fixtures'
+import { BG_PASSPORT, egn, parsedMrz } from './test-fixtures.test-support'
 
 const TODAY = '2026-11-22'
 

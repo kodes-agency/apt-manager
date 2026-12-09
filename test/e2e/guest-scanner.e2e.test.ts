@@ -20,8 +20,10 @@ import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
-import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -31,8 +33,6 @@ const cipher = createFieldCipher(
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const SPECIMEN = 'test/fixtures/specimens/bg-id-2024-back.jpg'
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const TODAY = sofiaDateOf(new Date())
 const ARRIVAL = addDays(TODAY, 1)
 const DEPARTURE = addDays(TODAY, 3)
@@ -66,7 +66,7 @@ declare global {
 
 let workDir: string
 const browsers = new Map<CameraName | 'blocked', Browser>()
-let bookingId = 72_000_000
+let bookingId = BOOKING_ID_START.guestScanner
 
 /** RGBA pixels to one YUV 4:2:0 frame (BT.601, full range). */
 function toI420(rgba: Uint8Array, width: number, height: number): Buffer {
@@ -168,13 +168,14 @@ afterAll(async () => {
 
 /** A booked stay with a live guest link; returns the link token. */
 async function stayWithLink(): Promise<string> {
-  const stayId = newId()
   bookingId += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${ARRIVAL}, ${DEPARTURE}, 1, 0, now(), now())`)
+  const { id: stayId } = await insertStay(db, {
+    beds24BookingId: bookingId,
+    arrivalOn: ARRIVAL,
+    departureOn: DEPARTURE,
+    numAdult: 1,
+    numChild: 0,
+  })
   const issued = issueLink({
     stayId,
     departureOn: DEPARTURE,
@@ -248,11 +249,7 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   // The OCR worker runs under its own CSP (the /ocr/ files' headers): its violations show on the worker's console.
   page.on('worker', (worker) => {
     worker.on('console', (message) => {
@@ -261,13 +258,7 @@ async function visit(
   })
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
+  await hydrated(page)
   return { page, context, errors, requests }
 }
 

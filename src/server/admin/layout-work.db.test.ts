@@ -10,6 +10,7 @@ import {
   testServices,
 } from '#/flows/scheduled/jobs.test-support'
 import { loadAdminLayout } from './layout-work'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const NOW = new Date('2027-01-10T12:00:00Z')
 const minutesAgo = (minutes: number): Date =>
@@ -41,11 +42,12 @@ describe('loadAdminLayout', () => {
   })
 
   test('counts the open problem reports for the navigation', async () => {
-    const stayId = crypto.randomUUID()
-    await db.execute(sql`
-      insert into stay (id, beds24_booking_id, beds24_room_id, status, beds24_status, channel, arrival_on,
-        departure_on, beds24_modified_at, last_synced_at)
-      values (${stayId}, 88100001, 761494, 'confirmed', 'confirmed', 'airbnb', '2027-01-09', '2027-01-11', now(), now())`)
+    const { id: stayId } = await insertStay(db, {
+      apartmentId: null,
+      beds24BookingId: 88_100_001,
+      arrivalOn: '2027-01-09',
+      departureOn: '2027-01-11',
+    })
     for (const status of ['open', 'open', 'resolved']) {
       await db.execute(sql`
         insert into problem_report (id, stay_id, client_id, category, message, status)

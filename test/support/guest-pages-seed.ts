@@ -12,6 +12,8 @@ import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { hashToken, newLinkToken } from '#/platform/crypto/tokens'
 import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { BOOKING_ID_START } from './e2e-booking-ids'
+import { A10_ID, insertStay } from './insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher({
@@ -19,8 +21,6 @@ const cipher = createFieldCipher({
   keys: { v1: Buffer.from(inject('dataKeyV1'), 'hex') },
 })
 
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const DAY_MS = 86_400_000
 
 export const DOOR_CODE = '482915'
@@ -46,7 +46,7 @@ export async function putSetting(key: string, value: unknown): Promise<void> {
     on conflict (key) do update set value = excluded.value`)
 }
 
-let bookingId = 91_000_000
+let bookingId = BOOKING_ID_START.guestPagesSeed
 
 export interface SeededStay {
   readonly stayId: string
@@ -65,16 +65,16 @@ export async function seedStay(
     readonly checkedIn?: boolean
   } = { arrivalIn: 0, departureIn: 2 },
 ): Promise<SeededStay> {
-  const stayId = newId()
   const token = newLinkToken()
   bookingId += 1
-  const apartmentId = over.apartmentId === undefined ? A10_ID : over.apartmentId
   const status = over.status ?? 'confirmed'
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${apartmentId}, ${status}, ${status}, 'airbnb',
-      ${inDays(over.arrivalIn)}, ${inDays(over.departureIn)}, now(), now())`)
+  const { id: stayId } = await insertStay(db, {
+    beds24BookingId: bookingId,
+    apartmentId: over.apartmentId === undefined ? A10_ID : over.apartmentId,
+    status,
+    arrivalOn: inDays(over.arrivalIn),
+    departureOn: inDays(over.departureIn),
+  })
   await db.execute(sql`
     insert into guest_link (id, stay_id, token_hash, expires_at, revoke_held, revoked_at, revoke_reason)
     values (${newId()}, ${stayId}, ${hashToken(token)}, ${new Date(Date.now() + 30 * DAY_MS).toISOString()},

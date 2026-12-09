@@ -1,5 +1,5 @@
 // Test-only builders for check-digit-valid ICAO 9303 code lines (TD1, TD3) from made-up data.
-// Bulgarian ЕГН numbers come from test-fixtures.ts.
+// Bulgarian ЕГН numbers come from test-fixtures.test-support.ts.
 
 const WEIGHTS = [7, 3, 1]
 const LETTER_OFFSET = 55

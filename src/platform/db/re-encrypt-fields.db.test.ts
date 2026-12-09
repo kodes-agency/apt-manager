@@ -8,14 +8,13 @@ import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import type { FieldLocation } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
+import { insertStay as insertStayRow } from '../../../test/support/insert-stay'
 import { ENCRYPTED_FIELDS, reEncryptFields } from './re-encrypt-fields'
 import type { ReEncryptReport } from './re-encrypt-fields'
 import { resetDatabase } from './reset-database.test-support'
 
 const db = drizzle(inject('databaseUrl'))
 /** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
-let bookingId = 84_800_000
 
 const V1_KEY = Buffer.alloc(32, 9)
 const V2_KEY = Buffer.alloc(32, 7)
@@ -55,15 +54,10 @@ async function insertStay(
   over: { readonly leadName?: string | null } = {},
 ): Promise<string> {
   const id = newId()
-  bookingId += 1
   const name = over.leadName === undefined ? LEAD_NAME : over.leadName
   const leadNameEnc =
     name === null ? null : v1Cipher.encrypt(leadNameAt(id), name)
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, lead_name_enc, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      '2027-01-10', '2027-01-12', ${leadNameEnc}, now(), now())`)
+  await insertStayRow(db, { id, leadNameEnc })
   return id
 }
 

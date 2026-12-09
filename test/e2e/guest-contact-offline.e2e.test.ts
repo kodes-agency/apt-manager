@@ -27,6 +27,7 @@ import {
 import type { SeededStay } from '../support/guest-pages-seed'
 import '../support/locator-matchers'
 import { GUEST_FUNCTION_IDS } from '#/server/guest/function-ids'
+import { hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const NETWORK_TIMEOUT_MS = 4000 // public/sw.js
@@ -75,16 +76,6 @@ afterAll(async () => {
 })
 
 const path = (stay: SeededStay, rest = '') => `/s/${stay.token}${rest}`
-
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-}
 
 async function open(
   url: string,

@@ -34,6 +34,7 @@ import {
   unholdLink,
 } from './repo'
 import { guestLink } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher(
@@ -62,11 +63,10 @@ afterAll(async () => {
 
 // guest-links does not own the stay table, so the tests add stays with plain SQL.
 async function makeStay(): Promise<string> {
-  const id = randomUUID()
-  await db.execute(
-    sql`insert into stay (id, beds24_booking_id, beds24_room_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-        values (${id}, ${nextBooking++}, 761494, 'confirmed', '2027-01-10', '2027-01-12', 'confirmed', now(), now())`,
-  )
+  const { id } = await insertStay(db, {
+    apartmentId: null,
+    beds24BookingId: nextBooking++,
+  })
   createdStays.push(id)
   return id
 }

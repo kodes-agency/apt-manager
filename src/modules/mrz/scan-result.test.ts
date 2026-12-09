@@ -5,7 +5,7 @@ import {
   BG_PASSPORT,
   DE_PASSPORT,
   parsedMrz,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 
 const TODAY = '2026-12-08'
 

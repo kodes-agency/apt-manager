@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
+import { insertStay } from '../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const A10_ID = '019b0000-0000-7000-8000-000000000a10'
@@ -66,9 +67,12 @@ describe('scripts/check-constraints.sql', () => {
 
   test('lists each old row that breaks a rule, naming the rule', async () => {
     const rules = await listed(await loadScript(), async (tx) => {
-      await tx.execute(sql`
-        insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-        values ('s1', 970001, 761494, ${A10_ID}, 'confirmed', '2027-01-13', '2027-01-10', 'confirmed', now(), now())`)
+      await insertStay(tx, {
+        id: 's1',
+        beds24BookingId: 970_001,
+        arrivalOn: '2027-01-13',
+        departureOn: '2027-01-10',
+      })
       await tx.execute(
         sql`insert into check_in (id, stay_id, status) values ('c1', 's1', 'completed')`,
       )

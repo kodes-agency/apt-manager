@@ -9,6 +9,7 @@ import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import type { CookieJar } from '../support/cookie-jar'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const WIDTHS = [320, 768, 1024, 1440] as const
@@ -56,23 +57,11 @@ async function visit(path: string, width: number): Promise<Visit> {
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
   expect(new URL(page.url()).pathname).toBe(new URL(path, server.url).pathname)
-  // Hydrated: React has marked <main>.
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
+  await hydrated(page)
   return { page, context, errors }
 }
 

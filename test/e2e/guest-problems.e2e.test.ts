@@ -25,6 +25,7 @@ import {
 import type { SeededStay } from '../support/guest-pages-seed'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import '../support/locator-matchers'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
 const server = inject('server')
 const cipher = createFieldCipher(
@@ -113,28 +114,11 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() !== 'error') return
-    if (options.ignore?.test(message.text())) return
-    errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page, { ignore: options.ignore })
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
   await hydrated(page)
   return { page, context, errors }
-}
-
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -159,9 +143,7 @@ async function expectClean({ page, errors }: Visit): Promise<void> {
 }
 
 async function expectAxeClean(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-  )
+  await settled(page)
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   expect(
     results.violations.map(

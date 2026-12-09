@@ -1,7 +1,6 @@
 // The check-in repo against a real Postgres: guests saved with their identity encrypted (AAD = guest row id),
 // read back decrypted, the check-in's status columns, and the purge that empties identities but keeps the counts.
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
-import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, describe, expect, inject, test } from 'vitest'
@@ -29,6 +28,7 @@ import {
 } from './repo'
 import type { CheckInRecord } from './repo'
 import { guest } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher(
@@ -37,7 +37,6 @@ const cipher = createFieldCipher(
 const otherCipher = createFieldCipher(
   keyRingFromEnv({ DATA_KEY_V1: 'fedcba9876543210'.repeat(4) }),
 )
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const AT = new Date('2027-01-10T13:05:00.000Z')
 
 // Made-up people only.
@@ -85,15 +84,8 @@ afterAll(async () => {
   await db.$client.end()
 })
 
-let bookingCounter = 5000
-
 async function makeStay(): Promise<string> {
-  const id = randomUUID()
-  bookingCounter += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingCounter}, 761494, ${A10_ID}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
-  return id
+  return (await insertStay(db, { departureOn: '2027-01-13' })).id
 }
 
 async function newCheckIn(): Promise<CheckInRecord> {
