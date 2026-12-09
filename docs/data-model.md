@@ -277,6 +277,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 | `access_grant.pin_enc` | Door PIN |
 | `access_point.static_code_enc` | Lockbox code |
 | `guest_link.url_enc` | Full guest link, only until written to Beds24 |
+| `problem_report.message_enc`, `problem_report.owner_note_enc` | The guest's problem text and the owner's note (bound to the report id). The old `message` and `owner_note` columns hold only rows written before migration 0014, until `pnpm data:re-encrypt` encrypts them (decision 163) |
 | `integration_state.value_enc` | Beds24 access token |
 | `auth_two_factor.secret`, `auth_two_factor.backup_codes` | TOTP secret and recovery codes, encrypted by Better Auth with `BETTER_AUTH_SECRET` (confirmed in P0.4 check 5, 2026-12-07). Passkeys hold only public keys; sessions are random tokens |
 

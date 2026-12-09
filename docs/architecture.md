@@ -1190,7 +1190,9 @@ request with an unsafe method, except `/webhooks/*` (each webhook checks its own
 compares the Origin with the public origins (`BETTER_AUTH_URL`, `GUEST_ORIGIN`), because behind Railway's edge the app sees `http://`.
 In order: `Sec-Fetch-Site` must be `same-origin`; without it (Safari before 16.4) the `Origin`, else the
 `Referer`'s origin, must be `BETTER_AUTH_URL` or `GUEST_ORIGIN` (decision 79); a call with none of the three is
-refused, GET included, because some GET server functions write (link opens, shown codes); see
+refused, GET included, because some admin GET server functions write (the ЕСТИ page); every guest server function is
+POST, so the link token travels in the body and never in a URL Railway logs (a unit check in
+`src/server/server-fn-guards.test.ts` keeps them so); see
 `src/platform/csrf.ts`. A global function middleware (`src/platform/server-fn-errors.ts`) logs an unexpected
 server function error by function name, error class, SQLSTATE and stack frames only (a validator failure is a `warn`
 event, `server_fn_bad_input`) and sends the browser `Something went wrong`; `redirect()`, `notFound()` and

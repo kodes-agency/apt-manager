@@ -58,7 +58,7 @@ Three facts of the current code shape the answer:
     the pull's first-failure time, the last-success marks) are one per app and are registered in
     `src/platform/state/keys.ts`; they become per-tenant keys, or per-connection rows (ADR 0006);
   - the **advisory locks** with a global name: `registration.plan` (the ЕСТИ plan), the guide slug lock, and the house-rules lock
-    (`checkin.house_rules`). A global lock makes tenants wait for each other; it does not leak data, so it needs a
+    (`checkin.house_rules`) and the settings form lock (`settings_form_save`). A global lock makes tenants wait for each other; it does not leak data, so it needs a
     tenant in its name, not row-level security. The per-stay locks (`check_in:<stay>`, `problem_report:<stay>`, the stay's link
     lock) are already scoped by a stay id;
   - the **global unique rules**: `apartment.code`, `apartment.beds24_room_id`, `stay.beds24_booking_id`, `guide.slug`,

@@ -1,7 +1,7 @@
 # 0003. Data-key policy
 
-Status: Accepted 2026-12-09. Build: the key ring and the pinned row-hash key are built (decision 136); per-tenant keys and
-re-encryption are not now.
+Status: Accepted 2026-12-09. Build: the key ring, the pinned row-hash key (decision 136) and the re-encrypt script
+(`pnpm data:re-encrypt`) are built; per-tenant keys are not now.
 
 ## Context
 
@@ -31,14 +31,15 @@ the data is gone).
    adds nothing: a database backup holds both the ciphertext and the wrapped keys, so deleting a key in the live
    database would not make the data in the backups unreadable. A real key per tenant needs keys held outside the
    database in a managed service, and that is a project of its own.
-4. **No re-encryption yet.** A value is re-encrypted with the current key only when its row is written again. Retiring a
-   key needs a script that rewrites every column that holds encrypted values, and a registry of those columns; both are
-   needed before the first rotation is meant to remove a key, and not before.
+4. **Re-encryption is a script the owner runs.** `pnpm data:re-encrypt --yes` rewrites every column that holds
+   encrypted values under the current key, in batches, and prints counts only. Its list of those columns is checked
+   against every `*_enc` column in the database by a test, so a new encrypted column cannot be missed. Retiring
+   `DATA_KEY_V1` still needs the start to stop requiring it once `ROW_HASH_KEY` is pinned.
 
 ## Consequences
 
-- A leaked key can be answered for new data at once, but old values still name the old key and stay encrypted with it
-  until they are rewritten or purged by retention (the runbook says so).
+- A leaked key can be answered for new data at once; old values name the old key until the re-encrypt script rewrites
+  them (the runbook's rotation steps).
 - Every key that has values must stay set. Removing one early makes those values unreadable, and the unreadable-names alert
   (decision 147) is how that shows.
 - If tenants ever need isolation of their data from each other, the answer is the row-level security of ADR 0001, not a key.

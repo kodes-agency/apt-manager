@@ -190,15 +190,17 @@ Railway or in the password manager, put it back and nothing else is needed. If i
 
 ## A data key leaked (or a routine rotation)
 
-The data keys encrypt guest ID data, door PINs, the lockbox code and the Beds24 token. A rotation makes **new** values safe;
-it does not re-encrypt old ones (no script for that exists yet). Old values still name the old key and keep it needed.
+The data keys encrypt guest ID data, door PINs, the lockbox code, problem texts and the Beds24 token. A rotation makes
+**new** values safe; step 4 re-encrypts the old ones.
 
 1. Make a key: `openssl rand -hex 32`. Put it in the password manager.
 2. In Railway, add `DATA_KEY_V2` with it. Keep `DATA_KEY_V1` exactly as it is. Deploy and check `/healthz` answers `ok`.
 3. Set `DATA_KEY_CURRENT=v2` and deploy. New and rewritten values now use `v2`.
-4. **Never remove or change `DATA_KEY_V1`.** If you do, every value that names it becomes unreadable and the alert "Guest
-   names cannot be read" appears. Values written under `v1` leave only as their rows are rewritten or purged by retention (up
-   to the ID retention period).
+4. Re-encrypt the old values: `railway run --environment <env> pnpm data:re-encrypt --yes`, with `DATABASE_URL` set to the
+   Postgres public URL. It works in batches, prints counts only and is safe to run again. Repeat until it reports 0
+   unreadable values and no `v1` under "Values by key now". It also encrypts problem texts written before migration 0014.
+   **Do not remove or change `DATA_KEY_V1` even then.** The start still requires it, the ЕСТИ row hashes come from it (step
+   5), and old backups still need it until they expire.
 5. The ЕСТИ row hashes use a key derived from `DATA_KEY_V1`, never from the current key, so the rotation changes no hash. If
    `DATA_KEY_V1` is ever to be retired (not before every value that names it is gone), first run
    `DATA_KEY_V1=<v1> pnpm exec tsx scripts/print-row-hash-key.ts --yes`, set the printed value as `ROW_HASH_KEY` (it is a

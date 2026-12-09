@@ -71,19 +71,20 @@ and writes). The registration and guest-links doors use `node:crypto`, so they a
 
 ## Commands
 
-|                                                   |                                                                                    |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `pnpm dev`                                        | dev server on :3000 (needs a local Postgres and `.env.local`)                      |
-| `pnpm typecheck` / `pnpm lint` / `pnpm lint:deps` | types (app and `public/sw.js`), ESLint (fails on any warning), import rules        |
-| `pnpm check` / `pnpm format`                      | Prettier check / fix                                                               |
-| `pnpm test`                                       | unit tests, no database                                                            |
-| `pnpm test:db`                                    | `*.db.test.ts` against a throwaway database in the local Postgres (about a minute) |
-| `pnpm test:e2e`                                   | builds, then HTTP and browser tests on the production build                        |
-| `pnpm test:coverage`                              | unit tests with the coverage floor                                                 |
-| `pnpm db:generate` / `pnpm db:migrate`            | write / apply migrations                                                           |
-| `pnpm owner:create`, `pnpm seed:dev`              | owner account; a local stay with a working guest link                              |
-| `pnpm bench:mrz`, `pnpm scorecard`                | scanner read rate; monthly v1 success numbers                                      |
-| `pnpm record:<vendor>`                            | refresh contract fixtures, staging credentials only                                |
+|                                                   |                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `pnpm dev`                                        | dev server on :3000 (needs a local Postgres and `.env.local`)                         |
+| `pnpm typecheck` / `pnpm lint` / `pnpm lint:deps` | types (app and `public/sw.js`), ESLint (fails on any warning), import rules           |
+| `pnpm check` / `pnpm format`                      | Prettier check / fix                                                                  |
+| `pnpm test`                                       | unit tests, no database                                                               |
+| `pnpm test:db`                                    | `*.db.test.ts` against a throwaway database in the local Postgres (about a minute)    |
+| `pnpm test:e2e`                                   | builds, then HTTP and browser tests on the production build                           |
+| `pnpm test:coverage`                              | unit tests with the coverage floor                                                    |
+| `pnpm db:generate` / `pnpm db:migrate`            | write / apply migrations                                                              |
+| `pnpm owner:create`, `pnpm seed:dev`              | owner account; a local stay with a working guest link                                 |
+| `pnpm bench:mrz`, `pnpm scorecard`                | scanner read rate; monthly v1 success numbers                                         |
+| `pnpm record:<vendor>`                            | refresh contract fixtures, staging credentials only                                   |
+| `pnpm data:re-encrypt --yes`                      | rewrite every encrypted value under the current data key (runbook: a data key leaked) |
 
 `pnpm lint` fails on any warning (`--max-warnings 0`); a rule is turned off only with a comment that says why.
 
