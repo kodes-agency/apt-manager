@@ -6,6 +6,7 @@ import { getRequestHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type { AppServices } from '#/flows/services'
 import { getServices } from '#/container'
+import { pickLocale } from '#/shared/locale'
 import { guestTokenInput, openLinkForRequest } from './open-link'
 import {
   acceptRules,
@@ -17,18 +18,6 @@ import {
   submitForm,
 } from './check-in-work'
 import type { Unavailable } from './check-in-work'
-
-/**
- * The language the check-in is stored with: the language switch's choice, else Bulgarian when the browser's first
- * language is Bulgarian. (Only stored as a note; the page itself picks its language with the ui helper.)
- */
-function checkInLocale(
-  acceptLanguage: string | undefined,
-  override: string | undefined,
-): 'en' | 'bg' {
-  if (override === 'bg' || override === 'en') return override
-  return /^\s*bg\b/i.test(acceptLanguage ?? '') ? 'bg' : 'en'
-}
 
 const UNAVAILABLE: Unavailable = { kind: 'unavailable' }
 const MAX_ID_LENGTH = 64
@@ -82,7 +71,8 @@ export const getCheckInForm = createServerFn({ method: 'GET' })
       loadCheckInForm(
         services,
         stayId,
-        checkInLocale(getRequestHeader('accept-language'), data.lang),
+        // Stored as a note, picked by the same rule as the page's own language, so the two always agree.
+        pickLocale(getRequestHeader('accept-language'), data.lang),
       ),
     ),
   )
