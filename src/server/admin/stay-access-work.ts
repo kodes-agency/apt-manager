@@ -9,12 +9,8 @@ import { retryDoorCode } from '#/flows/retry-door-code'
 import { revokeDoorCode } from '#/flows/revoke-door-code'
 import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
-import { done, refused, wordsFor } from './action-result'
+import { DOOR_CODES_PAUSED, done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
-
-/** While door codes are paused (DOOR_CODES=off) no keypad call is made, so an owner action waits for the switch. */
-const DOOR_CODES_PAUSED =
-  'Door codes are paused (DOOR_CODES=off), so nothing changes on the keypad until they are switched back on.'
 
 export async function releaseAccessAction(
   services: AppServices,
@@ -66,7 +62,7 @@ export async function newDoorCodeAction(
     ? done(
         services.doorCodesEnabled
           ? `A new code is on its way: the ${FREQUENT_RUN} puts it on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`
-          : `${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that puts the new code on the keypad and removes the old one.`,
+          : `${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that puts the new code on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`,
       )
     : refused(
         wordsFor(result.error, {
