@@ -1,12 +1,18 @@
 // What every scheduled job shares: each step isolated (a step that throws is logged and the next one still runs), a
-// "not configured" skip with its log line, the jobs run-alert-checks watches, and the alert deps of a run.
+// "not configured" skip with its log line, a deliberate pause, the jobs run-alert-checks watches, and the alert deps
+// of a run.
 import type { JobName } from '#/modules/alerts'
 import type { ProviderErrorKind } from '#/modules/access'
 import { logError, logErrorFields, logInfo } from '#/platform/log'
+import { raiseAlertsFrom } from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
 import type { AppServices } from '../services'
 
-export type StepStatus = 'ok' | 'failed' | 'skipped'
+/**
+ * `skipped`: not configured here, or not allowed here (Beds24 writes outside production). `paused`: switched off on
+ * purpose (`DOOR_CODES=off`, `GUEST_MESSAGES=off`). Neither makes the run unclean; only `failed` does.
+ */
+export type StepStatus = 'ok' | 'failed' | 'skipped' | 'paused'
 
 /** Runs one step; a throw becomes 'failed' with a log line (job and step names only, the error from the platform logger). */
 export async function runStep(
@@ -22,12 +28,18 @@ export async function runStep(
   }
 }
 
-export type Integration = 'beds24' | 'switchbot' | 'healthcheck'
+export type Integration =
+  'beds24' | 'switchbot' | 'healthcheck' | 'alert_channel'
 
-/** The integrations a production run cannot do without (a missing one is a failure there, not a skip). */
+/**
+ * What a production run cannot do without (a missing one is a failure there, not a skip): the two integrations, the
+ * external monitor (without it nobody hears that the server stopped) and at least one alert channel.
+ */
 const REQUIRED_IN_PRODUCTION: ReadonlySet<Integration> = new Set([
   'beds24',
   'switchbot',
+  'healthcheck',
+  'alert_channel',
 ])
 
 /** How often the same missing integration is logged as an error (the step still fails on every run). */
@@ -65,10 +77,7 @@ export function notConfigured(
   step: string,
   integration: Integration,
 ): StepStatus {
-  if (
-    services.isProduction === true &&
-    REQUIRED_IN_PRODUCTION.has(integration)
-  ) {
+  if (services.isProduction && REQUIRED_IN_PRODUCTION.has(integration)) {
     const at = (services.now?.() ?? new Date()).getTime()
     if (isMissingLogDue(services, integration, at)) {
       logErrorFields('required_integration_missing', { job, step, integration })
@@ -77,6 +86,18 @@ export function notConfigured(
   }
   logInfo('integration_not_configured', { job, step, integration })
   return 'skipped'
+}
+
+/** What a deliberate pause stops (the env switch `DOOR_CODES=off` or `GUEST_MESSAGES=off`). */
+export type Pause = 'door_codes' | 'guest_messages'
+
+/**
+ * A step switched off on purpose: no call, no failure, and its job is not watched meanwhile (see `watchedJobs`), so a
+ * pause never looks like an outage. It does not record a success of its own either. Said once per run.
+ */
+export function paused(job: string, step: string, pause: Pause): StepStatus {
+  logInfo('step_paused', { job, step, pause })
+  return 'paused'
 }
 
 /** A step that would write to Beds24 while writes are off here (only production writes): skipped, said once per run. */
@@ -89,7 +110,7 @@ export const writesOff = (
   services: Pick<AppServices, 'beds24WritesEnabled'>,
 ): boolean => services.beds24WritesEnabled === false
 
-/** A run counts when no step failed (skipped steps are not configured here, not broken). */
+/** A run counts when no step failed (skipped and paused steps are switched off here, not broken). */
 export const allClean = (statuses: readonly StepStatus[]): boolean =>
   statuses.every((s) => s !== 'failed')
 
@@ -104,28 +125,62 @@ export function isCleanProviderOutcome(
   return kind === null || kind === 'hub_offline' || kind === 'device_offline'
 }
 
+/** Outcomes in which SwitchBot answered: its credentials were accepted (a network failure or unknown error says nothing). */
+const SWITCHBOT_ANSWERED: ReadonlySet<ProviderErrorKind> = new Set([
+  'hub_offline',
+  'device_offline',
+  'device_not_found',
+  'rate_limited',
+])
+
+/**
+ * The SwitchBot credentials alert after a door-code run: raised (urgent, "renew the token") when SwitchBot refused
+ * them, resolved once SwitchBot answers again, left as it is when SwitchBot was not heard at all.
+ */
+export async function reportSwitchBotCredentials(
+  providerError: ProviderErrorKind | null,
+  raise: RaiseAlertsDeps,
+): Promise<void> {
+  if (providerError === 'unauthorized') {
+    await raiseAlertsFrom(
+      'switchbot_credentials',
+      [{ kind: 'sync_failing', source: 'switchbot', reason: 'unauthorized' }],
+      raise,
+    )
+    return
+  }
+  if (providerError === null || SWITCHBOT_ANSWERED.has(providerError)) {
+    await raiseAlertsFrom('switchbot_credentials', [], raise)
+  }
+}
+
 export type JobWatchServices = Pick<
   AppServices,
-  'access' | 'bookingSource' | 'isProduction' | 'beds24WritesEnabled'
+  | 'access'
+  | 'bookingSource'
+  | 'isProduction'
+  | 'beds24WritesEnabled'
+  | 'doorCodesEnabled'
 >
 
 /**
  * The jobs scheduled and able to succeed in this environment (purge-expired runs inside the daily job). In production the
  * jobs of Beds24 and SwitchBot are watched even when the integration is missing: they never record a success, so the
- * stale-job alert is what tells the owner (`required_integration_missing` in the log says why).
+ * stale-job alert is what tells the owner (`required_integration_missing` in the log says why). Paused door codes are
+ * not watched anywhere: the pause is on purpose and the admin lists it.
  */
 export function watchedJobs(services: JobWatchServices): readonly JobName[] {
-  const production = services.isProduction === true
+  const production = services.isProduction
   const hasBeds24 = production || services.bookingSource !== null
   const writes = hasBeds24 && !writesOff(services)
+  const doorCodes =
+    services.doorCodesEnabled && (production || services.access !== null)
   return [
     'every-5-minutes',
     'run-alert-checks',
     'daily-checks',
     'purge-expired',
-    ...(production || services.access !== null
-      ? (['reconcile-access'] as const)
-      : []),
+    ...(doorCodes ? (['reconcile-access'] as const) : []),
     ...(writes ? (['write-back-links'] as const) : []),
     ...(hasBeds24 ? (['pull-bookings'] as const) : []),
   ]

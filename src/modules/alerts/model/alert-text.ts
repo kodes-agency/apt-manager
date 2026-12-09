@@ -7,6 +7,7 @@ import type {
   AlertSubject,
   BookingIgnoredReason,
   StayRef,
+  SyncFailureReason,
 } from './alert-subject'
 
 export interface AlertText {
@@ -54,6 +55,48 @@ const NEAR_STAY_CHANGE_WORDS: Readonly<
   cancelled: 'cancelled',
   dates_changed: 'dates changed',
   room_moved: 'moved to another room',
+}
+
+/** The cause of a failing Beds24 call in plain words (`unauthorized` has its own text). */
+const SYNC_REASON_WORDS: Readonly<Record<SyncFailureReason, string>> = {
+  unauthorized: 'Beds24 refuses the token',
+  rate_limited: 'Beds24 is limiting the calls (credits used up for now)',
+  network: 'Beds24 cannot be reached',
+  invalid_response: 'Beds24 sent an answer that could not be read',
+  rejected: 'Beds24 refused the request',
+  unknown: 'an unexpected Beds24 error',
+  apply_conflict: 'a booking could not be saved (it changed at the same time)',
+  unreadable_booking: 'a booking Beds24 sent could not be read',
+}
+
+function syncFailingText({
+  source,
+  reason,
+}: SubjectOf<'sync_failing'>): AlertText {
+  if (source === 'switchbot') {
+    return {
+      title: 'SwitchBot token refused',
+      body: "SwitchBot refuses the token and secret, so door codes cannot be made, changed or checked. Renew the token: copy a new token and secret from the SwitchBot app's developer options, set SWITCHBOT_TOKEN and SWITCHBOT_SECRET in Railway and redeploy. SwitchBot answers the same way once the day's calls are used up; that clears after midnight UTC (the log says switchbot_quota_exhausted).",
+    }
+  }
+  if (source === 'data_key') {
+    return {
+      title: 'Guest names cannot be read',
+      body: 'Some stays have a guest name that cannot be decrypted, so they show no name. DATA_KEY_V1 may be wrong (a restored database, or a changed key): compare it with the copy in the password manager. The log line stay_lead_name_unreadable names the stays.',
+    }
+  }
+  if (reason === 'unauthorized') {
+    return {
+      title: `Beds24 token refused: ${source}`,
+      body: 'Beds24 refuses the refresh token, so no bookings come in and no guest links or door-code messages go out. Renew the token: make a new invite code in Beds24, turn it into a refresh token, set BEDS24_REFRESH_TOKEN in Railway and redeploy.',
+    }
+  }
+  const cause =
+    reason === undefined ? '' : ` Cause: ${SYNC_REASON_WORDS[reason]}.`
+  return {
+    title: `Beds24 sync failing: ${source}`,
+    body: `The Beds24 ${source} keeps failing. Bookings may be out of date.${cause} The server log (beds24_pull_failed) says why, and names any booking that could not be read.`,
+  }
 }
 
 const TEXTS: TextTable = {
@@ -155,10 +198,7 @@ const TEXTS: TextTable = {
     title: 'SwitchBot calls above half the limit',
     body: `${callsToday} of ${dailyLimit} calls used on ${day}.`,
   }),
-  sync_failing: ({ source }) => ({
-    title: `Beds24 sync failing: ${source}`,
-    body: `The Beds24 ${source} keeps failing. Bookings may be out of date. The server log (beds24_pull_failed) says why, and names any booking that could not be read.`,
-  }),
+  sync_failing: syncFailingText,
   job_stale: ({ job, minutesSinceSuccess }) => ({
     title: `Job not running: ${job}`,
     body: `Job ${job} has not succeeded for ${plural(minutesSinceSuccess, 'minute')}.`,

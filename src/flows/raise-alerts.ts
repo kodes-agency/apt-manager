@@ -21,6 +21,7 @@ import type {
   NearStayChange,
   RaiseOutcome,
   StayRef,
+  SyncFailureReason,
 } from '#/modules/alerts'
 import type { AccessSignal } from '#/modules/access'
 import { listAccessPoints } from '#/modules/access'
@@ -64,9 +65,24 @@ export type AccessFact =
 export type DailyAccessFact =
   | Extract<AccessSignal, { readonly kind: 'keypad_nearly_full' }>
   | BatteryLowFact
-/** The Beds24 pull failed this run (architecture 7.1; lead decision: one bad booking fails the pull). */
+/**
+ * The Beds24 pull failed this run (architecture 7.1; lead decision: one bad booking fails the pull). `reason`: the
+ * vendor error kind or why the pull stopped; absent for an unexpected error.
+ */
 export interface PullFailedFact {
   readonly kind: 'sync_failing'
+  readonly reason?: SyncFailureReason
+}
+/** SwitchBot refused the credentials (or the day's calls are used up: SwitchBot answers both the same way). */
+export interface SwitchBotRefusedFact {
+  readonly kind: 'sync_failing'
+  readonly source: 'switchbot'
+  readonly reason: 'unauthorized'
+}
+/** Stays in the alert-check window have a guest name that cannot be decrypted (a wrong or changed data key). */
+export interface NamesUnreadableFact {
+  readonly kind: 'sync_failing'
+  readonly source: 'data_key'
 }
 export type TimeCheckFact =
   | {
@@ -126,6 +142,8 @@ export interface AlertFactsBySource {
   readonly daily_access: DailyAccessFact
   readonly link_write: LinkFailureSignal
   readonly pull: PullFailedFact
+  readonly switchbot_credentials: SwitchBotRefusedFact
+  readonly stored_names: NamesUnreadableFact
   readonly time_checks: TimeCheckFact
   readonly job_health: JobStaleFact
   readonly code_chat: CodeChatFailedFact
@@ -141,6 +159,8 @@ type AnyFact =
   | DailyAccessFact
   | LinkFailureFact
   | PullFailedFact
+  | SwitchBotRefusedFact
+  | NamesUnreadableFact
   | TimeCheckFact
   | JobStaleFact
   | CodeChatFailedFact
@@ -171,6 +191,8 @@ export const SOURCE_KINDS: Readonly<
   daily_access: ['keypad_nearly_full', 'battery_low'],
   link_write: ['link_not_written'],
   pull: ['sync_failing'],
+  switchbot_credentials: ['sync_failing'],
+  stored_names: ['sync_failing'],
   time_checks: [
     'link_not_opened',
     'checkin_missing',
@@ -188,8 +210,27 @@ export const SOURCE_KINDS: Readonly<
   lockbox: [],
 }
 
-/** `sync_failing` is shared by webhook, pull and token: the pull source resolves only its own key. */
-const PULL_KEY = dedupeKeyOf({ kind: 'sync_failing', source: 'pull' })
+/**
+ * `sync_failing` is shared by several sources, so each of these resolves only its own keys, never another's. The pull
+ * owns two: a failure for any cause, and a refused token (its own alert, see the alerts module's build-alert.ts).
+ */
+const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
+  pull: [
+    dedupeKeyOf({ kind: 'sync_failing', source: 'pull' }),
+    dedupeKeyOf({
+      kind: 'sync_failing',
+      source: 'pull',
+      reason: 'unauthorized',
+    }),
+  ],
+  switchbot_credentials: [
+    dedupeKeyOf({ kind: 'sync_failing', source: 'switchbot' }),
+  ],
+  stored_names: [dedupeKeyOf({ kind: 'sync_failing', source: 'data_key' })],
+}
+
+/** Every `sync_failing` key the pull owns, for a failed pull that must not resolve the other one. */
+export const PULL_ALERT_KEYS: readonly string[] = KEYED_SOURCES.pull ?? []
 
 export interface RaiseAlertsDeps {
   readonly db: AppDb
@@ -356,7 +397,13 @@ async function subjectOf(
     case 'times_not_set':
       return subjectOk({ kind: fact.kind })
     case 'sync_failing':
-      return subjectOk({ kind: fact.kind, source: 'pull' })
+      return subjectOk({
+        kind: fact.kind,
+        source: 'source' in fact ? fact.source : 'pull',
+        ...('reason' in fact && fact.reason !== undefined
+          ? { reason: fact.reason }
+          : {}),
+      })
     case 'job_stale':
     case 'booking_ignored':
     case 'switchbot_calls_high':
@@ -464,7 +511,8 @@ async function resolveUnreported(
   const unchecked = options.uncheckedKinds ?? []
   const kinds = SOURCE_KINDS[source].filter((k) => !unchecked.includes(k))
   const kept = [...new Set([...reportedKeys, ...(options.uncheckedKeys ?? [])])]
-  if (source !== 'pull') {
+  const ownKeys = KEYED_SOURCES[source]
+  if (ownKeys === undefined) {
     const byKind = await resolveAlertsOfKindsExcept(
       deps.db,
       kinds,
@@ -480,10 +528,12 @@ async function resolveUnreported(
     )
     return byKind + byDevice
   }
-  const stillFailing = kept.includes(PULL_KEY)
-  return kinds.length === 0 || stillFailing
-    ? 0
-    : resolveAlertsByDedupeKey(deps.db, PULL_KEY, deps.now())
+  if (kinds.length === 0) return 0
+  let resolved = 0
+  for (const key of ownKeys.filter((k) => !kept.includes(k))) {
+    resolved += await resolveAlertsByDedupeKey(deps.db, key, deps.now())
+  }
+  return resolved
 }
 
 const countOf = (

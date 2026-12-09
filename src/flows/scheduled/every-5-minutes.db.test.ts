@@ -134,6 +134,34 @@ describe('the 5-minute job', () => {
     expect(t.ping.urls()).toEqual([])
   })
 
+  test('SwitchBot unauthorized raises an urgent "renew the token" alert; an unreachable SwitchBot keeps it; an answer resolves it', async () => {
+    await bookedStayWithKeypad()
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    const t = testServices(NOW, {}, provider)
+    const switchbotAlert = async () =>
+      (await openRows()).find(
+        (r) => r.dedupeKey === 'sync_failing:switchbot:credentials',
+      )
+
+    provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toMatchObject({
+      severity: 'urgent',
+      title: 'SwitchBot token refused',
+    })
+    expect((await switchbotAlert())?.body).toMatch(/Renew the token/)
+
+    provider.failAlways(FAKE_PROVIDER_ERRORS.network)
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toBeDefined()
+
+    provider.succeedAgain()
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toBeUndefined()
+  })
+
   test('a job that never succeeded since the process started is judged from the start time (job_stale)', async () => {
     await bookedStayWithKeypad()
     const provider = createFakeAccessProvider({
@@ -264,6 +292,74 @@ describe('the 5-minute job', () => {
         ),
       )
     }
+  })
+
+  test('in production a missing monitor or alert channel makes the run unclean and says so', async () => {
+    const t = testServices(NOW, {
+      isProduction: true,
+      notifiers: {},
+      pingHealthcheck: null,
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps.deliverAlerts).toBe('failed')
+    expect(result?.clean).toBe(false)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(logs).toMatch(
+      /required_integration_missing.*"integration":"alert_channel"/,
+    )
+  })
+
+  test('in production a missing monitor alone still makes the run unclean', async () => {
+    const t = testServices(NOW, { isProduction: true, pingHealthcheck: null })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(Object.values(result?.steps ?? {})).not.toContain('failed')
+    expect(result?.clean).toBe(false)
+    expect(await lastSuccess('every-5-minutes')).toBeNull()
+    expect(logs).toMatch(
+      /required_integration_missing.*"integration":"healthcheck"/,
+    )
+  })
+
+  test('paused door codes and guest messages make no call, report paused, and the run still counts with no stale door-code job', async () => {
+    const stayId = await bookedStayWithKeypad()
+    await completeCheckIn(stayId, NOW)
+    const t = testServices(NOW, {
+      doorCodesEnabled: false,
+      guestMessagesEnabled: false,
+      startedAt: new Date(NOW.getTime() - 120 * 60_000),
+    })
+
+    let result: Awaited<ReturnType<typeof every5Minutes>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await every5Minutes(t.services)
+    })
+
+    expect(result?.steps).toMatchObject({
+      reconcileAccess: 'paused',
+      sendCodeMessages: 'paused',
+    })
+    expect(result?.clean).toBe(true)
+    expect(t.provider.calls).toEqual([])
+    expect(t.messenger.attempts).toBe(0)
+    expect(logs).toMatch(/step_paused.*"pause":"door_codes"/)
+    expect(logs).toMatch(/step_paused.*"pause":"guest_messages"/)
+    expect(await lastSuccess('reconcile-access')).toBeNull()
+    expect(await lastSuccess('every-5-minutes')).toBe(NOW_ISO)
+    expect(t.ping.urls()).toEqual([PING_URL])
+    const stale = (await openRows()).filter((r) => r.kind === 'job_stale')
+    expect(stale.map((r) => r.dedupeKey)).not.toContain(
+      'job_stale:reconcile-access',
+    )
   })
 
   test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {

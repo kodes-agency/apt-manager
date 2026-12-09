@@ -1,8 +1,10 @@
 // The door code in the platform chat (decision 94; data-model `chat_sent_at`): once check-in is complete and the
 // code is confirmed, one message per stay with every code that `chatDecision` says to send (only codes the stay still
-// wants: booked, its door, its window), through the GuestMessenger port (Beds24 message API). Exactly once: the
-// grants are marked with `markChatSent` right after a successful send, and the flow runs inside the 5-minute job's
-// lease, so two runs never send at the same time. A failed send is counted per grant (code-chat-attempts.ts): a
+// wants: booked, its door, its window), through the GuestMessenger port (Beds24 message API). Once, with at most one
+// duplicate: the grants are marked with `markChatSent` right after a successful send, and the flow runs inside the
+// 5-minute job's lease, so two runs never send at the same time. A crash between the send and the mark sends the
+// message once more on the next run, which then marks it; it is never resent beyond that. (A write-ahead mark would
+// close that gap but count a refused send twice.) A failed send is counted per grant (code-chat-attempts.ts): a
 // refusal is retried next run, an unknown outcome or a Beds24 rate limit after a 30-minute wait; after 3 of either the
 // step gives up and the stay is reported for the owner's `code_chat_failed` alert, until the owner marks the code as
 // sent by hand (mark-code-sent-by-hand.ts). A changed code is not sent (decision 67); the

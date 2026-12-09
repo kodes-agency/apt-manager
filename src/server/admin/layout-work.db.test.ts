@@ -169,4 +169,36 @@ describe('loadAdminLayout', () => {
     expect(elsewhere.missingSetup).toEqual([])
     expect(set.missingSetup).toEqual([])
   })
+
+  test('lists deliberate pauses with their own words, in any environment, and none when nothing is paused', async () => {
+    const paused = await loadAdminLayout(
+      testServices(NOW, {
+        doorCodesEnabled: false,
+        guestMessagesEnabled: false,
+      }).services,
+      NOW,
+    )
+    const running = await loadAdminLayout(testServices(NOW).services, NOW)
+
+    expect(paused.pausedSteps.map((p) => p.pause)).toEqual([
+      'door_codes',
+      'guest_messages',
+    ])
+    expect(paused.pausedSteps[0]?.words).toMatch(
+      /paused on purpose.*DOOR_CODES/,
+    )
+    expect(paused.pausedSteps[1]?.words).toMatch(
+      /paused on purpose.*GUEST_MESSAGES/,
+    )
+    expect(paused.missingSetup).toEqual([])
+    expect(running.pausedSteps).toEqual([])
+  })
+
+  test('paused door codes leave the door-code job out of the job health list', async () => {
+    const view = await loadAdminLayout(
+      testServices(NOW, { doorCodesEnabled: false }).services,
+      NOW,
+    )
+    expect(view.jobs.map((j) => j.job)).not.toContain('reconcile-access')
+  })
 })

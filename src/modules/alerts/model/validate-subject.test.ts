@@ -274,6 +274,9 @@ describe('isSubjectIdFor (what a stored subject id may look like)', () => {
     ['integration', 'switchbot:2026-12-07'],
     ['integration', 'beds24:webhook'],
     ['integration', 'settings:stay_times'],
+    ['integration', 'beds24:pull:unauthorized'],
+    ['integration', 'switchbot:credentials'],
+    ['integration', 'data_key:lead_names'],
   ] as const)('accepts %s %s', (type, id) => {
     expect(isSubjectIdFor(type, id)).toBe(true)
   })
@@ -296,6 +299,8 @@ describe('isSubjectIdFor (what a stored subject id may look like)', () => {
     ['integration', 'switchbot:2026-02-30'],
     ['integration', 'beds24:Ivan'],
     ['integration', 'settings:Ivan'],
+    ['integration', 'beds24:pull:Ivan'],
+    ['integration', 'data_key:Ivan'],
   ] as const)('refuses %s %s', (type, id) => {
     expect(isSubjectIdFor(type, id)).toBe(false)
   })

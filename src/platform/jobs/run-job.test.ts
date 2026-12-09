@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { runJob } from './run-job'
-import type { JobDeps, JobLease } from './run-job'
+import type { DeadlineTimer, JobDeps, JobLease } from './run-job'
 
 interface LogLine {
   readonly level: 'info' | 'error'
@@ -23,7 +23,33 @@ function inMemoryLease(): JobLease & { readonly held: Map<string, string> } {
   }
 }
 
-function setUp(lease: JobLease = inMemoryLease()) {
+/** A deadline the test ends by hand (the injected clock): nothing waits on real time. */
+function manualDeadline() {
+  let expire: () => void = () => {}
+  const started: number[] = []
+  let cleared = 0
+  const start = (ms: number): DeadlineTimer => {
+    started.push(ms)
+    return {
+      expired: new Promise<void>((resolve) => {
+        expire = resolve
+      }),
+      clear: () => {
+        cleared += 1
+      },
+    }
+  }
+  return {
+    start,
+    expire: () => expire(),
+    started: () => started,
+    cleared: () => cleared,
+  }
+}
+
+const DEADLINE_MS = 4 * 60_000
+
+function setUp(lease: JobLease = inMemoryLease(), deadline = manualDeadline()) {
   const lines: LogLine[] = []
   const deps: JobDeps = {
     lease,
@@ -33,9 +59,14 @@ function setUp(lease: JobLease = inMemoryLease()) {
         lines.push({ level: 'error', event, fields }),
     },
     newHolder: () => 'this-run',
+    deadlineMs: DEADLINE_MS,
+    startDeadline: deadline.start,
   }
-  return { deps, lines }
+  return { deps, lines, deadline }
 }
+
+/** Lets every queued promise callback run. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 describe('runJob', () => {
   test('runs the work, logs it and releases the lease', async () => {
@@ -145,5 +176,120 @@ describe('runJob', () => {
       'job_done',
       'job_lease_release_failed',
     ])
+  })
+
+  test('a run past its deadline is failed and keeps the lease, so the schedule goes on and no second run starts', async () => {
+    const lease = inMemoryLease()
+    const { deps, lines, deadline } = setUp(lease)
+
+    const outcome = runJob(
+      'every-5-minutes',
+      () => new Promise<void>(() => {}),
+      deps,
+    )
+    await settle()
+    deadline.expire()
+
+    expect(await outcome).toEqual({ status: 'failed' })
+    expect(deadline.started()).toEqual([DEADLINE_MS])
+    expect(lease.held.get('every-5-minutes')).toBe('this-run')
+    expect(lines).toMatchObject([
+      {
+        level: 'error',
+        event: 'job_timed_out',
+        fields: { job: 'every-5-minutes', deadlineMs: DEADLINE_MS },
+      },
+    ])
+  })
+
+  test('a late run that settles releases only its own lease, never a newer holder', async () => {
+    const lease = inMemoryLease()
+    const { deps, lines, deadline } = setUp(lease)
+    let finish: () => void = () => {}
+
+    const outcome = await (async () => {
+      const running = runJob(
+        'every-5-minutes',
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve
+          }),
+        deps,
+      )
+      await settle()
+      deadline.expire()
+      return running
+    })()
+    expect(outcome).toEqual({ status: 'failed' })
+
+    // The lease expired meanwhile and another run took it.
+    lease.held.set('every-5-minutes', 'next-run')
+    finish()
+    await settle()
+
+    expect(lease.held.get('every-5-minutes')).toBe('next-run')
+    expect(lines.map((line) => line.event)).toEqual([
+      'job_timed_out',
+      'job_late_settled',
+    ])
+    expect(lines[1]).toMatchObject({ fields: { outcome: 'done' } })
+  })
+
+  test('a late run that throws is logged once, releases its lease and raises nothing unhandled', async () => {
+    const lease = inMemoryLease()
+    const { deps, lines, deadline } = setUp(lease)
+    let fail: (error: Error) => void = () => {}
+
+    const running = runJob(
+      'every-5-minutes',
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject
+        }),
+      deps,
+    )
+    await settle()
+    deadline.expire()
+    await running
+    fail(new Error('connect ETIMEDOUT'))
+    await settle()
+
+    expect(lease.held.size).toBe(0)
+    expect(lines.map((line) => line.event)).toEqual([
+      'job_timed_out',
+      'job_late_settled',
+    ])
+    expect(lines[1]).toMatchObject({
+      level: 'error',
+      fields: { outcome: 'failed' },
+    })
+  })
+
+  test('a run that ends in time clears its deadline', async () => {
+    const { deps, deadline } = setUp()
+
+    await runJob('every-5-minutes', async () => {}, deps)
+
+    expect(deadline.cleared()).toBe(1)
+  })
+})
+
+describe('runJob run id', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  test('every line the work writes carries the run id', async () => {
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true)
+    const { deps } = setUp()
+    const { logInfo } = await import('#/platform/log')
+
+    await runJob('every-5-minutes', async () => logInfo('inside'), deps)
+
+    const line = JSON.parse(String(write.mock.calls[0]?.[0])) as Record<
+      string,
+      unknown
+    >
+    expect(line).toMatchObject({ event: 'inside', runId: 'this-run' })
   })
 })

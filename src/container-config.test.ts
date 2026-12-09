@@ -4,6 +4,7 @@ import {
   PRODUCTION_CODE_PREFIX,
   containerConfig,
   integrationSwitches,
+  missingRequiredIntegrations,
 } from './container-config'
 
 const BASE = {
@@ -43,6 +44,8 @@ describe('containerConfig', () => {
       healthcheckUrl: null,
       isProduction: false,
       environmentName: 'local',
+      doorCodesEnabled: true,
+      guestMessagesEnabled: true,
     })
   })
 
@@ -158,5 +161,60 @@ describe('containerConfig', () => {
     expect(JSON.stringify(switches('staging', 'aptm-s-'))).not.toContain(
       ALL.BEDS24_REFRESH_TOKEN,
     )
+  })
+
+  test('door codes and guest messages run unless paused on purpose with off', () => {
+    const paused = containerConfig(
+      parseEnv({ ...ALL, DOOR_CODES: 'off', GUEST_MESSAGES: 'off' }),
+    )
+    expect([paused.doorCodesEnabled, paused.guestMessagesEnabled]).toEqual([
+      false,
+      false,
+    ])
+    const on = containerConfig(
+      parseEnv({ ...ALL, DOOR_CODES: 'on', GUEST_MESSAGES: 'on' }),
+    )
+    expect([on.doorCodesEnabled, on.guestMessagesEnabled]).toEqual([true, true])
+    expect(integrationSwitches(paused)).toMatchObject({
+      doorCodes: false,
+      guestMessages: false,
+    })
+  })
+})
+
+describe('missingRequiredIntegrations', () => {
+  const production = (over: Record<string, string> = {}) =>
+    containerConfig(
+      parseEnv({
+        ...BASE,
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        ...over,
+      }),
+    )
+
+  test('production lists every integration, the monitor and an alert channel it lacks', () => {
+    expect(missingRequiredIntegrations(production())).toEqual([
+      'beds24',
+      'switchbot',
+      'healthcheck',
+      'alert_channel',
+    ])
+  })
+
+  test('one notifier is enough, and a complete production lacks nothing', () => {
+    const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ...withEmailOnly } = ALL
+    expect(TELEGRAM_BOT_TOKEN).toBeDefined()
+    expect(TELEGRAM_CHAT_ID).toBeDefined()
+    expect(
+      missingRequiredIntegrations(
+        production({ ...withEmailOnly, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+      ),
+    ).toEqual([])
+  })
+
+  test('nothing is required outside production', () => {
+    expect(
+      missingRequiredIntegrations(containerConfig(parseEnv(BASE))),
+    ).toEqual([])
   })
 })

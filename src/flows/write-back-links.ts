@@ -172,21 +172,26 @@ const isUnjudged = (step: Step): boolean =>
   step.step === 'not_attempted' ||
   (step.step === 'not_eligible' && step.reason === 'gone')
 
+/** One pending link and what this run did with it. */
+interface LinkStep {
+  readonly pending: PendingWrite
+  readonly step: Step
+}
+
 function summarise(
-  pending: readonly PendingWrite[],
-  steps: readonly Step[],
+  done: readonly LinkStep[],
   limit: number,
   stopReason: WriteBackStopReason | null = null,
 ): WriteBackResult {
+  const steps = done.map((d) => d.step)
   const count = (kind: Step['step']) =>
     steps.filter((s) => s.step === kind).length
-  // One step per pending link, in the same order.
-  const unjudged = pending
-    .filter((_, index) => isUnjudged(steps[index]))
-    .map((p) => p.link.stayId)
+  const unjudged = done
+    .filter((d) => isUnjudged(d.step))
+    .map((d) => d.pending.link.stayId)
   return {
     counts: {
-      pending: pending.length,
+      pending: done.length,
       written: count('written'),
       failed: count('failed'),
       skippedLocked: count('locked'),
@@ -196,7 +201,7 @@ function summarise(
       s.step === 'failed' && s.signal !== null ? [s.signal] : [],
     ),
     unjudgedStayIds: [...new Set(unjudged)],
-    listFull: pending.length >= limit,
+    listFull: done.length >= limit,
     ...(stopReason === null
       ? {}
       : {
@@ -254,13 +259,12 @@ export async function writeBackLinks(
   if (isCutoverEmpty(deps.settings.cutoverOn)) {
     const skipped: Step = { step: 'not_eligible', reason: 'cutover_not_set' }
     return summarise(
-      pending,
-      pending.map(() => skipped),
+      pending.map((link) => ({ pending: link, step: skipped })),
       limit,
     )
   }
-  const { steps, stopReason } = await writeInTurn(pending, deps, now)
-  const result = summarise(pending, steps, limit, stopReason)
+  const { done, stopReason } = await writeInTurn(pending, deps, now)
+  const result = summarise(done, limit, stopReason)
   logInfo('guest_link_write_back_done', {
     ...result.counts,
     stopped: result.stopped?.reason ?? 'no',
@@ -274,13 +278,13 @@ async function writeInTurn(
   deps: WriteBackLinksDeps,
   now: Date,
 ): Promise<{
-  readonly steps: readonly Step[]
+  readonly done: readonly LinkStep[]
   readonly stopReason: WriteBackStopReason | null
 }> {
   const clock = deps.clock ?? Date.now
   const deadlineMs = deps.deadlineMs ?? WRITE_BACK_DEADLINE_MS
   const startedAt = clock()
-  const steps: Step[] = []
+  const done: LinkStep[] = []
   let stopReason: WriteBackStopReason | null = null
   let networkFailures = 0
   for (const link of pending) {
@@ -288,14 +292,14 @@ async function writeInTurn(
       stopReason = 'deadline'
     }
     if (stopReason !== null) {
-      steps.push({ step: 'not_attempted' })
+      done.push({ pending: link, step: { step: 'not_attempted' } })
       continue
     }
     const step = await writeOne(link, deps, now)
     logStep(link, step)
-    steps.push(step)
+    done.push({ pending: link, step })
     networkFailures = networkRun(step, networkFailures)
     stopReason = stopAfter(step, networkFailures)
   }
-  return { steps, stopReason }
+  return { done, stopReason }
 }

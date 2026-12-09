@@ -127,6 +127,9 @@ export function testServices(
     estiChannel: createEstiCsvChannel(),
     rowHashKey: ROW_HASH_KEY,
     beds24WritesEnabled: true,
+    isProduction: false,
+    doorCodesEnabled: true,
+    guestMessagesEnabled: true,
     ...over,
   }
   return { services, provider, source, messenger, telegram, email, ping }

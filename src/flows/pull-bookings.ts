@@ -127,11 +127,17 @@ export function ownerFactsOf(
     : []
 }
 
-function countOf(outcomes: readonly ApplyBookingOutcome[]): PullCounts {
+/** One listed booking and what applying it did. */
+interface AppliedBooking {
+  readonly booking: BookingSnapshot
+  readonly outcome: ApplyBookingOutcome
+}
+
+function countOf(applied: readonly AppliedBooking[]): PullCounts {
   const count = (kind: ApplyBookingOutcome['kind']) =>
-    outcomes.filter((o) => o.kind === kind).length
+    applied.filter((a) => a.outcome.kind === kind).length
   return {
-    listed: outcomes.length,
+    listed: applied.length,
     applied: count('applied'),
     alreadyRecorded: count('already_recorded'),
     stale: count('stale'),
@@ -148,14 +154,10 @@ const isSkippable = (outcome: ApplyBookingOutcome): boolean =>
  * The next cursor: the pull's start, but never past a skipped booking's change, so the next pull (from the cursor
  * minus the overlap) lists it again whatever its age.
  */
-function nextCursor(
-  startedAt: Date,
-  bookings: readonly BookingSnapshot[],
-  outcomes: readonly ApplyBookingOutcome[],
-): Date {
-  const skippedTimes = bookings
-    .filter((_, index) => isSkippable(outcomes[index]))
-    .map((b) => b.modifiedAt.getTime())
+function nextCursor(startedAt: Date, applied: readonly AppliedBooking[]): Date {
+  const skippedTimes = applied
+    .filter((a) => isSkippable(a.outcome))
+    .map((a) => a.booking.modifiedAt.getTime())
   return new Date(Math.min(startedAt.getTime(), ...skippedTimes))
 }
 
@@ -164,7 +166,7 @@ const byModifiedTime = (a: BookingSnapshot, b: BookingSnapshot): number =>
 
 /**
  * Applies the bookings one by one (oldest change first); stops at the first conflict, keeping the facts so far, but
- * steps over a booking whose stay lock stayed busy. `bookings` and `outcomes` come back in the same order.
+ * steps over a booking whose stay lock stayed busy. Each booking comes back with its own outcome.
  */
 async function applyAll(
   listed: readonly BookingSnapshot[],
@@ -172,8 +174,7 @@ async function applyAll(
 ): Promise<
   | {
       readonly ok: true
-      readonly bookings: readonly BookingSnapshot[]
-      readonly outcomes: readonly ApplyBookingOutcome[]
+      readonly results: readonly AppliedBooking[]
       readonly facts: readonly OwnerFact[]
     }
   | {
@@ -182,7 +183,7 @@ async function applyAll(
       readonly ownerFacts: readonly OwnerFact[]
     }
 > {
-  const outcomes: ApplyBookingOutcome[] = []
+  const results: AppliedBooking[] = []
   const facts: OwnerFact[] = []
   const applyDeps: ApplyBookingDeps = { ...deps, reader: deps.source }
   const bookings = [...listed].sort(byModifiedTime)
@@ -200,10 +201,10 @@ async function applyAll(
         ownerFacts: facts,
       }
     }
-    outcomes.push(outcome)
+    results.push({ booking, outcome })
     facts.push(...ownerFactsOf(booking, outcome))
   }
-  return { ok: true, bookings, outcomes, facts }
+  return { ok: true, results, facts }
 }
 
 function unreadableFailure(
@@ -252,14 +253,14 @@ export async function pullBookings(
       reason: failure.reason,
       bookingIds: failure.bookingIds.join(','),
       unnamed: failure.unnamed,
-      ...countOf(applied.outcomes),
+      ...countOf(applied.results),
     })
     return { ok: false, failure, ownerFacts: applied.facts }
   }
   await writeStateValue(deps.db, PULL_CURSOR_KEY, {
-    at: nextCursor(startedAt, applied.bookings, applied.outcomes).toISOString(),
+    at: nextCursor(startedAt, applied.results).toISOString(),
   })
-  const counts = countOf(applied.outcomes)
+  const counts = countOf(applied.results)
   logInfo('beds24_pull_done', { ...counts })
   return { ok: true, counts, ownerFacts: applied.facts }
 }

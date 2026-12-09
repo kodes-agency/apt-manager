@@ -124,7 +124,7 @@ describe('the daily job', () => {
     expect(provider.calls.map((c) => c.method)).not.toContain('deleteCode')
   })
 
-  test('SwitchBot unauthorized: the purge still runs, but no daily-checks success', async () => {
+  test('SwitchBot unauthorized: the purge still runs and the token alert opens, but no daily-checks success', async () => {
     const provider = createFakeAccessProvider({ keypads: { [KEYPAD_A10]: [] } })
     provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
     await resolvedAlertDaysAgo(91)
@@ -136,7 +136,10 @@ describe('the daily job', () => {
       dailyAccessChecks: 'failed',
       purgeExpired: 'ok',
     })
-    expect(await alertRows()).toEqual([])
+    // The resolved alert is purged; only the "renew the token" alert is there.
+    expect((await alertRows()).map((r) => r.dedupeKey)).toEqual([
+      'sync_failing:switchbot:credentials',
+    ])
     expect(await lastSuccess('daily-checks')).toBeNull()
     expect(await lastSuccess('purge-expired')).toBe(NOW.toISOString())
   })
@@ -165,6 +168,19 @@ describe('the daily job', () => {
       /required_integration_missing.*"integration":"switchbot"/,
     )
     expect(await lastSuccess('daily-checks')).toBeNull()
+  })
+
+  test('paused door codes: the keypad checks make no call and report paused; the run still counts', async () => {
+    const t = testServices(NOW, { doorCodesEnabled: false, isProduction: true })
+
+    const result = await dailyJob(t.services)
+
+    expect(result.steps).toEqual({
+      dailyAccessChecks: 'paused',
+      purgeExpired: 'ok',
+    })
+    expect(t.provider.calls).toEqual([])
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
   })
 
   test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls (C2)', async () => {

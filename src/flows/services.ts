@@ -81,9 +81,17 @@ export interface AppServices {
   readonly rowHashKey: HashKey
   /**
    * True in the production environment only (`RAILWAY_ENVIRONMENT_NAME`, see container-config.ts). There a missing
-   * Beds24 or SwitchBot is a failed step, not a skipped one (job-steps.ts). Absent means false.
+   * Beds24, SwitchBot, monitor or alert channel is a failed step, not a skipped one (job-steps.ts). Required, with no
+   * default, so a new construction site cannot quietly turn production's loud failures back into clean skips.
    */
-  readonly isProduction?: boolean
+  readonly isProduction: boolean
+  /**
+   * False while door codes are paused on purpose (`DOOR_CODES=off`): the jobs make no SwitchBot call and their steps
+   * report "paused". Required, like `beds24WritesEnabled`.
+   */
+  readonly doorCodesEnabled: boolean
+  /** False while the door-code messages in the booking chat are paused on purpose (`GUEST_MESSAGES=off`). Required. */
+  readonly guestMessagesEnabled: boolean
   /**
    * Whether Beds24 may be written to (guest links and door-code messages): production only. When false the steps
    * that write are skipped and the adapters make no call either. Required, with no default, so a new construction
