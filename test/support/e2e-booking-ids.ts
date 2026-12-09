@@ -11,5 +11,7 @@ export const BOOKING_ID_START = {
   /** The seeding helpers of the guest page files (test/support/guest-pages-seed.ts). */
   guestPagesSeed: 91_000_000,
   adminOps: 95_000_000,
+  adminOpsEsti: 97_000_000,
+  adminOpsSettings: 98_000_000,
   adminStays: 96_000_000,
 } as const
