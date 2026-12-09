@@ -17,7 +17,8 @@
 -- check-out time override is stored for another Sofia day than the booked one (decision 100: an override moves the
 -- time, never the day). Overrides saved before that rule keep their old day for the door window and send ЕСТИ a wrong
 -- date. Open each stay listed in the admin and save its times again (they are kept on the booked days, and the form
--- says which day each was stored for), or press "Back to the usual times".
+-- says which day each was stored for), or press "Back to the usual times". A cancelled or purged stay is not listed:
+-- it opens no door and goes to ЕСТИ no more. A past stay whose guests are already reported to ЕСТИ can be left.
 
 select 'guest_check_in_position_uq' as rule, 'guest' as "table", check_in_id as row_id,
   'position ' || position || ' is used by ' || count(*) || ' guests' as detail
@@ -69,12 +70,14 @@ union all
 select 'stay_override_on_booked_day', 'stay', id,
   'the check-in override is stored for ' || (check_in_at at time zone 'Europe/Sofia')::date || ', booked ' || arrival_on
 from stay
-where times_overridden and (check_in_at at time zone 'Europe/Sofia')::date <> arrival_on
+where times_overridden and status <> 'cancelled' and purged_at is null
+  and (check_in_at at time zone 'Europe/Sofia')::date <> arrival_on
 
 union all
 select 'stay_override_on_booked_day', 'stay', id,
   'the check-out override is stored for ' || (check_out_at at time zone 'Europe/Sofia')::date || ', booked ' || departure_on
 from stay
-where times_overridden and (check_out_at at time zone 'Europe/Sofia')::date <> departure_on
+where times_overridden and status <> 'cancelled' and purged_at is null
+  and (check_out_at at time zone 'Europe/Sofia')::date <> departure_on
 
 order by rule, row_id, detail;

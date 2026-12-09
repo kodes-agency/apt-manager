@@ -357,8 +357,9 @@ migration.) `stay_dates_check` is not loosened: a Beds24 booking whose departure
 (SQLSTATE 23514), so the webhook answers 500 and the pull counts a failing run.
 
 The script also lists `stay_override_on_booked_day`: a stay whose check-in or check-out time override is stored for another
-Sofia day than the booked one (decision 100). That is a rule of the app, not of the database, so nothing is locked; the
-owner opens each stay listed and saves its times again (on the booked days) or goes back to the usual times.
+Sofia day than the booked one (decision 100), leaving out cancelled and purged stays. That is a rule of the app, not of
+the database, so nothing is locked; the owner opens each stay listed and saves its times again (on the booked days) or
+goes back to the usual times. A past stay whose guests are already reported to ЕСТИ can be left.
 
 A database test (`scripts/check-constraints.db.test.ts`) runs the script against a real Postgres: clean data lists nothing, and each rule lists a row that breaks it.
 

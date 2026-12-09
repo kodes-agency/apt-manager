@@ -319,10 +319,12 @@ breaks a rule from being updated at all. So, before the deploy, against producti
 psql "$DATABASE_URL" -f scripts/check-constraints.sql
 ```
 
-No rows means all is well. Every row listed (rule, table, row id; no personal data) must be fixed first. A
-`stay_override_on_booked_day` row is a stay whose time override sits on another day than the booked one: open the stay,
-check the time under the side the form flags and save the times again, or press "Back to the usual times". Run the
-script once after the deploy that brings this check, too, even without a migration. Afterwards, run
+No rows means all is well. Every row listed (rule, table, row id; no personal data) must be fixed first, with one
+exception below. A `stay_override_on_booked_day` row is a stay whose time override sits on another day than the booked
+one: open the stay, check the time under the side the form flags and save the times again, or press "Back to the usual
+times". Cancelled and purged stays are not listed. A listed stay that is already over and whose guests are already
+reported to ЕСТИ can be left as it is: its door window is past and its dates are already sent. Run the script once
+after the deploy that brings this check, too, even without a migration. Afterwards, run
 `ALTER TABLE <table> VALIDATE CONSTRAINT <rule>;` for each CHECK to check the old rows too; it does not block writes.
 A migration that drops, renames or tightens something needs the two-step (expand, then contract) approach in
 [architecture.md, section 8](architecture.md#8-environments-secrets-ci).

@@ -149,10 +149,29 @@ describe('scripts/check-constraints.sql', () => {
         arrivalOn: '2027-01-10',
         departureOn: '2027-01-13',
       })
+      // A cancelled stay and a purged one never open a door nor go to ЕСТИ again: nothing to fix.
+      await insertStay(tx, {
+        id: 'cancelled',
+        beds24BookingId: 970_005,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-13',
+        timesOverridden: true,
+      })
+      await insertStay(tx, {
+        id: 'purged',
+        beds24BookingId: 970_006,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-13',
+        timesOverridden: true,
+      })
+      await tx.execute(sql`
+        update stay set status = 'cancelled', beds24_status = 'cancelled' where id = 'cancelled'`)
+      await tx.execute(sql`
+        update stay set purged_at = '2027-02-01T00:00:00Z' where id = 'purged'`)
       // Sofia is UTC+2 in January: 23:30 UTC is 01:30 the next day, 22:30 UTC is 00:30 the next day.
       await tx.execute(sql`
         update stay set check_in_at = '2027-01-10T23:30:00Z', check_out_at = '2027-01-13T22:30:00Z'
-        where id in ('off-day', 'not-overridden')`)
+        where id in ('off-day', 'not-overridden', 'cancelled', 'purged')`)
       await tx.execute(sql`
         update stay set check_in_at = '2027-01-10T08:00:00Z', check_out_at = '2027-01-12T22:30:00Z'
         where id = 'on-day'`)
