@@ -1,25 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { sql } from 'drizzle-orm'
-import { getDb } from '#/platform/db/client'
-import { logError } from '#/platform/log'
+import { getServices } from '#/container'
+import { checkHealth } from '#/server/health-work'
 
-// Railway's health check: the app answers and reaches its database.
+// Railway's health check: the configuration is valid (the services build) and the database answers. A bad
+// configuration and an unreachable database each have their own answer (src/server/health-work.ts).
 export const Route = createFileRoute('/healthz')({
   server: {
     handlers: {
       GET: async () => {
-        try {
-          await getDb().execute(sql`select 1`)
-          return new Response('ok', {
-            headers: { 'cache-control': 'no-store' },
-          })
-        } catch (error) {
-          logError('healthz_database_unreachable', error)
-          return new Response('database unreachable', {
-            status: 503,
-            headers: { 'cache-control': 'no-store' },
-          })
-        }
+        const { status, body } = await checkHealth(getServices)
+        return new Response(body, {
+          status,
+          headers: { 'cache-control': 'no-store' },
+        })
       },
     },
   },
