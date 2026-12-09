@@ -2,6 +2,7 @@
 // and the stay, its guest link and the beds24_event rows checked after each.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../test/support/advisory-waiters'
 import { applyBooking, loadRoomMap } from './apply-booking'
 import { lockStayCheckIn } from './check-in-support'
 import { purgeStayPersonal } from './purge-expired'
@@ -33,17 +34,8 @@ afterAll(async () => {
   await db.$client.end()
 })
 
-/** Polls until a transaction waits for an advisory lock (no sleeping on a guess). */
-async function waitForAdvisoryWaiter(): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
-    const result = await db.execute(
-      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
-    )
-    if (Number(result.rows[0]?.n) > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('no transaction is waiting for the check-in lock')
-}
+const waitForAdvisoryWaiter = () =>
+  waitForAdvisoryLockWaiter(db, 'the check-in lock')
 
 const T1 = at('2027-01-01T10:00:00Z')
 const T2 = at('2027-01-01T11:00:00Z')
