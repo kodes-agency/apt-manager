@@ -115,7 +115,10 @@ function writeOne(
   return deps.db.transaction(async (tx): Promise<Step> => {
     if (!(await tryLockStayLinks(tx, stayId))) return { step: 'locked' }
     const link = await findCurrentLink(tx, stayId)
-    const record = await getStayRecord(tx, deps.cipher, stayId)
+    // The link text never holds the guest's name, so it is not decrypted.
+    const record = await getStayRecord(tx, deps.cipher, stayId, {
+      decryptName: false,
+    })
     // Replaced (or the stay removed) since the list was read.
     if (link?.id !== pending.link.id || record === null) {
       return { step: 'not_eligible', reason: 'gone' }

@@ -87,6 +87,7 @@ export type {
   Beds24EventSource,
   PersistApplyError,
   PersistedApply,
+  LeadNameOptions,
   StayWindow,
   StaysDb,
 } from './repo'

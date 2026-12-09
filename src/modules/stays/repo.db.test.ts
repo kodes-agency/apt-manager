@@ -489,6 +489,72 @@ describe('an unreadable lead name (review L7-02, L2-05)', () => {
     })
   })
 
+  describe('without decrypting the name (decryptName: false)', () => {
+    /** A cipher that fails the test when anything asks it to decrypt. */
+    const noDecrypt = {
+      encrypt: cipher.encrypt,
+      decrypt: () => {
+        throw new Error('the lead name must not be decrypted')
+      },
+    }
+    const window = { fromDay: '2000-01-01', toDay: '2999-12-31' }
+
+    test('a record read for a caller that never shows the name does not decrypt it', async () => {
+      const good = await createStay(0)
+      const bad = await corruptedStay(1)
+
+      const goodRecord = await getStayRecord(db, noDecrypt, good.id, {
+        decryptName: false,
+      })
+      const badRecord = await getStayRecord(db, noDecrypt, bad, {
+        decryptName: false,
+      })
+
+      expect(goodRecord).toMatchObject({
+        leadName: null,
+        leadNameUnreadable: false,
+        leadNameStored: true,
+      })
+      expect(badRecord).toMatchObject({
+        leadName: null,
+        leadNameUnreadable: false,
+        leadNameStored: true,
+      })
+    })
+
+    test('a listing reads no names and says which stays hold one', async () => {
+      const named = await createStay(0)
+      const unnamed = await createStay(1, { leadName: null })
+
+      const listed = await listStaysInWindow(db, noDecrypt, window, {
+        decryptName: false,
+      })
+
+      const records = listed.ok ? listed.value : []
+      expect(records.find((r) => r.id === named.id)?.leadNameStored).toBe(true)
+      expect(records.find((r) => r.id === unnamed.id)?.leadNameStored).toBe(
+        false,
+      )
+    })
+
+    test('the default still decrypts, flags unreadable names and says a name is stored', async () => {
+      const bad = await corruptedStay()
+      expect(await getStayRecord(db, cipher, bad)).toMatchObject({
+        leadName: null,
+        leadNameUnreadable: true,
+        leadNameStored: true,
+      })
+    })
+
+    test('an apply step never overwrites a stored name it could not read', async () => {
+      const id = await corruptedStay()
+      // The apply reads with the default (decrypting) path; a read for another caller must not change the column.
+      await getStayRecord(db, noDecrypt, id, { decryptName: false })
+      await applySnapshot(later(0, { leadName: null, numAdult: 2 }, 5))
+      expect(await storedName(id)).toBe(GARBAGE)
+    })
+  })
+
   test('the retention purge clears the unreadable value', async () => {
     const id = await corruptedStay()
 

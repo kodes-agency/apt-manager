@@ -153,7 +153,10 @@ async function loadStayInputs(
   deps: RegistrationPlanDeps,
   stayId: string,
 ): Promise<StayInputs | null> {
-  const record = await getStayRecord(tx, deps.cipher, stayId)
+  // Registration rows carry the guests' own data, never the lead name, so it is not decrypted here.
+  const record = await getStayRecord(tx, deps.cipher, stayId, {
+    decryptName: false,
+  })
   if (record === null) return null
   const guests = await listGuests(tx, deps.cipher, stayId)
   return {
@@ -233,7 +236,9 @@ export async function stayIdsToPlan(
   cipher: FieldCipher,
   window: StayWindow,
 ): Promise<Result<readonly string[], 'invalid_window'>> {
-  const listed = await listStaysInWindow(tx, cipher, window)
+  const listed = await listStaysInWindow(tx, cipher, window, {
+    decryptName: false,
+  })
   if (!listed.ok) return listed
   const pending = await listPendingRegistrations(tx)
   return ok([

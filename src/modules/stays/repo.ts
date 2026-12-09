@@ -133,14 +133,33 @@ function factsOf(
   }
 }
 
-function recordOf(row: StayRow, cipher: FieldCipher): StayRecord {
-  const lead = leadNameOf(row, cipher)
+/** How a read treats the lead name. Left out, it is decrypted. */
+export interface LeadNameOptions {
+  /**
+   * False for a caller that never shows the name (the door-code reconciler, the purge, the registration planner):
+   * the ciphertext is not decrypted, so a name that cannot be read neither costs a decrypt nor logs. The record then
+   * has `leadName` null and `leadNameUnreadable` false, and `leadNameStored` says whether a ciphertext is there.
+   * Never use it for a read that feeds an apply or an alert about unreadable names.
+   */
+  readonly decryptName?: boolean
+}
+
+function recordOf(
+  row: StayRow,
+  cipher: FieldCipher,
+  options: LeadNameOptions = {},
+): StayRecord {
+  const lead =
+    options.decryptName === false
+      ? { leadName: null, unreadable: false }
+      : leadNameOf(row, cipher)
   return stayRecordOf(factsOf(row, lead), {
     leftEarlyOn: row.leftEarlyOn,
     estiPriceOverride: row.estiPriceOverride,
     fallbackShownAt: row.fallbackShownAt,
     purgedAt: row.purgedAt,
     leadNameUnreadable: lead.unreadable,
+    leadNameStored: row.leadNameEnc !== null,
   })
 }
 
@@ -239,9 +258,10 @@ export async function getStayRecord(
   db: StaysDb,
   cipher: FieldCipher,
   id: string,
+  options?: LeadNameOptions,
 ): Promise<StayRecord | null> {
   const row = (await db.select().from(stay).where(eq(stay.id, id))).at(0)
-  return row === undefined ? null : recordOf(row, cipher)
+  return row === undefined ? null : recordOf(row, cipher, options)
 }
 
 export interface StayWindow {
@@ -255,6 +275,7 @@ export async function listStaysInWindow(
   db: StaysDb,
   cipher: FieldCipher,
   window: StayWindow,
+  options?: LeadNameOptions,
 ): Promise<Result<readonly StayRecord[], 'invalid_window'>> {
   const { fromDay, toDay } = window
   if (!isCalendarDay(fromDay) || !isCalendarDay(toDay) || fromDay > toDay) {
@@ -265,7 +286,7 @@ export async function listStaysInWindow(
     .from(stay)
     .where(and(lte(stay.arrivalOn, toDay), gte(stay.departureOn, fromDay)))
     .orderBy(asc(stay.arrivalOn), asc(stay.id))
-  return ok(rows.map((row) => recordOf(row, cipher)))
+  return ok(rows.map((row) => recordOf(row, cipher, options)))
 }
 
 // --- Apply -----------------------------------------------------------------------------------------------------

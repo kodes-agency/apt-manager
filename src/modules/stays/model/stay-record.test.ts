@@ -9,6 +9,7 @@ const EXTRA = Object.freeze({
   fallbackShownAt: null,
   purgedAt: null,
   leadNameUnreadable: false,
+  leadNameStored: false,
 })
 
 describe('stayRecordOf', () => {

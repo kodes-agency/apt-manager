@@ -34,6 +34,7 @@ const RECORD: StayRecord = {
   fallbackShownAt: null,
   purgedAt: null,
   leadNameUnreadable: false,
+  leadNameStored: false,
   shortId: '1abc',
 }
 const TIMES = { checkInTime: '15:00', checkOutTime: '11:00' }
