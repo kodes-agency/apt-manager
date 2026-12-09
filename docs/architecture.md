@@ -466,12 +466,16 @@ and the lease-taking code reads the database clock, so two containers agree.
 
 **Pauses.** Two environment switches stop an automation on purpose, for keypad work or a guest-message problem:
 `DOOR_CODES=off` (the reconciler and the daily keypad checks make no SwitchBot call) and `GUEST_MESSAGES=off` (no door
-code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot pause anything. A paused step logs
-`step_paused` and reports `paused`, which is neither a failure nor a success: it records no `last_success`, the run
-still counts as clean, and the paused job is left off the stale-job watch. While door codes are paused the door-code
-alerts are not re-checked and their repeats are held (`holdRepeats`), and the stay page says so in "Revoke now". The
-admin header lists what is paused (`pausedSteps`), apart from missing setup, because a pause is a choice. `DOOR_CODES` and
-`GUEST_MESSAGES` are read at start, so changing one means a redeploy.
+code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot pause anything. The owner's settings
+`automation.door_codes_paused` and `automation.guest_messages_paused` do the same (decision 152); either one pauses
+(`src/flows/scheduled/pauses.ts`). A paused step logs `step_paused` with what paused it (`by`) and reports `paused`,
+which is neither a failure nor a success: it records no `last_success`, the run still counts as clean, and the paused
+job is left off the stale-job watch. A pause changes no stored code, so a code on a keypad keeps working. While door
+codes are paused the door-code alerts are not re-checked and their repeats are held (`holdRepeats`), and the stay
+actions say so ("Revoke now" keeps the code working). The admin header lists what is paused (`pausedSteps`, a calmer
+"Paused on purpose" notice) apart from missing setup, because a pause is a choice, and each line names its switch.
+`DOOR_CODES` and `GUEST_MESSAGES` are read at start, so changing one means a redeploy; the settings apply at the next
+run.
 
 | Cron (UTC) | Flows |
 |---|---|

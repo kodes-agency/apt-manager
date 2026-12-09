@@ -438,7 +438,8 @@ apartment" are derived from the stay's data, not stored (see the data model).
 The admin header shows when the reconciler and the Beds24 pull last succeeded. It also lists, apart from missing setup, any
 automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and door-code messages in the booking chat
 (`GUEST_MESSAGES=off`). A paused automation is not an outage and raises no alert; the stay page says so when an action
-(for example "Revoke now") has to wait for the pause to end. The switches are set in Railway, and owner-editable pauses are a later change.
+(for example "Revoke now") has to wait for the pause to end. The owner can set the same two pauses under Settings
+(decision 152), and the header says which switch holds each one.
 
 "Needs attention" lists: held codes whose window overlaps another stay (pinned at the top),
 unassigned Booking.com stays, "guests missing", unconfirmed, failed or "revoke unverified" codes, near-stay changes

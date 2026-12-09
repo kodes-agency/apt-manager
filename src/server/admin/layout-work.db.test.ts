@@ -194,6 +194,30 @@ describe('loadAdminLayout', () => {
     expect(running.pausedSteps).toEqual([])
   })
 
+  test("lists the owner's pauses with words that name the setting, and both sources when both pause", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    await putSetting('automation.guest_messages_paused', true)
+
+    const bySetting = await loadAdminLayout(testServices(NOW).services, NOW)
+    const byBoth = await loadAdminLayout(
+      testServices(NOW, { doorCodesEnabled: false }).services,
+      NOW,
+    )
+
+    expect(bySetting.pausedSteps.map((p) => p.pause)).toEqual([
+      'door_codes',
+      'guest_messages',
+    ])
+    expect(bySetting.pausedSteps[0]?.words).toMatch(
+      /paused on purpose \("Pause door codes" in Settings\).*Untick the setting to resume\./,
+    )
+    expect(bySetting.pausedSteps[0]?.words).not.toMatch(/DOOR_CODES/)
+    expect(bySetting.jobs.map((j) => j.job)).not.toContain('reconcile-access')
+    expect(byBoth.pausedSteps[0]?.words).toMatch(
+      /DOOR_CODES=off in Railway and "Pause door codes" in Settings/,
+    )
+  })
+
   test('paused door codes leave the door-code job out of the job health list', async () => {
     const view = await loadAdminLayout(
       testServices(NOW, { doorCodesEnabled: false }).services,

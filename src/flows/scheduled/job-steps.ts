@@ -7,10 +7,13 @@ import { logError, logErrorFields, logInfo } from '#/platform/log'
 import { raiseAlertsFrom } from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
 import type { AppServices } from '../services'
+import { isPaused } from './pauses'
+import type { Pause, PauseSource, Pauses } from './pauses'
 
 /**
  * `skipped`: not configured here, or not allowed here (Beds24 writes outside production). `paused`: switched off on
- * purpose (`DOOR_CODES=off`, `GUEST_MESSAGES=off`). Neither makes the run unclean; only `failed` does.
+ * purpose (an environment switch or the owner's setting, see pauses.ts). Neither makes the run unclean; only `failed`
+ * does.
  */
 export type StepStatus = 'ok' | 'failed' | 'skipped' | 'paused'
 
@@ -88,15 +91,18 @@ export function notConfigured(
   return 'skipped'
 }
 
-/** What a deliberate pause stops (the env switch `DOOR_CODES=off` or `GUEST_MESSAGES=off`). */
-export type Pause = 'door_codes' | 'guest_messages'
-
 /**
  * A step switched off on purpose: no call, no failure, and its job is not watched meanwhile (see `watchedJobs`), so a
- * pause never looks like an outage. It does not record a success of its own either. Said once per run.
+ * pause never looks like an outage. It does not record a success of its own either. Said once per run, with what
+ * paused it (`environment`, `setting`, or both).
  */
-export function paused(job: string, step: string, pause: Pause): StepStatus {
-  logInfo('step_paused', { job, step, pause })
+export function paused(
+  job: string,
+  step: string,
+  pause: Pause,
+  by: readonly PauseSource[],
+): StepStatus {
+  logInfo('step_paused', { job, step, pause, by: by.join('+') })
   return 'paused'
 }
 
@@ -164,25 +170,24 @@ export async function reportSwitchBotCredentials(
 
 export type JobWatchServices = Pick<
   AppServices,
-  | 'access'
-  | 'bookingSource'
-  | 'isProduction'
-  | 'beds24WritesEnabled'
-  | 'doorCodesEnabled'
+  'access' | 'bookingSource' | 'isProduction' | 'beds24WritesEnabled'
 >
 
 /**
  * The jobs scheduled and able to succeed in this environment (purge-expired runs inside the daily job). In production the
  * jobs of Beds24 and SwitchBot are watched even when the integration is missing: they never record a success, so the
  * stale-job alert is what tells the owner (`required_integration_missing` in the log says why). Paused door codes are
- * not watched anywhere: the pause is on purpose and the admin lists it.
+ * not watched anywhere, whatever paused them: the pause is on purpose and the admin lists it.
  */
-export function watchedJobs(services: JobWatchServices): readonly JobName[] {
+export function watchedJobs(
+  services: JobWatchServices,
+  pauses: Pauses,
+): readonly JobName[] {
   const production = services.isProduction
   const hasBeds24 = production || services.bookingSource !== null
   const writes = hasBeds24 && !writesOff(services)
   const doorCodes =
-    services.doorCodesEnabled && (production || services.access !== null)
+    !isPaused(pauses, 'door_codes') && (production || services.access !== null)
   return [
     'every-5-minutes',
     'run-alert-checks',

@@ -143,6 +143,8 @@ export const AUDIT_SETTING_KEYS = [
   'retention.cancelled_grace_days',
   'retention.problem_days',
   'checkin.scan_enabled',
+  'automation.door_codes_paused',
+  'automation.guest_messages_paused',
   'contact.emergency_phone',
   'checkin.house_rules',
 ] as const

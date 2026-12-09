@@ -119,6 +119,10 @@ const RAW_DEFINITIONS = {
   ),
   'retention.problem_days': define(retentionDays, 90),
   'checkin.scan_enabled': define(z.boolean(), true),
+  // Deliberate pauses the owner sets (decision 152), beside the environment switches DOOR_CODES and GUEST_MESSAGES:
+  // either one pauses. Off by default, so a missing or unreadable value never stops an automation.
+  'automation.door_codes_paused': define(z.boolean(), false),
+  'automation.guest_messages_paused': define(z.boolean(), false),
   // The night contact shown on the "Code not working?" screen; the owner sets it (decision 80) and can clear it
   // (null), so a number that is no longer answered never stays on the guest's screen.
   'contact.emergency_phone': define(phone.nullable(), null),
