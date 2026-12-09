@@ -10,11 +10,20 @@ const TEST_FILES = ['\\.test\\.tsx?$', '\\.test-support\\.tsx?$']
 
 // The edges of the app: the files the framework or the process calls first. Only they build or fetch the composition
 // root (src/container.ts); everything below takes its services as an argument, so tests hand in fakes.
-//   - the server function files in src/server/ (not their *-work.ts halves, which take services as arguments);
+//   - the server function files in src/server/ (not their *-work.ts halves, which take services as arguments, and
+//     not the plain helpers beside them, listed in SERVER_FN_HELPERS, which take services as arguments too);
 //   - the server-only routes: the Beds24 webhook, the auth API and the health check;
 //   - the Nitro plugin that starts the scheduled jobs.
+const SERVER_FN_HELPERS = [
+  'esti-inputs',
+  'settings-fields',
+  'function-ids',
+  'night-contact',
+  'open-link',
+  'shell-refusal',
+]
 const CONTAINER_EDGES = [
-  '^src/server/[^/]+/(?![^/]*-work\\.ts$)[^/]+\\.ts$',
+  `^src/server/[^/]+/(?![^/]*-work\\.ts$)(?!(${SERVER_FN_HELPERS.join('|')})\\.ts$)[^/]+\\.ts$`,
   '^src/routes/(webhooks|api)/',
   '^src/routes/healthz\\.ts$',
   '^src/flows/scheduled/nitro-plugin\\.ts$',
