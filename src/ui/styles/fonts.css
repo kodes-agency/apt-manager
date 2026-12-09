@@ -5,16 +5,20 @@
  * No italics are shipped. unicode-range means a page downloads only the subsets its text uses.
  * src/routes/__root.tsx preloads two files, both needed on every page: the Latin Manrope (digits and punctuation
  * live in the Latin subset) and the Latin Cormorant Garamond (the property's name in the header is Latin on every
- * page, Bulgarian ones too). The other subsets load only when a page's text needs them; src/routes/s.$token/route.tsx
- * preloads the Cyrillic Manrope on Bulgarian guest pages.
+ * page, Bulgarian ones too). The other subsets load only when a page's text needs them; Bulgarian guest pages
+ * preload the Cyrillic Manrope and the Cyrillic Cormorant Garamond (src/routes/s.$token/-guest/layout-head.ts).
  */
 
-/* Drawn while a Manrope file is still on its way: a system sans sized to Manrope's width and line metrics at
-   weight 400, so the swap does not reflow the page. Manrope's Bulgarian letter forms are wider than its Latin, so
-   the Cyrillic range has its own size (measured on the guest pages' text with lang="bg"). Arial on iOS, macOS and
-   Windows, its metric twin Liberation Sans on Linux; where neither exists the stack goes on to the system font. */
+/* Drawn while a Manrope file is still on its way: a system sans sized to Manrope's width and line metrics, so the
+   swap does not reflow the page. Manrope's Bulgarian letter forms are wider than its Latin, so the Cyrillic range
+   has its own size (measured on the guest pages' text with lang="bg"). Arial on iOS, macOS and Windows, its metric
+   twin Liberation Sans on Linux; where neither exists the stack goes on to the system font. Regular text uses the
+   two faces at 400 (500 falls back to them). Buttons (600) and headings (700, and 800 falls back to it) use the real
+   bold of the same family, each sized to Manrope at that weight, rather than a bold the browser fakes from the
+   regular, whose width matches nothing. The line metrics are Manrope's own, divided by each face's size. */
 @font-face {
   font-family: 'Manrope Fallback';
+  font-weight: 400;
   src:
     local('Arial'), local('ArialMT'), local('Liberation Sans'),
     local('LiberationSans');
@@ -24,15 +28,66 @@
   line-gap-override: 0%;
 }
 
-/* Declared after the general face, so it wins for the Cyrillic letters. */
+/* Declared after the general face of its weight, so it wins for the Cyrillic letters; the same for each weight below. */
 @font-face {
   font-family: 'Manrope Fallback';
+  font-weight: 400;
   src:
     local('Arial'), local('ArialMT'), local('Liberation Sans'),
     local('LiberationSans');
   size-adjust: 108.5%;
   ascent-override: 98.2%;
   descent-override: 27.6%;
+  line-gap-override: 0%;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 600;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 98.2%;
+  ascent-override: 108.5%;
+  descent-override: 30.5%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 600;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 105.6%;
+  ascent-override: 100.9%;
+  descent-override: 28.4%;
+  line-gap-override: 0%;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 700;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 99.9%;
+  ascent-override: 106.7%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 700;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 107.3%;
+  ascent-override: 99.3%;
+  descent-override: 27.9%;
   line-gap-override: 0%;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }

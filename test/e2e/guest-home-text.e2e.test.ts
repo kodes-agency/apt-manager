@@ -136,13 +136,18 @@ describe('fonts', () => {
       ].map((link) => link.href),
     )
 
-  test('a Bulgarian page preloads the Cyrillic text font, an English one does not', async () => {
+  test('a Bulgarian page preloads the Cyrillic text and title fonts, an English one does not', async () => {
     const bg = await visit(path(beforeArrival, '?lang=bg'), 320)
+    const cyrillic = (await preloads(bg.page)).filter((href) =>
+      href.includes('cyrillic'),
+    )
+    expect(cyrillic).toHaveLength(2)
+    expect(cyrillic.some((href) => href.includes('manrope-cyrillic'))).toBe(
+      true,
+    )
     expect(
-      (await preloads(bg.page)).filter((href) =>
-        href.includes('manrope-cyrillic'),
-      ),
-    ).toHaveLength(1)
+      cyrillic.some((href) => href.includes('cormorant-garamond-cyrillic')),
+    ).toBe(true)
     await expectClean(bg)
     await bg.context.close()
 
@@ -153,22 +158,30 @@ describe('fonts', () => {
     await en.context.close()
   })
 
-  test('the stand-in face before Manrope arrives is about as wide, so the swap barely moves the text', async () => {
+  test('the stand-in face before Manrope arrives is about as wide at each weight in use, so the swap barely moves the text', async () => {
     const visitor = await visit(path(beforeArrival, '?lang=bg'), 320)
     const ratios = await visitor.page.evaluate(async () => {
       const samples = [
         'Регистрацията на престоя е задължителна. Направете я преди пристигане и кодът ще се появи.',
         'Check-in is required by law. Do it before you arrive and the door code will appear.',
       ]
+      // Text, buttons and headings (800 is drawn with the 700 stand-in).
+      const weights = [400, 600, 700, 800]
       // A local() face loads too, though at once: wait for it before measuring.
       await Promise.all(
-        samples.map((sample) =>
-          document.fonts.load('400 20px "Manrope Fallback"', sample),
+        samples.flatMap((sample) =>
+          weights.map((weight) =>
+            document.fonts.load(`${weight} 20px "Manrope Fallback"`, sample),
+          ),
         ),
       )
-      const width = (family: string, sample: string): number => {
+      const width = (
+        family: string,
+        sample: string,
+        weight: number,
+      ): number => {
         const span = document.createElement('span')
-        span.style.cssText = `font: 400 20px ${family}; white-space: nowrap; position: absolute`
+        span.style.cssText = `font: ${weight} 20px ${family}; white-space: nowrap; position: absolute`
         span.textContent = sample
         document.body.append(span)
         const result = span.getBoundingClientRect().width
@@ -177,13 +190,17 @@ describe('fonts', () => {
       }
       // monospace after the stand-in: a missing system face would show as a large difference. Measured inside the
       // Bulgarian page, so Manrope draws its Bulgarian letter forms.
-      return samples.map(
-        (sample) =>
-          width('"Manrope Fallback", monospace', sample) /
-          width('Manrope', sample),
+      return samples.flatMap((sample) =>
+        weights.map((weight) => ({
+          weight,
+          ratio:
+            width('"Manrope Fallback", monospace', sample, weight) /
+            width('Manrope', sample, weight),
+        })),
       )
     })
-    for (const ratio of ratios) expect(Math.abs(ratio - 1)).toBeLessThan(0.02)
+    for (const { weight, ratio } of ratios)
+      expect(Math.abs(ratio - 1), `weight ${weight}`).toBeLessThan(0.02)
     await visitor.context.close()
   })
 })

@@ -3,9 +3,6 @@
 // failure shows the one generic page and nothing else. The pages themselves (home, check-in, access) are children.
 import { useLayoutEffect } from 'react'
 import { Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
-// Bulgarian pages set their text in the Cyrillic Manrope: preloaded on those pages only, so the words are drawn in
-// it from the start instead of swapping in late (the root preloads the Latin files every page needs).
-import cyrillicTextFont from '@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2?url'
 import { getGuestShell } from '#/server/guest/shell'
 import { PROPERTY_BRAND } from '#/shared/brand'
 import {
@@ -21,6 +18,7 @@ import { GuestLink } from './-guest/guest-link'
 import { DroppedNotice } from './-guest/DroppedNotice'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
 import { languageHref } from './-guest/language-href'
+import { guestLayoutHead } from './-guest/layout-head'
 import { OutboxSync } from './-guest/report-outbox'
 import { shellMessages } from './-guest/shell-messages'
 import { rememberShownShell, shellToKeep } from './-guest/shell-reuse'
@@ -51,21 +49,11 @@ export const Route = createFileRoute('/s/$token')({
     }
     return { shell: context }
   },
-  head: ({ match }) => ({
-    meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-    links:
-      match.context.shell.locale === 'bg'
-        ? [
-            {
-              rel: 'preload',
-              href: cyrillicTextFont,
-              as: 'font',
-              type: 'font/woff2',
-              crossOrigin: 'anonymous',
-            },
-          ]
-        : [],
-  }),
+  head: ({ match }) => {
+    // Missing when opening the link failed on the server: the error page still gets the robots line.
+    const shell: GuestShellContext | undefined = match.context.shell
+    return guestLayoutHead(shell)
+  },
   component: GuestLayout,
 })
 
