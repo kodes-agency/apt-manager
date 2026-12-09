@@ -23,6 +23,7 @@ describe('stays public API', () => {
       'clearOwnerNoShow',
       'clearStayPurge',
       'clearTimeOverride',
+      'getApartmentCode',
       'getStayRecord',
       'listApartments',
       'listIgnoredBookings',
