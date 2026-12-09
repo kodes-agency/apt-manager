@@ -11,10 +11,10 @@ import {
   makeGrant,
   makePoint,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { FRESH_CHECK_IN_GRACE_MINUTES, guestAccessView } from './show'
 import type { ShowInput } from './show'
-import type { StayOver } from './test-fixtures'
+import type { StayOver } from './test-fixtures.test-support'
 import type { Grant } from './types'
 
 const BEFORE = at('2027-01-08T10:00:00Z') // two days before arrival

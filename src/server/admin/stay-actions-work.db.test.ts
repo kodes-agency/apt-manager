@@ -102,7 +102,7 @@ describe('stay marks', () => {
     } finally {
       await lock.release()
     }
-  }, 15_000)
+  })
 
   test('an unknown stay is refused in plain words', async () => {
     const result = await markNoShowAction(
@@ -205,7 +205,7 @@ describe('resend and replace', () => {
     } finally {
       await lock.release()
     }
-  }, 15_000)
+  })
 })
 
 describe('revoke now', () => {

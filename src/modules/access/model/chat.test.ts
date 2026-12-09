@@ -9,7 +9,7 @@ import {
   makeGrant,
   makePoint,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { chatDecision } from './chat'
 import type { AccessStay, Grant } from './types'
 

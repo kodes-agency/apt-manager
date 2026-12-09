@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, describe, expect, inject, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../../test/support/advisory-waiters'
 import {
   createFieldCipher,
   keyRingFromEnv,
@@ -646,23 +647,26 @@ describe('lockStayLinks wait', () => {
 })
 
 describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
-  const pause = (ms: number) =>
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, ms)
-    })
-
-  /** Holds the lock for stay `first` while a second transaction asks for stay `second`; returns the event order. */
+  /**
+   * Holds the lock for stay `first` while a second transaction asks for stay `second`; returns the event order. The
+   * holder lets go only once the outcome is certain: for another stay when the second transaction has finished, for the
+   * same stay when the second one is seen waiting on the lock. No sleeping on a guess.
+   */
   async function race(first: string, second: string): Promise<string[]> {
     const events: string[] = []
     let locked: () => void = () => undefined
     const firstLocked = new Promise<void>((resolve) => {
       locked = resolve
     })
+    let release: () => void = () => undefined
+    const mayFinish = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const holder = db.transaction(async (tx) => {
       await lockStayLinks(tx, first)
       events.push('first locked')
       locked()
-      await pause(300)
+      await mayFinish
       events.push('first done')
     })
     await firstLocked
@@ -670,6 +674,12 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
       await lockStayLinks(tx, second)
       events.push('second locked')
     })
+    if (first === second) {
+      await waitForAdvisoryLockWaiter(db, 'the stay lock')
+    } else {
+      await waiter
+    }
+    release()
     await Promise.all([holder, waiter])
     return events
   }

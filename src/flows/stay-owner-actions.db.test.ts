@@ -242,5 +242,5 @@ describe('the stay lock held too long', () => {
     expect(result).toEqual({ ok: false, error: 'busy' })
     expect(await marksOf(stayId)).toMatchObject({ noShowBy: null })
     expect(await auditRows()).toEqual([])
-  }, 20_000)
+  })
 })

@@ -2,6 +2,7 @@
 // Beds24 second (resolved by reading the booking), a webhook waiting behind a Beds24 write that holds the stay's lock,
 // a message dated in the future, and one message delivered twice at the same moment.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../test/support/advisory-waiters'
 import { applyBooking } from './apply-booking'
 import {
   CUTOVER_ON,
@@ -290,7 +291,7 @@ describe('waiting for the stay lock', () => {
       applyDeps(),
     )
     expect(retried).toMatchObject({ kind: 'applied', link: 'revoked' })
-  }, 20_000)
+  })
 
   test('an apply that waits less than the timeout goes ahead once the lock is free', async () => {
     const bookingId = newBookingId()
@@ -306,7 +307,8 @@ describe('waiting for the stay lock', () => {
       'webhook',
       applyDeps(),
     )
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    // Free the lock only once the apply is seen waiting for it.
+    await waitForAdvisoryLockWaiter(db, 'the stay lock')
     await lock.release()
 
     expect(await applying).toMatchObject({ kind: 'applied' })

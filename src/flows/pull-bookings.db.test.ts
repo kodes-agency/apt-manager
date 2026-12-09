@@ -270,7 +270,7 @@ describe('pullBookings', () => {
     )
     expect(await stayOf(fresh.bookingId)).not.toBeNull()
     expect(await stayOf(known.bookingId)).toMatchObject({ numAdult: 2 })
-  }, 20_000)
+  })
 
   test('the cursor never passes a skipped booking: the next pull lists and applies it, even beyond the overlap', async () => {
     const known = snapshot({
@@ -298,7 +298,7 @@ describe('pullBookings', () => {
     expect(next).toMatchObject({ ok: true, counts: { applied: 1, skipped: 0 } })
     expect(await stayOf(known.bookingId)).toMatchObject({ numAdult: 3 })
     expect(await storedCursor()).toBe(RUN_2.toISOString())
-  }, 20_000)
+  })
 
   test('returns the owner facts: unassigned stays and ignored bookings that need an alert', async () => {
     const unassigned = newBookingId()

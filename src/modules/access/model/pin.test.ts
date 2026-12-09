@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { at, digitsSource } from './test-fixtures'
+import { at, digitsSource } from './test-fixtures.test-support'
 import {
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,

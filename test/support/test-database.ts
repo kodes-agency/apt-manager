@@ -13,18 +13,53 @@ export interface TestDatabase {
   drop: () => Promise<void>
 }
 
-async function adminQuery(sql: string): Promise<void> {
+const NAME_PREFIX = 'apt_manager_test_'
+/** A run that was killed leaves its database behind; one this old cannot belong to a run still going. */
+export const STALE_AFTER_MS = 6 * 60 * 60 * 1000
+
+async function adminQuery(sql: string): Promise<readonly pg.QueryResultRow[]> {
   const client = new pg.Client({ connectionString: ADMIN_URL })
   await client.connect()
   try {
-    await client.query(sql)
+    return (await client.query(sql)).rows
   } finally {
     await client.end()
   }
 }
 
+/**
+ * The names (`apt_manager_test_<pid>_<ms>`, the milliseconds being when the run created it) whose creation time is
+ * more than `maxAgeMs` before `now`. A name that does not follow the pattern is never listed.
+ */
+export function staleDatabaseNames(
+  names: readonly string[],
+  now: number,
+  maxAgeMs: number,
+): readonly string[] {
+  return names.filter((name) => {
+    const match = /^apt_manager_test_\d+_(\d+)$/.exec(name)
+    return match !== null && now - Number(match[1]) > maxAgeMs
+  })
+}
+
+/**
+ * Drops the leftovers of killed runs: by the age in the name, and only those nobody is connected to right now, so a
+ * database another run on this machine is using is never touched.
+ */
+async function dropStaleTestDatabases(): Promise<void> {
+  const rows = await adminQuery(
+    `select d.datname from pg_database d
+     join pg_stat_database s on s.datid = d.oid
+     where d.datname like '${NAME_PREFIX.replaceAll('_', '\\_')}%' and s.numbackends = 0`,
+  )
+  const names = rows.map((row) => String(row.datname))
+  for (const name of staleDatabaseNames(names, Date.now(), STALE_AFTER_MS))
+    await adminQuery(`drop database if exists "${name}"`)
+}
+
 export async function createTestDatabase(): Promise<TestDatabase> {
-  const name = `apt_manager_test_${process.pid}_${Date.now()}`
+  await dropStaleTestDatabases()
+  const name = `${NAME_PREFIX}${process.pid}_${Date.now()}`
   await adminQuery(`create database "${name}"`)
   const url = new URL(ADMIN_URL)
   url.pathname = `/${name}`
@@ -39,6 +74,8 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   }
   return {
     url: url.toString(),
-    drop: () => adminQuery(`drop database if exists "${name}" with (force)`),
+    drop: async () => {
+      await adminQuery(`drop database if exists "${name}" with (force)`)
+    },
   }
 }

@@ -1,7 +1,7 @@
 // Owner "resend link" and "replace link" in the awkward orders: Resend while Replace is still
 // writing to Beds24, Replace's rotation visible before its Beds24 write ends, and an action that finds the stay's lock
 // held for longer than it waits.
-import { sql } from 'drizzle-orm'
+import { waitForAdvisoryLockWaiter } from '../../test/support/advisory-waiters'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FakeBookingSource } from '#/integrations/fakes/booking-source'
 import { hashToken } from '#/platform/crypto/tokens'
@@ -60,16 +60,8 @@ async function bookedStay(source: FakeBookingSource): Promise<string> {
   return stayIdOf(booking.bookingId)
 }
 
-async function waitForAdvisoryWaiter(): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
-    const result = await db.execute(
-      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
-    )
-    if (Number(result.rows[0]?.n) > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('no transaction is waiting for the stay lock')
-}
+const waitForAdvisoryWaiter = () =>
+  waitForAdvisoryLockWaiter(db, 'the stay lock')
 
 /** A source whose first GUESTLINK write waits for `open` and then ends as `result`; later writes go through. */
 function slowFirstWrite(source: FakeBookingSource, result: 'fail' | 'succeed') {
@@ -211,5 +203,5 @@ describe('the stay lock held too long', () => {
     expect(replaced).toEqual({ ok: false, error: 'busy' })
     expect(await linksOf(stayId)).toEqual(before)
     expect(source.calls()).toEqual([])
-  }, 20_000)
+  })
 })

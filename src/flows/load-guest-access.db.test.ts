@@ -33,6 +33,8 @@ import { reconcileAccess } from './reconcile-access'
 const LOCKBOX = '7319'
 const ENTRANCE_TEXT = { en: 'Ring 10', bg: 'Звънец 10' }
 const ARRIVAL_DAY = new Date('2027-01-10T10:00:00Z')
+const SECOND_DAY_BEFORE = new Date('2027-01-11T12:00:00Z')
+const SECOND_ARRIVAL_DAY = new Date('2027-01-12T10:00:00Z')
 
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
 
@@ -251,6 +253,38 @@ describe('loadGuestAccess', () => {
     })
     expect(changed(await pageAt(60))?.codeChanged).toBe(true)
     expect(changed(await pageAt(60 * 25))?.codeChanged).toBe(false)
+  })
+
+  test("two back-to-back stays on one keypad: each page shows its own PIN and never the other stay's", async () => {
+    const { door } = await setUpPoints()
+    const first = await insertStay()
+    const second = await insertStay({
+      arrivalOn: '2027-01-12',
+      departureOn: '2027-01-14',
+    })
+    // One keypad for both; the second stay's code is only planned once its own arrival is near.
+    const keypad = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
+    await confirmCodes(keypad)
+    await confirmCodes(keypad, SECOND_DAY_BEFORE)
+    await completeCheckIn(first.id, DAY_BEFORE)
+    await completeCheckIn(second.id, DAY_BEFORE)
+    const firstPin = (await onlyGrant(first.id)).pin
+    const secondPin = (await onlyGrant(second.id)).pin
+    expect(firstPin).not.toBe(secondPin)
+
+    const pinOn = async (stayId: string, now: Date) => {
+      const page = await loadGuestAccess({ stayId }, depsAt(now))
+      return page?.items.find((i) => i.accessPointId === door)?.code
+    }
+
+    expect(await pinOn(first.id, ARRIVAL_DAY)).toEqual({
+      kind: 'pin',
+      pin: firstPin,
+    })
+    expect(await pinOn(second.id, SECOND_ARRIVAL_DAY)).toEqual({
+      kind: 'pin',
+      pin: secondPin,
+    })
   })
 
   test('an unknown stay is null', async () => {

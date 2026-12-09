@@ -209,7 +209,7 @@ describe('the pull job', () => {
     expect(status).toBe('ok')
     expect(await openRows()).toEqual([])
     expect(await lastSuccess('pull-bookings')).toBe(LATER.toISOString())
-  }, 20_000)
+  })
 
   test('without the Beds24 refresh token the pull is skipped and logged', async () => {
     const t = testServices(NOW, { bookingSource: null })
