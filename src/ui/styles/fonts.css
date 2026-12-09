@@ -3,8 +3,9 @@
  * - Manrope: text, controls, tables and the door code (its figures are lining; tabular where columns need it).
  * - Cormorant Garamond: large titles only.
  * No italics are shipped. unicode-range means a page downloads only the subsets its text uses.
- * src/routes/__root.tsx preloads one file: the Latin Manrope, which every page needs (digits and punctuation
- * live in the Latin subset).
+ * src/routes/__root.tsx preloads two files, both needed on every page: the Latin Manrope (digits and punctuation
+ * live in the Latin subset) and the Latin Cormorant Garamond (the property's name in the header is Latin on every
+ * page, Bulgarian ones too). The other subsets load only when a page's text needs them.
  */
 
 @font-face {
