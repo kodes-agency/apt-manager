@@ -2,6 +2,7 @@
 // Every function takes the Drizzle client or a transaction first, so a flow can compose them in one transaction.
 // Nothing here throws for an expected outcome (a repeated event, a lost race, a missing row): those are typed
 // results. A stored row the model cannot represent (a CHECK-bypassing edit) throws, naming the column only.
+import { readEnum } from '#/platform/db/read-enum'
 import {
   and,
   asc,
@@ -26,12 +27,10 @@ import { isCalendarDay } from '#/shared/sofia-time'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { BookingChannel, Beds24Status } from './booking-source'
 import { eventRecordOf } from './model/apply'
 import type { ApplyDecision, IgnoreReason } from './model/apply'
-import type { StayStatus } from './model/beds24-mapping'
 import { sameStayContent } from './model/same-content'
-import type { NoShowSource, StayFacts } from './model/stay-facts'
+import type { StayFacts } from './model/stay-facts'
 import { stayRecordOf } from './model/stay-record'
 import type { StayRecord } from './model/stay-record'
 import { settingsStayTimes } from './model/times'
@@ -65,18 +64,6 @@ const leadNameWhere = (rowId: string): FieldLocation => ({
 })
 
 // --- Row <-> model ---------------------------------------------------------------------------------------------
-
-function pick<T extends string>(
-  list: readonly T[],
-  value: string | null,
-  column: string,
-): T {
-  const found = list.find((item) => item === value)
-  if (found === undefined) {
-    throw new Error(`stay.${column} holds a value the app cannot read`)
-  }
-  return found
-}
 
 function required<T>(value: T | null, column: string): T {
   if (value === null) throw new Error(`stay.${column} is empty`)
@@ -117,14 +104,14 @@ function factsOf(
     beds24MasterId: row.beds24MasterId,
     beds24RoomId: row.beds24RoomId,
     apartmentId: row.apartmentId,
-    status: pick<StayStatus>(STAY_STATUSES, row.status, 'status'),
-    beds24Status: pick<Beds24Status>(
+    status: readEnum(STAY_STATUSES, row.status, 'stay.status'),
+    beds24Status: readEnum(
       BEDS24_STATUSES,
       row.beds24Status,
-      'beds24_status',
+      'stay.beds24_status',
     ),
     beds24SubStatus: row.beds24SubStatus,
-    channel: pick<BookingChannel>(STAY_CHANNELS, row.channel, 'channel'),
+    channel: readEnum(STAY_CHANNELS, row.channel, 'stay.channel'),
     otaReference: row.otaReference,
     arrivalOn: row.arrivalOn,
     departureOn: row.departureOn,
@@ -138,7 +125,7 @@ function factsOf(
     noShowBy:
       row.noShowBy === null
         ? null
-        : pick<NoShowSource>(NO_SHOW_SOURCES, row.noShowBy, 'no_show_by'),
+        : readEnum(NO_SHOW_SOURCES, row.noShowBy, 'stay.no_show_by'),
     cancelledAt: row.cancelledAt,
     beds24ModifiedAt: required(row.beds24ModifiedAt, 'beds24_modified_at'),
     beds24LinkItemId: row.beds24LinkItemId,
@@ -146,14 +133,33 @@ function factsOf(
   }
 }
 
-function recordOf(row: StayRow, cipher: FieldCipher): StayRecord {
-  const lead = leadNameOf(row, cipher)
+/** How a read treats the lead name. Left out, it is decrypted. */
+export interface LeadNameOptions {
+  /**
+   * False for a caller that never shows the name (the door-code reconciler, the purge, the registration planner):
+   * the ciphertext is not decrypted, so a name that cannot be read neither costs a decrypt nor logs. The record then
+   * has `leadName` null and `leadNameUnreadable` false, and `leadNameStored` says whether a ciphertext is there.
+   * Never use it for a read that feeds an apply or an alert about unreadable names.
+   */
+  readonly decryptName?: boolean
+}
+
+function recordOf(
+  row: StayRow,
+  cipher: FieldCipher,
+  options: LeadNameOptions = {},
+): StayRecord {
+  const lead =
+    options.decryptName === false
+      ? { leadName: null, unreadable: false }
+      : leadNameOf(row, cipher)
   return stayRecordOf(factsOf(row, lead), {
     leftEarlyOn: row.leftEarlyOn,
     estiPriceOverride: row.estiPriceOverride,
     fallbackShownAt: row.fallbackShownAt,
     purgedAt: row.purgedAt,
     leadNameUnreadable: lead.unreadable,
+    leadNameStored: row.leadNameEnc !== null,
   })
 }
 
@@ -252,9 +258,10 @@ export async function getStayRecord(
   db: StaysDb,
   cipher: FieldCipher,
   id: string,
+  options?: LeadNameOptions,
 ): Promise<StayRecord | null> {
   const row = (await db.select().from(stay).where(eq(stay.id, id))).at(0)
-  return row === undefined ? null : recordOf(row, cipher)
+  return row === undefined ? null : recordOf(row, cipher, options)
 }
 
 export interface StayWindow {
@@ -268,6 +275,7 @@ export async function listStaysInWindow(
   db: StaysDb,
   cipher: FieldCipher,
   window: StayWindow,
+  options?: LeadNameOptions,
 ): Promise<Result<readonly StayRecord[], 'invalid_window'>> {
   const { fromDay, toDay } = window
   if (!isCalendarDay(fromDay) || !isCalendarDay(toDay) || fromDay > toDay) {
@@ -278,7 +286,7 @@ export async function listStaysInWindow(
     .from(stay)
     .where(and(lte(stay.arrivalOn, toDay), gte(stay.departureOn, fromDay)))
     .orderBy(asc(stay.arrivalOn), asc(stay.id))
-  return ok(rows.map((row) => recordOf(row, cipher)))
+  return ok(rows.map((row) => recordOf(row, cipher, options)))
 }
 
 // --- Apply -----------------------------------------------------------------------------------------------------

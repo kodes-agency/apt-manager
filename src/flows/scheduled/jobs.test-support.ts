@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import type { FakeAccessProvider } from '#/integrations/fakes/access-provider'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
@@ -30,10 +31,7 @@ export const KEYPAD_A10 = 'AABBCCDDEE10'
 const ROW_HASH_KEY = new Uint8Array(32).fill(9)
 
 export async function resetJobTables(): Promise<void> {
-  await db.execute(
-    sql`truncate alert, registration, guest, access_grant, access_point, guest_link, check_in, stay, beds24_event,
-      integration_state, audit_log, setting cascade`,
-  )
+  await resetDatabase(db)
 }
 
 /** Stores a setting with plain SQL (the flows folder may not reach the settings table through its schema). */

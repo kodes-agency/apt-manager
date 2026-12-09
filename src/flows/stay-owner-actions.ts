@@ -34,6 +34,8 @@ export interface StayOwnerActionDeps {
     /** `stay.check_in_time`, `stay.check_out_time`. */
     readonly stayTimes: StayTimeSettings
   }
+  /** How long to wait for the stay's link lock (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+  readonly lockWaitMs?: number
 }
 
 export interface OwnerActionDone {
@@ -60,7 +62,7 @@ async function ownerAction<TError extends string>(
   try {
     result = await deps.db.transaction(
       async (tx): Promise<Result<OwnerActionDone, TError | 'not_found'>> => {
-        await lockStayLinks(tx, stayId)
+        await lockStayLinks(tx, stayId, deps.lockWaitMs)
         const before = await getStayRecord(tx, deps.cipher, stayId)
         if (before === null) return err('not_found')
         const changed = await change(tx)

@@ -49,6 +49,39 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...VALID, DATA_KEY_V1: upper }).DATA_KEY_V1).toBe(upper)
   })
 
+  test('takes extra data keys, the current key id and a pinned row-hash key', () => {
+    const extra = {
+      DATA_KEY_V2: 'cd'.repeat(32),
+      DATA_KEY_CURRENT: 'v2',
+      ROW_HASH_KEY: 'ef'.repeat(32),
+    }
+    expect(parseEnv({ ...VALID, ...extra })).toEqual({ ...VALID, ...extra })
+  })
+
+  test('refuses a bad extra key, current key id or row-hash key, without echoing them', () => {
+    for (const bad of [
+      { DATA_KEY_V2: 'ab'.repeat(31) },
+      { DATA_KEY_CURRENT: 'latest' },
+      { ROW_HASH_KEY: 'zz'.repeat(32) },
+    ]) {
+      const name = Object.keys(bad)[0] ?? ''
+      expect(() => parseEnv({ ...VALID, ...bad })).toThrow(
+        new RegExp(`${name}: invalid`),
+      )
+      const value = Object.values(bad)[0] ?? ''
+      expect(() => parseEnv({ ...VALID, ...bad })).not.toThrow(value)
+    }
+  })
+
+  test('refuses a current key that has no DATA_KEY_V<n> set, so a typo stops the start', () => {
+    expect(() => parseEnv({ ...VALID, DATA_KEY_CURRENT: 'v2' })).toThrow(
+      /DATA_KEY_CURRENT: invalid/,
+    )
+    expect(
+      parseEnv({ ...VALID, DATA_KEY_CURRENT: 'v1' }).DATA_KEY_CURRENT,
+    ).toBe('v1')
+  })
+
   test('takes the auth URL as a bare origin', () => {
     for (const bad of [
       'not a url',

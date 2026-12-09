@@ -118,6 +118,7 @@ export const stay = pgTable(
       'stay_guest_counts_check',
       sql`${table.numAdult} >= 0 and ${table.numChild} >= 0`,
     ),
+    check('stay_dates_check', sql`${table.arrivalOn} <= ${table.departureOn}`),
     index('stay_arrival_on_idx').on(table.arrivalOn),
     index('stay_apartment_id_idx').on(table.apartmentId),
   ],

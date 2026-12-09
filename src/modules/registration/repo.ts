@@ -15,6 +15,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
+import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -89,17 +90,6 @@ type BatchRow = typeof registrationBatch.$inferSelect
 // Exported, submitted or done in the portal: ЕСТИ has (or is about to have) heard of the guest (decision 102).
 const REPORTED_STATUSES = ['exported', 'submitted', 'done_in_portal'] as const
 
-/** CHECK constraints guard these columns; a value outside the list means the schema and code drifted apart. */
-function known<T extends string>(
-  values: readonly T[],
-  value: string,
-  column: string,
-): T {
-  const found = values.find((v) => v === value)
-  if (found === undefined) throw new Error(`Unexpected value in ${column}`)
-  return found
-}
-
 /** Which reported values were overrides: all three flags, or null on rows made before migration 0006. */
 function overridesOf(row: RegistrationRow): SnapshotOverrides | null {
   const { priceOverridden, checkInOverridden, checkOutOverridden } = row
@@ -152,22 +142,19 @@ function toRecord(row: RegistrationRow): RegistrationRecord {
     placeUin: row.placeUin,
     registerUin: row.registerUin,
     estiRegistrationId: row.estiRegistrationId,
-    action: known(REGISTRATION_ACTIONS, row.action, 'registration.action'),
-    status: known(REGISTRATION_STATUSES, row.status, 'registration.status'),
+    action: readEnum(REGISTRATION_ACTIONS, row.action, 'registration.action'),
+    status: readEnum(REGISTRATION_STATUSES, row.status, 'registration.status'),
     rowHash: row.rowHash,
     snapshot: snapshotOf(row),
     createdAt: row.createdAt,
     batchId: row.batchId,
     exportedAt: row.exportedAt,
     doneAt: row.doneAt,
-    voidReason:
-      row.voidReason === null
-        ? null
-        : known(
-            REGISTRATION_VOID_REASONS,
-            row.voidReason,
-            'registration.void_reason',
-          ),
+    voidReason: readEnumOrNull(
+      REGISTRATION_VOID_REASONS,
+      row.voidReason,
+      'registration.void_reason',
+    ),
   }
 }
 
@@ -321,7 +308,7 @@ async function voidRows(
     if (ids.length === 0) continue
     await db
       .update(registration)
-      .set({ status: 'void', voidReason: reason, updatedAt: new Date() })
+      .set({ status: 'void', voidReason: reason })
       .where(
         and(inArray(registration.id, ids), eq(registration.status, 'pending')),
       )
@@ -381,7 +368,6 @@ export async function createExportBatch(
       status: 'exported',
       batchId: batch.id,
       exportedAt: input.at,
-      updatedAt: new Date(),
     })
     .where(inArray(registration.id, ids))
   return ok(toBatch(batch))
@@ -414,7 +400,7 @@ export async function markBatchSubmitted(
   if (!open.ok) return open
   await db
     .update(registration)
-    .set({ status: 'submitted', updatedAt: new Date() })
+    .set({ status: 'submitted' })
     .where(
       and(
         eq(registration.batchId, batchId),
@@ -438,7 +424,6 @@ export async function discardBatch(
       status: 'pending',
       batchId: null,
       exportedAt: null,
-      updatedAt: new Date(),
     })
     .where(
       and(
@@ -457,7 +442,7 @@ async function setBatchTime(
   const batch = (
     await db
       .update(registrationBatch)
-      .set({ ...values, updatedAt: new Date() })
+      .set(values)
       .where(eq(registrationBatch.id, batchId))
       .returning()
   ).at(0)
@@ -473,7 +458,7 @@ export async function markDoneInPortal(
 ): Promise<Result<void, DoneInPortalError>> {
   const updated = await db
     .update(registration)
-    .set({ status: 'done_in_portal', doneAt: at, updatedAt: new Date() })
+    .set({ status: 'done_in_portal', doneAt: at })
     .where(
       and(
         eq(registration.id, registrationId),
@@ -533,7 +518,7 @@ export async function purgeRowHashes(
 ): Promise<number> {
   const rows = await db
     .update(registration)
-    .set({ rowHash: null, updatedAt: new Date() })
+    .set({ rowHash: null })
     .where(
       and(eq(registration.stayId, stayId), isNotNull(registration.rowHash)),
     )
@@ -569,7 +554,7 @@ export async function setEstiRegistrationId(
   const updated = (
     await db
       .update(registration)
-      .set({ estiRegistrationId: value, updatedAt: new Date() })
+      .set({ estiRegistrationId: value })
       .where(
         and(
           eq(registration.id, registrationId),

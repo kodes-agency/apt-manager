@@ -45,6 +45,35 @@ describe('rowHashKeyFromEnv', () => {
     ).toBe(true)
   })
 
+  test('uses ROW_HASH_KEY as it is when it is set', () => {
+    const pinned = 'cd'.repeat(32)
+    expect(
+      rowHashKeyFromEnv({ DATA_KEY_V1: KEY_HEX, ROW_HASH_KEY: pinned }).equals(
+        Buffer.from(pinned, 'hex'),
+      ),
+    ).toBe(true)
+  })
+
+  test('refuses a ROW_HASH_KEY that is not 64 hex characters, without echoing it', () => {
+    const bad = 'zz'.repeat(32)
+    expect(() =>
+      rowHashKeyFromEnv({ DATA_KEY_V1: KEY_HEX, ROW_HASH_KEY: bad }),
+    ).toThrow(/ROW_HASH_KEY/)
+    expect(() =>
+      rowHashKeyFromEnv({ DATA_KEY_V1: KEY_HEX, ROW_HASH_KEY: bad }),
+    ).not.toThrow(/zzzz/)
+  })
+
+  test('does not change when a new data key is added or made current (hashes survive a rotation)', () => {
+    const before = rowHashKeyFromEnv({ DATA_KEY_V1: KEY_HEX })
+    const rotated = rowHashKeyFromEnv({
+      DATA_KEY_V1: KEY_HEX,
+      DATA_KEY_V2: 'cd'.repeat(32),
+      DATA_KEY_CURRENT: 'v2',
+    })
+    expect(rotated.equals(before)).toBe(true)
+  })
+
   test('is not the data key', () => {
     expect(rowHashKeyFromEnv({ DATA_KEY_V1: KEY_HEX }).equals(key)).toBe(false)
   })

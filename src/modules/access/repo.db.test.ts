@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import type { DiffAction } from './model/diff'
@@ -87,6 +88,10 @@ async function seedGrant(
   over: SeedOver = {},
 ): Promise<string> {
   const id = newId()
+  const endsAt = over.endsAt ?? END
+  // A grant that ended before the usual window starts gets an earlier window: ends_at must be after starts_at.
+  const startsAt =
+    endsAt > START ? START : new Date(endsAt.getTime() - 3_600_000)
   await db.insert(accessGrant).values({
     id,
     stayId,
@@ -97,8 +102,8 @@ async function seedGrant(
       { table: 'access_grant', column: 'pin_enc', rowId: id },
       JSON.stringify(over.pin ?? PIN),
     ),
-    startsAt: START,
-    endsAt: over.endsAt ?? END,
+    startsAt,
+    endsAt,
     status: over.status ?? 'confirmed',
     revokeHeld: over.revokeHeld ?? false,
     firstShownAt: over.firstShownAt ?? null,
@@ -131,7 +136,7 @@ function newGrant(stayId: string, pointId: string, keyName: string) {
 }
 
 async function emptyTables() {
-  await db.execute(sql`truncate access_grant, access_point, stay cascade`)
+  await resetDatabase(db)
 }
 
 beforeEach(emptyTables)

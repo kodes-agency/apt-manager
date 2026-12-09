@@ -85,13 +85,10 @@ export async function writeStateValue(
   value: Readonly<Record<string, string | number>>,
 ): Promise<void> {
   assertStateKey(key)
-  await db
-    .insert(integrationState)
-    .values({ key, value })
-    .onConflictDoUpdate({
-      target: integrationState.key,
-      set: { value, updatedAt: new Date() },
-    })
+  await db.insert(integrationState).values({ key, value }).onConflictDoUpdate({
+    target: integrationState.key,
+    set: { value },
+  })
 }
 
 /**
@@ -115,7 +112,6 @@ export async function addSwitchBotCalls(
           case when ${stored}->>'day' = ${day}::text and jsonb_typeof(${stored}->'calls') = 'number'
             then (${stored}->>'calls')::numeric::bigint + ${delta}::bigint
             else ${delta}::bigint end)`,
-        updatedAt: new Date(),
       },
     })
     .returning({ value: integrationState.value })

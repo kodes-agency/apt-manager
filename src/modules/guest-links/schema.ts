@@ -56,6 +56,11 @@ export const guestLink = pgTable(
       'guest_link_last_write_error_check',
       oneOf(table.lastWriteError, LINK_WRITE_ERROR_KINDS),
     ),
+    // A link is revoked with a reason, and a reason only exists on a revoked link.
+    check(
+      'guest_link_revoked_reason_check',
+      sql`(${table.revokedAt} is null) = (${table.revokeReason} is null)`,
+    ),
     // At most one active link per stay.
     uniqueIndex('guest_link_one_active_per_stay_uq')
       .on(table.stayId)

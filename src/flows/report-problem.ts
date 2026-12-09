@@ -7,7 +7,6 @@
 // the urgent `problem_report` alert raised. A failed raise rolls the report back, so the phone keeps it and sends it
 // again. The alert carries the category, the stay's short id, apartment, dates and the admin link, never the text
 // (spec 3.8). Nothing here is audited or logged with the text.
-import { sql } from 'drizzle-orm'
 import { buildAlert, raiseAlert } from '#/modules/alerts'
 import type { AlertDraft } from '#/modules/alerts'
 import {
@@ -29,6 +28,7 @@ import { getStayRecord } from '#/modules/stays'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
 import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { apartmentCodeOf } from './access-support'
@@ -76,9 +76,7 @@ export function guestProblemView(report: ProblemReport): GuestProblemView {
 }
 
 function lockStayReports(tx: AppDb, stayId: string) {
-  return tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`problem_report:${stayId}`}, 0))`,
-  )
+  return lockNamedXact(tx, `problem_report:${stayId}`)
 }
 
 async function alertDraftFor(

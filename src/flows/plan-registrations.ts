@@ -3,7 +3,6 @@
 // planRegistrationRows and writes its plan, re-planning until nothing is added or voided. Returns, per stay, the
 // blockers (field names and kinds, never a value) for the ЕСТИ page and the arrival-day alert step. The settle
 // helpers are exported so the export and the batch admin flows plan inside their own transaction.
-import { sql } from 'drizzle-orm'
 import { listGuests } from '#/modules/check-in'
 import type { GuestRecord } from '#/modules/check-in'
 import {
@@ -29,6 +28,7 @@ import {
 import type { StayRecord, StayTimeSettings, StayWindow } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -88,12 +88,11 @@ const LOCK_NAME = 'registration.plan'
 
 /**
  * Serialises every registration write (plan, export, batch actions) with one transaction-scoped advisory lock: two
- * runs planning the same guest at once would each add a NEW row. Call it first inside the transaction.
+ * runs planning the same guest at once would each add a NEW row. Call it first inside the transaction. The wait is
+ * bounded (LOCK_WAIT_MS unless the transaction already has a shorter bound).
  */
 export async function lockRegistrations(tx: AppDb): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${LOCK_NAME}, 0))`,
-  )
+  await lockNamedXact(tx, LOCK_NAME)
 }
 
 /** Every apartment with its ЕСТИ settings (place uin, floor, default night price live on the apartment row). */
@@ -154,7 +153,10 @@ async function loadStayInputs(
   deps: RegistrationPlanDeps,
   stayId: string,
 ): Promise<StayInputs | null> {
-  const record = await getStayRecord(tx, deps.cipher, stayId)
+  // Registration rows carry the guests' own data, never the lead name, so it is not decrypted here.
+  const record = await getStayRecord(tx, deps.cipher, stayId, {
+    decryptName: false,
+  })
   if (record === null) return null
   const guests = await listGuests(tx, deps.cipher, stayId)
   return {
@@ -234,7 +236,9 @@ export async function stayIdsToPlan(
   cipher: FieldCipher,
   window: StayWindow,
 ): Promise<Result<readonly string[], 'invalid_window'>> {
-  const listed = await listStaysInWindow(tx, cipher, window)
+  const listed = await listStaysInWindow(tx, cipher, window, {
+    decryptName: false,
+  })
   if (!listed.ok) return listed
   const pending = await listPendingRegistrations(tx)
   return ok([

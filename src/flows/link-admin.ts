@@ -55,6 +55,8 @@ export interface LinkAdminDeps {
   readonly source: BookingWriter
   readonly now: () => Date
   readonly settings: LinkAdminSettings
+  /** How long to wait for the stay's link lock (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+  readonly lockWaitMs?: number
 }
 
 export interface ReadyMessages {
@@ -82,7 +84,7 @@ async function lockAndLoad(
   deps: LinkAdminDeps,
   stayId: string,
 ): Promise<StayAndLink | null> {
-  await lockStayLinks(tx, stayId)
+  await lockStayLinks(tx, stayId, deps.lockWaitMs)
   const record = await getStayRecord(tx, deps.cipher, stayId)
   if (record === null) return null
   return {

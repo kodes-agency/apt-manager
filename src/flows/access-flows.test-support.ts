@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import type { AccessProvider, AccessSettings, Grant } from '#/modules/access'
 import { loadGrantsForStay } from '#/modules/access'
 import {
@@ -53,9 +54,7 @@ export const minutesAfter = (from: Date, minutes: number): Date =>
   new Date(from.getTime() + minutes * 60_000)
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate access_grant, access_point, guest_link, check_in, stay, integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 let bookingId = 81_000_000

@@ -16,6 +16,7 @@ import {
   cipher,
   db,
   fakeSource,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   linksOf,
   newBookingId,
@@ -32,6 +33,10 @@ afterAll(async () => {
   await db.$client.end()
 })
 
+const shortWait = (source: LinkAdminDeps['source']): LinkAdminDeps => ({
+  ...deps(source),
+  lockWaitMs: SHORT_LOCK_WAIT_MS,
+})
 const deps = (source: LinkAdminDeps['source']): LinkAdminDeps => ({
   db,
   cipher,
@@ -190,15 +195,15 @@ describe('Replace commits the rotation before it writes to Beds24 (B5)', () => {
 })
 
 describe('the stay lock held too long (B3)', () => {
-  test('Resend and Replace answer busy after about 5 s and change nothing', async () => {
+  test('Resend and Replace answer busy when the lock wait runs out and change nothing', async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
     const before = await linksOf(stayId)
     const lock = await holdStayLock(stayId)
 
     const [resent, replaced] = await Promise.all([
-      resendLink(stayId, deps(source)),
-      replaceLink(stayId, deps(source)),
+      resendLink(stayId, shortWait(source)),
+      replaceLink(stayId, shortWait(source)),
     ])
     await lock.release()
 

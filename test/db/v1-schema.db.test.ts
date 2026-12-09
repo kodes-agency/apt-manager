@@ -15,6 +15,7 @@ import { problemReport } from '#/modules/problems/schema'
 import { registration, registrationBatch } from '#/modules/registration/schema'
 import { setting } from '#/modules/settings/schema'
 import { apartment, beds24Event, stay } from '#/modules/stays/schema'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { integrationState } from '#/platform/db/schema'
 
 const db = drizzle(inject('databaseUrl'))
@@ -31,30 +32,8 @@ const RESTRICT_VIOLATION = '23001'
 const RESTRICT_REFUSALS = [FOREIGN_KEY_VIOLATION, RESTRICT_VIOLATION]
 
 // Everything except the seeded apartments goes after each test.
-const TABLES_TO_EMPTY = [
-  'access_grant',
-  'access_point',
-  'registration',
-  'registration_batch',
-  'guest',
-  'check_in',
-  'guest_link',
-  'problem_report',
-  'media',
-  'guide_block',
-  'guide',
-  'stay',
-  'beds24_event',
-  'alert',
-  'audit_log',
-  'setting',
-  'integration_state',
-]
-
 afterEach(async () => {
-  await db.execute(
-    sql.raw(`truncate ${TABLES_TO_EMPTY.map((t) => `"${t}"`).join(', ')}`),
-  )
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
@@ -458,6 +437,214 @@ describe('partial unique indexes', () => {
       .set({ resolvedAt: new Date() })
       .where(eq(alert.dedupeKey, 'stay-1'))
     await db.insert(alert).values(make('stay-1'))
+  })
+})
+
+describe('guests of a check-in', () => {
+  async function checkInOf(): Promise<{ stayId: string; checkInId: string }> {
+    const stayId = await makeStay()
+    const checkInId = randomUUID()
+    await db.insert(checkIn).values({ id: checkInId, stayId })
+    return { stayId, checkInId }
+  }
+
+  const guestOf = (
+    where: { stayId: string; checkInId: string },
+    over: Partial<typeof guest.$inferInsert> = {},
+  ) => ({
+    id: randomUUID(),
+    ...where,
+    position: 1,
+    entryMethod: 'typed',
+    ...over,
+  })
+
+  test('two guests of a check-in cannot share a position', async () => {
+    const where = await checkInOf()
+    await db.insert(guest).values(guestOf(where))
+    expect(await pgCode(db.insert(guest).values(guestOf(where)))).toBe(
+      UNIQUE_VIOLATION,
+    )
+    await db.insert(guest).values(guestOf(where, { position: 2 }))
+    await db.insert(guest).values(guestOf(await checkInOf()))
+  })
+
+  test('a check-in has at most one lead among its present guests, and may have none', async () => {
+    const where = await checkInOf()
+    await db.insert(guest).values(guestOf(where, { position: 1 }))
+    await db.insert(guest).values(guestOf(where, { position: 2, isLead: true }))
+    expect(
+      await pgCode(
+        db.insert(guest).values(guestOf(where, { position: 3, isLead: true })),
+      ),
+    ).toBe(UNIQUE_VIOLATION)
+    await db.insert(guest).values(guestOf(await checkInOf(), { isLead: true }))
+  })
+
+  test('a purged lead does not count, so the stay can get a new lead', async () => {
+    const where = await checkInOf()
+    await db.insert(guest).values(
+      guestOf(where, {
+        position: 1,
+        isLead: true,
+        purgedAt: new Date('2027-02-01T00:00:00Z'),
+      }),
+    )
+    await db.insert(guest).values(guestOf(where, { position: 2, isLead: true }))
+  })
+
+  test('a guest cannot leave before arriving; no dates at all is fine', async () => {
+    const where = await checkInOf()
+    await db.insert(guest).values(guestOf(where, { position: 1 }))
+    await db.insert(guest).values(
+      guestOf(where, {
+        position: 2,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-10',
+      }),
+    )
+    expect(
+      await pgCode(
+        db.insert(guest).values(
+          guestOf(where, {
+            position: 3,
+            arrivalOn: '2027-01-12',
+            departureOn: '2027-01-10',
+          }),
+        ),
+      ),
+    ).toBe(CHECK_VIOLATION)
+  })
+})
+
+describe('status and column rules', () => {
+  test('a stay cannot depart before it arrives', async () => {
+    const stayId = await makeStay()
+    expect(
+      await pgCode(
+        db
+          .update(stay)
+          .set({ arrivalOn: '2027-01-13' })
+          .where(eq(stay.id, stayId)),
+      ),
+    ).toBe(CHECK_VIOLATION)
+  })
+
+  test('an access grant window must end after it starts', async () => {
+    const stayId = await makeStay()
+    const pointId = await makeAccessPoint()
+    const values = grantValues(stayId, pointId)
+    expect(
+      await pgCode(
+        db.insert(accessGrant).values({ ...values, endsAt: values.startsAt }),
+      ),
+    ).toBe(CHECK_VIOLATION)
+  })
+
+  test('a guest link has a revoke reason exactly when it is revoked', async () => {
+    const stayId = await makeStay()
+    const at = new Date('2027-01-05T00:00:00Z')
+    expect(
+      await pgCode(
+        db.insert(guestLink).values({ ...linkValues(stayId), revokedAt: at }),
+      ),
+    ).toBe(CHECK_VIOLATION)
+    expect(
+      await pgCode(
+        db
+          .insert(guestLink)
+          .values({ ...linkValues(stayId), revokeReason: 'rotated' }),
+      ),
+    ).toBe(CHECK_VIOLATION)
+    await db
+      .insert(guestLink)
+      .values({ ...linkValues(stayId), revokedAt: at, revokeReason: 'rotated' })
+  })
+
+  test('a completed check-in says when it was completed', async () => {
+    const stayId = await makeStay()
+    expect(
+      await pgCode(
+        db
+          .insert(checkIn)
+          .values({ id: randomUUID(), stayId, status: 'completed' }),
+      ),
+    ).toBe(CHECK_VIOLATION)
+    await db.insert(checkIn).values({
+      id: randomUUID(),
+      stayId,
+      status: 'completed',
+      completedAt: new Date('2027-01-09T10:00:00Z'),
+    })
+  })
+
+  describe('registration rows', () => {
+    async function rowValues() {
+      const stayId = await makeStay()
+      const checkInId = randomUUID()
+      const guestId = randomUUID()
+      await db.insert(checkIn).values({ id: checkInId, stayId })
+      await db.insert(guest).values({
+        id: guestId,
+        stayId,
+        checkInId,
+        position: 1,
+        entryMethod: 'typed',
+      })
+      const batchId = randomUUID()
+      await db.insert(registrationBatch).values({
+        id: batchId,
+        apartmentId: A10_ID,
+        placeUin: 'x',
+        rowCount: 1,
+      })
+      return {
+        batchId,
+        values: {
+          id: randomUUID(),
+          stayId,
+          guestId,
+          apartmentId: A10_ID,
+          placeUin: 'x',
+          registerUin: 'y',
+          action: 'NEW',
+        },
+      }
+    }
+
+    test('a voided row says why', async () => {
+      const { values } = await rowValues()
+      expect(
+        await pgCode(
+          db.insert(registration).values({ ...values, status: 'void' }),
+        ),
+      ).toBe(CHECK_VIOLATION)
+      await db
+        .insert(registration)
+        .values({ ...values, status: 'void', voidReason: 'values_changed' })
+    })
+
+    test('an exported or submitted row belongs to a batch, a row done in the portal does not', async () => {
+      const { values, batchId } = await rowValues()
+      for (const status of ['exported', 'submitted']) {
+        expect(
+          await pgCode(
+            db
+              .insert(registration)
+              .values({ ...values, id: randomUUID(), status }),
+          ),
+        ).toBe(CHECK_VIOLATION)
+      }
+      await db
+        .insert(registration)
+        .values({ ...values, id: randomUUID(), status: 'exported', batchId })
+      await db.insert(registration).values({
+        ...values,
+        id: randomUUID(),
+        action: 'UPD',
+        status: 'done_in_portal',
+      })
+    })
   })
 })
 

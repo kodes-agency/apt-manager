@@ -23,6 +23,35 @@ export async function withLockTimeout(
   await tx.execute(sql`select set_config('lock_timeout', ${`${ms}ms`}, true)`)
 }
 
+/**
+ * Like `withLockTimeout`, but leaves a bound the transaction already has (an earlier lock's, or a shorter one a caller
+ * chose), so taking a second lock never stretches the wait of the first.
+ */
+async function ensureLockTimeout(tx: AppDb, ms: number): Promise<void> {
+  await tx.execute(sql`select set_config(
+    'lock_timeout',
+    case when current_setting('lock_timeout') = '0' then ${`${ms}ms`}::text else current_setting('lock_timeout') end,
+    true)`)
+}
+
+/**
+ * A transaction-scoped advisory lock on a name, with a bounded wait (LOCK_WAIT_MS unless the transaction already
+ * has a bound): a caller behind a stuck holder fails with a lock timeout (`isLockTimeout`) instead of waiting for
+ * ever. Call it first inside the transaction; it is released at commit or rollback.
+ */
+export async function lockNamedXact(tx: AppDb, name: string): Promise<void> {
+  await ensureLockTimeout(tx, LOCK_WAIT_MS)
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
+  )
+}
+
+/** The same bounded wait for a lock with a fixed number as its key. */
+export async function lockNumberedXact(tx: AppDb, key: number): Promise<void> {
+  await ensureLockTimeout(tx, LOCK_WAIT_MS)
+  await tx.execute(sql`select pg_advisory_xact_lock(${key})`)
+}
+
 function codeOf(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error
     ? error.code

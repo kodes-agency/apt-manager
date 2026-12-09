@@ -1,4 +1,5 @@
 // ЕСТИ registration rows and the batches they are exported in (docs/data-model.md, "ЕСТИ registration").
+import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
@@ -113,6 +114,15 @@ export const registration = pgTable(
     check(
       'registration_void_reason_check',
       oneOf(table.voidReason, REGISTRATION_VOID_REASONS),
+    ),
+    // A voided row says why, and an exported or submitted row belongs to a batch (done_in_portal has none).
+    check(
+      'registration_void_has_reason_check',
+      sql`${table.status} <> 'void' or ${table.voidReason} is not null`,
+    ),
+    check(
+      'registration_reported_has_batch_check',
+      sql`${table.status} not in ('exported', 'submitted') or ${table.batchId} is not null`,
     ),
     index('registration_status_idx').on(table.status),
     index('registration_stay_id_idx').on(table.stayId),

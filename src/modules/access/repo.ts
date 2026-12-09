@@ -25,6 +25,7 @@ import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
+import { enumOrNull, readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -88,28 +89,10 @@ const PIN_HOLDING_STATUSES: readonly GrantStatus[] = [
 // ---------------------------------------------------------------------------------------------------------------
 // Reading rows into the model
 
-function member<T extends string>(
-  list: readonly T[],
-  value: string,
-): T | undefined {
-  return list.find((item) => item === value)
-}
-
-function required<T extends string>(
-  list: readonly T[],
-  value: string,
-  what: string,
-): T {
-  const found = member(list, value)
-  if (found === undefined)
-    throw new Error(`Stored ${what} is not a known value`)
-  return found
-}
-
 /** Only a provider error kind is ever stored or returned as `lastError`; anything else becomes 'unknown'. */
 function errorKindOf(value: string | null): ProviderErrorKind | null {
   if (value === null) return null
-  return member(PROVIDER_ERROR_KINDS, value) ?? 'unknown'
+  return enumOrNull(PROVIDER_ERROR_KINDS, value) ?? 'unknown'
 }
 
 function pinLocation(id: string): FieldLocation {
@@ -148,7 +131,7 @@ function grantFromRow(
     replacesGrantId: row.replacesGrantId,
     providerKeyName: row.providerKeyName,
     pin,
-    status: required(ACCESS_GRANT_STATUSES, row.status, 'grant status'),
+    status: readEnum(ACCESS_GRANT_STATUSES, row.status, 'access_grant.status'),
     revokeHeld: row.revokeHeld,
     attempts: row.attempts,
     deleteAttempts: row.deleteAttempts,
@@ -159,14 +142,11 @@ function grantFromRow(
     startsAt: row.startsAt,
     endsAt: row.endsAt,
     firstShownAt: row.firstShownAt,
-    revokeReason:
-      row.revokeReason === null
-        ? null
-        : required(
-            ACCESS_GRANT_REVOKE_REASONS,
-            row.revokeReason,
-            'revoke reason',
-          ),
+    revokeReason: readEnumOrNull(
+      ACCESS_GRANT_REVOKE_REASONS,
+      row.revokeReason,
+      'access_grant.revoke_reason',
+    ),
     revokedAt: row.revokedAt,
     chatSentAt: row.chatSentAt,
     createdAt: row.createdAt,
@@ -177,14 +157,14 @@ function pointFromRow(row: PointRow): AccessPoint {
   return {
     id: row.id,
     apartmentId: row.apartmentId,
-    kind: required(ACCESS_POINT_KINDS, row.kind, 'access point kind'),
-    method: required(ACCESS_POINT_METHODS, row.method, 'access point method'),
+    kind: readEnum(ACCESS_POINT_KINDS, row.kind, 'access_point.kind'),
+    method: readEnum(ACCESS_POINT_METHODS, row.method, 'access_point.method'),
     providerDeviceId: row.providerDeviceId,
-    role: required(ACCESS_POINT_ROLES, row.role, 'access point role'),
-    showFrom: required(
+    role: readEnum(ACCESS_POINT_ROLES, row.role, 'access_point.role'),
+    showFrom: readEnum(
       ACCESS_POINT_SHOW_FROM,
       row.showFrom,
-      'access point show_from',
+      'access_point.show_from',
     ),
     active: row.active,
     sortOrder: row.sortOrder,

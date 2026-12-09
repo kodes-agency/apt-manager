@@ -15,6 +15,11 @@ export interface StayExtraColumns {
    * and `sameStayContent` do not see it; the repo keeps the stored ciphertext on an update meanwhile.
    */
   readonly leadNameUnreadable: boolean
+  /**
+   * A lead name ciphertext is stored (readable or not). True also when the read skipped decrypting the name
+   * (`decryptName: false`), where `leadName` is null and `leadNameUnreadable` false whatever is stored.
+   */
+  readonly leadNameStored: boolean
 }
 
 export type StayRecord = StayFacts &
@@ -35,6 +40,7 @@ export function stayRecordOf(
     fallbackShownAt: extra.fallbackShownAt,
     purgedAt: extra.purgedAt,
     leadNameUnreadable: extra.leadNameUnreadable,
+    leadNameStored: extra.leadNameStored,
     shortId: stayShortId(facts.beds24BookingId),
   }
 }

@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { lockStayLinks } from '#/modules/guest-links'
 import { captureLogs, db } from '../access-flows.test-support'
 import { alertRows, openRows } from '../alert-flows.test-support'
+import { SHORT_LOCK_WAIT_MS } from '../beds24-flows.test-support'
 import { recordJobSuccess } from '../run-alert-checks'
 import {
   bookingSnapshot,
@@ -174,7 +175,7 @@ describe('the pull job', () => {
     expect(logs).toMatch(/beds24_booking_ignored.*"reason":"other_property"/)
   })
 
-  test('one stay whose lock is held over 5 s is skipped: no sync_failing, the pull counts (D6)', async () => {
+  test('one stay whose lock is held past the lock wait is skipped: no sync_failing, the pull counts (D6)', async () => {
     const booking = bookingSnapshot()
     const first = testServices(NOW)
     first.source.seed(booking)
@@ -182,7 +183,7 @@ describe('the pull job', () => {
     const stayId = await stayIdOfBooking(booking.bookingId)
     if (stayId === null) throw new Error('no stay')
 
-    const second = testServices(LATER)
+    const second = testServices(LATER, { lockWaitMs: SHORT_LOCK_WAIT_MS })
     second.source.seed({
       ...booking,
       modifiedAt: new Date('2027-01-03T10:05:00Z'),

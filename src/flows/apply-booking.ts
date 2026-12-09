@@ -86,6 +86,8 @@ export interface ApplyBookingDeps {
    * (no Beds24 API configured): such a tie is a `conflict`.
    */
   readonly reader?: Pick<BookingSource, 'getBooking'> | null
+  /** How long to wait for the stay's link lock (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+  readonly lockWaitMs?: number
 }
 
 /** What happened to the stay's link. `issue_failed`: the guest origin setting is invalid (logged). */
@@ -151,10 +153,11 @@ async function lockedBasis(
   tx: GuestLinksTx,
   cipher: FieldCipher,
   bookingId: number,
+  lockWaitMs: number | undefined,
 ): Promise<ApplyBasis> {
   const first = await loadApplyBasis(tx, cipher, bookingId)
   if (first.existing === null) return first
-  await lockStayLinks(tx, first.existing.id)
+  await lockStayLinks(tx, first.existing.id, lockWaitMs)
   return loadApplyBasis(tx, cipher, bookingId)
 }
 
@@ -376,7 +379,12 @@ async function attempt(
   const now = deps.now()
   const { settings } = deps
   return deps.db.transaction(async (tx): Promise<AttemptOutcome> => {
-    const basis = await lockedBasis(tx, deps.cipher, snapshot.bookingId)
+    const basis = await lockedBasis(
+      tx,
+      deps.cipher,
+      snapshot.bookingId,
+      deps.lockWaitMs,
+    )
     const guestLinkWrittenAt =
       basis.existing === null
         ? null

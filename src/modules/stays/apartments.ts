@@ -169,7 +169,6 @@ export async function updateApartmentEsti(
       estiPlaceUin: values.estiPlaceUin,
       floor: values.floor,
       estiAvgNightPrice: values.estiAvgNightPrice,
-      updatedAt: new Date(),
     })
     .where(eq(apartment.id, apartmentId))
   return { changed }

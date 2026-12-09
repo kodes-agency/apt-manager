@@ -232,16 +232,15 @@ async function purgeStays(
   deps: PurgeExpiredDeps,
   now: Date,
 ): Promise<StayStepTotals> {
-  const listed = await listStaysInWindow(deps.db, deps.cipher, ALL_STAYS)
+  // The purge never shows a name, so it does not decrypt one: it only needs to know whether a ciphertext is stored.
+  const listed = await listStaysInWindow(deps.db, deps.cipher, ALL_STAYS, {
+    decryptName: false,
+  })
   if (!listed.ok) throw new Error('purge-expired: the stay window was refused')
   // Already purged stays are skipped, unless a lead name or OTA reference was written again since (a late Beds24
-  // update), or a stored name cannot be read (it reads as no name, but the ciphertext is still there to clear).
+  // update). A stored name counts whether or not it can be read: the ciphertext is there to clear.
   const candidates = listed.value.filter(
-    (s) =>
-      s.purgedAt === null ||
-      s.leadName !== null ||
-      s.leadNameUnreadable ||
-      s.otaReference !== null,
+    (s) => s.purgedAt === null || s.leadNameStored || s.otaReference !== null,
   )
   let totals = NO_TOTALS
   for (const stay of candidates) {

@@ -1,5 +1,6 @@
 // The check-in repo against a real Postgres: guests saved with their identity encrypted (AAD = guest row id),
 // read back decrypted, the check-in's status columns, and the purge that empties identities but keeps the counts.
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -77,7 +78,7 @@ const PERSONAL_VALUES = [
 ]
 
 afterEach(async () => {
-  await db.execute(sql`truncate "guest", "check_in", "stay" cascade`)
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
@@ -395,6 +396,23 @@ describe('check-in status columns', () => {
       privacyConfirmedAt: AT,
       status: 'not_started',
     })
+  })
+
+  test('a plain update moves updated_at on (the repo does not stamp it by hand)', async () => {
+    const checkIn = await newCheckIn()
+    const old = new Date('2020-01-01T00:00:00Z')
+    await db.execute(
+      sql`update check_in set updated_at = ${old.toISOString()} where id = ${checkIn.id}`,
+    )
+    await confirmPrivacy(db, checkIn.id, AT)
+    const row = (
+      await db.execute(
+        sql`select updated_at from check_in where id = ${checkIn.id}`,
+      )
+    ).rows.at(0)
+    expect(new Date(String(row?.updated_at)).getTime()).toBeGreaterThan(
+      old.getTime(),
+    )
   })
 
   test('completes once; a second call changes nothing', async () => {

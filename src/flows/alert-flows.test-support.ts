@@ -2,12 +2,14 @@
 // rows written with plain SQL, alert rows read back, and the deps every alert flow takes. Builds on the door-code
 // test support (same throwaway database, cipher and stay inserts). Test support only; nothing in the app imports it.
 import { sql } from 'drizzle-orm'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { buildAlert, findAlert, raiseAlert } from '#/modules/alerts'
 import type { Alert, AlertSubject, StayRef } from '#/modules/alerts'
 import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
 import type { Identity } from '#/modules/check-in'
 import { newId } from '#/shared/ids'
 import { cipher, db } from './access-flows.test-support'
+import { batchFor } from './check-in-flows.test-support'
 import type { RaiseAlertsDeps } from './raise-alerts'
 
 export const ADMIN_ORIGIN = 'https://admin.example.test'
@@ -29,10 +31,7 @@ export function raiseDeps(
 }
 
 export async function resetAlertTables(): Promise<void> {
-  await db.execute(
-    sql`truncate alert, registration, guest, access_grant, access_point, guest_link, check_in, stay,
-      integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 /** Stores an encrypted lead name on the stay, the way the stays repo does. */
@@ -189,10 +188,11 @@ export async function insertRegistration(
   guestId: string,
   status: 'pending' | 'exported' | 'submitted' | 'done_in_portal' | 'void',
 ): Promise<void> {
+  const batchId = await batchFor(status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash)
     values (${newId()}, ${stayId}, ${guestId}, '019b0000-0000-7000-8000-000000000a10', '123456', ${newId()}, 'NEW',
-      ${status}, ${'h'.repeat(64)})`)
+      ${status}, ${batchId}, ${'h'.repeat(64)})`)
 }
 
 /** Overwrites a stored state value with something of the wrong shape. */

@@ -14,6 +14,7 @@ import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
+import { readEnum } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -25,7 +26,13 @@ import type {
   AccessPointIssue,
 } from './model/point-input'
 import type { AccessDb } from './repo'
-import { accessPoint } from './schema'
+import {
+  ACCESS_POINT_KINDS,
+  ACCESS_POINT_METHODS,
+  ACCESS_POINT_ROLES,
+  ACCESS_POINT_SHOW_FROM,
+  accessPoint,
+} from './schema'
 import type {
   AccessPointKind,
   AccessPointMethod,
@@ -90,25 +97,21 @@ function readInstructions(row: PointRow): AccessPointInstructions | null {
 }
 
 function recordOf(row: PointRow): AccessPointAdminRecord {
-  const found = <T extends string>(list: readonly T[], value: string): T => {
-    const hit = list.find((item) => item === value)
-    if (hit === undefined) throw new Error('Stored access point value unknown')
-    return hit
-  }
   return {
     id: row.id,
     apartmentId: row.apartmentId,
     name: row.name,
-    kind: found(
-      ['apartment_door', 'building_entrance', 'lockbox', 'other'],
-      row.kind,
-    ),
-    method: found(['provider_code', 'static_code', 'instructions'], row.method),
+    kind: readEnum(ACCESS_POINT_KINDS, row.kind, 'access_point.kind'),
+    method: readEnum(ACCESS_POINT_METHODS, row.method, 'access_point.method'),
     providerDeviceId: row.providerDeviceId,
     hasStaticCode: row.staticCodeEnc !== null,
     instructions: readInstructions(row),
-    role: found(['primary', 'fallback'], row.role),
-    showFrom: found(['always', 'after_check_in', 'arrival_day'], row.showFrom),
+    role: readEnum(ACCESS_POINT_ROLES, row.role, 'access_point.role'),
+    showFrom: readEnum(
+      ACCESS_POINT_SHOW_FROM,
+      row.showFrom,
+      'access_point.show_from',
+    ),
     active: row.active,
     sortOrder: row.sortOrder,
     guideId: row.guideId,

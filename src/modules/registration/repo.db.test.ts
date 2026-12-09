@@ -1,6 +1,7 @@
 // The registration repo against a real Postgres: a plan from planRegistrationRows applied (rows added with their
 // snapshot, rows voided), read back as ExistingRegistration so re-planning settles, export batches marked submitted
 // or discarded, and the purge of row_hash. Stays, check-ins and guests are made with plain SQL (another module).
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -51,9 +52,7 @@ const A11: PlanApartment = {
 }
 
 afterEach(async () => {
-  await db.execute(
-    sql`truncate "registration", "registration_batch", "guest", "check_in", "stay" cascade`,
-  )
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
@@ -78,7 +77,7 @@ async function makeStayWithGuests(
     insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
     values (${stayId}, ${bookingCounter}, 761494, ${apartmentId}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
   await db.execute(
-    sql`insert into check_in (id, stay_id, status) values (${checkInId}, ${stayId}, 'completed')`,
+    sql`insert into check_in (id, stay_id, status, completed_at, completed_by) values (${checkInId}, ${stayId}, 'completed', now(), 'guest')`,
   )
   const guests = await Promise.all(
     identities.map(async (identity, index) => {

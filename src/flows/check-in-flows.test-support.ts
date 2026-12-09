@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 
@@ -84,9 +85,7 @@ export const PERSONAL_VALUES: readonly string[] = [
 ]
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate registration, registration_batch, guest, check_in, guest_link, alert, beds24_event, stay, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 let bookingId = 82_000_000
@@ -176,6 +175,19 @@ export async function auditRows(): Promise<
   }))
 }
 
+/**
+ * The batch an exported or submitted registration row must belong to (a database rule): a new batch row for those two
+ * statuses, null for every other one.
+ */
+export async function batchFor(status: string): Promise<string | null> {
+  if (status !== 'exported' && status !== 'submitted') return null
+  const batchId = newId()
+  await db.execute(sql`
+    insert into registration_batch (id, apartment_id, place_uin, row_count)
+    values (${batchId}, ${A10_ID}, '123456', 1)`)
+  return batchId
+}
+
 /** A registration row for a guest, with a row hash, in the given status. */
 export async function insertRegistration(
   stayId: string,
@@ -183,9 +195,10 @@ export async function insertRegistration(
   status: 'pending' | 'exported' | 'submitted' | 'done_in_portal' | 'void',
 ): Promise<string> {
   const id = newId()
+  const batchId = await batchFor(status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
-    values (${id}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${newId()}, 'NEW', ${status}, ${'h'.repeat(64)})`)
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash)
+    values (${id}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${newId()}, 'NEW', ${status}, ${batchId}, ${'h'.repeat(64)})`)
   return id
 }
 

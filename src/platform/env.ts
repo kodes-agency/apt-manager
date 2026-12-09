@@ -16,6 +16,8 @@ function isBareOrigin(value: string): boolean {
 
 // 32 bytes as hex, the output of `openssl rand -hex 32`.
 const DATA_KEY_HEX = /^[0-9a-fA-F]{64}$/
+const DATA_KEY_ID = /^v[1-9]\d*$/
+const dataKeyHex = z.string().regex(DATA_KEY_HEX, 'must be 64 hex characters')
 
 const LOCAL_HOSTS: ReadonlySet<string> = new Set([
   'localhost',
@@ -103,6 +105,22 @@ const envSchema = z.object({
     ),
   // The AES-256-GCM key for the *_enc columns (openssl rand -hex 32). Losing it makes every stored ID unreadable.
   DATA_KEY_V1: z.string().regex(DATA_KEY_HEX, 'must be 64 hex characters'),
+  // Key rotation: more data keys (up to v9), which of them encrypts new values (default v1), and the ЕСТИ row-hash
+  // key pinned to a value (default: derived from DATA_KEY_V1). Stored values name their own key, so every key that
+  // still has values must stay set. See keyRingFromEnv and rowHashKeyFromEnv in platform/crypto.
+  DATA_KEY_V2: dataKeyHex.optional(),
+  DATA_KEY_V3: dataKeyHex.optional(),
+  DATA_KEY_V4: dataKeyHex.optional(),
+  DATA_KEY_V5: dataKeyHex.optional(),
+  DATA_KEY_V6: dataKeyHex.optional(),
+  DATA_KEY_V7: dataKeyHex.optional(),
+  DATA_KEY_V8: dataKeyHex.optional(),
+  DATA_KEY_V9: dataKeyHex.optional(),
+  DATA_KEY_CURRENT: z
+    .string()
+    .regex(DATA_KEY_ID, 'must look like v2 (a DATA_KEY_V<n> that is set)')
+    .optional(),
+  ROW_HASH_KEY: dataKeyHex.optional(),
 
   // Set by Railway itself in every running service ('production', 'staging'), never by hand; absent locally, in CI and
   // in the e2e build (which also runs with NODE_ENV=production, so NODE_ENV cannot tell the environments apart).
@@ -206,7 +224,24 @@ function checkEnvironmentSafety(
   }
 }
 
+/** A current key that no DATA_KEY_V<n> backs would start the app unable to write: stop the start instead. */
+function checkCurrentDataKey(env: CheckedEnv, context: z.RefinementCtx): void {
+  const current = env.DATA_KEY_CURRENT
+  if (current === undefined || current === 'v1') return
+  const backing = (env as Record<string, string | undefined>)[
+    `DATA_KEY_${current.toUpperCase()}`
+  ]
+  if (backing === undefined) {
+    refuse(
+      context,
+      'DATA_KEY_CURRENT',
+      `names ${current}, but DATA_KEY_${current.toUpperCase()} is not set`,
+    )
+  }
+}
+
 const checkedEnvSchema = envSchema.superRefine((env, context) => {
+  checkCurrentDataKey(env, context)
   if (env.BETTER_AUTH_SECRETS !== undefined) {
     context.addIssue({
       code: 'custom',

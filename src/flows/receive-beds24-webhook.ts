@@ -41,6 +41,7 @@ export async function receiveBeds24Webhook(
     db: services.db,
     cipher: services.cipher,
     now: services.now,
+    lockWaitMs: services.lockWaitMs,
     source: services.webhookParser,
     settings: async () => (await settings()).apply,
     // A same-second tie is resolved by reading the booking (review B2); without the API it answers 500.

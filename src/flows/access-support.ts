@@ -65,7 +65,10 @@ export async function loadAccessStay(
   stayId: string,
   times: StayTimeSettings,
 ): Promise<LoadedStay | null> {
-  const record = await getStayRecord(db, cipher, stayId)
+  // The access diff never shows a name, so it is not decrypted.
+  const record = await getStayRecord(db, cipher, stayId, {
+    decryptName: false,
+  })
   if (record === null) return null
   const checkIn = await getCheckIn(db, stayId)
   return {
@@ -88,15 +91,20 @@ export async function loadStaysForReconcile(
   alsoStayIds: readonly string[] = [],
 ): Promise<readonly AccessStay[]> {
   const today = sofiaDateOf(now)
-  const listed = await listStaysInWindow(db, cipher, {
-    fromDay: addDays(today, -RECONCILE_PAST_DAYS),
-    toDay: addDays(today, RECONCILE_AHEAD_DAYS),
-  })
+  const listed = await listStaysInWindow(
+    db,
+    cipher,
+    {
+      fromDay: addDays(today, -RECONCILE_PAST_DAYS),
+      toDay: addDays(today, RECONCILE_AHEAD_DAYS),
+    },
+    { decryptName: false },
+  )
   if (!listed.ok) throw new Error('Reconcile stay window is invalid')
   const known = new Set(listed.value.map((s) => s.id))
   const missing = [...new Set(alsoStayIds)].filter((id) => !known.has(id))
   const extra = await Promise.all(
-    missing.map((id) => getStayRecord(db, cipher, id)),
+    missing.map((id) => getStayRecord(db, cipher, id, { decryptName: false })),
   )
   const records = [
     ...listed.value,

@@ -9,6 +9,7 @@ import {
   rawRows,
   resetTables,
 } from '#/flows/check-in-flows.test-support'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { testServices } from '#/flows/scheduled/jobs.test-support'
 import type { StartLater } from '#/flows/scheduled/run-now'
 import { canReportProblem, loadReportPage, sendReport } from './problems-work'
@@ -31,9 +32,7 @@ async function backgroundDone(): Promise<void> {
 beforeEach(async () => {
   started = []
   await resetTables()
-  await db.execute(
-    sql`truncate problem_report, job_lease, integration_state cascade`,
-  )
+  await resetDatabase(db)
 })
 afterAll(async () => {
   await resetTables()
