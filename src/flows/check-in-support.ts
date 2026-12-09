@@ -20,7 +20,12 @@ import { getStayRecord } from '#/modules/stays'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
-import { lockNamedXact } from '#/platform/db/lock-timeout'
+import {
+  isLockTimeout,
+  lockNamedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
+import { logInfo } from '#/platform/log'
 import type { CitizenshipGroup } from '#/shared/countries'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -37,14 +42,34 @@ export type StayGateError = 'stay_not_found' | 'not_booked' | 'stay_purged'
 /**
  * Serialises the check-in writes of one stay (two phones adding the lead guest at once, the owner editing while the
  * guest submits). A transaction-scoped advisory lock, namespaced to check-ins; call it first inside the transaction.
- * The wait is bounded (a lock timeout, `isLockTimeout`, instead of waiting for ever). The check-in repo has no lock
- * of its own yet (reported gap).
+ * The wait is bounded (a lock timeout, `isLockTimeout`, instead of waiting for ever): LOCK_WAIT_MS, or `waitMs` when
+ * given (tests). The check-in repo has no lock of its own yet (reported gap).
  */
 export async function lockStayCheckIn(
   tx: AppDb,
   stayId: string,
+  waitMs?: number,
 ): Promise<void> {
+  if (waitMs !== undefined) await withLockTimeout(tx, waitMs)
   await lockNamedXact(tx, `check_in:${stayId}`)
+}
+
+/**
+ * Runs an owner's check-in write; when the stay's check-in lock stayed taken past its wait (another write of that
+ * stay in flight), the answer is `busy`, which the stay page puts as "try again in a moment", instead of an error.
+ */
+export async function busyOnLockTimeout<T, TError>(
+  log: { readonly action: string; readonly stayId: string },
+  busy: TError,
+  write: () => Promise<Result<T, TError>>,
+): Promise<Result<T, TError>> {
+  try {
+    return await write()
+  } catch (error: unknown) {
+    if (!isLockTimeout(error)) throw error
+    logInfo('check_in_busy', log)
+    return err(busy)
+  }
 }
 
 /**

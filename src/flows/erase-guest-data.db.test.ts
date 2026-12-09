@@ -18,6 +18,8 @@ import {
   guestRows,
   insertRegistration,
   insertStay,
+  SHORT_LOCK_WAIT_MS,
+  holdCheckInLock,
   personalValuesIn,
   rawRows,
   resetTables,
@@ -212,4 +214,18 @@ describe('eraseGuestData', () => {
     expect(logs).toContain('guest_data_erased')
     expect(personalValuesIn(logs)).toEqual([])
   })
+})
+
+test('a stay whose check-in is being written elsewhere answers busy once the lock wait runs out', async () => {
+  const stayId = await insertStay()
+  const lock = await holdCheckInLock(stayId)
+  try {
+    const result = await eraseGuestData(
+      { stayId },
+      { ...depsAt(NOW), lockWaitMs: SHORT_LOCK_WAIT_MS },
+    )
+    expect(result).toEqual({ ok: false, error: 'busy' })
+  } finally {
+    await lock.release()
+  }
 })
