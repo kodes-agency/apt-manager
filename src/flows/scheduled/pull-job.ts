@@ -57,6 +57,7 @@ export async function pullJob(services: AppServices): Promise<StepStatus> {
       now: services.now,
       settings: settings.apply,
       source: bookingSource(settings.apply.propertyId),
+      lockWaitMs: services.lockWaitMs,
     }),
   )
   // A failed pull still reports the facts of the bookings it applied before the failure (review B4).

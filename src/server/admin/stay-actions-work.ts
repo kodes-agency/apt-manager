@@ -90,6 +90,7 @@ async function ownerActionDeps(
     cipher: services.cipher,
     now: services.now,
     settings: { graceDays, stayTimes: job.stayTimes },
+    lockWaitMs: services.lockWaitMs,
   }
 }
 
@@ -293,6 +294,7 @@ async function linkDeps(services: AppServices): Promise<LinkDeps> {
       cipher: services.cipher,
       now: services.now,
       source: writer === null ? NO_BEDS24 : writer(job.propertyId),
+      lockWaitMs: services.lockWaitMs,
       settings: {
         cutoverOn: job.cutoverOn,
         graceDays,

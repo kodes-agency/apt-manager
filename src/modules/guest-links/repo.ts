@@ -10,7 +10,7 @@ import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
-import { withLockTimeout } from '#/platform/db/lock-timeout'
+import { LOCK_WAIT_MS, withLockTimeout } from '#/platform/db/lock-timeout'
 import { readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
@@ -301,15 +301,16 @@ function stayLinksLockKey(stayId: string): string {
  * re-read the stay and its current link: a caller that waited must see what the first one did. Outside a
  * transaction it would be released at once, so it takes a transaction only.
  *
- * The wait is bounded (review B3): it sets the transaction's `lock_timeout` (LOCK_WAIT_MS, 5 s) first, so a caller
+ * The wait is bounded (review B3): it sets the transaction's `lock_timeout` (`waitMs`, default LOCK_WAIT_MS, 5 s) first, so a caller
  * behind a slow Beds24 write fails with Postgres 55P03 instead of waiting; `isLockTimeout` recognises it. The
  * timeout stays for the rest of the transaction, so later row locks are bounded too.
  */
 export async function lockStayLinks(
   tx: GuestLinksTx,
   stayId: string,
+  waitMs: number = LOCK_WAIT_MS,
 ): Promise<void> {
-  await withLockTimeout(tx)
+  await withLockTimeout(tx, waitMs)
   await tx.execute(
     sql`select pg_advisory_xact_lock(${stayLinksLockKey(stayId)}::bigint)`,
   )

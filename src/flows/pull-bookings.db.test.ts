@@ -10,6 +10,7 @@ import {
   db,
   eventsOf,
   fakeSource,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   minutesAfter,
   newBookingId,
@@ -44,6 +45,8 @@ const deps = (
   now: Date,
   over: Partial<PullBookingsDeps> = {},
 ): PullBookingsDeps => ({ ...applyDeps(now), source, ...over })
+
+const SHORT_WAIT = { lockWaitMs: SHORT_LOCK_WAIT_MS }
 
 async function storedCursor(): Promise<string | null> {
   return (await readStateValue(db, PULL_CURSOR_KEY, cursorSchema))?.at ?? null
@@ -231,7 +234,7 @@ describe('pullBookings', () => {
     expect(await storedCursor()).toBe(RUN_2.toISOString())
   })
 
-  test('a stay held over 5 s by a Beds24 write is skipped and logged; the pull applies the rest and succeeds (D6)', async () => {
+  test('a stay held past the lock wait by a Beds24 write is skipped and logged; the pull applies the rest and succeeds (D6)', async () => {
     const known = snapshot({
       bookingId: newBookingId(),
       modifiedAt: at('2027-01-01T09:00:00Z'),
@@ -252,7 +255,7 @@ describe('pullBookings', () => {
 
     let result: Awaited<ReturnType<typeof pullBookings>> | undefined
     const logs = await captureLogs(async () => {
-      result = await pullBookings(deps(source, RUN_1))
+      result = await pullBookings(deps(source, RUN_1, SHORT_WAIT))
     })
     await held.release()
 
@@ -283,7 +286,7 @@ describe('pullBookings', () => {
     }
     const source = fakeSource([changed])
     const held = await holdStayLock(await stayIdOf(known.bookingId))
-    const skipped = await pullBookings(deps(source, RUN_1))
+    const skipped = await pullBookings(deps(source, RUN_1, SHORT_WAIT))
     await held.release()
     expect(skipped).toMatchObject({ ok: true, counts: { skipped: 1 } })
     expect(

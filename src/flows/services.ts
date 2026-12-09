@@ -71,6 +71,8 @@ export interface AppServices {
    * site cannot write to real guests by forgetting it (tests with fakes say `true` out loud).
    */
   readonly beds24WritesEnabled: boolean
+  /** How long the owner's stay actions and the Beds24 jobs wait for a stay's link lock; left out: 5 s (LOCK_WAIT_MS). */
+  readonly lockWaitMs?: number
   /** When this process started; a watched job that never recorded a success is judged from here. */
   readonly startedAt?: Date
 }

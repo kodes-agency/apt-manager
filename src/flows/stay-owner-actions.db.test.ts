@@ -12,6 +12,7 @@ import {
   auditRows,
   cipher,
   db,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   newBookingId,
   onlyLink,
@@ -228,11 +229,14 @@ describe('left early', () => {
 })
 
 describe('the stay lock held too long (B3)', () => {
-  test('an owner action answers busy after about 5 s and changes nothing', async () => {
+  test('an owner action answers busy when the lock wait runs out and changes nothing', async () => {
     const stayId = await bookedStay()
     const lock = await holdStayLock(stayId)
 
-    const result = await markStayNoShow(stayId, deps)
+    const result = await markStayNoShow(stayId, {
+      ...deps,
+      lockWaitMs: SHORT_LOCK_WAIT_MS,
+    })
     await lock.release()
 
     expect(result).toEqual({ ok: false, error: 'busy' })

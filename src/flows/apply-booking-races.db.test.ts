@@ -14,6 +14,7 @@ import {
   db,
   eventsOf,
   fakeSource,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   linksOf,
   minutesAfter,
@@ -234,7 +235,7 @@ describe('one message delivered twice at the same moment (B9)', () => {
 })
 
 describe('waiting for the stay lock (B3)', () => {
-  test('an apply waits about 5 s behind a write-back holding the lock, then reports a conflict', async () => {
+  test('an apply waits for the lock wait behind a write-back holding the lock, then reports a conflict', async () => {
     const beds24 = fakeSource()
     const booking = snapshot({ bookingId: newBookingId(), modifiedAt: T })
     beds24.seed(booking)
@@ -270,15 +271,15 @@ describe('waiting for the stay lock (B3)', () => {
     const outcome = await applyBooking(
       { ...booking, modifiedAt: LATER, status: 'cancelled' },
       'webhook',
-      applyDeps(),
+      { ...applyDeps(), lockWaitMs: SHORT_LOCK_WAIT_MS },
     )
     const waitedMs = Date.now() - startedAt
     open()
     await run
 
     expect(outcome).toEqual({ kind: 'conflict', reason: 'lock_timeout' })
-    expect(waitedMs).toBeGreaterThanOrEqual(4_500)
-    expect(waitedMs).toBeLessThan(9_000)
+    expect(waitedMs).toBeGreaterThanOrEqual(SHORT_LOCK_WAIT_MS - 50)
+    expect(waitedMs).toBeLessThan(SHORT_LOCK_WAIT_MS * 10)
     expect(await stayOf(booking.bookingId)).toMatchObject({
       status: 'confirmed',
     })

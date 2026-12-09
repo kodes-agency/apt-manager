@@ -9,7 +9,7 @@ import {
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import { hashToken } from '#/platform/crypto/tokens'
-import { isLockTimeout } from '#/platform/db/lock-timeout'
+import { LOCK_WAIT_MS, isLockTimeout } from '#/platform/db/lock-timeout'
 import { aLink, aStay, now } from './model/fixtures.test-util'
 import { issueLink } from './model/issue-link'
 import type { IssuedLink } from './model/issue-link'
@@ -593,6 +593,27 @@ describe('lastLinkWriteAt (M1 input for decideApply)', () => {
   })
 })
 
+// The wait the tests use where production waits LOCK_WAIT_MS.
+const SHORT_WAIT_MS = 200
+
+describe('lockStayLinks wait', () => {
+  async function lockTimeoutAfterLock(waitMs?: number): Promise<string> {
+    return db.transaction(async (tx) => {
+      await lockStayLinks(tx, randomUUID(), waitMs)
+      const result = await tx.execute(
+        sql`select current_setting('lock_timeout') as value`,
+      )
+      return String(result.rows.at(0)?.value)
+    })
+  }
+
+  test('waits 5000 ms in production (the default) and as long as the caller says in tests', async () => {
+    expect(LOCK_WAIT_MS).toBe(5_000)
+    expect(await lockTimeoutAfterLock()).toBe('5s')
+    expect(await lockTimeoutAfterLock(SHORT_WAIT_MS)).toBe('200ms')
+  })
+})
+
 describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -641,7 +662,7 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
     ])
   })
 
-  test('a waiter gives up after about 5 s with a lock timeout', async () => {
+  test('a waiter gives up when its wait runs out, with a lock timeout', async () => {
     const stayId = await makeStay()
     let release: () => void = () => undefined
     let locked: () => void = () => undefined
@@ -660,7 +681,7 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
 
     const waited = await db
       .transaction(async (tx) => {
-        await lockStayLinks(tx, stayId)
+        await lockStayLinks(tx, stayId, SHORT_WAIT_MS)
       })
       .then(
         () => 'locked',
@@ -671,9 +692,9 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
     await holder
 
     expect(waited).toBe('timed out')
-    expect(waitedMs).toBeGreaterThanOrEqual(4_500)
-    expect(waitedMs).toBeLessThan(9_000)
-  }, 20_000)
+    expect(waitedMs).toBeGreaterThanOrEqual(SHORT_WAIT_MS - 50)
+    expect(waitedMs).toBeLessThan(SHORT_WAIT_MS * 10)
+  })
 
   test('the lock ends with the transaction, also on rollback', async () => {
     const stayId = await makeStay()

@@ -89,6 +89,9 @@ export function applyDeps(
   }
 }
 
+/** The lock wait tests use where production waits LOCK_WAIT_MS (5 s): long enough to see a wait, short enough to be quick. */
+export const SHORT_LOCK_WAIT_MS = 200
+
 /** Holds the stay's link lock in its own transaction until `release` (an owner action or a Beds24 write in flight). */
 export async function holdStayLock(
   stayId: string,

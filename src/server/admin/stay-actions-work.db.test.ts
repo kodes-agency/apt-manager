@@ -10,6 +10,7 @@ import {
   applyDeps,
   cipher as beds24Cipher,
   db as beds24Db,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   newBookingId,
   snapshot,
@@ -67,7 +68,10 @@ describe('stay marks', () => {
     const stayId = (await insertStay()).id
     const lock = await holdStayLock(stayId)
     try {
-      const result = await markNoShowAction(testServices(NOW).services, stayId)
+      const result = await markNoShowAction(
+        testServices(NOW, { lockWaitMs: SHORT_LOCK_WAIT_MS }).services,
+        stayId,
+      )
       expect(result).toEqual({ ok: false, message: BUSY_MESSAGE })
     } finally {
       await lock.release()
@@ -167,7 +171,8 @@ describe('resend and replace', () => {
     const lock = await holdStayLock(stayId)
     try {
       const result = await resendLinkAction(
-        testServices(NOW, { linkWriter: null }).services,
+        testServices(NOW, { linkWriter: null, lockWaitMs: SHORT_LOCK_WAIT_MS })
+          .services,
         stayId,
       )
       expect(result).toEqual({ ok: false, message: BUSY_MESSAGE })
