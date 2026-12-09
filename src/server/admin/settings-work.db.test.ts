@@ -281,9 +281,9 @@ describe('house rules', () => {
       highlights: [],
     })
 
-    expect(first).toEqual({ ok: true, version: 1, changed: true })
-    expect(same).toEqual({ ok: true, version: 1, changed: false })
-    expect(second).toEqual({ ok: true, version: 2, changed: true })
+    expect(first).toMatchObject({ ok: true, version: 1, changed: true })
+    expect(same).toMatchObject({ ok: true, version: 1, changed: false })
+    expect(second).toMatchObject({ ok: true, version: 2, changed: true })
     expect(blank.ok).toBe(false)
     expect((await loadSettingsView(services())).houseRules).toMatchObject({
       version: 2,
@@ -309,9 +309,9 @@ describe('house rules', () => {
       highlights: [],
     })
 
-    expect(added).toEqual({ ok: true, version: 2, changed: true })
-    expect(same).toEqual({ ok: true, version: 2, changed: false })
-    expect(removed).toEqual({ ok: true, version: 3, changed: true })
+    expect(added).toMatchObject({ ok: true, version: 2, changed: true })
+    expect(same).toMatchObject({ ok: true, version: 2, changed: false })
+    expect(removed).toMatchObject({ ok: true, version: 3, changed: true })
   })
 
   test('stores titles and details without the spaces around them', async () => {
@@ -333,6 +333,35 @@ describe('house rules', () => {
         detail: { en: 'Quiet from 22:00.', bg: '' },
       },
     ])
+  })
+
+  test('a save answers the rules as stored, so the form confirms with them and not with what was typed', async () => {
+    const typed = {
+      en: 'No parties. ',
+      bg: 'Без партита.',
+      highlights: [
+        { ...noParties, title: { en: ' No parties ', bg: 'Без партита ' } },
+      ],
+    }
+
+    const changed = await saveHouseRulesFromAdmin(services(), typed)
+    const unchanged = await saveHouseRulesFromAdmin(services(), typed)
+
+    const stored = {
+      en: 'No parties. ',
+      bg: 'Без партита.',
+      highlights: [noParties],
+    }
+    expect(changed).toEqual({ ok: true, version: 1, changed: true, ...stored })
+    expect(unchanged).toEqual({
+      ok: true,
+      version: 1,
+      changed: false,
+      ...stored,
+    })
+    expect((await loadSettingsView(services())).houseRules).toMatchObject(
+      stored,
+    )
   })
 
   test('refuses a highlighted rule with no title in one language, and saves nothing', async () => {
@@ -410,9 +439,9 @@ describe('house rules', () => {
         highlights: [],
       })
 
-      expect(first).toEqual({ ok: true, version: 1, changed: true })
-      expect(second).toEqual({ ok: true, version: 2, changed: true })
-      expect(third).toEqual({ ok: true, version: 3, changed: true })
+      expect(first).toMatchObject({ ok: true, version: 1, changed: true })
+      expect(second).toMatchObject({ ok: true, version: 2, changed: true })
+      expect(third).toMatchObject({ ok: true, version: 3, changed: true })
     })
   })
 })

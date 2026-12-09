@@ -257,8 +257,16 @@ class RollBack extends Error {
   }
 }
 
+/**
+ * A save that went through answers the rules as stored (titles and details tidied), which the page records with the
+ * version, not what was typed.
+ */
 export type SaveHouseRulesOutcome =
-  | { readonly ok: true; readonly version: number; readonly changed: boolean }
+  | ({
+      readonly ok: true
+      readonly version: number
+      readonly changed: boolean
+    } & Pick<HouseRulesView, 'en' | 'bg' | 'highlights'>)
   | { readonly ok: false; readonly message: string }
   | {
       readonly ok: false
@@ -321,7 +329,14 @@ export async function saveHouseRulesFromAdmin(
     current.text.bg === text.bg &&
     isSameList(current.highlights, highlights)
   ) {
-    return { ok: true, version: current.version, changed: false }
+    return {
+      ok: true,
+      version: current.version,
+      changed: false,
+      en: current.text.en,
+      bg: current.text.bg,
+      highlights: current.highlights,
+    }
   }
   if (highlights.some((rule) => rule.title.en === '' || rule.title.bg === '')) {
     return {
@@ -344,5 +359,11 @@ export async function saveHouseRulesFromAdmin(
         }
       : { ok: false, message: 'Write the rules in both languages.' }
   }
-  return { ok: true, version: saved.value.version, changed: true }
+  return {
+    ok: true,
+    version: saved.value.version,
+    changed: true,
+    ...text,
+    highlights,
+  }
 }

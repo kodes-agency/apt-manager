@@ -121,6 +121,12 @@ describe('guides', () => {
         changed: true,
         slug: 'find-the-building',
         updatedAt: expect.any(Date),
+        fields: {
+          ...shared,
+          title: { en: 'Find the building', bg: shared.title.bg },
+          apartmentId: A10_ID,
+          sortOrder: 5,
+        },
       },
     })
     const rows = await auditRows()
@@ -147,6 +153,7 @@ describe('guides', () => {
         changed: false,
         slug: 'getting-here',
         updatedAt: expect.any(Date),
+        fields: shared,
       },
     })
     expect(await auditRows()).toEqual([])

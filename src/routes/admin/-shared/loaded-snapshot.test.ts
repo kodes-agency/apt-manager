@@ -48,6 +48,15 @@ describe('nextLoaded', () => {
     expect(nextLoaded(recorded, later, rules)).toBe(recorded)
   })
 
+  test("takes a later save's version when its content is what this form's own save stored", () => {
+    // The form recorded its save with the fields the server stored; a later write that left those fields alone
+    // committed before the reload, which brings its newer version with the same fields.
+    const recorded = { version: 'v2', text: 'Typed here.' }
+    const later = { version: 'v3', text: 'Typed here.' }
+
+    expect(nextLoaded(recorded, later, rules)).toBe(later)
+  })
+
   test('keeps the same object for the same version and content, so a re-render stores nothing', () => {
     const again = { version: 'v1', text: 'First.' }
 

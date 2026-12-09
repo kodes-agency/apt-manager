@@ -105,11 +105,21 @@ export interface GuideSaveOptions {
   readonly expectedUpdatedAt?: Date
 }
 
-/** What an edit of a guide answers; `updatedAt` is the row's after the edit, the version the page checks next. */
+/** A guide's own fields, the ones its details form shows. */
+export type GuideFields = Pick<
+  GuideSummary,
+  'title' | 'category' | 'apartmentId' | 'visibility' | 'sortOrder'
+>
+
+/**
+ * What an edit of a guide answers; `updatedAt` is the row's after the edit, the version the page checks next, and
+ * `fields` what is stored, which the page records with that version (not what was typed).
+ */
 export interface SavedGuide {
   readonly changed: boolean
   readonly slug: string
   readonly updatedAt: Date
+  readonly fields: GuideFields
 }
 
 /** Whether the row is no longer the one the page loaded (compared to the millisecond, as the page got it). */
@@ -326,7 +336,8 @@ async function freeSlug(
   return uniqueSlug(base, taken)
 }
 
-function columnsOf(input: GuideInput) {
+/** The stored fields of a parsed input (titles without the spaces around them). */
+function columnsOf(input: GuideInput): GuideFields {
   return {
     title: input.title,
     category: input.category,
@@ -437,7 +448,12 @@ export async function updateGuide(
       const fields = changedFields(row, input)
       const [first, ...rest] = fields
       if (fields.length === 0)
-        return ok({ changed: false, slug: row.slug, updatedAt: row.updatedAt })
+        return ok({
+          changed: false,
+          slug: row.slug,
+          updatedAt: row.updatedAt,
+          fields: columnsOf(input),
+        })
       if (isChangedSince(row, options.expectedUpdatedAt))
         return err({ kind: 'changed_elsewhere' } as const)
       const slug =
@@ -450,7 +466,12 @@ export async function updateGuide(
         .where(eq(guide.id, id))
         .returning({ updatedAt: guide.updatedAt })
       await audit(tx, id, { action: 'guide_changed', fields: [first, ...rest] })
-      return ok({ changed: true, slug, updatedAt: saved.updatedAt })
+      return ok({
+        changed: true,
+        slug,
+        updatedAt: saved.updatedAt,
+        fields: columnsOf(input),
+      })
     })
   } catch (error) {
     const refusal = saveRefusal(error)
