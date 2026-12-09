@@ -13,20 +13,21 @@
 // key-password.ts), deletes it and waits for the list to confirm. If any step after the create fails, the code is
 // deleted anyway on the way out; if that delete fails too, a warning names the code to remove in the SwitchBot app
 // (stopping the script with Ctrl-C skips this). `--dry-run` makes the calls and checks but writes no file. Nothing
-// secret is printed.
+// secret is printed. Each device-list entry keeps only the fields the adapter reads (scripts/record/switchbot-fields.ts):
+// names the owner chose are dropped, and every device, lock, hub and infrared-remote id becomes a fixture id.
 import { randomInt } from 'node:crypto'
 import { createSwitchBotProvider } from '#/integrations/switchbot'
 import type { AccessProvider, ProviderCode } from '#/modules/access'
 import { SWITCHBOT_EXCHANGE_NAMES } from '../test/fixtures/switchbot/exchanges'
 import { runRecording } from './record/run'
 import type { RecordingSession } from './record/run'
+import {
+  SWITCHBOT_DEVICE_FIELDS,
+  SWITCHBOT_KEY_FIELDS,
+  switchBotPseudonyms,
+} from './record/switchbot-fields'
 import { removeTestCodes } from './record/test-code-cleanup'
 
-const FIXTURE_IDS = {
-  keypad: 'C1A2B3C4D5E6',
-  lock: 'D0A1B2C3D4E5',
-  hub: 'E0F1A2B3C4D5',
-}
 const NO_SUCH_DEVICE = 'NOSUCHDEVICE'
 const POLL_MS = 5_000
 const POLL_TRIES = 12
@@ -38,27 +39,7 @@ const sleep = (ms: number): Promise<void> =>
 
 interface RawDevice {
   deviceId?: string
-  deviceType?: string
-  hubDeviceId?: string
   lockDeviceId?: string
-}
-
-/** Fixture ids for the real device ids: the first keypad, its lock and hub, then the rest in order. */
-function pseudonymsOf(
-  devices: readonly RawDevice[],
-  keypad: string,
-): Map<string, string> {
-  const map = new Map<string, string>([[keypad, FIXTURE_IDS.keypad]])
-  const found = devices.find((d) => d.deviceId === keypad)
-  if (found?.lockDeviceId) map.set(found.lockDeviceId, FIXTURE_IDS.lock)
-  if (found?.hubDeviceId) map.set(found.hubDeviceId, FIXTURE_IDS.hub)
-  let spare = 0
-  for (const id of devices.flatMap((d) => (d.deviceId ? [d.deviceId] : []))) {
-    if (map.has(id)) continue
-    spare += 1
-    map.set(id, `CAFE${String(spare).padStart(8, '0')}`)
-  }
-  return map
 }
 
 const latest = (session: RecordingSession) => session.recorder.captured().at(-1)
@@ -180,7 +161,11 @@ await runRecording({
   requiredVars: ['SWITCHBOT_TOKEN', 'SWITCHBOT_SECRET', 'ACCESS_CODE_PREFIX'],
   secretVars: ['SWITCHBOT_TOKEN', 'SWITCHBOT_SECRET'],
   knownNames: SWITCHBOT_EXCHANGE_NAMES,
-  plan: { ownCodePrefix: process.env.ACCESS_CODE_PREFIX },
+  plan: {
+    ownCodePrefix: process.env.ACCESS_CODE_PREFIX,
+    deviceFields: SWITCHBOT_DEVICE_FIELDS,
+    keyFields: SWITCHBOT_KEY_FIELDS,
+  },
   run: async (session) => {
     const { env, recorder } = session
     const token = env.SWITCHBOT_TOKEN ?? ''
@@ -198,12 +183,12 @@ await runRecording({
     const listCall = latest(session)
     const keypad = [...listed.value.keys()].at(0)
     if (keypad === undefined) throw new Error('the account lists no keypad')
+    const listBody = (listCall?.body as { body?: unknown } | null)?.body
     const devices = (
-      (listCall?.body as { body?: { deviceList?: RawDevice[] } } | null)?.body
-        ?.deviceList ?? []
+      (listBody as { deviceList?: RawDevice[] } | undefined)?.deviceList ?? []
     ).filter((d): d is RawDevice => typeof d === 'object')
     const codes = listed.value.get(keypad) ?? []
-    const pseudonyms = pseudonymsOf(devices, keypad)
+    const pseudonyms = switchBotPseudonyms(listBody, keypad)
     session.keep('devices-list', listCall, {
       pinDecryption: pinCheck(codes, prefix),
     })

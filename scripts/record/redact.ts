@@ -2,8 +2,9 @@
 // tokens and account identifiers are replaced by placeholders of the same kind (a string stays a string, a number a
 // number), so the file still shows the SHAPE the vendor uses, which is all the contract suites compare. Three layers:
 //   1. literal secrets from the environment are removed wherever they appear (path, query, body, headers);
-//   2. keys known to hold secrets or personal data are blanked, and booking objects keep only the fields the adapter
-//      reads (an unknown field of a booking is blanked, never kept);
+//   2. keys known to hold secrets or personal data are blanked, booking objects keep only the fields the adapter
+//      reads (an unknown field of a booking is blanked, never kept), and SwitchBot device-list entries keep only theirs
+//      (any other field is dropped);
 //   3. `findLeaks` looks at the finished text once more and the script refuses to write a file it flags.
 import type { Exchange } from '../../test/support/exchange'
 
@@ -64,6 +65,12 @@ export interface RedactionPlan {
   readonly ownCodePrefix?: string
   /** The booking fields the adapter reads; any other field of a booking object is blanked. */
   readonly bookingFields?: ReadonlySet<string>
+  /**
+   * The device fields the adapter reads: every entry of a `deviceList` or `infraredRemoteList` keeps only these, and
+   * any other field (a name the owner chose) is dropped. `keyFields` does the same for each key of a `keyList`.
+   */
+  readonly deviceFields?: ReadonlySet<string>
+  readonly keyFields?: ReadonlySet<string>
 }
 
 const usableSecrets = (plan: RedactionPlan): string[] =>
@@ -94,6 +101,30 @@ function blank(value: unknown): unknown {
     )
   }
   return value
+}
+
+/** The object with only the allowed keys; anything else is left as it is. */
+function pick(
+  value: unknown,
+  allowed: ReadonlySet<string> | undefined,
+): unknown {
+  if (allowed === undefined || typeof value !== 'object' || value === null)
+    return value
+  if (Array.isArray(value)) return value
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => allowed.has(key)),
+  )
+}
+
+/** A device list entry reduced to the allowed fields, its key list to the allowed key fields. */
+function pickDevice(device: unknown, plan: RedactionPlan): unknown {
+  const kept = pick(device, plan.deviceFields)
+  if (typeof kept !== 'object' || kept === null || Array.isArray(kept))
+    return kept
+  const { keyList } = kept as { keyList?: unknown }
+  return Array.isArray(keyList)
+    ? { ...kept, keyList: keyList.map((key) => pick(key, plan.keyFields)) }
+    : kept
 }
 
 /** An OTA reference keeps its look (letters and digits) but not its value. */
@@ -158,6 +189,16 @@ function redactEntry(
     !plan.bookingFields.has(key)
   ) {
     return blank(inner)
+  }
+  if (
+    (lower === 'devicelist' || lower === 'infraredremotelist') &&
+    plan.deviceFields !== undefined &&
+    Array.isArray(inner)
+  ) {
+    return redactValue(
+      inner.map((device) => pickDevice(device, plan)),
+      plan,
+    )
   }
   if (lower === 'keylist' && Array.isArray(inner)) {
     return redactValue(redactKeyList(inner, plan), plan)
