@@ -2,6 +2,9 @@
 // with the property name, the English/Bulgarian switch and the three-page navigation (decisions 86, 119). Any
 // failure shows the one generic page and nothing else. The pages themselves (home, check-in, access) are children.
 import { Outlet, createFileRoute } from '@tanstack/react-router'
+// Bulgarian pages set their text in the Cyrillic Manrope: preloaded on those pages only, so the words are drawn in
+// it from the start instead of swapping in late (the root preloads the Latin files every page needs).
+import cyrillicTextFont from '@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2?url'
 import { getGuestShell } from '#/server/guest/shell'
 import { PROPERTY_BRAND } from '#/shared/brand'
 import {
@@ -41,8 +44,20 @@ export const Route = createFileRoute('/s/$token')({
     }
     return { shell: context }
   },
-  head: () => ({
+  head: ({ match }) => ({
     meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+    links:
+      match.context.shell.locale === 'bg'
+        ? [
+            {
+              rel: 'preload',
+              href: cyrillicTextFont,
+              as: 'font',
+              type: 'font/woff2',
+              crossOrigin: 'anonymous',
+            },
+          ]
+        : [],
   }),
   component: GuestLayout,
 })

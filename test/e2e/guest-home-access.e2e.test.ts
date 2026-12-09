@@ -557,6 +557,68 @@ describe('larger text on a small phone (decision 99; WCAG 1.4.4 and 1.4.10)', ()
   )
 })
 
+describe('fonts', () => {
+  const preloads = (page: Page): Promise<Array<string>> =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="font"]',
+        ),
+      ].map((link) => link.href),
+    )
+
+  test('a Bulgarian page preloads the Cyrillic text font, an English one does not', async () => {
+    const bg = await visit(path(beforeArrival, '?lang=bg'), 320)
+    expect(
+      (await preloads(bg.page)).filter((href) =>
+        href.includes('manrope-cyrillic'),
+      ),
+    ).toHaveLength(1)
+    await expectClean(bg)
+    await bg.context.close()
+
+    const en = await visit(path(beforeArrival, '?lang=en'), 320)
+    expect(
+      (await preloads(en.page)).filter((href) => href.includes('cyrillic')),
+    ).toEqual([])
+    await en.context.close()
+  })
+
+  test('the stand-in face before Manrope arrives is about as wide, so the swap barely moves the text', async () => {
+    const visitor = await visit(path(beforeArrival, '?lang=bg'), 320)
+    const ratios = await visitor.page.evaluate(async () => {
+      const samples = [
+        'Регистрацията на престоя е задължителна. Направете я преди пристигане и кодът ще се появи.',
+        'Check-in is required by law. Do it before you arrive and the door code will appear.',
+      ]
+      // A local() face loads too, though at once: wait for it before measuring.
+      await Promise.all(
+        samples.map((sample) =>
+          document.fonts.load('400 20px "Manrope Fallback"', sample),
+        ),
+      )
+      const width = (family: string, sample: string): number => {
+        const span = document.createElement('span')
+        span.style.cssText = `font: 400 20px ${family}; white-space: nowrap; position: absolute`
+        span.textContent = sample
+        document.body.append(span)
+        const result = span.getBoundingClientRect().width
+        span.remove()
+        return result
+      }
+      // monospace after the stand-in: a missing system face would show as a large difference. Measured inside the
+      // Bulgarian page, so Manrope draws its Bulgarian letter forms.
+      return samples.map(
+        (sample) =>
+          width('"Manrope Fallback", monospace', sample) /
+          width('Manrope', sample),
+      )
+    })
+    for (const ratio of ratios) expect(Math.abs(ratio - 1)).toBeLessThan(0.02)
+    await visitor.context.close()
+  })
+})
+
 describe('the access page', () => {
   test('before check-in: the entrance text shows, the door code waits behind check-in', async () => {
     const visitor = await visit(path(beforeArrival, '/access'), 320)

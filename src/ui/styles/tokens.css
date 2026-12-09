@@ -65,7 +65,7 @@
   /* --- Type ----------------------------------------------------------------------------------------------- */
   /* Display: large titles only (it is too fine below about 22px). Everything else is the sans. */
   --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
-  --font-sans: 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Manrope', 'Manrope Fallback', 'Segoe UI', system-ui, sans-serif;
 
   /* rem first in every clamp, so the phone's text size setting always scales the type. */
   --text-2xs: 0.75rem;
