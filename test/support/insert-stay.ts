@@ -1,6 +1,6 @@
 // One way to write a stay row in a test. Every test that needs a stay goes through here, so a column added to `stay`
 // later (a required one included) is filled in once, in `stayDefaults`, and not in a dozen hand-written inserts.
-// The values are made up: a confirmed Airbnb stay in A10 over two nights in January 2027.
+// The values are made up: a confirmed Airbnb stay in A10 over two nights in January 2027, in the room of its apartment.
 //
 // Plain SQL and not the module's table object: nothing outside src/modules/stays may import its schema (the
 // dependency rules), and test files reach the same tables the same way.
@@ -61,6 +61,18 @@ export const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 export const A11_ID = '019b0000-0000-7000-8000-000000000a11'
 /** The Beds24 room the seeded stays sit in. */
 export const TEST_ROOM_ID = 761494
+/** The Beds24 rooms of the seeded apartments (migration 0005) and the virtual Booking.com room (settings). */
+const ROOM_OF_APARTMENT: ReadonlyMap<string, number> = new Map([
+  [A10_ID, TEST_ROOM_ID],
+  [A11_ID, 761495],
+])
+const VIRTUAL_ROOM_ID = 761531
+
+/** The room a stay in this apartment sits in: the apartment's own, the virtual room for none, else A10's. */
+export function roomOfApartment(apartmentId: string | null): number {
+  if (apartmentId === null) return VIRTUAL_ROOM_ID
+  return ROOM_OF_APARTMENT.get(apartmentId) ?? TEST_ROOM_ID
+}
 
 // Booking ids are unique. This counter keeps the stays of one test file apart; the e2e files share one database for
 // the whole run, so each of them passes its own range through `beds24BookingId`.
@@ -70,11 +82,13 @@ let nextBookingId = 60_000_000
 function stayDefaults(over: Partial<StayRow>): StayRow {
   const now = new Date()
   const status = over.status ?? 'confirmed'
+  const apartmentId = over.apartmentId === undefined ? A10_ID : over.apartmentId
   return {
     id: newId(),
     beds24BookingId: (nextBookingId += 1),
-    beds24RoomId: TEST_ROOM_ID,
-    apartmentId: A10_ID,
+    // An explicit beds24RoomId in `over` still wins.
+    beds24RoomId: roomOfApartment(apartmentId),
+    apartmentId,
     status,
     beds24Status: status === 'cancelled' ? 'cancelled' : 'confirmed',
     channel: 'airbnb',

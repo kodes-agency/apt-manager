@@ -10,6 +10,7 @@ import { getProblemReport } from '#/modules/problems/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { newId } from '#/shared/ids'
+import { insertStay } from '../test/support/insert-stay'
 
 const run = promisify(execFile)
 const db = drizzle(inject('databaseUrl'))
@@ -27,8 +28,6 @@ const v2Only = createFieldCipher({
 const STATE_KEY = 'test.re_encrypt_script'
 const SECRET = 'made-up-secret-value'
 const OLD_TEXT = 'Old plain text about the boiler'
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 let reportId = ''
 
 /** A database on the internet without an sslmode: never reached, the script refuses it first. */
@@ -69,12 +68,7 @@ beforeEach(async () => {
   )
   await db.execute(sql`
     insert into integration_state (key, value_enc) values (${STATE_KEY}, ${stored})`)
-  const stayId = newId()
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, beds24_modified_at, last_synced_at)
-    values (${stayId}, 84900001, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      '2027-01-10', '2027-01-12', now(), now())`)
+  const { id: stayId } = await insertStay(db)
   reportId = newId()
   await db.execute(sql`
     insert into problem_report (id, stay_id, client_id, category, message, status)
