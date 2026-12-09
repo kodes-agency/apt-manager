@@ -1,6 +1,6 @@
 // How a scan fills the guest card: which values go into which field, which notices the guest reads, and the dates of
 // issue to pick from. Pure. A scan owns every field it can fill: what it did not read comes back as '' and clears the
-// field, so a rescan with another document leaves nothing of the first behind (MR-1). Every value is a suggestion:
+// field, so a rescan with another document leaves nothing of the first behind. Every value is a suggestion:
 // the guest checks each field and taps Save guest.
 import type { ScanResult } from '#/modules/mrz'
 import type { ScanSuggestions } from '../scanner'

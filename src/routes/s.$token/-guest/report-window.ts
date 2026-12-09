@@ -1,4 +1,4 @@
-// "Code not working?" judged by the phone's clock (GST-4): the page gets the window when it loads and offers the button
+// "Code not working?" judged by the phone's clock: the page gets the window when it loads and offers the button
 // once the clock is inside it, re-checked every minute and whenever the page comes back to the screen, so a page
 // opened in the morning (or the copy saved offline) offers it at check-in time without a reload. The server still
 // decides at press time and answers "not available" outside the window.

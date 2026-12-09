@@ -565,7 +565,7 @@ describe('the whole path in English', () => {
     await shows(page.getByText('This is needed.').first())
     await shot(page, 'check-in-en-320-errors')
     await expectAxeClean(page)
-    // The radio field's link opens the screen it is on and lands on its first radio (GST-3).
+    // The radio field's link opens the screen it is on and lands on its first radio.
     await page.getByRole('link', { name: 'Sex as in the document' }).click()
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.id ?? ''))

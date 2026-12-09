@@ -91,7 +91,7 @@ export function LiveScannerView({
     controls.current = live
     void live.start(doc)
     // The camera goes off here, not only when React unmounts the view: iOS may freeze a hidden page before the next
-    // render, and the camera light would stay on (MR-3). close() is idempotent, so the cleanup's call is harmless.
+    // render, and the camera light would stay on. close() is idempotent, so the cleanup's call is harmless.
     const leave = () => {
       live.close()
       callbacks.current.onClose()

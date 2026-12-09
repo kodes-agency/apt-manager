@@ -1,7 +1,7 @@
 // /licences: the open-source notices for what the guest pages ship, linked from the check-in page footer. The document
 // scanner runs tesseract.js (Apache-2.0) with the Doubango MRZ model (BSD-3-Clause) and the `mrz` parser (MIT); the
 // pages are set in Manrope and Cormorant Garamond (SIL Open Font License 1.1). The OCR engine's WebAssembly has
-// Leptonica and its image libraries compiled in, and tesseract.js bundles a few small libraries (MR-5). The full Apache
+// Leptonica and its image libraries compiled in, and tesseract.js bundles a few small libraries, whose notices are linked below. The full Apache
 // texts are served with the OCR files (public/ocr), every other licence text from public/notices; the short licences
 // of the scanner's own parts are printed here in full, as they ask.
 import { createFileRoute } from '@tanstack/react-router'

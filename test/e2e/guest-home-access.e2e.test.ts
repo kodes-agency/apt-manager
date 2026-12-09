@@ -122,7 +122,7 @@ afterAll(async () => {
 
 interface VisitOptions {
   readonly acceptLanguage?: string
-  /** Dialogs open without their fade, so axe never measures half-transparent text (GST-7). */
+  /** Dialogs open without their fade, so axe never measures half-transparent text. */
   readonly reducedMotion?: 'reduce'
   /** The phone's clock starts here (Playwright's fake clock; time then runs on). */
   readonly clockAt?: Date
@@ -630,7 +630,7 @@ describe('"Code not working?"', () => {
   })
 })
 
-describe('"Code not working?" follows the clock (GST-4)', () => {
+describe('"Code not working?" follows the clock', () => {
   test('a page opened before check-in time offers the button once the clock passes it, without a reload', async () => {
     // Tomorrow's check-in, so the server too is before it (a phone clock behind the server's is moved forward).
     const early = await seedStay({

@@ -437,7 +437,7 @@ describe('scanning a Bulgarian ID card', () => {
 })
 
 describe('after a scan, a citizenship that does not ask the ЕГН or the father name', () => {
-  // MR-1: the scan filled fields the new group does not ask. They are hidden, so they must not be sent either, or
+  // The scan filled fields the new group does not ask. They are hidden, so they must not be sent either, or
   // the server would refuse them and the guest could not save. (One specimen only, so the second document of a
   // rescan is simulated by changing the citizenship; the rescan itself is unit-tested in scan-fill.test.ts.)
   test(
@@ -601,7 +601,7 @@ describe('the OCR files', () => {
       await shows(
         page.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }),
       )
-    // Every licence text the page links to is served (MR-5).
+    // Every licence text the page links to is served.
     const hrefs = await page
       .getByRole('link', { name: 'Full licence text' })
       .evaluateAll((links) =>
