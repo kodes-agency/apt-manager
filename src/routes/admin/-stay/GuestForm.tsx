@@ -76,11 +76,14 @@ export function GuestForm({
       const value = form.get(name)
       return typeof value === 'string' ? value.trim() : ''
     }
-    const card = Object.fromEntries(
-      IDENTITY_FIELDS.map((field) => [field, text(field)] as const).filter(
+    // "No date printed" answers the date of issue for a document that prints none; a date typed beside it wins.
+    const notPrinted = form.get('issueDateNotPrinted') === 'on'
+    const card = Object.fromEntries([
+      ...IDENTITY_FIELDS.map((field) => [field, text(field)] as const).filter(
         ([, value]) => value !== '',
       ),
-    )
+      ...(notPrinted ? [['issueDateNotPrinted', 'yes'] as const] : []),
+    ])
     const own = {
       arrivalOn: text('arrivalOn') || null,
       departureOn: text('departureOn') || null,
@@ -205,6 +208,11 @@ export function GuestForm({
             hint="Needed for Bulgarian, EU/EEA/Swiss and OECD documents"
             defaultValue={valueOf('documentIssuedOn')}
             error={errors.documentIssuedOn}
+          />
+          <CheckboxField
+            label="No date of issue printed on the document"
+            name="issueDateNotPrinted"
+            defaultChecked={identity?.issueDateNotPrinted === 'yes'}
           />
         </div>
         <fieldset className="guest-form__own">

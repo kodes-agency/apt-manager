@@ -232,6 +232,32 @@ describe('editGuest', () => {
     expect(JSON.stringify(audit)).not.toContain('BB7654321')
   })
 
+  test('the owner records a document that prints no date of issue instead of a date', async () => {
+    const stayId = await insertStay()
+    const leadId = await guestCheckedIn(stayId)
+    const { documentIssuedOn: _issuedOn, ...withoutDate } = BG_LEAD
+
+    const refused = await editGuest(
+      { stayId, guestId: leadId, identity: withoutDate },
+      deps,
+    )
+    valueOf(
+      await editGuest(
+        {
+          stayId,
+          guestId: leadId,
+          identity: { ...withoutDate, issueDateNotPrinted: 'yes' },
+        },
+        deps,
+      ),
+    )
+
+    expect(refused.ok).toBe(false)
+    const stored = (await listGuests(db, cipher, stayId))[0]?.identity
+    expect(stored?.documentIssuedOn).toBeUndefined()
+    expect(stored?.issueDateNotPrinted).toBe('yes')
+  })
+
   test('an edit that changes nothing writes nothing', async () => {
     const stayId = await insertStay()
     const leadId = await guestCheckedIn(stayId)
