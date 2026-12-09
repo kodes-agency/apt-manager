@@ -2,7 +2,7 @@
 // owner highlighted some, they show as signs and the full text opens from a link; otherwise the text shows as it
 // is. The server records the version and the time. A version the host replaced meanwhile is refused and the page
 // shows the new one.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Button,
   CheckboxField,
@@ -47,10 +47,19 @@ export function RulesStep({
   const [isBusy, setIsBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>(null)
   const [isFullOpen, setIsFullOpen] = useState(false)
+  const tickBox = useRef<HTMLInputElement>(null)
+
+  /** The box can sit under the Continue bar on a phone with a long list: bring it, and its error, into sight. Its
+   * aria-describedby points at the error, so a screen reader reads it out on focus. */
+  function showMissingTick() {
+    setProblem('missing')
+    tickBox.current?.focus({ preventScroll: true })
+    tickBox.current?.scrollIntoView({ block: 'center' })
+  }
 
   async function accept() {
     if (rules === null || alreadyAccepted) return onNext()
-    if (!isTicked) return setProblem('missing')
+    if (!isTicked) return showMissingTick()
     setIsBusy(true)
     try {
       const outcome = await acceptCheckInRules({
@@ -122,6 +131,7 @@ export function RulesStep({
             </Notice>
           ) : (
             <CheckboxField
+              ref={tickBox}
               name="accept-house-rules"
               label={t('rulesAccept')}
               required

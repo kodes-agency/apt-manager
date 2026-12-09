@@ -970,6 +970,38 @@ describe('house rules shown as signs', () => {
     },
   )
 
+  test('Continue without the tick on a phone with 8 rules: focus moves to the tick box and its error is in sight', async () => {
+    await putRules({ ...RULES, version: SIGNS_VERSION, highlights: SIGNS })
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+    await page.getByRole('button', { name: WORDS.en.next }).click()
+    await shows(page.getByText('Accept the house rules to continue.'))
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.getAttribute('name')),
+      )
+      .toBe('accept-house-rules')
+    // In sight: inside the window and above the Continue bar fixed at the bottom edge.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const error = document.querySelector('.ui-check .ui-field__error')
+          const bar = document.querySelector('.check-in-actions')
+          if (!error || !bar) return 'missing'
+          const box = error.getBoundingClientRect()
+          return box.top >= 0 && box.bottom <= bar.getBoundingClientRect().top
+            ? 'in sight'
+            : `top ${Math.round(box.top)}, bar ${Math.round(bar.getBoundingClientRect().top)}`
+        }),
+      )
+      .toBe('in sight')
+    await expectClean(v)
+    await v.context.close()
+  })
+
   test('with none picked out the full text shows as before, with no link to it', async () => {
     await putRules({ ...RULES, highlights: [] })
     const { token } = await stayWithLink({ numAdult: 1 })

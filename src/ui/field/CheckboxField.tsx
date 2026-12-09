@@ -1,5 +1,5 @@
 // One checkbox with its label beside it ("I accept the house rules").
-import type { InputHTMLAttributes } from 'react'
+import type { InputHTMLAttributes, Ref } from 'react'
 import { FieldError, FieldHint, RequiredMark, useFieldIds } from './field-parts'
 import type { FieldText } from './field-parts'
 
@@ -9,7 +9,10 @@ export interface CheckboxFieldProps
     Omit<
       InputHTMLAttributes<HTMLInputElement>,
       'className' | 'children' | 'type'
-    > {}
+    > {
+  /** The box itself, so a page can move focus to it (React 19 passes `ref` as a prop). */
+  readonly ref?: Ref<HTMLInputElement>
+}
 
 export function CheckboxField({
   label,
