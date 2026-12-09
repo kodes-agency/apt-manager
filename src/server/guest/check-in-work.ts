@@ -10,7 +10,7 @@ import type {
   FieldWarning,
   RequiredFieldsTable,
 } from '#/modules/check-in'
-import { getSetting } from '#/modules/settings/index.server'
+import { getSetting, getSettings } from '#/modules/settings/index.server'
 import type { RuleHighlight } from '#/modules/settings'
 import { getStayRecord } from '#/modules/stays/index.server'
 import type { AppServices } from '#/flows/services'
@@ -72,6 +72,15 @@ export interface CheckInFormView {
   readonly countries: readonly CountryView[]
   /** The `checkin.scan_enabled` setting: whether the guest is offered the document scanner. */
   readonly scanEnabled: boolean
+  /** How long data is kept after check-out, in days, for the privacy notice's retention lines. */
+  readonly retention: RetentionView
+}
+
+export interface RetentionView {
+  /** `retention.id_days`: identity details and the house-rules acceptance. */
+  readonly idDays: number
+  /** `retention.problem_days`: problem reports. */
+  readonly problemDays: number
 }
 
 export type Unavailable = { readonly kind: 'unavailable' }
@@ -180,9 +189,13 @@ export async function loadCheckInForm(
 ): Promise<FormOutcome> {
   // Three reads that need nothing from each other, each on its own pooled connection; the check-in starts after them
   // because it needs the house-rules version. None of them reads what starting the check-in writes.
-  const [houseRules, scanEnabled, stay] = await Promise.all([
+  const [houseRules, settings, stay] = await Promise.all([
     houseRulesOf(services),
-    getSetting(services.db, 'checkin.scan_enabled'),
+    getSettings(services.db, [
+      'checkin.scan_enabled',
+      'retention.id_days',
+      'retention.problem_days',
+    ]),
     getStayRecord(services.db, services.cipher, stayId),
   ])
   const started = await startCheckIn(
@@ -204,7 +217,11 @@ export async function loadCheckInForm(
       houseRules,
       rules: REQUIRED_FIELDS,
       countries: COUNTRIES,
-      scanEnabled,
+      scanEnabled: settings['checkin.scan_enabled'],
+      retention: {
+        idDays: settings['retention.id_days'],
+        problemDays: settings['retention.problem_days'],
+      },
     },
   }
 }

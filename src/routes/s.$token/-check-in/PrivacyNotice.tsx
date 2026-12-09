@@ -2,32 +2,57 @@
 // layers. The short notice says who holds the data, why, and where it goes; it is shown before the first field of
 // every guest's card, and nothing is typed before it. The full notice (the complete text on the controller, the
 // legal basis and the processors, what is kept and for how long, and the guest's rights) opens from it. The step
-// that asks the lead guest to tell the others offers the full notice again, closed.
+// that asks the lead guest to tell the others offers the full notice again, closed. How long identity details, the
+// house-rules acceptance and problem reports are kept comes from the settings (the check-in page's loader), so the
+// notice says what the purge really does. Its version is PRIVACY_NOTICE_VERSION in the check-in module: bump it there
+// when the meaning of these words changes.
+import { getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
+import type { RetentionView } from '#/server/guest/check-in'
 import { Button, Card, Dialog, Heading, Prose, useT } from '#/ui'
 import { checkInMessages } from './messages'
+import { periodOf } from './privacy-periods'
+
+/** How long a row's data is kept: days after check-out from a retention setting, or the fixed audit period. */
+type Kept = keyof RetentionView | 'audit'
 
 const DATA_ROWS = [
-  ['privacyIdData', 'privacyIdPurpose', 'privacyIdBasis', 'privacyIdKept'],
-  [
-    'privacyRulesData',
-    'privacyRulesPurpose',
-    'privacyRulesBasis',
-    'privacyRulesKept',
-  ],
-  [
-    'privacyAuditData',
-    'privacyAuditPurpose',
-    'privacyAuditBasis',
-    'privacyAuditKept',
-  ],
+  ['privacyIdData', 'privacyIdPurpose', 'privacyIdBasis', 'idDays'],
+  // The house-rules acceptance is cleared with the identity details.
+  ['privacyRulesData', 'privacyRulesPurpose', 'privacyRulesBasis', 'idDays'],
+  ['privacyAuditData', 'privacyAuditPurpose', 'privacyAuditBasis', 'audit'],
   [
     'privacyReportsData',
     'privacyReportsPurpose',
     'privacyReportsBasis',
-    'privacyReportsKept',
+    'problemDays',
   ],
-] as const
+] as const satisfies ReadonlyArray<readonly [string, string, string, Kept]>
+
+const checkInRoute = getRouteApi('/s/$token/check-in')
+
+/** The retention settings the check-in page was loaded with; the notice is only shown on that page. */
+function useRetention(): RetentionView {
+  const outcome = checkInRoute.useLoaderData()
+  if (outcome.kind !== 'ok')
+    throw new Error(
+      'The privacy notice is shown only on a loaded check-in page',
+    )
+  return outcome.form.retention
+}
+
+/** The words of how long a row's data is kept. */
+function useKeptWords(): (kept: Kept) => string {
+  const t = useT(checkInMessages)
+  const retention = useRetention()
+  return (kept) => {
+    if (kept === 'audit') return t('privacyAuditKept')
+    const period = periodOf(retention[kept])
+    return t('privacyAfterCheckOut', {
+      period: t(period.key, { count: period.count }),
+    })
+  }
+}
 
 /** The short notice, with a button that opens the full one. */
 export function PrivacyNotice() {
@@ -87,6 +112,7 @@ export function FullPrivacyNotice() {
 /** Every word of the notice: who and why, what is kept (one card per kind of data), and the guest's rights. */
 function FullPrivacyBody() {
   const t = useT(checkInMessages)
+  const keptWords = useKeptWords()
   return (
     <div className="check-in-privacy-body">
       <Heading level={3} size="sm">
@@ -107,7 +133,7 @@ function FullPrivacyBody() {
             <span>{t(purpose)}</span>
             <span>{t(basis)}</span>
             <span className="check-in-kept__period">
-              {t('privacyKept', { period: t(kept) })}
+              {t('privacyKept', { period: keptWords(kept) })}
             </span>
           </li>
         ))}

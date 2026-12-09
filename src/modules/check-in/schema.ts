@@ -40,6 +40,8 @@ export const checkIn = pgTable(
     privacyConfirmedAt: timestamp('privacy_confirmed_at', {
       withTimezone: true,
     }),
+    // PRIVACY_NOTICE_VERSION when the lead guest confirmed; null before the version was stored, and while unconfirmed.
+    privacyNoticeVersion: integer('privacy_notice_version'),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     completedBy: text('completed_by'),
     releasedAt: timestamp('released_at', { withTimezone: true }),

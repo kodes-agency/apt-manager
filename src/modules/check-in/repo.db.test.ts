@@ -10,6 +10,7 @@ import {
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import type { Identity } from './model/identity'
+import { PRIVACY_NOTICE_VERSION } from './model/privacy-notice'
 import {
   IdentityDecryptionError,
   acceptHouseRules,
@@ -394,6 +395,7 @@ describe('check-in status columns', () => {
       houseRulesVersion: 3,
       houseRulesAcceptedAt: AT,
       privacyConfirmedAt: AT,
+      privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
       status: 'not_started',
     })
   })
@@ -605,10 +607,12 @@ describe('reopenPurgedCheckIn', () => {
     expect(await getCheckIn(db, completed.stayId)).toMatchObject({
       status: 'not_started',
       privacyConfirmedAt: null,
+      privacyNoticeVersion: null,
     })
     expect(await getCheckIn(db, notStarted.stayId)).toMatchObject({
       status: 'not_started',
       privacyConfirmedAt: null,
+      privacyNoticeVersion: null,
     })
   })
 

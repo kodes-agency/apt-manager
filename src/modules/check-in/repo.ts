@@ -35,6 +35,7 @@ import { isMinorOn } from './model/calendar'
 import { effectiveGuestDates } from './model/guest-dates'
 import type { GuestStatus } from './model/guest-status'
 import { identitySchema } from './model/identity'
+import { PRIVACY_NOTICE_VERSION } from './model/privacy-notice'
 import type { Identity } from './model/identity'
 import {
   CHECK_IN_COMPLETED_BY,
@@ -56,6 +57,8 @@ export interface CheckInRecord {
   readonly houseRulesVersion: number | null
   readonly houseRulesAcceptedAt: Date | null
   readonly privacyConfirmedAt: Date | null
+  /** The privacy notice version confirmed; null for confirmations from before it was stored. */
+  readonly privacyNoticeVersion: number | null
   readonly completedAt: Date | null
   readonly completedBy: CompletedBy | null
   readonly releasedAt: Date | null
@@ -143,6 +146,7 @@ function toCheckIn(row: CheckInRow): CheckInRecord {
     houseRulesVersion: row.houseRulesVersion,
     houseRulesAcceptedAt: row.houseRulesAcceptedAt,
     privacyConfirmedAt: row.privacyConfirmedAt,
+    privacyNoticeVersion: row.privacyNoticeVersion,
     completedAt: row.completedAt,
     completedBy: readEnumOrNull(
       CHECK_IN_COMPLETED_BY,
@@ -352,13 +356,19 @@ export async function acceptHouseRules(
   })
 }
 
-/** The lead guest confirmed that the other guests were told about the privacy notice. */
+/**
+ * The lead guest confirmed that the other guests were told about the privacy notice: when, and which version of the
+ * notice this build shows (PRIVACY_NOTICE_VERSION), as the house-rules acceptance records its version.
+ */
 export async function confirmPrivacy(
   db: CheckInDb,
   checkInId: string,
   at: Date,
 ): Promise<CheckInRecord | null> {
-  return updateCheckIn(db, checkInId, { privacyConfirmedAt: at })
+  return updateCheckIn(db, checkInId, {
+    privacyConfirmedAt: at,
+    privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+  })
 }
 
 /**
@@ -485,7 +495,7 @@ export async function reopenPurgedCheckIn(
   // The privacy confirmation belongs to the data that was purged: the guest is asked for it again.
   await db
     .update(checkIn)
-    .set({ privacyConfirmedAt: null })
+    .set({ privacyConfirmedAt: null, privacyNoticeVersion: null })
     .where(eq(checkIn.stayId, stayId))
   await db
     .update(checkIn)
