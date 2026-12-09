@@ -434,7 +434,10 @@ How the app learns that Beds24 actually **sent** the message is an open question
 answered, the admin shows "written" and "opened", not "sent". "Guests missing" and "waiting for an
 apartment" are derived from the stay's data, not stored (see the data model).
 
-The admin header shows when the reconciler and the Beds24 pull last succeeded.
+The admin header shows when the reconciler and the Beds24 pull last succeeded. It also lists, apart from missing setup, any
+automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and door-code messages in the booking chat
+(`GUEST_MESSAGES=off`). A paused automation is not an outage and raises no alert; the stay page says so when an action
+(for example "Revoke now") has to wait for the pause to end. The switches are set in Railway, and owner-editable pauses are a later change.
 
 "Needs attention" lists: held codes whose window overlaps another stay (pinned at the top),
 unassigned Booking.com stays, "guests missing", unconfirmed, failed or "revoke unverified" codes, near-stay changes
@@ -465,7 +468,10 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
 | Link not opened 48 h before arrival (`alerts.link_unopened_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | Check-in not complete 24 h before arrival (`alerts.checkin_missing_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | A guest who has seen the code gets a new PIN (date change or room move) | No (yes if near: see above) | Yes |
-| Beds24 sync failing (webhook, pull or token; for the pull, only once no pull has succeeded for 30 minutes) | Yes, once (decision 126) | Yes |
+| Beds24 sync failing (webhook, pull or token; for the pull, only once no pull has succeeded for 30 minutes); the alert names the cause | Yes, once (decision 126) | Yes |
+| **Beds24 token refused** (no bookings come in, no links or door-code messages go out until the token is renewed) | Yes, once | Yes |
+| **SwitchBot token refused** (door codes cannot be made, changed or checked; SwitchBot answers the same way once the day's calls are used up) | Yes, once | Yes |
+| **Guest names cannot be read** (a recent or upcoming stay has a name that cannot be decrypted, usually a wrong or changed data key) | Yes, once | Yes |
 | A booking for a room or property the app does not know | No | Yes |
 | A scheduled job has not succeeded for longer than its interval plus `jobs.monitor_grace_minutes` | No | Yes |
 | ЕСТИ: at 20:00 on the arrival day (or at check-in time if earlier), guests not in a submitted batch | No | Yes |
@@ -673,7 +679,10 @@ or A11 (virtual room 761531), with the owner handling exceptions.
 7. **The scanner works.** MRZ scanning is committed for v1 (decision 96), and the typed form stays as
    the permanent fallback. *Assumption (proposed bar):* on the owner's phone, at least 8 of 10 scans
    of the test documents give a valid read on the first or second try. The spike worked on the
-   owner's iPhone on 2026-12-07; the formal count was not recorded.
+   owner's iPhone on 2026-12-07; the formal count was not recorded. Since 2026-12-09 the scorecard (`pnpm scorecard`) shows the
+   share of guests entered by scan, typed or entered by the owner, and `pnpm bench:mrz` measures the read rate on public
+   specimen documents (the app's own reader in headless Chromium; CI fails below 22 of 24 reads). The first-or-second-try bar
+   on the owner's phone is not measurable from the database, because scan attempts are not stored.
 8. **The guest pages are accessible.** They meet WCAG 2.2 AA, tested in phase 1 with the largest text
    size and a screen reader (decision 99).
 

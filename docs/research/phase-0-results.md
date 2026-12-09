@@ -4,7 +4,7 @@ Results of the proof tests in [roadmap.md](../roadmap.md#phase-0-proof-tests-abo
 
 ## P0.3 MRZ scan on the owner's phone (2026-11-24 to 2026-12-07)
 
-The spike in `spikes/mrz-scan` is a live, guided in-page scanner. Since [decision 77](../decisions.md#changes-after-the-mrz-spike-2026-12-07)
+The spike (`spikes/mrz-scan`, since deleted and in git history; `pnpm bench:mrz` measures the reader now) is a live, guided in-page scanner. Since [decision 77](../decisions.md#changes-after-the-mrz-spike-2026-12-07)
 it reads only the code lines and works out the date of issue for Bulgarian documents.
 
 | Check | Result |
