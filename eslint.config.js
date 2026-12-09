@@ -1,6 +1,8 @@
 //  @ts-check
 
 import { tanstackConfig } from '@tanstack/eslint-config'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
+import reactHooks from 'eslint-plugin-react-hooks'
 
 export default [
   ...tanstackConfig,
@@ -26,6 +28,30 @@ export default [
         { checksVoidReturn: { attributes: false } },
       ],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    // Hooks must follow the rules of hooks (an error), and their dependency lists should be complete (a warning). The
+    // plugin's newer React Compiler rules are left off.
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    files: ['src/**/*.tsx'],
+    // Accessibility checks on markup, as warnings: each is fixed or listed, none blocks a build.
+    plugins: { 'jsx-a11y': jsxA11y },
+    languageOptions: jsxA11y.flatConfigs.recommended.languageOptions,
+    rules: Object.fromEntries(
+      Object.entries(jsxA11y.flatConfigs.recommended.rules).map(
+        ([name, setting]) => [
+          name,
+          Array.isArray(setting) ? ['warn', ...setting.slice(1)] : 'warn',
+        ],
+      ),
+    ),
   },
   {
     ignores: [
