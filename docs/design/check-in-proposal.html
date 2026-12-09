@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check-in: proposed flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#F4F1EA;--raised:#FBFAF6;--sunk:#ECE8DE;--deep:#E3DED1;--rule:#D9D4C6;--edge:#7F857C;
+  --ink:#16211D;--soft:#3D4A44;--faint:#56615B;
+  --pine:#1F3D34;--pine-strong:#142A24;--sage:#E1EAE3;
+  --brass:#B08A4A;--brass-ink:#73561F;--keycard:#172E27;--key-soft:#BFCFC7;--key-brass:#D6B67C;
+  --ok:#256142;--ok-tint:#E2EFE4;
+  --display:'Cormorant Garamond',Georgia,serif;--sans:'Manrope','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.doc{max-width:1120px;margin:0 auto;padding:40px 24px 80px}
+h1,h2,h3,p{margin:0}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(2.25rem,1.6rem + 3vw,3.5rem);line-height:1.05;letter-spacing:-.015em;font-variant-numeric:lining-nums}
+h2{font-family:var(--display);font-weight:600;font-size:clamp(1.6rem,1.3rem + 1.2vw,2.1rem);line-height:1.1;font-variant-numeric:lining-nums}
+.kick{color:var(--brass-ink);font-size:.75rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.lede{max-width:44em;margin-top:14px;color:var(--soft);font-size:1.125rem}
+.doc>section{padding:44px 0 0}
+.doc>section>p{max-width:46em;margin-top:10px;color:var(--soft)}
+.note{margin-top:18px;padding:14px 18px;border-radius:12px;background:var(--sage);color:var(--ink);max-width:46em}
+.note b{font-weight:700}
+
+/* --- phones --- */
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:36px 28px;margin-top:28px;justify-items:center;align-items:start}
+figure{margin:0;width:300px}
+figcaption{margin-top:14px;font-size:.875rem;color:var(--soft)}
+figcaption b{display:block;color:var(--ink);font-size:.9375rem;font-weight:700}
+.phone{position:relative;width:300px;height:610px;border-radius:34px;background:var(--paper);box-shadow:0 0 0 7px var(--ink),0 30px 60px -24px rgba(20,42,36,.45);overflow:hidden}
+.scr{display:flex;flex-direction:column;height:100%}
+.top{flex:none;padding:14px 16px 0}
+.top .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;font-weight:600;color:var(--soft)}
+.top .bar span.step b{color:var(--ink);font-weight:800}
+.ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.prog{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:10px}
+.prog i{height:4px;border-radius:99px;background:var(--deep)}
+.prog i.on{background:var(--pine)}
+.prog i.half{background:linear-gradient(90deg,var(--pine) 50%,var(--deep) 50%)}
+.body{flex:1;min-height:0;padding:18px 16px 0;overflow:hidden}
+.body h3{font-family:var(--display);font-weight:600;font-size:1.75rem;line-height:1.08;letter-spacing:-.01em;font-variant-numeric:lining-nums}
+.body .sub{margin-top:6px;color:var(--soft);font-size:.875rem}
+.foot{flex:none;display:grid;gap:8px;padding:12px 16px 18px;background:var(--raised);box-shadow:0 -1px 0 var(--rule)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 20px;border-radius:999px;background:var(--pine);color:var(--raised);font-weight:700;font-size:.9375rem}
+.btn.ghost{background:transparent;color:var(--pine);box-shadow:inset 0 0 0 1.5px var(--pine)}
+.link{color:var(--pine);font-weight:700;font-size:.875rem;text-decoration:underline;text-underline-offset:.2em}
+.center{text-align:center}
+
+.need{display:grid;gap:10px;margin-top:16px;padding:0;list-style:none}
+.need li{display:flex;gap:10px;align-items:center;font-size:.875rem;font-weight:500}
+.need .ico{color:var(--pine)}
+
+.priv{margin-top:16px;padding:14px;border-radius:16px;background:var(--sage)}
+.priv h4{margin:0 0 8px;font-size:.9375rem;font-weight:700}
+.priv dl{display:grid;gap:7px;margin:0}
+.priv div{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:.8125rem;line-height:1.4}
+.priv dt{color:var(--brass-ink);font-weight:800;font-size:.6875rem;letter-spacing:.1em;text-transform:uppercase;padding-top:2px}
+.priv dd{margin:0}
+.priv .link{display:inline-block;margin-top:10px}
+
+/* sheet */
+.dim{position:absolute;inset:0;background:rgba(22,33,29,.45)}
+.sheet{position:absolute;inset:54px 0 0;display:flex;flex-direction:column;border-radius:22px 22px 0 0;background:var(--raised);box-shadow:0 -20px 40px -20px rgba(20,42,36,.5)}
+.sheet .grab{width:40px;height:4px;margin:8px auto 0;border-radius:99px;background:var(--rule)}
+.sheet header{display:flex;align-items:center;justify-content:space-between;padding:8px 16px 10px;border-bottom:1px solid var(--rule)}
+.sheet header b{font-family:var(--display);font-size:1.4rem;font-weight:600}
+.sheet .in{flex:1;min-height:0;overflow:hidden;padding:12px 16px 0;position:relative}
+.sheet .in::after{content:'';position:absolute;inset:auto 0 0;height:56px;background:linear-gradient(transparent,var(--raised))}
+.sheet h5{margin:0 0 6px;color:var(--brass-ink);font-size:.6875rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.keep{display:grid;gap:8px;margin-bottom:14px}
+.keep article{padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:var(--paper)}
+.keep b{display:block;font-size:.8125rem}
+.keep span{display:block;font-size:.75rem;color:var(--soft);line-height:1.4}
+.keep em{display:inline-block;margin-top:4px;padding:1px 8px;border-radius:99px;background:var(--sage);color:var(--pine-strong);font-style:normal;font-size:.6875rem;font-weight:700}
+.sheet p{font-size:.8125rem;line-height:1.45;color:var(--soft)}
+
+/* scan */
+.tiles{display:grid;gap:10px;margin-top:16px}
+.tile{display:grid;grid-template-columns:64px 1fr 20px;gap:12px;align-items:center;padding:12px;border:1px solid var(--rule);border-radius:16px;background:var(--raised);box-shadow:0 10px 24px -18px rgba(20,42,36,.4)}
+.tile b{display:block;font-size:1rem}
+.tile span{display:block;font-size:.8125rem;color:var(--soft);line-height:1.35}
+.doc-ic{display:grid;align-content:end;gap:3px;width:64px;height:44px;padding:6px;border:1.5px solid var(--pine);border-radius:6px;background:var(--sage)}
+.doc-ic i{height:3px;border-radius:2px;background:var(--pine)}
+.lock{display:flex;gap:8px;margin-top:14px;font-size:.8125rem;color:var(--soft);line-height:1.4}
+.lock .ico{color:var(--pine);margin-top:1px}
+
+/* check list */
+.from{display:flex;gap:8px;align-items:center;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--ok-tint);color:var(--ok);font-size:.8125rem;font-weight:700}
+.grp{margin-top:12px;border:1px solid var(--rule);border-radius:16px;background:var(--raised);overflow:hidden}
+.grp header{display:flex;justify-content:space-between;align-items:center;padding:9px 14px;background:var(--sunk);font-size:.6875rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+.grp header .link{font-size:.75rem;letter-spacing:0;text-transform:none}
+.grp dl{margin:0;padding:2px 14px}
+.grp dl div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:.8125rem}
+.grp dl div:last-child{border:0}
+.grp dt{color:var(--soft)}
+.grp dd{margin:0;font-weight:700;text-align:end;font-variant-numeric:tabular-nums}
+
+/* form */
+.f{display:grid;gap:3px;margin-top:9px}
+.f label{font-size:.8125rem;font-weight:700}
+.f small{font-size:.75rem;color:var(--faint);line-height:1.3}
+.inp{display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:0 12px;border:1.5px solid var(--edge);border-radius:12px;background:var(--raised);font-size:.9375rem}
+.inp.focus{border-color:var(--pine);box-shadow:0 0 0 3px rgba(31,61,52,.25)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg span{display:flex;align-items:center;justify-content:center;min-height:42px;border:1.5px solid var(--rule);border-radius:12px;background:var(--raised);font-size:.875rem;font-weight:600}
+.seg span.on{border-color:var(--pine);background:var(--sage);box-shadow:inset 0 0 0 1px var(--pine)}
+
+/* guests */
+.g{display:grid;grid-template-columns:36px 1fr auto;gap:12px;align-items:center;margin-top:10px;padding:12px;border:1px solid var(--rule);border-radius:16px;background:var(--raised)}
+.g .av{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--sage);color:var(--pine);font-weight:800;font-size:.8125rem}
+.g b{display:block;font-size:.9375rem}
+.g span{font-size:.75rem;color:var(--soft)}
+.pill{display:inline-flex;gap:4px;align-items:center;padding:2px 9px;border-radius:99px;font-size:.6875rem;font-weight:700}
+.pill.ok{background:var(--ok-tint);color:var(--ok)}
+.g.add{border-style:dashed;background:transparent}
+.g.add .av{background:var(--pine);color:var(--raised)}
+
+/* today */
+.today{display:grid;grid-template-columns:300px 60px minmax(0,1fr);gap:28px;align-items:start;margin-top:28px}
+.today .phone img{display:block;width:300px}
+.map{position:relative;width:60px;height:610px;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--rule)}
+.map img{display:block;width:60px;height:610px;object-fit:fill}
+.map .win{position:absolute;inset:0 0 auto;height:15.3%;border:2px solid var(--pine);border-radius:8px 8px 0 0;background:rgba(31,61,52,.12)}
+.map .mark{position:absolute;left:0;right:0;height:2px;background:#A23B2A}
+.facts{display:grid;gap:14px;max-width:30em}
+.facts div{padding-left:14px;border-left:3px solid var(--brass)}
+.facts b{display:block;font-family:var(--display);font-size:1.9rem;font-weight:600;line-height:1;font-variant-numeric:lining-nums}
+.facts span{font-size:.9375rem;color:var(--soft)}
+@media (max-width:760px){.today{grid-template-columns:1fr;justify-items:center}.map{display:none}}
+
+table{width:100%;max-width:860px;margin-top:20px;border-collapse:collapse;font-size:.9375rem}
+th,td{padding:10px 12px;text-align:start;vertical-align:top;border-bottom:1px solid var(--rule)}
+thead th{background:var(--sunk);font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+tbody th{font-weight:700;width:22%}
+</style>
+</head>
+<body>
+<main class="doc">
+  <p class="kick">Elegance Expo · guest check-in · proposal, nothing built</p>
+  <h1>Check-in, one step per screen</h1>
+  <p class="lede">The same questions and the same legal text as today, in a different order: a short privacy summary first with the full notice one tap away, then the scan, then a screen to check what the scan read.</p>
+
+  <section>
+    <p class="kick">Today</p>
+    <h2>Step 1 is one page, six and a half screens long</h2>
+    <div class="today">
+      <div class="phone"><img src="keycard-screens/check-in-step1-today.png" alt="The current first step of check-in, as far as one phone screen shows: the heading, the steps and the start of the privacy notice."></div>
+      <div class="map" aria-hidden="true">
+        <img src="keycard-screens/check-in-step1-today.png" alt="">
+        <span class="win"></span>
+        <span class="mark" style="top:51%"></span>
+        <span class="mark" style="top:93%"></span>
+      </div>
+      <div class="facts">
+        <div><b>3,995 px</b><span>The whole of step 1 on a 320 px phone. The strip beside the phone is the full page; the green box is what the phone shows.</span></div>
+        <div><b>Screen 4</b><span>Where "Scan your document" starts (the upper red line). A guest reads the whole notice and the table before finding the quickest way through.</span></div>
+        <div><b>Screen 6</b><span>Where "Save guest" is (the lower red line).</span></div>
+        <div><b>2 of 4</b><span>Columns of the "what we keep" table that fit on the phone. "Legal basis" and "Kept" need a sideways scroll inside the table.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="kick">Proposed</p>
+    <h2>Step 1 becomes three short screens</h2>
+    <p>Each one fits a phone without scrolling at the default text size. The button that moves on is always at the bottom edge. The tab bar is hidden during check-in, and the arrow at the top goes back one screen.</p>
+    <div class="row">
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.5 12h-14M11 6.5 5.500 12l5.500 5.500"/></svg><span class="step"><b>Step 1 of 5</b> · Your details</span><span>Exit</span></div><div class="prog"><i class="half"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>Before you start</h3>
+            <p class="sub">Wed 9 to Sat 12 Dec · A10 · 2 adults</p>
+            <ul class="need">
+              <li><svg class="ico" viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="13" rx="2.200"/><circle cx="9" cy="11" r="2"/><path d="M6 15.500c.6-1.400 1.700-2 3-2s2.400.6 3 2M14.500 10H18M14.500 13.500H18"/></svg>Your ID card or passport</li>
+              <li><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg>About two minutes per guest</li>
+              <li><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.500l4.200 4.200L19 7"/></svg>Saved as you go, so you can come back</li>
+            </ul>
+            <div class="priv">
+              <h4>How we use your data</h4>
+              <dl>
+                <div><dt>Who</dt><dd>„Ел енд Ди“ ООД, which runs the apartments.</dd></div>
+                <div><dt>Why</dt><dd>The law requires a register of guests. We ask for nothing else: no email, no phone, no photo.</dd></div>
+                <div><dt>Where</dt><dd>The Ministry of Tourism's ЕСТИ register.</dd></div>
+              </dl>
+              <span class="link">Read the full notice</span>
+            </div>
+          </div>
+          <div class="foot"><span class="btn">Start</span></div>
+        </div></div>
+        <figcaption><b>1 · Before you start</b>What to have ready, and the privacy summary in three lines. Nothing is typed before this screen has been shown.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><span></span><span class="step"><b>Step 1 of 5</b></span><span></span></div></div>
+          <div class="dim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <header><b>Privacy notice</b><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></header>
+            <div class="in">
+              <h5>What we keep, and for how long</h5>
+              <div class="keep">
+                <article><b>Your identity details</b><span>The guest register required by law · Legal duty (GDPR Art. 6(1)(c))</span><em>2 years after check-out</em></article>
+                <article><b>Acceptance of the house rules</b><span>Proof of what you accepted</span><em>2 years after check-out</em></article>
+                <article><b>Audit log of who opened your data</b><span>Protecting your data and accountability</span><em>2 years</em></article>
+                <article><b>Problem reports</b><span>Fixing what you report</span><em>90 days after check-out</em></article>
+              </div>
+              <h5>Who receives it</h5>
+              <p>The details go to the Ministry of Tourism through its ЕСТИ register. Our processors are Railway (a US company; the data is held in its EU region…</p>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>The full notice, one tap away</b>Every word of today's notice, including the rights paragraph further down the sheet. The table becomes four cards, so all four columns show on a phone.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span class="step"><b>Step 1 of 5</b> · Your details</span><span>Exit</span></div><div class="prog"><i class="half"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>Scan your document</h3>
+            <p class="sub">Hold the code lines to the camera and we fill in the details for you to check.</p>
+            <div class="tiles">
+              <div class="tile"><span class="doc-ic"><i></i><i></i><i></i></span><span><b>ID card</b><span>The back, with three code lines</span></span><svg class="ico" viewBox="0 0 24 24"><path d="M9.500 6.500 15 12l-5.500 5.500"/></svg></div>
+              <div class="tile"><span class="doc-ic"><i></i><i></i></span><span><b>Passport</b><span>The photo page, with two code lines</span></span><svg class="ico" viewBox="0 0 24 24"><path d="M9.500 6.500 15 12l-5.500 5.500"/></svg></div>
+            </div>
+            <p class="lock"><svg class="ico" viewBox="0 0 24 24"><rect x="5.500" y="10.500" width="13" height="9.500" rx="2"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/></svg>Everything is read on this phone. No photo is uploaded or kept.</p>
+          </div>
+          <div class="foot"><span class="btn ghost">Type the details instead</span></div>
+        </div></div>
+        <figcaption><b>2 · Scan first</b>The quickest way is the first thing offered, not the fourth screen down. Typing stays available at the bottom.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span class="step"><b>Step 1 of 5</b> · Your details</span><span>Exit</span></div><div class="prog"><i class="on"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>Check your details</h3>
+            <p class="from"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.500l4.200 4.200L19 7"/></svg>Read from your document</p>
+            <div class="grp"><header>About you<span class="link">Edit</span></header><dl>
+              <div><dt>Name</dt><dd>Testa Beispiel</dd></div>
+              <div><dt>Date of birth</dt><dd>17.05.1990</dd></div>
+              <div><dt>Sex</dt><dd>Male</dd></div>
+              <div><dt>Citizenship</dt><dd>Germany</dd></div>
+            </dl></div>
+            <div class="grp"><header>Your document<span class="link">Edit</span></header><dl>
+              <div><dt>Type</dt><dd>Passport</dd></div>
+              <div><dt>Number</dt><dd>XX0000000</dd></div>
+              <div><dt>Issued by</dt><dd>Germany</dd></div>
+              <div><dt>Date of issue</dt><dd>04.03.2021</dd></div>
+            </dl></div>
+          </div>
+          <div class="foot"><span class="btn">These are correct</span></div>
+        </div></div>
+        <figcaption><b>3 · Check what the scan read</b>A list to read, not nine boxes to scroll through. "Edit" opens the fields of that group.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span class="step"><b>Step 1 of 5</b> · Your details</span><span>Exit</span></div><div class="prog"><i class="half"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>About you</h3>
+            <p class="sub">As printed in your document, in Latin letters.</p>
+            <div class="f"><label>Citizenship</label><span class="inp">Germany<svg class="ico" viewBox="0 0 24 24"><path d="M6.500 9.500 12 15l5.500-5.500"/></svg></span></div>
+            <div class="f"><label>First name</label><span class="inp">Testa</span></div>
+            <div class="f"><label>Last name</label><span class="inp focus">Beispiel</span></div>
+            <div class="f"><label>Date of birth</label><span class="inp">17.05.1990</span></div>
+            <div class="f"><label>Sex as in the document</label><div class="seg"><span class="on">Male</span><span>Female</span></div></div>
+          </div>
+          <div class="foot"><span class="btn">Continue</span></div>
+        </div></div>
+        <figcaption><b>If the guest types instead</b>Two short screens, "About you" and then "Your document", in place of one long form. The same fields as today.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span class="step"><b>Step 2 of 5</b> · Other guests</span><span>Exit</span></div><div class="prog"><i class="on"></i><i class="half"></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>Who is staying with you?</h3>
+            <p class="sub">Add everyone, children included. Saved: 1 of 2 guests.</p>
+            <div class="g"><span class="av">TB</span><span><b>Testa B.</b><span>You</span></span><span class="pill ok">Saved</span></div>
+            <div class="g add"><span class="av">+</span><span><b>Add guest 2</b><span>Scan or type their document</span></span><svg class="ico" viewBox="0 0 24 24"><path d="M9.500 6.500 15 12l-5.500 5.500"/></svg></div>
+            <p class="lock">You can come back to this link later and add the rest.</p>
+          </div>
+          <div class="foot"><span class="btn">Continue</span><span class="link center">Add the rest later</span></div>
+        </div></div>
+        <figcaption><b>The other four steps</b>Other guests, house rules, telling the others about the notice, and review keep their content and move into the same frame.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <p class="kick">The decision</p>
+    <h2>What changes in how the privacy notice is shown</h2>
+    <table>
+      <thead><tr><th></th><th>Today</th><th>Proposed</th></tr></thead>
+      <tbody>
+        <tr><th>Shown before any typing</th><td>Three paragraphs: the controller, the reason and legal basis, and every processor by name.</td><td>Three lines: the controller, the reason, and where the data goes.</td></tr>
+        <tr><th>Opened on request</th><td>The table of what is kept and the rights paragraph.</td><td>The same, plus the legal references and the list of processors, which move here from the first screen.</td></tr>
+        <tr><th>Wording</th><td colspan="2">Unchanged. No sentence is removed; some sentences move from the first screen into the full notice.</td></tr>
+        <tr><th>The "I have told the other guests" tick</th><td colspan="2">Unchanged, still its own step with the full notice offered again.</td></tr>
+      </tbody>
+    </table>
+    <p class="note"><b>What I can't judge for you:</b> whether the article numbers and the processor names must stay on the first screen. A short first layer with the full notice behind a link is a common pattern, but this text was written as a legal notice, so it is worth a quick word with whoever advised on it before it moves.</p>
+  </section>
+</main>
+</body>
+</html>

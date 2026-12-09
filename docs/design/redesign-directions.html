@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>apt-manager redesign: audit and two visual directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&family=Sofia+Sans:wght@400;600;700;800&family=Sofia+Sans+Extra+Condensed:wght@700;800&display=swap">
+<style>
+:root{--doc-ink:#1b1d1f;--doc-soft:#565b61;--doc-line:#dfe1e4;--doc-bg:#fafafa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--doc-bg);color:var(--doc-ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.doc{max-width:1120px;margin:0 auto;padding:48px 24px 96px}
+.doc h1{font-size:clamp(1.9rem,1.3rem + 2.4vw,3rem);line-height:1.08;margin:0 0 12px;letter-spacing:-.02em}
+.doc h2{font-size:clamp(1.5rem,1.2rem + 1.4vw,2.2rem);line-height:1.12;margin:0 0 8px;letter-spacing:-.015em}
+.doc h3{font-size:1.05rem;margin:32px 0 10px}
+.doc p{margin:0 0 12px;max-width:72ch}
+.doc ul{margin:0 0 12px;padding-left:1.15rem;max-width:72ch}
+.doc li{margin-bottom:6px}
+.doc a{color:#0b4fd6}
+.eyebrow{font-size:.78rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--doc-soft);margin:0 0 8px}
+.lede{font-size:1.15rem;color:var(--doc-soft)}
+.doc>section{padding:40px 0;border-top:1px solid var(--doc-line)}
+.doc header{padding-bottom:32px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.toc a{padding:6px 12px;border:1px solid var(--doc-line);border-radius:99px;text-decoration:none;color:var(--doc-ink);font-size:.9rem;background:#fff}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
+.facts div{background:#fff;border:1px solid var(--doc-line);border-radius:10px;padding:14px}
+.facts b{display:block;font-size:1.6rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.facts span{font-size:.85rem;color:var(--doc-soft)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 40px}
+table.find{width:100%;border-collapse:collapse;font-size:.93rem;background:#fff;border:1px solid var(--doc-line);border-radius:10px;overflow:hidden}
+table.find th,table.find td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--doc-line)}
+table.find th{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--doc-soft);background:#f3f4f5}
+table.find td:first-child{white-space:nowrap;font-weight:600}
+.tbl-wrap{overflow-x:auto;margin-bottom:8px}
+.sev{display:inline-block;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px}
+.sev.h{background:#fde2de;color:#8a1c10}.sev.m{background:#fdf0c8;color:#6b4a00}.sev.l{background:#e6eaee;color:#3d4650}
+.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.sw span{display:flex;align-items:end;height:64px;padding:8px;border-radius:8px;border:1px solid rgba(0,0,0,.12);font:600 .72rem ui-monospace,monospace}
+.sw b{display:block;font-size:.85rem;margin-top:6px}.sw em{font-style:normal;font-size:.76rem;color:var(--doc-soft)}
+.shots{display:flex;flex-wrap:wrap;gap:28px;margin:8px 0 28px}
+.shot{margin:0}.shot figcaption{font-size:.85rem;color:var(--doc-soft);margin-top:10px;max-width:60ch}
+.shot.wide .scroll{overflow-x:auto;padding-bottom:6px}
+.compare td:nth-child(n+2){width:38%}
+.pick{background:#fff;border:1px solid var(--doc-line);border-left:5px solid #1f3d34;border-radius:10px;padding:18px 20px;margin:16px 0}
+.pick p:last-child{margin-bottom:0}
+.small{font-size:.85rem;color:var(--doc-soft)}
+
+/* ---- Mocks: shared skeleton ---- */
+.mock{font-size:12.5px;line-height:1.4;color:var(--ink);font-family:var(--ui)}
+.mock p,.mock h4,.mock ol{margin:0;padding:0;max-width:none}
+.mock ol{list-style:none}
+.mock b{font-weight:700}
+.mock svg{flex:none}
+.phone{width:300px;height:620px;border:7px solid #0e0e0e;border-radius:38px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;box-shadow:0 30px 50px -30px rgba(0,0,0,.5)}
+.main{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.btn{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap}
+.pair{display:flex;gap:8px}
+.tabs{display:grid;grid-template-columns:repeat(var(--n),1fr)}
+.tab{display:grid;justify-items:center;gap:2px;position:relative}
+.tab em{position:absolute;top:-4px;left:54%;font:700 9px/14px var(--ui);min-width:14px;height:14px;border-radius:99px;text-align:center;font-style:normal}
+.steps li{display:grid;grid-template-columns:auto 1fr;align-items:start}
+.steps li div{display:grid}
+.steps i,.route i{font-style:normal;display:grid;place-items:center;flex:none}
+.route li{display:flex;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr)}
+.tile{display:grid;justify-items:center;text-align:center}
+.code{display:grid}
+.digits{display:flex}
+.offline,.privacy{display:flex;gap:6px;align-items:flex-start}
+.prog{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.prog span{height:4px}
+.scan{display:grid;gap:10px}.scan div{display:grid}
+.field{display:grid;gap:4px}
+.input{display:flex;justify-content:space-between;align-items:center}
+.or{display:flex;align-items:center;gap:8px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.row{display:grid;grid-template-columns:auto 1fr auto;align-items:center}
+.who{display:grid;min-width:0}
+.track{display:inline-flex;align-items:center}
+.track i{display:grid;place-items:center;width:20px;height:20px}
+.needs{display:grid;gap:4px}
+.tag{display:inline-flex;align-items:center;gap:4px;justify-self:start}
+.sec{display:flex;justify-content:space-between;align-items:baseline}.sec em{font-style:normal}
+.health{display:flex;align-items:center;gap:5px}.health i{width:7px;height:7px;border-radius:99px;background:var(--ok)}
+.desk{width:100%;min-width:940px;height:560px;display:grid;grid-template-columns:172px 1fr 236px;background:var(--bg);border:1px solid #0e0e0e33;border-radius:10px;overflow:hidden;box-shadow:0 30px 50px -34px rgba(0,0,0,.5)}
+.rail{display:flex;flex-direction:column;gap:14px;padding:16px 12px}
+.rail nav{display:grid;gap:2px}.nav{display:flex;align-items:center;gap:8px;padding:7px 8px}
+.nav em{margin-left:auto;font-style:normal;font-weight:700;font-size:10px;min-width:16px;text-align:center;line-height:16px;border-radius:99px}
+.rail .health{margin-top:auto;font-size:10.5px;align-items:flex-start}.rail .health i{margin-top:4px}
+.dmain{padding:18px 20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stats div{display:grid}
+.tl{display:grid;gap:4px}
+.tl-days,.tl-lane{display:grid;grid-template-columns:36px repeat(14,1fr);align-items:center}
+.tl-days span{text-align:center;font-size:10px}
+.tl-lane{grid-auto-rows:26px;row-gap:0}.tl-lane .lane{grid-column:1}
+.bar{font-style:normal;font-size:10.5px;font-weight:600;padding:0 7px;height:22px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;grid-row:1;margin:0 1px}
+.table{display:grid}
+.trow{display:grid;grid-template-columns:86px 40px 1.2fr 40px 110px 1fr;gap:8px;align-items:center;padding:7px 8px}
+.trow .note{font-size:11px;text-align:right}
+.side{padding:18px 14px;display:flex;flex-direction:column;gap:12px}
+.queue{display:grid;gap:5px}
+.type{padding:20px;display:grid;gap:10px;background:var(--bg);border-radius:10px;border:1px solid #0e0e0e22}
+.type .big{font-size:44px}.type p{font-size:15px;color:var(--soft);max-width:60ch}
+.type .nums{font-family:var(--mono);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums lining-nums;letter-spacing:.04em}
+
+/* ---- Direction A: Keycard ---- */
+.a{--bg:#F4F1EA;--surface:#FBFAF6;--ink:#16211D;--soft:#4C5A54;--line:#DDD8CC;--primary:#1F3D34;--on-primary:#F4F1EA;--brass:#B08A4A;--brass-ink:#7A5C22;--brass-lit:#D9B776;--tint:#E4EBE4;--ok:#2E6B4A;--warn-bg:#F6EBD2;--warn:#7A4E00;--bad:#A23B2A;--ui:'Manrope',system-ui,sans-serif;--display:'Cormorant Garamond',Georgia,serif;--mono:'Manrope',system-ui,sans-serif}
+.a .top{display:flex;justify-content:space-between;align-items:center;padding:16px 18px 4px}
+.a .brand{font:700 9.5px/1 var(--ui);letter-spacing:.22em;text-transform:uppercase;color:var(--brass-ink)}
+.a .lang{font:600 10px var(--ui);border:1px solid var(--line);border-radius:99px;padding:4px 9px;color:var(--soft)}.a .lang b{color:var(--ink)}
+.a .main{padding:8px 16px 0;gap:12px}
+.a .kick{font:700 9.5px var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--brass-ink)}
+.a .t{font:600 35px/1 var(--display);letter-spacing:-.012em;margin-top:3px}
+.a .sub{color:var(--soft);font-size:11.5px;margin-top:5px}
+.a .card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 16px 30px -24px rgba(22,33,29,.55)}
+.a .steps{display:grid;gap:11px;margin-bottom:13px}
+.a .steps li{gap:10px}
+.a .steps i{width:24px;height:24px;border-radius:99px;font:700 11px var(--ui);border:1.5px dashed #8A8F86;color:var(--soft)}
+.a .steps .now i{background:var(--primary);color:var(--on-primary);border:0}
+.a .steps span{color:var(--soft);font-size:11.5px}
+.a .steps .lock b{color:var(--soft);font-weight:600}
+.a .btn{height:44px;border-radius:99px;font:700 13px var(--ui);padding:0 16px}
+.a .btn.sm{height:34px;font-size:11.5px;padding:0 13px}
+.a .btn.primary{background:var(--primary);color:var(--on-primary)}
+.a .btn.ghost{border:1.5px solid var(--primary);color:var(--primary)}
+.a .tiles{gap:7px}
+.a .tile{background:var(--tint);border-radius:16px;padding:11px 2px 9px;gap:5px;font:600 9.5px/1.2 var(--ui);color:var(--primary)}
+.a .tabs{background:var(--surface);border-top:1px solid var(--line);padding:9px 6px 14px}
+.a .tab{font:600 9.5px var(--ui);color:var(--soft)}.a .tab.on{color:var(--primary);font-weight:800}
+.a .tab em{background:var(--bad);color:#fff}
+.a .code{background:var(--primary);color:var(--on-primary);border-radius:22px;padding:18px 18px 16px;gap:6px;box-shadow:inset 0 0 0 1px rgba(217,183,118,.55),inset 0 0 0 5px var(--primary),inset 0 0 0 6px rgba(217,183,118,.25),0 20px 30px -22px rgba(22,33,29,.8)}
+.a .lbl{font:700 9.5px var(--ui);letter-spacing:.16em;text-transform:uppercase;color:var(--brass-lit)}
+.a .digits{gap:14px;font:800 50px/1.05 var(--ui);font-variant-numeric:tabular-nums lining-nums;letter-spacing:.03em}
+.a .valid{font-size:11px;color:#CFD8D2}
+.a .onkey{background:var(--on-primary);color:var(--primary);margin-top:8px;height:40px}
+.a .route{display:grid;gap:8px}.a .route li{gap:10px;font-size:12px}
+.a .route i{width:22px;height:22px;border-radius:99px;background:var(--tint);color:var(--primary);font:700 10.5px var(--ui)}
+.a .offline,.a .privacy{font-size:10.5px;color:var(--soft)}
+.a .prog span{border-radius:99px;background:var(--primary)}.a .prog .rest{background:var(--line)}
+.a .scan{background:var(--tint);border-color:transparent;box-shadow:none}
+.a .scan-ic{width:44px;height:44px;border-radius:14px;background:var(--surface);place-items:center;color:var(--primary)}
+.a .scan div span{font-size:11.5px;color:var(--soft)}
+.a .or{font-size:10.5px;color:var(--soft)}
+.a .field label{font:600 10.5px var(--ui);color:var(--soft)}
+.a .input{height:40px;border:1.5px solid #8A8F86;border-radius:12px;padding:0 12px;background:var(--surface);font-size:13px}
+.a .sticky{padding:10px 16px 16px;background:var(--surface);border-top:1px solid var(--line)}
+.a .top.admin .brand{color:var(--ink)}
+.a .health{font:600 10px var(--ui);color:var(--soft)}
+.a .needs{background:var(--warn-bg);border-radius:18px;padding:12px;font-size:11.5px;color:var(--warn)}
+.a .needs b{color:var(--ink);font-size:13px}
+.a .needs .pair{margin-top:6px}
+.a .tag{font:700 9.5px var(--ui);background:var(--bad);color:#fff;border-radius:99px;padding:2px 8px}
+.a .sec{font:700 9.5px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--soft);margin-top:2px}.a .sec em{letter-spacing:0}
+.a .row{gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:9px 10px;margin-top:-6px}
+.a .apt2{font:800 10.5px var(--ui);background:var(--tint);color:var(--primary);border-radius:8px;padding:5px 6px}
+.a .who span{font-size:10.5px;color:var(--soft)}
+.a .track{gap:3px}
+.a .track i{border-radius:99px;background:#E7E3D8;color:#6C726B}
+.a .track .ok{background:var(--ok);color:#fff}
+.a .track .now{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--primary);color:var(--primary)}
+.a .track .bad{background:var(--bad);color:#fff}
+.a .rail{background:var(--surface);border-right:1px solid var(--line)}
+.a .rail .brand{font:600 22px/1 var(--display);letter-spacing:0;text-transform:none;color:var(--ink)}
+.a .nav{border-radius:10px;font:600 12px var(--ui);color:var(--soft)}.a .nav.on{background:var(--tint);color:var(--primary);font-weight:800}
+.a .nav em{background:var(--bad);color:#fff}
+.a .dmain .t{font-size:38px}
+.a .stats div{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 14px}
+.a .stats b{font:800 22px/1.1 var(--ui);font-variant-numeric:lining-nums}.a .stats span{font-size:11px;color:var(--soft)}
+.a .stats .hot{background:var(--warn-bg);border-color:transparent}.a .stats .hot b{color:var(--bad)}
+.a .tl{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 12px}
+.a .tl-days span{color:var(--soft)}.a .tl-days .today{color:var(--primary);font-weight:800}
+.a .lane{font:800 10.5px var(--ui);color:var(--primary)}
+.a .bar{background:var(--tint);color:var(--primary);border-radius:99px}.a .bar.hot{background:var(--primary);color:var(--on-primary)}.a .bar.out{background:#E7E3D8;color:var(--soft)}
+.a .table{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px 6px}
+.a .trow{border-bottom:1px solid var(--line);font-size:12px}.a .trow:last-child{border:0}
+.a .trow.th{font:700 9.5px var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.a .trow .note,.a .trow .when{color:var(--soft)}
+.a .side{background:transparent}
+.a .queue>span:not(.btn){font-size:11.5px;color:var(--soft)}.a .queue .btn{justify-self:start;margin-top:4px}
+
+/* ---- Direction B: Wayfinding ---- */
+.b{--bg:#F5F5F2;--surface:#FFFFFF;--ink:#14171A;--soft:#4A5158;--line:#D5D8DB;--primary:#14171A;--signal:#FFD21F;--blue:#0B4FD6;--ok:#0F7A44;--bad:#C8281E;--muted:#B9BEC4;--ui:'Sofia Sans',system-ui,sans-serif;--display:'Sofia Sans Extra Condensed','Arial Narrow',sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
+.b .top{background:var(--ink);color:#fff;display:flex;align-items:center;gap:10px;padding:14px 16px 11px}
+.b .apt{background:var(--signal);color:var(--ink);font:800 17px/1 var(--display);padding:5px 7px 4px;letter-spacing:.03em}
+.b .brand{font:700 15px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;flex:1}
+.b .lang{font:500 10px var(--mono);color:var(--muted)}.b .lang b{color:#fff}
+.b .main{padding:14px 16px 0;gap:12px}
+.b .kick{font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--soft)}
+.b .t{font:800 46px/.88 var(--display);text-transform:uppercase;letter-spacing:.005em;margin-top:5px}
+.b .sub{font:500 11px var(--mono);margin-top:7px}
+.b .card{background:var(--surface);border:2px solid var(--ink);border-radius:3px;overflow:hidden}
+.b .steps li{gap:11px;border-bottom:2px solid var(--ink);align-items:stretch}
+.b .steps li div{padding:7px 8px 7px 0;align-content:center}
+.b .steps i{width:44px;font:800 26px/1 var(--display);background:#E9EAE6;color:var(--soft)}
+.b .steps .now i{background:var(--signal);color:var(--ink)}
+.b .steps b{font:800 17px/1.05 var(--display);text-transform:uppercase;letter-spacing:.03em}
+.b .steps span{color:var(--soft);font-size:11.5px}
+.b .steps .lock b{color:var(--soft)}
+.b .btn{height:46px;border-radius:3px;font:800 18px var(--display);text-transform:uppercase;letter-spacing:.07em;padding:0 16px}
+.b .btn.sm{height:34px;font-size:15px;padding:0 12px}
+.b .btn.primary{background:var(--signal);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.b .journey .btn.primary{box-shadow:none}
+.b .btn.ghost{box-shadow:inset 0 0 0 2px var(--ink);color:var(--ink);background:var(--surface)}
+.b .tiles{border:2px solid var(--ink);border-radius:3px;background:var(--surface)}
+.b .tile{padding:10px 2px 8px;gap:4px;font:700 12.5px/1.05 var(--display);text-transform:uppercase;letter-spacing:.04em;border-right:2px solid var(--ink)}.b .tile:last-child{border:0}
+.b .tabs{background:var(--ink);padding:10px 6px 14px}
+.b .tab{font:700 12px var(--display);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.b .tab.on{color:var(--signal)}
+.b .tab em{background:var(--signal);color:var(--ink);border-radius:2px}
+.b .code{background:var(--ink);color:#fff;border-radius:3px;padding:14px;gap:8px}
+.b .lbl{font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--signal)}
+.b .digits{gap:4px}
+.b .digits span{flex:1;text-align:center;font:700 34px/1.5 var(--mono);background:linear-gradient(#262B30 0 49%,#0B0D0F 49% 51%,#1D2125 51%);border-radius:3px}
+.b .digits span:nth-child(3){margin-right:8px}
+.b .valid{font:500 10px var(--mono);color:var(--muted)}
+.b .onkey{background:var(--signal);color:var(--ink);height:42px}
+.b .route{border-top:2px solid var(--ink)}
+.b .route li{gap:10px;font-size:12.5px;font-weight:600;border-bottom:1px solid var(--line);padding:6px 0}
+.b .route i{width:22px;height:22px;background:var(--ink);color:#fff;font:800 15px/1 var(--display)}
+.b .offline,.b .privacy{font-size:10.5px;color:var(--soft)}.b .privacy u{color:var(--blue)}
+.b .prog span{background:var(--ink)}.b .prog .rest{background:var(--line)}
+.b .scan{padding:12px;grid-template-columns:auto 1fr;align-items:center}
+.b .scan .btn{grid-column:1/-1}
+.b .scan-ic{width:46px;height:46px;background:var(--signal);place-items:center}
+.b .scan b{font:800 18px/1.05 var(--display);text-transform:uppercase;letter-spacing:.03em}
+.b .scan div span{font-size:11px;color:var(--soft)}
+.b .or{font:500 10px var(--mono);text-transform:uppercase;color:var(--soft)}
+.b .field label{font:700 12.5px var(--display);text-transform:uppercase;letter-spacing:.08em}
+.b .input{height:40px;border:2px solid var(--ink);border-radius:3px;padding:0 10px;background:var(--surface);font-size:13.5px;font-weight:600}
+.b .sticky{padding:10px 16px 16px;border-top:2px solid var(--ink);background:var(--surface)}
+.b .health{font:500 9.5px var(--mono);color:var(--muted)}.b .health i{background:#3DDC84}
+.b .needs{background:var(--surface);border:2px solid var(--ink);border-left:10px solid var(--bad);border-radius:3px;padding:10px;font-size:11.5px;color:var(--soft)}
+.b .needs b{font:800 19px/1.05 var(--display);text-transform:uppercase;letter-spacing:.03em;color:var(--ink)}
+.b .needs .pair{margin-top:6px}
+.b .tag{font:700 9.5px var(--mono);text-transform:uppercase;color:var(--bad)}
+.b .sec{font:800 15px var(--display);text-transform:uppercase;letter-spacing:.1em;border-bottom:2px solid var(--ink);padding-bottom:2px}.b .sec em{font:500 10px var(--mono)}
+.b .row{gap:10px;padding:7px 0;border-bottom:1px solid var(--line);margin-top:-10px}
+.b .apt2{font:800 15px/1 var(--display);background:var(--ink);color:#fff;padding:5px 6px 4px;letter-spacing:.03em}
+.b .who b{font-size:13px}.b .who span{font:500 10px var(--mono);color:var(--soft)}
+.b .track{gap:2px}
+.b .track i{background:#E3E5E1;color:#5D646B}
+.b .track .ok{background:var(--ok);color:#fff}
+.b .track .now{background:var(--signal);color:var(--ink)}
+.b .track .bad{background:var(--bad);color:#fff}
+.b .rail{background:var(--ink);color:#fff}
+.b .rail .brand{font:800 22px/1 var(--display);letter-spacing:.1em;flex:none}
+.b .nav{font:700 15px var(--display);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border-left:4px solid transparent}
+.b .nav.on{color:var(--signal);border-left-color:var(--signal)}
+.b .nav em{background:var(--signal);color:var(--ink);border-radius:2px}
+.b .rail .health{font-size:9.5px}
+.b .dmain .t{font-size:52px}
+.b .stats{gap:0;border:2px solid var(--ink);background:var(--surface)}
+.b .stats div{padding:8px 12px;border-right:2px solid var(--ink)}.b .stats div:last-child{border:0}
+.b .stats b{font:700 26px/1.1 var(--mono)}.b .stats span{font:700 13px var(--display);text-transform:uppercase;letter-spacing:.08em}
+.b .stats .hot{background:var(--signal)}
+.b .tl{border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:6px 0;background:var(--surface)}
+.b .tl-days span{font:500 10px var(--mono);color:var(--soft)}.b .tl-days .today{background:var(--ink);color:#fff}
+.b .lane{font:800 15px var(--display);padding-left:6px}
+.b .bar{background:#DADDD8;color:var(--ink);border-radius:2px;font-weight:700}.b .bar.hot{background:var(--signal)}.b .bar.out{background:var(--surface);box-shadow:inset 0 0 0 1.5px #7C838A;color:var(--soft)}
+.b .trow{border-bottom:1px solid var(--line);font-size:12.5px}
+.b .trow.th{font:700 12.5px var(--display);text-transform:uppercase;letter-spacing:.08em;border-bottom:2px solid var(--ink)}
+.b .trow .when{font:500 10.5px var(--mono)}.b .trow .note{color:var(--soft)}
+.b .side{border-left:2px solid var(--ink);background:var(--surface)}
+.b .queue{padding:10px}.b .queue b{font:800 18px/1.05 var(--display);text-transform:uppercase}
+.b .queue>span:not(.btn){font-size:11.5px;color:var(--soft)}.b .queue .btn{justify-self:start;margin-top:4px}
+</style>
+</head>
+<body>
+<main class="doc">
+<header>
+  <p class="eyebrow">apt-manager · design review · 8 Dec 2026</p>
+  <h1>Redesign: screen audit and two visual directions</h1>
+  <p class="lede">Every guest and owner screen, reviewed at phone and desktop widths, followed by two directions for a new look. The mockups below are drawn in HTML with made-up guests; nothing in the app has been changed.</p>
+  <div class="facts">
+    <div><b>139</b><span>screenshots reviewed, from the app's own end-to-end suite</span></div>
+    <div><b>4</b><span>widths: 320, 768, 1024 and 1440 px</span></div>
+    <div><b>174 / 174</b><span>end-to-end tests pass, including no sideways scroll and WCAG 2.2 AA checks</span></div>
+    <div><b>2</b><span>directions proposed: Keycard and Wayfinding</span></div>
+  </div>
+  <nav class="toc" aria-label="Sections">
+    <a href="#verdict">Verdict</a><a href="#guest">Guest audit</a><a href="#owner">Owner audit</a><a href="#layout">Layout changes</a><a href="#direction-a">A: Keycard</a><a href="#direction-b">B: Wayfinding</a><a href="#compare">Compare and pick</a><a href="#sources">Sources</a>
+  </nav>
+</header>
+
+<section id="verdict">
+  <p class="eyebrow">Verdict</p>
+  <h2>The foundation is sound. The feeling and the page structure are what hold it back.</h2>
+  <div class="cols">
+    <div>
+      <h3>Worth keeping</h3>
+      <ul>
+        <li>Nothing scrolls sideways at 320 px, and every screen passes the automated accessibility checks, including at 200% text size.</li>
+        <li>All colour, type, spacing and shape come from one token file, so a new look is mostly a token and shell change.</li>
+        <li>The wording is plain and calm, in English and Bulgarian.</li>
+        <li>The door code is large and grouped, and guest pages work offline.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What makes it feel dated and heavy</h3>
+      <ul>
+        <li>The “printed welcome book” theme (serif body text, paper grain, drop caps, dotted leaders) reads as a document. It suits reading, less so doing a task at a door with luggage.</li>
+        <li>Guest and owner pages are long single columns. Phone screens run to 4,000 px and more, and the most important thing is rarely on the first screen.</li>
+        <li>Navigation is text links at the top on every width. On a phone the owner's header and a permanent warning take the first 400 px.</li>
+        <li>Everything has the same visual weight: daily actions, rare tools and legal text share the same cards.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="guest">
+  <p class="eyebrow">Audit · guest side</p>
+  <h2>Guest screens</h2>
+  <p>Home, check-in (five steps and the scanner), access, guides, problem report and the unavailable page. Phone heights are full-page heights at 320 px wide; a phone shows about 640 px at a time.</p>
+  <div class="tbl-wrap"><table class="find"><thead><tr><th>Screen</th><th>Weight</th><th>What I saw</th><th>What I would change</th></tr></thead><tbody><tr><td>Check-in, step 1</td><td><span class="sev h">High</span></td><td>The page is 4,004 px tall on a phone. The full privacy notice comes first, so the scan option starts about 2,100 px down and “Save guest” about 3,700 px down.</td><td>One short privacy line with a link that opens the full notice. Scan goes first, since it fills most fields. One guest per screen with a fixed Continue button.</td></tr><tr><td>Check-in, privacy table</td><td><span class="sev h">High</span></td><td>The four-column table shows only two columns at 320 px. “Legal basis” and “Kept” are off to the side inside a scrolling box with no hint.</td><td>Stack each row as a small card on phones, the way the admin tables already do.</td></tr><tr><td>Home</td><td><span class="sev h">High</span></td><td>The page title starts about 220 px down, after the brand, language switch, ornament and three text links. Guides and “Report a problem” are not in the navigation at all.</td><td>A slim top bar and a bottom tab bar on phones: Stay, Key, Guide, Help.</td></tr><tr><td>Home, after check-in</td><td><span class="sev m">Medium</span></td><td>The door code sits on a second page behind a secondary button. The home page only says “Enjoy your stay”.</td><td>Once the code exists, show it on the home page as the main block.</td></tr><tr><td>All guest pages</td><td><span class="sev m">Medium</span></td><td>Serif body text with automatic hyphenation breaks short words in the narrow column: “re-quired”, “al-lows”, “ob-ject”.</td><td>Sans-serif body text, no automatic hyphenation except at very large text sizes.</td></tr><tr><td>Problem report</td><td><span class="sev m">Medium</span></td><td>Eight full-width radio rows fill about 480 px before the message box.</td><td>A two-column grid of icon chips; the message box is then on the first screen.</td></tr><tr><td>Home, guides</td><td><span class="sev m">Medium</span></td><td>Guides are a dotted-leader list with a small “Read” link, at the very bottom of the page.</td><td>Icon tiles near the top: Getting here, Wi‑Fi, House rules.</td></tr><tr><td>Access</td><td><span class="sev l">Low</span></td><td>The code plate works well. “Code not working?” sits 300 px below it, after the “save your code” card.</td><td>Put the help button directly under the code.</td></tr><tr><td>Desktop</td><td><span class="sev l">Low</span></td><td>The guest page is a 650 px sheet centred on the screen. That is fine: guests use phones.</td><td>Keep the single column; no desktop-specific layout needed.</td></tr><tr><td>Whole guest side</td><td><span class="sev l">Low</span></td><td>No photo, map or icon anywhere, so nothing says “apartment” at a glance.</td><td>Icons throughout. A photo of the building entrance on “Getting here” would help most, if you have one.</td></tr></tbody></table></div>
+</section>
+
+<section id="owner">
+  <p class="eyebrow">Audit · owner side</p>
+  <h2>Owner screens</h2>
+  <p>Stays list, stay detail, alerts, problems, ЕСТИ, guides list and editor, settings, security and sign-in.</p>
+  <div class="tbl-wrap"><table class="find"><thead><tr><th>Screen</th><th>Weight</th><th>What I saw</th><th>What I would change</th></tr></thead><tbody><tr><td>Header, phone</td><td><span class="sev h">High</span></td><td>Seven links and “Sign out” wrap onto two rows. With the red “No alert channel” notice repeated on every page, the page title starts about 430 px down and the first stay about 620 px down.</td><td>Bottom tab bar on phones (Today, Stays, Alerts, ЕСТИ, More) and a left rail on desktop. System warnings become one line that links to Settings.</td></tr><tr><td>Stays list</td><td><span class="sev h">High</span></td><td>There is no view of today. The list is sorted by arrival and each row carries four long status pills (“Not in Beds24 yet”, “Waiting for check-in”…). On a phone a stay card is about 310 px tall, so two fit per screen.</td><td>A Today screen: arriving, leaving, needs you. Replace the four pills with a four-step track (link, check-in, code, ЕСТИ) and spell out only the exception.</td></tr><tr><td>Settings</td><td><span class="sev h">High</span></td><td>One page of 7,252 px on desktop and 8,808 px on a phone, with ten separate forms and Save buttons. Inputs are about 160 px wide inside 800 px cards. Connection status is at the very bottom.</td><td>Split into sections with a side list on desktop and an accordion on phones. Connection status first. Fields in two columns.</td></tr><tr><td>Stay detail</td><td><span class="sev m">Medium</span></td><td>2,652 px on desktop and 4,042 px on a phone. The left column ends at about 1,270 px while the right runs on for twice that. Rare tools (erase data, did not arrive, time overrides) look as important as the booking facts.</td><td>A summary header with the track and the two or three likely actions, then tabs: Guests, Door codes, Link, Tools. Rare and destructive tools go behind “Tools”.</td></tr><tr><td>Numbers</td><td><span class="sev m">Medium</span></td><td>Admin type uses old-style figures. In the ЕСТИ tiles “0” looks like the letter o and “1” like a capital I, and ids such as #1l5m2q are hard to read.</td><td>Lining, tabular figures everywhere in the admin, and a monospaced face for ids and codes.</td></tr><tr><td>ЕСТИ</td><td><span class="sev m">Medium</span></td><td>Three large empty states stack to about 900 px (“No batch waiting”, “No corrections due”, “No finished batches yet”), each with the same book drawing.</td><td>One line per empty section. Counters only where the number is above zero.</td></tr><tr><td>Guides editor</td><td><span class="sev m">Medium</span></td><td>Every block row has Up, Down, Edit and a solid red Delete. Five blocks means five red buttons on screen.</td><td>A drag handle and a “…” menu per block. Red only inside the confirm step.</td></tr><tr><td>Red buttons</td><td><span class="sev m">Medium</span></td><td>“Replace link”, “Delete guide”, “Erase guest data now” and block deletes are all solid red and sit next to everyday actions.</td><td>Outline style for destructive actions; solid red only in the confirmation dialog.</td></tr><tr><td>Stays list</td><td><span class="sev l">Low</span></td><td>The “Attention” column repeats the “Needs attention” section above it. Dates are the row title; the guest name is small.</td><td>Drop the column. Lead with apartment and guest name.</td></tr><tr><td>Alerts</td><td><span class="sev l">Low</span></td><td>Clear and well ordered. On a phone the three buttons wrap onto two lines.</td><td>Keep as is; make “Open” a text link so two buttons fit on one line.</td></tr></tbody></table></div>
+</section>
+
+<section id="layout">
+  <p class="eyebrow">Structure</p>
+  <h2>Layout changes that apply whichever direction you pick</h2>
+  <div class="cols">
+    <div>
+      <h3>Guest</h3>
+      <ul>
+        <li><b>Bottom tab bar on phones:</b> Stay, Key, Guide, Help. The top keeps only the name and the language switch.</li>
+        <li><b>Home is a three-step journey:</b> check in, get the code, arrive. The current step has the one main button; later steps are visibly locked.</li>
+        <li><b>The code moves to the home page</b> once it exists, with the route to the door under it.</li>
+        <li><b>Check-in is one step per screen</b> with a fixed Continue button, scan first, and a layered privacy notice.</li>
+        <li><b>Guides become icon tiles</b> near the top of the home page.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Owner</h3>
+      <ul>
+        <li><b>A Today screen</b> replaces the plain list as the landing page: arriving, in house, leaving, needs you.</li>
+        <li><b>A two-lane timeline</b> (A10 and A11) for the next 14 days on desktop.</li>
+        <li><b>A four-step track per stay</b> instead of four text pills.</li>
+        <li><b>Bottom tabs on phones, left rail on desktop.</b> Security and sign-out move under More.</li>
+        <li><b>Settings and stay detail split into sections</b>, with rare and destructive tools out of the main path.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="small">Two of these need your decision before any build: the layered privacy notice changes how the legal text is shown at the point of collection, and decision 48 in docs/decisions.md records the “printed welcome book” look as your choice.</p>
+</section>
+
+<section class="dir" id="direction-a">
+    <p class="eyebrow">Direction A</p>
+    <h2>Keycard</h2>
+    <p class="lede">A quiet boutique hotel in your pocket: warm stone, deep pine green and a touch of brass.</p>
+    <div class="cols">
+      <div><h3>The idea</h3><p>The guest link behaves like a hotel key card and a concierge desk. It is calm and warm, and it looks established, which matters when a stranger is asked for passport details through a link.</p><ul><li>Soft, rounded surfaces with real depth: cards lift off a limestone background.</li><li>One elegant serif (Cormorant Garamond) for page titles only; everything you read or tap is in Manrope.</li><li>Brass is used sparingly, for labels and the edge of the key card. Pine green carries every main action.</li><li>The door code is a dark green key card, the one dark object on a light page.</li><li>The owner side uses the same materials, tighter: white cards, sage highlights, a pine rail.</li></ul></div>
+      <div><h3>Watch out for</h3><ul><li>The serif is light and delicate. It must stay at 28 px and above, and never carry numbers or codes.</li><li>Soft and rounded can drift towards generic app styling; the brass detail and the key card are what keep it specific.</li><li>It is the quieter of the two, so urgent states in the owner view need deliberate colour.</li></ul></div>
+    </div>
+    <h3>Colour</h3>
+    <div class="swatches"><div class="sw"><span style="background:#F4F1EA;color:#111">#F4F1EA</span><b>Limestone</b><em>Page background</em></div><div class="sw"><span style="background:#FBFAF6;color:#111">#FBFAF6</span><b>Plaster</b><em>Cards</em></div><div class="sw"><span style="background:#16211D;color:#fff">#16211D</span><b>Pine black</b><em>Text · 14.7:1</em></div><div class="sw"><span style="background:#1F3D34;color:#fff">#1F3D34</span><b>Pine</b><em>Actions, key card · 10.5:1</em></div><div class="sw"><span style="background:#E4EBE4;color:#111">#E4EBE4</span><b>Sage mist</b><em>Tiles, highlights</em></div><div class="sw"><span style="background:#B08A4A;color:#111">#B08A4A</span><b>Brass</b><em>Ornament only</em></div><div class="sw"><span style="background:#7A5C22;color:#fff">#7A5C22</span><b>Brass ink</b><em>Labels · 5.5:1</em></div><div class="sw"><span style="background:#A23B2A;color:#fff">#A23B2A</span><b>Terracotta</b><em>Urgent, errors · 5.8:1</em></div></div>
+    <h3>Type</h3>
+    <div class="type mock a"><p class="kick">Cormorant Garamond · titles</p><h4 class="t big">Welcome to A10 · Добре дошли</h4><p style="font-family:var(--ui)">Manrope for everything else: body text, buttons, forms and figures. Регистрацията отнема около три минути.</p><span class="nums">482 915 · 08 Dec 15:00</span></div>
+    <h3>Guest screens (phone)</h3>
+    <div class="shots"><figure class="shot"><div class="phone mock a"><div class="top"><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b> · BG</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Arrival day</p><h4 class="t">Welcome to A10</h4><p class="sub">Tue 8 – Thu 10 Dec · 2 guests · from 15:00</p></div>
+      <div class="card journey">
+        <ol class="steps">
+          <li class="now"><i>1</i><div><b>Check in online</b><span>About 3 minutes. Required by Bulgarian law.</span></div></li>
+          <li class="lock"><i>2</i><div><b>Get your door code</b><span>Shows here right after check-in.</span></div></li>
+          <li class="lock"><i>3</i><div><b>Arrive from 15:00</b><span>Ring bell 10 at the green gate.</span></div></li>
+        </ol>
+        <span class="btn primary">Start check-in <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      </div>
+      <div class="tiles">
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Getting here</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg>Wi‑Fi</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>House rules</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg>Problem?</span>
+      </div>
+    </div>
+    <div class="tabs" style="--n:4"><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Stay</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg><span>Key</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg><span>Guide</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg><span>Help</span></span></div></div><figcaption>Guest home, before check-in</figcaption></figure><figure class="shot"><div class="phone mock a"><div class="top"><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b> · BG</span></div>
+    <div class="main">
+      <div class="prog"><span></span><span class="rest"></span><span class="rest"></span><span class="rest"></span></div>
+      <div class="head"><p class="kick">Step 1 of 4 · Guest 1 of 2</p><h4 class="t">Your details</h4></div>
+      <div class="card scan">
+        <div class="scan-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg></div>
+        <div><b>Scan your ID or passport</b><span>Fills the form in seconds. Read on this phone, no photo is kept.</span></div>
+        <span class="btn primary">Open camera</span>
+      </div>
+      <p class="or"><span>or type it in</span></p>
+      <div class="field"><label>Citizenship</label><span class="input">Germany<span>▾</span></span></div>
+      <div class="field"><label>First name</label><span class="input">Testa</span></div>
+      <p class="privacy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Needed for the legal guest register. <u>How we use your data</u></span></p>
+    </div>
+    <div class="sticky"><span class="btn primary">Continue</span></div></div><figcaption>Check-in, one step per screen</figcaption></figure><figure class="shot"><div class="phone mock a"><div class="top"><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b> · BG</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Your key</p><h4 class="t">Apartment A10</h4></div>
+      <div class="code">
+        <span class="lbl">Door code</span>
+        <div class="digits"><span>482</span><span>915</span></div>
+        <span class="valid">Works Tue 8 Dec, 15:00 until Thu 10 Dec, 11:00</span>
+        <span class="btn onkey"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg> Copy code</span>
+      </div>
+      <ol class="route">
+        <li><i>1</i>Ring bell 10 at the green gate</li>
+        <li><i>2</i>Take the lift to floor 3</li>
+        <li><i>3</i>Type the code, then press ✓</li>
+      </ol>
+      <div class="pair"><span class="btn ghost">Code not working?</span></div>
+      <p class="offline"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Saved on this phone. Opens without internet.</p>
+    </div>
+    <div class="tabs" style="--n:4"><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Stay</span></span><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg><span>Key</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg><span>Guide</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg><span>Help</span></span></div></div><figcaption>Door code</figcaption></figure></div>
+    <h3>Owner screens</h3>
+    <div class="shots"><figure class="shot"><div class="phone mock a"><div class="top admin"><span class="brand">Elegance Expo</span><span class="health"><i></i>Jobs on time</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Tue 8 Dec</p><h4 class="t">Today</h4></div>
+      <div class="needs">
+        <span class="tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></svg> Urgent</span>
+        <b>Code not working · A10</b>
+        <span>Guest pressed “Code not working?” 4 min ago.</span>
+        <div class="pair"><span class="btn primary sm">Acknowledge</span><span class="btn ghost sm">Open stay</span></div>
+      </div>
+      <p class="sec">Arriving <em>1</em></p>
+      <div class="row"><span class="apt2">A10</span><div class="who"><b>Testa Fakeova</b><span>2 guests · from 15:00</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="bad"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+      <p class="sec">Leaving <em>1</em></p>
+      <div class="row"><span class="apt2">A11</span><div class="who"><b>Max Beispiel</b><span>1 guest · by 11:00</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+      <p class="sec">Next 7 days <em>2</em></p>
+      <div class="row"><span class="apt2">A11</span><div class="who"><b>Ana Example</b><span>Thu 10 – Sun 13 Dec</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+    </div>
+    <div class="tabs" style="--n:5"><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Today</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Stays</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></svg><em>1</em><span>Alerts</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg><span>ЕСТИ</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></span></div></div><figcaption>Owner: Today</figcaption></figure></div>
+    <figure class="shot wide"><div class="scroll"><div class="desk mock a">
+    <aside class="rail">
+      <span class="brand">Elegance Expo</span>
+      <nav><span class="nav on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Today</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Stays</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></svg>Alerts<em>1</em></span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg>Problems</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>ЕСТИ<em>1</em></span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg>Guides</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Settings</span></nav>
+      <span class="health"><i></i>Jobs on time · Beds24 synced 2 min ago</span>
+    </aside>
+    <div class="dmain">
+      <div class="head"><p class="kick">Tue 8 Dec 2026</p><h4 class="t">Today</h4></div>
+      <div class="stats">
+        <div><b>1</b><span>Arriving</span></div>
+        <div><b>1</b><span>In house</span></div>
+        <div><b>1</b><span>Leaving</span></div>
+        <div class="hot"><b>1</b><span>Needs you</span></div>
+      </div>
+      <div class="tl">
+        <div class="tl-days"><span></span><span class="today">8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span></div>
+        <div class="tl-lane"><span class="lane">A10</span><i class="bar hot" style="grid-column:2/4">Fakeova</i><i class="bar" style="grid-column:6/9">Okafor</i><i class="bar" style="grid-column:11/15">Lindqvist</i></div>
+        <div class="tl-lane"><span class="lane">A11</span><i class="bar out" style="grid-column:2/3">Out</i><i class="bar" style="grid-column:4/7">Example</i><i class="bar" style="grid-column:9/12">Petrova</i></div>
+      </div>
+      <div class="table">
+        <div class="trow th"><span>Arrives</span><span>Apt</span><span>Lead guest</span><span>Party</span><span>Progress</span><span></span></div>
+        <div class="trow"><span class="when">Today 15:00</span><span class="apt2">A10</span><b>Testa Fakeova</b><span class="party">2</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="bad"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Code not working</span></div>
+        <div class="trow"><span class="when">Thu 10 Dec</span><span class="apt2">A11</span><b>Ana Example</b><span class="party">3</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Check-in 1 of 3</span></div>
+        <div class="trow"><span class="when">Sat 12 Dec</span><span class="apt2">A10</span><b>Chidi Okafor</b><span class="party">2</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Link opened</span></div>
+        <div class="trow"><span class="when">Tue 15 Dec</span><span class="apt2">A11</span><b>Mila Petrova</b><span class="party">1</span><span class="track"><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Link not sent yet</span></div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="needs">
+        <span class="tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></svg> Urgent</span>
+        <b>Code not working · A10</b>
+        <span>Guest pressed “Code not working?” 4 min ago. Help them, then acknowledge.</span>
+        <div class="pair"><span class="btn primary sm">Acknowledge</span><span class="btn ghost sm">Open</span></div>
+      </div>
+      <div class="card queue">
+        <p class="kick">ЕСТИ register</p>
+        <b>1 guest waiting · A10</b>
+        <span>Nothing to correct. Last upload Mon 7 Dec.</span>
+        <span class="btn ghost sm">Export CSV</span>
+      </div>
+    </aside>
+  </div></div><figcaption>Owner: Today on a laptop. One screen answers “who is coming, who is leaving, what needs me”. The four marks per stay are link, check-in, door code and ЕСТИ.</figcaption></figure>
+  </section>
+
+<section class="dir" id="direction-b">
+    <p class="eyebrow">Direction B</p>
+    <h2>Wayfinding</h2>
+    <p class="lede">Airport and metro signage for your stay: black, white and signal yellow, big numbers, zero doubt.</p>
+    <div class="cols">
+      <div><h3>The idea</h3><p>The apartments are by the Inter Expo Center and the metro to the airport, and the guest link is a set of directions: check in, get the code, find the door. This direction looks like the signs guests have just been following.</p><ul><li>Square corners, strong 2 px rules and a strict grid. Numbered steps look like platform signs.</li><li>Sofia Sans, the typeface drawn for the city of Sofia, with its extra-condensed cut for big uppercase labels. It has proper Bulgarian letterforms.</li><li>Signal yellow marks exactly one thing per screen: the current step or the main action.</li><li>The door code is a departure board: six cells, monospaced, readable at arm’s length in a dark stairwell.</li><li>The owner side becomes an arrivals and departures board, the densest and fastest to scan of the two.</li></ul></div>
+      <div><h3>Watch out for</h3><ul><li>It is bold. If the apartments are sold as cosy or luxurious, this will feel more functional than the listing photos.</li><li>Uppercase condensed type needs care in Bulgarian, where words run longer; labels must be allowed to wrap.</li><li>Yellow only works as a background with black text on it, never as text on white.</li></ul></div>
+    </div>
+    <h3>Colour</h3>
+    <div class="swatches"><div class="sw"><span style="background:#F5F5F2;color:#111">#F5F5F2</span><b>Paper white</b><em>Page background</em></div><div class="sw"><span style="background:#FFFFFF;color:#111">#FFFFFF</span><b>White</b><em>Panels</em></div><div class="sw"><span style="background:#14171A;color:#fff">#14171A</span><b>Asphalt</b><em>Text, bars, rules · 16.5:1</em></div><div class="sw"><span style="background:#FFD21F;color:#111">#FFD21F</span><b>Signal yellow</b><em>Current step · 12.4:1 with black</em></div><div class="sw"><span style="background:#0B4FD6;color:#fff">#0B4FD6</span><b>Metro blue</b><em>Links · 6.2:1</em></div><div class="sw"><span style="background:#0F7A44;color:#fff">#0F7A44</span><b>Go green</b><em>Done · 5.4:1</em></div><div class="sw"><span style="background:#C8281E;color:#fff">#C8281E</span><b>Stop red</b><em>Urgent, errors · 5.1:1</em></div><div class="sw"><span style="background:#4A5158;color:#fff">#4A5158</span><b>Graphite</b><em>Secondary text · 7.4:1</em></div></div>
+    <h3>Type</h3>
+    <div class="type mock b"><p class="kick">Sofia Sans Extra Condensed · labels and titles</p><h4 class="t big">Arriving today · Пристигане днес</h4><p style="font-family:var(--ui)">Sofia Sans for body text and forms. Регистрацията отнема около три минути.</p><span class="nums">482915 · 08 DEC 15:00</span></div>
+    <h3>Guest screens (phone)</h3>
+    <div class="shots"><figure class="shot"><div class="phone mock b"><div class="top"><span class="apt">A10</span><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b>/BG</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Your stay · 2 guests</p><h4 class="t">Arriving today</h4><p class="sub">08 DEC 15:00 → 10 DEC 11:00</p></div>
+      <div class="card journey">
+        <ol class="steps">
+          <li class="now"><i>1</i><div><b>Check in online</b><span>About 3 minutes. Required by Bulgarian law.</span></div></li>
+          <li class="lock"><i>2</i><div><b>Get your door code</b><span>Shows here right after check-in.</span></div></li>
+          <li class="lock"><i>3</i><div><b>Arrive from 15:00</b><span>Ring bell 10 at the green gate.</span></div></li>
+        </ol>
+        <span class="btn primary">Start check-in <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      </div>
+      <div class="tiles">
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Getting here</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg>Wi‑Fi</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>House rules</span>
+        <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg>Problem?</span>
+      </div>
+    </div>
+    <div class="tabs" style="--n:4"><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Stay</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg><span>Key</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg><span>Guide</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg><span>Help</span></span></div></div><figcaption>Guest home, before check-in</figcaption></figure><figure class="shot"><div class="phone mock b"><div class="top"><span class="apt">A10</span><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b>/BG</span></div>
+    <div class="main">
+      <div class="prog"><span></span><span class="rest"></span><span class="rest"></span><span class="rest"></span></div>
+      <div class="head"><p class="kick">Step 1 of 4 · Guest 1 of 2</p><h4 class="t">Your details</h4></div>
+      <div class="card scan">
+        <div class="scan-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg></div>
+        <div><b>Scan your ID or passport</b><span>Fills the form in seconds. Read on this phone, no photo is kept.</span></div>
+        <span class="btn primary">Open camera</span>
+      </div>
+      <p class="or"><span>or type it in</span></p>
+      <div class="field"><label>Citizenship</label><span class="input">Germany<span>▾</span></span></div>
+      <div class="field"><label>First name</label><span class="input">Testa</span></div>
+      <p class="privacy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Needed for the legal guest register. <u>How we use your data</u></span></p>
+    </div>
+    <div class="sticky"><span class="btn primary">Continue</span></div></div><figcaption>Check-in, one step per screen</figcaption></figure><figure class="shot"><div class="phone mock b"><div class="top"><span class="apt">A10</span><span class="brand">Elegance Expo</span><span class="lang"><b>EN</b>/BG</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Floor 3 · Door A10</p><h4 class="t">Your key</h4></div>
+      <div class="code">
+        <span class="lbl">Door code</span>
+        <div class="digits"><span>4</span><span>8</span><span>2</span><span>9</span><span>1</span><span>5</span></div>
+        <span class="valid">VALID 08 DEC 15:00 → 10 DEC 11:00</span>
+        <span class="btn onkey"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg> Copy code</span>
+      </div>
+      <ol class="route">
+        <li><i>1</i>Ring bell 10 at the green gate</li>
+        <li><i>2</i>Take the lift to floor 3</li>
+        <li><i>3</i>Type the code, then press ✓</li>
+      </ol>
+      <div class="pair"><span class="btn ghost">Code not working?</span></div>
+      <p class="offline"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Saved on this phone. Opens without internet.</p>
+    </div>
+    <div class="tabs" style="--n:4"><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Stay</span></span><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg><span>Key</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg><span>Guide</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg><span>Help</span></span></div></div><figcaption>Door code</figcaption></figure></div>
+    <h3>Owner screens</h3>
+    <div class="shots"><figure class="shot"><div class="phone mock b"><div class="top admin"><span class="brand">Elegance Expo · Host</span><span class="health"><i></i>Jobs on time</span></div>
+    <div class="main">
+      <div class="head"><p class="kick">Tue 8 Dec</p><h4 class="t">Today</h4></div>
+      <div class="needs">
+        <span class="tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></svg> Urgent</span>
+        <b>Code not working · A10</b>
+        <span>Guest pressed “Code not working?” 4 min ago.</span>
+        <div class="pair"><span class="btn primary sm">Acknowledge</span><span class="btn ghost sm">Open stay</span></div>
+      </div>
+      <p class="sec">Arriving <em>1</em></p>
+      <div class="row"><span class="apt2">A10</span><div class="who"><b>Testa Fakeova</b><span>2 guests · from 15:00</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="bad"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+      <p class="sec">Leaving <em>1</em></p>
+      <div class="row"><span class="apt2">A11</span><div class="who"><b>Max Beispiel</b><span>1 guest · by 11:00</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+      <p class="sec">Next 7 days <em>2</em></p>
+      <div class="row"><span class="apt2">A11</span><div class="who"><b>Ana Example</b><span>Thu 10 – Sun 13 Dec</span></div><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span></div>
+    </div>
+    <div class="tabs" style="--n:5"><span class="tab on"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Today</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Stays</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></svg><em>1</em><span>Alerts</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg><span>ЕСТИ</span></span><span class="tab"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></span></div></div><figcaption>Owner: Today</figcaption></figure></div>
+    <figure class="shot wide"><div class="scroll"><div class="desk mock b">
+    <aside class="rail">
+      <span class="brand">Elegance Expo</span>
+      <nav><span class="nav on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Today</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Stays</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></svg>Alerts<em>1</em></span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/></svg>Problems</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>ЕСТИ<em>1</em></span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"/></svg>Guides</span><span class="nav"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Settings</span></nav>
+      <span class="health"><i></i>Jobs on time · Beds24 synced 2 min ago</span>
+    </aside>
+    <div class="dmain">
+      <div class="head"><p class="kick">Tue 8 Dec 2026</p><h4 class="t">Today</h4></div>
+      <div class="stats">
+        <div><b>1</b><span>Arriving</span></div>
+        <div><b>1</b><span>In house</span></div>
+        <div><b>1</b><span>Leaving</span></div>
+        <div class="hot"><b>1</b><span>Needs you</span></div>
+      </div>
+      <div class="tl">
+        <div class="tl-days"><span></span><span class="today">8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span></div>
+        <div class="tl-lane"><span class="lane">A10</span><i class="bar hot" style="grid-column:2/4">Fakeova</i><i class="bar" style="grid-column:6/9">Okafor</i><i class="bar" style="grid-column:11/15">Lindqvist</i></div>
+        <div class="tl-lane"><span class="lane">A11</span><i class="bar out" style="grid-column:2/3">Out</i><i class="bar" style="grid-column:4/7">Example</i><i class="bar" style="grid-column:9/12">Petrova</i></div>
+      </div>
+      <div class="table">
+        <div class="trow th"><span>Arrives</span><span>Apt</span><span>Lead guest</span><span>Party</span><span>Progress</span><span></span></div>
+        <div class="trow"><span class="when">Today 15:00</span><span class="apt2">A10</span><b>Testa Fakeova</b><span class="party">2</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="bad"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Code not working</span></div>
+        <div class="trow"><span class="when">Thu 10 Dec</span><span class="apt2">A11</span><b>Ana Example</b><span class="party">3</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Check-in 1 of 3</span></div>
+        <div class="trow"><span class="when">Sat 12 Dec</span><span class="apt2">A10</span><b>Chidi Okafor</b><span class="party">2</span><span class="track"><i class="ok"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Link opened</span></div>
+        <div class="trow"><span class="when">Tue 15 Dec</span><span class="apt2">A11</span><b>Mila Petrova</b><span class="party">1</span><span class="track"><i class="now"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></i><i class="wait"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></i></span><span class="note">Link not sent yet</span></div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="needs">
+        <span class="tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></svg> Urgent</span>
+        <b>Code not working · A10</b>
+        <span>Guest pressed “Code not working?” 4 min ago. Help them, then acknowledge.</span>
+        <div class="pair"><span class="btn primary sm">Acknowledge</span><span class="btn ghost sm">Open</span></div>
+      </div>
+      <div class="card queue">
+        <p class="kick">ЕСТИ register</p>
+        <b>1 guest waiting · A10</b>
+        <span>Nothing to correct. Last upload Mon 7 Dec.</span>
+        <span class="btn ghost sm">Export CSV</span>
+      </div>
+    </aside>
+  </div></div><figcaption>Owner: Today on a laptop. One screen answers “who is coming, who is leaving, what needs me”. The four marks per stay are link, check-in, door code and ЕСТИ.</figcaption></figure>
+  </section>
+
+<section id="compare">
+  <p class="eyebrow">Compare and pick</p>
+  <h2>Side by side</h2>
+  <div class="tbl-wrap"><table class="find compare"><thead><tr><th></th><th>A · Keycard</th><th>B · Wayfinding</th></tr></thead><tbody>
+    <tr><td>Feeling</td><td>Calm, warm, hotel-grade</td><td>Clear, confident, graphic</td></tr>
+    <tr><td>Says about the place</td><td>“This is a well-run, comfortable apartment.”</td><td>“This is easy. Follow the signs.”</td></tr>
+    <tr><td>Best at</td><td>Trust during check-in; matching the name “Elegance”</td><td>Speed at the door; dense owner screens</td></tr>
+    <tr><td>Type</td><td>Cormorant Garamond + Manrope</td><td>Sofia Sans + Sofia Sans Extra Condensed + JetBrains Mono</td></tr>
+    <tr><td>Shape</td><td>Rounded cards, pill buttons, soft shadows</td><td>Square corners, thick rules, no shadows</td></tr>
+    <tr><td>Bulgarian text</td><td>Both faces cover Cyrillic</td><td>Bulgarian letterforms built in; long uppercase labels need room</td></tr>
+    <tr><td>Fonts in the app</td><td colspan="2">All five families are published on Fontsource, so they can be self-hosted the way Alegreya is today.</td></tr>
+    <tr><td>Build effort</td><td colspan="2">About the same. The layout changes are the larger part of the work in either case.</td></tr>
+  </tbody></table></div>
+  <div class="pick">
+    <h3 style="margin-top:0">My recommendation: A, Keycard</h3>
+    <p>The hardest moment in the product is asking a guest for identity details through a link they have never seen. A calm, hotel-grade look does the most to make that feel legitimate, and it fits the name on the door. I would borrow two things from B whichever way you go: tabular, lining figures with a monospaced face for codes and ids, and the board-style Today screen for the owner.</p>
+    <p>Pick B instead if the apartments are sold mainly to business and transit guests and you want the product to feel fast and distinctive more than comfortable.</p>
+  </div>
+  <h3>What I did not check</h3>
+  <ul>
+    <li>The mockups cover five screens per direction. The scanner, problem report, guides, ЕСТИ, settings and sign-in are described in the audit but not drawn yet.</li>
+    <li>Contrast ratios above are calculated from the hex values. The app's own token test would need the new pairs added.</li>
+    <li>Nothing was tested with real guests or on a real phone in daylight.</li>
+  </ul>
+</section>
+
+<section id="sources">
+  <p class="eyebrow">Sources</p>
+  <h2>What the outside reading added</h2>
+  <p class="small">Mostly vendor articles, so I used them for patterns and ignored their statistics.</p>
+  <ul>
+    <li>Short, split check-in screens with visible progress, and trust notes next to sensitive fields: <a href="https://www.guestara.com/post/design-a-2-minute-digital-check-in-for-hotels-ux-guide">Guestara, digital check-in UX guide</a> and <a href="https://www.guestara.com/post/how-to-reduce-mobile-check-in-drop-offs-and-boost-your-hotel-self-check-in-completion">reducing mobile check-in drop-offs</a>.</li>
+    <li>A web link rather than an app, with content shown by stage of the stay (which the app already does): <a href="https://www.guesty.com/blog/streamline-short-term-rental-check-in-guest-apps/">Guesty</a>, <a href="https://www.smoobu.com/en/guides/digital-guest-guide">Smoobu</a>.</li>
+    <li>Door code and Wi‑Fi inside the guidebook itself: <a href="https://touchstay.com/blog/self-check-in">Touch Stay</a>; guidebook content patterns: <a href="https://www.hostfully.com/digital-guidebooks/examples/">Hostfully examples</a>.</li>
+    <li>Bottom navigation and card lists instead of tables on phones: <a href="https://www.toptal.com/designers/dashboard-design/mobile-dashboard-ui">Toptal, mobile dashboard UI</a>, <a href="https://adminlte.io/blog/admin-dashboard-design/">AdminLTE, admin dashboard design</a>.</li>
+    <li>Hospitality sites leaning on restraint, strong type and one accent: <a href="https://hoteltechreport.com/news/hotel-web-design-trends">Hotel Tech Report</a>, <a href="https://mediaboom.com/news/hotel-website-design-trends/">Mediaboom</a>.</li>
+  </ul>
+</section>
+</main>
+</body>
+</html>
