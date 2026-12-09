@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { missingSetupLines } from './missing-setup'
+import { missingSetupLines, pausedLines } from './missing-setup'
 
 describe('missingSetupLines', () => {
   test('is empty when nothing is missing', () => {
@@ -19,5 +19,20 @@ describe('missingSetupLines', () => {
         'Guest-link cut-over date (links.cutover_on) not set',
       ),
     ])
+  })
+})
+
+describe('pausedLines', () => {
+  test('is empty when nothing is paused', () => {
+    expect(pausedLines([])).toEqual([])
+  })
+
+  test('shows the words the server gave each pause, in its order', () => {
+    expect(
+      pausedLines([
+        { pause: 'guest_messages', words: 'Chat paused.' },
+        { pause: 'door_codes', words: 'Door codes paused.' },
+      ]),
+    ).toEqual(['Chat paused.', 'Door codes paused.'])
   })
 })
