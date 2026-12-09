@@ -37,6 +37,8 @@ jobs:
       # Fails when coverage of the unit suite falls below the thresholds in vitest.config.ts.
       - run: pnpm test:coverage
       - run: pnpm build
+      # The browser entry chunk (what every page loads first) must stay within its gzip budget.
+      - run: node scripts/check-bundle-size.mjs
 
   migrations:
     name: Migration checks
