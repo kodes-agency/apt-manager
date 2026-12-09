@@ -20,8 +20,8 @@ import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
-import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { insertStay } from '../support/insert-stay'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -31,8 +31,6 @@ const cipher = createFieldCipher(
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const SPECIMEN = 'test/fixtures/specimens/bg-id-2024-back.jpg'
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const TODAY = sofiaDateOf(new Date())
 const ARRIVAL = addDays(TODAY, 1)
 const DEPARTURE = addDays(TODAY, 3)
@@ -168,13 +166,14 @@ afterAll(async () => {
 
 /** A booked stay with a live guest link; returns the link token. */
 async function stayWithLink(): Promise<string> {
-  const stayId = newId()
   bookingId += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${ARRIVAL}, ${DEPARTURE}, 1, 0, now(), now())`)
+  const { id: stayId } = await insertStay(db, {
+    beds24BookingId: bookingId,
+    arrivalOn: ARRIVAL,
+    departureOn: DEPARTURE,
+    numAdult: 1,
+    numChild: 0,
+  })
   const issued = issueLink({
     stayId,
     departureOn: DEPARTURE,

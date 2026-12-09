@@ -1,4 +1,4 @@
-// Test support for the ЕСТИ flow database tests (*.db.test.ts in this folder): stays written with plain SQL (the
+// Test support for the ЕСТИ flow database tests (*.db.test.ts in this folder): stays written through test/support/insert-stay.ts (the
 // flows folder may not reach module schemas), guests through the check-in repo, deps, and a log capture for the "no
 // personal value in logs" checks. Made-up people only. Test support only; nothing in the app imports this file.
 import { sql } from 'drizzle-orm'
@@ -27,6 +27,7 @@ import type { RegistrationPlanDeps, SettledStay } from './plan-registrations'
 import type { StayWindow } from '#/modules/stays/index.server'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
+import { insertStay as insertStayRow } from '../../test/support/insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -122,12 +123,13 @@ export interface StayOver {
 export async function insertStay(over: StayOver = {}): Promise<string> {
   const id = newId()
   bookingId += 1
-  const apartmentId = over.apartmentId === undefined ? A10_ID : over.apartmentId
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, times_overridden, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${apartmentId}, 'confirmed', 'confirmed', 'airbnb',
-      ${over.arrivalOn ?? '2027-01-10'}, ${over.departureOn ?? '2027-01-12'}, false, now(), now())`)
+  await insertStayRow(db, {
+    id,
+    beds24BookingId: bookingId,
+    apartmentId: over.apartmentId,
+    arrivalOn: over.arrivalOn,
+    departureOn: over.departureOn,
+  })
   return id
 }
 

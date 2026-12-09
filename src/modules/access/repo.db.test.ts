@@ -26,6 +26,7 @@ import {
   transitionGrant,
 } from './repo'
 import { accessGrant, accessPoint } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher({
@@ -44,16 +45,8 @@ const START = new Date('2027-01-10T13:00:00Z')
 const END = new Date('2027-01-12T09:00:00Z')
 const PIN = '482915'
 
-let bookingCounter = 1000
-
 async function makeStay(): Promise<string> {
-  const id = newId()
-  bookingCounter += 1
-  await db.execute(
-    sql`insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-        values (${id}, ${bookingCounter}, 761494, ${A10_ID}, 'confirmed', '2027-01-10', '2027-01-12', 'confirmed', now(), now())`,
-  )
-  return id
+  return (await insertStay(db, { apartmentId: A10_ID })).id
 }
 
 async function makePoint(

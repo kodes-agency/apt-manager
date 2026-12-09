@@ -1,4 +1,4 @@
-// Test support for the check-in, erasure and purge flow database tests: rows written with plain SQL (the flows folder
+// Test support for the check-in, erasure and purge flow database tests: rows written with plain SQL or the stay helper (the flows folder
 // may not reach module schemas), made-up identities, and helpers that read stored rows back raw. Test support only;
 // nothing in the app imports this file.
 import { sql } from 'drizzle-orm'
@@ -8,6 +8,7 @@ import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import { lockStayCheckIn } from './check-in-support'
+import { insertStay as insertStayRow } from '../../test/support/insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -114,16 +115,19 @@ export async function insertStay(over: StayOver = {}): Promise<string> {
           { table: 'stay', column: 'lead_name_enc', rowId: id },
           leadName,
         )
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, lead_name_enc, cancelled_at, no_show_at, no_show_by,
-      beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${A10_ID}, ${status},
-      ${status === 'cancelled' ? 'cancelled' : 'confirmed'}, 'airbnb',
-      ${over.arrivalOn ?? '2027-01-10'}, ${over.departureOn ?? '2027-01-12'},
-      ${over.numAdult ?? 2}, ${over.numChild ?? 0}, ${leadNameEnc},
-      ${over.cancelledAt?.toISOString() ?? null}, ${over.noShowAt?.toISOString() ?? null},
-      ${over.noShowAt ? 'owner' : null}, now(), now())`)
+  await insertStayRow(db, {
+    id,
+    beds24BookingId: bookingId,
+    status,
+    arrivalOn: over.arrivalOn,
+    departureOn: over.departureOn,
+    numAdult: over.numAdult ?? 2,
+    numChild: over.numChild ?? 0,
+    leadNameEnc,
+    cancelledAt: over.cancelledAt ?? null,
+    noShowAt: over.noShowAt ?? null,
+    noShowBy: over.noShowAt ? 'owner' : null,
+  })
   return id
 }
 

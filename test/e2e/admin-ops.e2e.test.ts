@@ -27,6 +27,7 @@ import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
+import { insertStay } from '../support/insert-stay'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -170,14 +171,13 @@ let bookingId = 95_000_000
 
 /** A confirmed A10 stay that arrived yesterday, with one confirmed guest (made up). */
 async function seedReportableStay(): Promise<string> {
-  const stayId = newId()
   bookingId += 1
   const today = sofiaDateOf(new Date())
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${addDays(today, -1)}, ${addDays(today, 2)}, now(), now())`)
+  const { id: stayId } = await insertStay(db, {
+    beds24BookingId: bookingId,
+    arrivalOn: addDays(today, -1),
+    departureOn: addDays(today, 2),
+  })
   const checkIn = await getOrCreateCheckIn(db, stayId, { locale: 'en' })
   const guest = await addGuest(db, cipher, checkIn, {
     isLead: true,

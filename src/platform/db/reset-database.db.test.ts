@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, describe, expect, inject, test } from 'vitest'
 import { resetDatabase } from './reset-database.test-support'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 
@@ -26,9 +27,12 @@ async function count(table: string): Promise<number> {
 describe('resetDatabase', () => {
   test('empties the app tables, also those with rows pointing at each other, and keeps the apartments', async () => {
     const apartments = await count('apartment')
-    await db.execute(sql`
-      insert into stay (id, beds24_booking_id, beds24_room_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-      values ('reset-test-stay', 98000001, 1, 'confirmed', '2027-01-10', '2027-01-12', 'confirmed', now(), now())`)
+    await insertStay(db, {
+      id: 'reset-test-stay',
+      apartmentId: null,
+      beds24BookingId: 98_000_001,
+      beds24RoomId: 1,
+    })
     await db.execute(
       sql`insert into check_in (id, stay_id) values ('reset-test-check-in', 'reset-test-stay')`,
     )

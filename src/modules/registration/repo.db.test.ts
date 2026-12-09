@@ -30,6 +30,7 @@ import {
 } from './repo'
 import type { RegistrationRecord } from './repo'
 import { registration, registrationBatch } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const AT = new Date('2027-01-10T20:00:00.000Z')
@@ -59,8 +60,6 @@ afterAll(async () => {
   await db.$client.end()
 })
 
-let bookingCounter = 7000
-
 interface Fixture {
   readonly stay: PlanStay
   readonly guests: readonly PlanGuest[]
@@ -72,10 +71,11 @@ async function makeStayWithGuests(
 ): Promise<Fixture> {
   const stayId = randomUUID()
   const checkInId = randomUUID()
-  bookingCounter += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingCounter}, 761494, ${apartmentId}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
+  await insertStay(db, {
+    id: stayId,
+    apartmentId,
+    departureOn: '2027-01-13',
+  })
   await db.execute(
     sql`insert into check_in (id, stay_id, status, completed_at, completed_by) values (${checkInId}, ${stayId}, 'completed', now(), 'guest')`,
   )

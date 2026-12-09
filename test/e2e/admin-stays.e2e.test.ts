@@ -18,6 +18,7 @@ import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
+import { insertStay } from '../support/insert-stay'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -31,7 +32,6 @@ const SCREENS_DIR = process.env.UI_SCREENS_DIR
   ? join(process.env.UI_SCREENS_DIR, 's3-admin-stays')
   : undefined
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const LEAD_NAME = 'Testa Fakeova'
 
 declare global {
@@ -134,11 +134,14 @@ async function seedStay(inDays: number, nights = 2): Promise<string> {
     { table: 'stay', column: 'lead_name_enc', rowId: stayId },
     LEAD_NAME,
   )
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, lead_name_enc, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${addDays(today, inDays)}, ${addDays(today, inDays + nights)}, 2, ${leadNameEnc}, now(), now())`)
+  await insertStay(db, {
+    id: stayId,
+    beds24BookingId: bookingId,
+    arrivalOn: addDays(today, inDays),
+    departureOn: addDays(today, inDays + nights),
+    numAdult: 2,
+    leadNameEnc,
+  })
   const linkId = newId()
   await db.execute(sql`
     insert into guest_link (id, stay_id, token_hash, expires_at)

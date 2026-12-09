@@ -1,10 +1,11 @@
 // listIgnoredBookings against a real Postgres: what the durable beds24_event rows say the sync ignores right now.
-import { inArray, sql } from 'drizzle-orm'
+import { inArray } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, expect, inject, test } from 'vitest'
 import { newId } from '#/shared/ids'
 import { listIgnoredBookings } from './ignored-bookings'
 import { beds24Event, stay } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const FIRST = 7_300_000
@@ -39,12 +40,15 @@ async function event(
 }
 
 async function stayFor(bookingId: number): Promise<string> {
-  const id = newId()
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, status, beds24_status, channel, arrival_on, departure_on,
-      num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, 'confirmed', 'confirmed', 'airbnb', '2027-01-10', '2027-01-12', 2, 0,
-      '2027-01-01T10:00:00Z', '2027-01-01T10:00:00Z')`)
+  const modifiedAt = new Date('2027-01-01T10:00:00Z')
+  const { id } = await insertStay(db, {
+    apartmentId: null,
+    beds24BookingId: bookingId,
+    numAdult: 2,
+    numChild: 0,
+    beds24ModifiedAt: modifiedAt,
+    lastSyncedAt: modifiedAt,
+  })
   return id
 }
 
