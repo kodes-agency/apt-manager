@@ -24,6 +24,7 @@ describe('stays public API', () => {
       'clearTimeOverride',
       'getApartmentCode',
       'getStayRecord',
+      'getStayRecordForUpdate',
       'listApartments',
       'listIgnoredBookings',
       'listStaysInWindow',
