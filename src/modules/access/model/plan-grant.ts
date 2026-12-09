@@ -162,7 +162,7 @@ export type NewDoorCodeError = TransitionError | PinError
  * "New door code" (decision 98): the old grant is revoked (or cancelled if never sent) even when protected, and a
  * new grant with a different PIN replaces it. The chat rule sends the new code once it is confirmed (chat.ts).
  */
-export function newDoorCode(
+export function planNewDoorCode(
   input: NewDoorCodeInput,
 ): Result<NewDoorCode, NewDoorCodeError> {
   const { current, now } = input

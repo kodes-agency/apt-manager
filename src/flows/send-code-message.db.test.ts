@@ -30,7 +30,7 @@ import {
   updateStay,
 } from './access-flows.test-support'
 import { markCodeSentByHand } from './mark-code-sent-by-hand'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 import { sendCodeMessages } from './send-code-message'
 
@@ -127,7 +127,7 @@ describe('sendCodeMessages', () => {
     await completeCheckIn(stay.id, DAY_BEFORE)
     const messenger = createFakeGuestMessenger()
     await sendCodeMessages(depsAt(messenger))
-    await newDoorCodeFlow(
+    await newDoorCode(
       { stayId: stay.id },
       {
         db,

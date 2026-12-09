@@ -10,8 +10,10 @@ import {
   setEstiRegistrationIdByOwner,
 } from '#/flows/esti-batch-admin'
 import type {
+  CorrectionDoneError,
   CorrectionDueItem,
   CorrectionField,
+  EstiIdSetError,
   EstiPagePlan,
 } from '#/flows/esti-batch-admin'
 import { exportEsti, isRowDueForExport } from '#/flows/export-esti'
@@ -29,12 +31,14 @@ import type {
   RegistrationAction,
 } from '#/modules/registration'
 import type {
+  BatchError,
   RegistrationBatchRecord,
   RegistrationRecord,
 } from '#/modules/registration/index.server'
 import { getSettings } from '#/modules/settings'
 import { listApartments } from '#/modules/stays/index.server'
 import type { ApartmentRecord } from '#/modules/stays/index.server'
+import type { Result } from '#/shared/result'
 import { sofiaDateOf } from '#/shared/sofia-time'
 
 const HISTORY_LIMIT = 20
@@ -325,38 +329,45 @@ export async function exportForOwner(
   return error
 }
 
-export type ActionOutcome =
-  { readonly ok: true } | { readonly ok: false; readonly reason: string }
+/** A batch-row action's answer: the flow's own error kind, so the page's words for it can be checked against it. */
+export type ActionOutcome<TReason extends string = string> =
+  { readonly ok: true } | { readonly ok: false; readonly reason: TReason }
+
+function outcomeOf<TReason extends string>(
+  result: Result<unknown, { readonly kind: TReason }>,
+): ActionOutcome<TReason> {
+  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+}
 
 export async function markSubmittedForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchError['kind']>> {
   const result = await markEstiBatchSubmitted(
     { batchId },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 export async function discardForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchError['kind']>> {
   const result = await discardEstiBatch(
     { batchId },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 export async function correctionDoneForOwner(
   deps: EstiOwnerDeps,
   input: { readonly stayId: string; readonly registrationId: string },
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<CorrectionDoneError['kind']>> {
   const plan = await planDepsOf(deps)
   const result = await markCorrectionDone(input, plan)
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 /** "Save" of the ЕСТИ id on one batch row; an empty value clears it. */
@@ -364,10 +375,10 @@ export async function estiIdForOwner(
   services: AppServices,
   registrationId: string,
   value: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<EstiIdSetError['kind']>> {
   const result = await setEstiRegistrationIdByOwner(
     { registrationId, value },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }

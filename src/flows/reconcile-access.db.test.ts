@@ -38,7 +38,7 @@ import {
   SWITCHBOT_CALLS_KEY,
 } from '#/platform/state/integration-state'
 import { reconcileAlertInput } from './access-alert-facts'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 import type { ReconcileAccessDeps } from './reconcile-access'
 import { z } from 'zod'
@@ -1092,7 +1092,7 @@ describe('owner actions racing the create (A2)', () => {
       createCode: async (device, code) => {
         if (!raced) {
           raced = true
-          const renewed = await newDoorCodeFlow(
+          const renewed = await newDoorCode(
             { stayId: stay.id },
             newCodeDeps(DAY_BEFORE),
           )
@@ -1123,7 +1123,7 @@ describe('owner actions racing the create (A2)', () => {
         const listed = await fake.listCodes()
         if (!raced) {
           raced = true
-          await newDoorCodeFlow({ stayId: stay.id }, newCodeDeps(DAY_BEFORE))
+          await newDoorCode({ stayId: stay.id }, newCodeDeps(DAY_BEFORE))
         }
         return listed
       },

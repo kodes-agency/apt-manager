@@ -8,7 +8,7 @@ import {
   codePointsFor,
   codeWindow,
   isLiveStatus,
-  newDoorCode,
+  planNewDoorCode,
   planGrant,
   takenPinsOn,
 } from '#/modules/access'
@@ -142,7 +142,7 @@ function planReplacements(
   )
   let plan = NO_PLAN
   for (const current of currents) {
-    const made = newDoorCode({
+    const made = planNewDoorCode({
       current,
       stay,
       grants: knownGrants(ctx, plan),
@@ -316,7 +316,7 @@ async function renewInTransaction(
   )
 }
 
-export async function newDoorCodeFlow(
+export async function newDoorCode(
   input: { readonly stayId: string },
   deps: NewDoorCodeDeps,
 ): Promise<Result<readonly RenewedCode[], NewDoorCodeFlowError>> {

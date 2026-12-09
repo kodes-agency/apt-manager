@@ -307,7 +307,7 @@ export async function listGrantIdsForStay(
 }
 
 /**
- * What `newDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
+ * What `planNewDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
  * use (for the "unique on that keypad" rule).
  */
 export async function loadGrantsForNewCode(
