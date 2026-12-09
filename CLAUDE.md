@@ -68,9 +68,10 @@ and writes). The registration and guest-links doors use `node:crypto`, so they a
 - **An environment variable:** add it to `envSchema` in `src/platform/env.ts`, to `.env.example` with a one-line comment, and
   to the table in `docs/architecture.md` section 8. Read it only in the files the `env-only-at-the-edges` rule allows.
 - **An integration_state key:** register it in `src/platform/state/keys.ts` first.
-- **A change to the privacy notice's words** (the `privacy` strings in `src/routes/s.$token/-check-in/messages.ts`): decide
-  whether the meaning changed and bump `PRIVACY_NOTICE_VERSION`, and update `PRIVACY_NOTICE_TEXT_HASH`, in the same change
-  (`privacy-notice.test.ts` fails until the hash matches).
+- **A change to the privacy notice's words** (the `privacy` strings in `src/routes/s.$token/-check-in/messages.ts`, and the
+  `period` words its retention periods are written with): decide whether the meaning changed and bump
+  `PRIVACY_NOTICE_VERSION`, and update `PRIVACY_NOTICE_TEXT_HASH`, in the same change (`privacy-notice.test.ts` fails until
+  the hash matches).
 
 ## Commands
 
