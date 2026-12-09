@@ -8,7 +8,8 @@ Why things work as they do: [architecture.md](architecture.md).
 the Postgres service's **public** URL from Railway and add `?sslmode=no-verify` (Railway's certificate is self-signed; the
 connection is still encrypted). Use it as `DATABASE_URL` for the scripts below, and for `psql`. The scripts refuse a URL
 that is neither local nor Railway-private and has no such `sslmode`, so the password and the data never cross the internet
-in the clear. Close the public proxy again when you are done if you opened it for this.
+in the clear. They, and the app itself, also refuse a URL with any query parameter besides that one `sslmode`: before a
+deploy, check that the app's `DATABASE_URL` carries none. Close the public proxy again when you are done if you opened it for this.
 
 What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-alert-means) · [deploy settings](#deploy-settings-that-live-only-in-railway)
 · [a deploy, rollback and a failed migration](#what-happens-on-a-deploy) · [a red monitor or a stale job](#a-monitor-is-red-or-a-job-is-stale)

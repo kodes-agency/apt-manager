@@ -132,6 +132,20 @@ describe('parseEnv', () => {
     }
   })
 
+  test('refuses any query key but one sslmode, since node-postgres reads the last sslmode and takes the host from ?host=', () => {
+    for (const url of [
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify&sslmode=disable',
+      'postgres://u:p@localhost:5432/db?host=shuttle.proxy.rlwy.net',
+      'postgres://u:p@postgres.railway.internal:5432/railway?host=shuttle.proxy.rlwy.net',
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify&ssl=0',
+    ]) {
+      expect(() => parseEnv({ ...VALID, DATABASE_URL: url })).toThrow(
+        /DATABASE_URL: invalid/,
+      )
+      expect(() => scriptDatabaseUrl(url)).toThrow(/sslmode=no-verify/)
+    }
+  })
+
   test('accepts local and Railway-private addresses, or TLS elsewhere', () => {
     for (const url of [
       'postgres://u:p@localhost:5432/db',

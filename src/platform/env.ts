@@ -36,10 +36,21 @@ const ENCRYPTED_SSL_MODES: ReadonlySet<string> = new Set([
   'no-verify',
 ])
 
+/**
+ * Whether the URL's query holds nothing but one `sslmode`. node-postgres parses the URL its own way: a `host` key
+ * replaces the host this check reads, and of two `sslmode` keys it takes the last one, so either would let an
+ * unencrypted connection through.
+ */
+function hasOnlyOneSslMode(url: URL): boolean {
+  const keys = [...url.searchParams.keys()]
+  return keys.length <= 1 && keys.every((key) => key === 'sslmode')
+}
+
 /** A local or Railway-private database, or any other host with an sslmode that always encrypts. */
 function isEncryptedOrPrivate(value: string): boolean {
   try {
     const url = new URL(value)
+    if (!hasOnlyOneSslMode(url)) return false
     if (LOCAL_HOSTS.has(url.hostname)) return true
     if (url.hostname.endsWith(PRIVATE_HOST_SUFFIX)) return true
     return ENCRYPTED_SSL_MODES.has(url.searchParams.get('sslmode') ?? '')
@@ -85,7 +96,7 @@ const databaseUrlSchema = z
   .regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL')
   .refine(
     isEncryptedOrPrivate,
-    'must be local, Railway-private, or set an encrypting sslmode',
+    'must be local, Railway-private, or set an encrypting sslmode, with no query parameter but one sslmode',
   )
 
 /**
@@ -96,7 +107,7 @@ export function scriptDatabaseUrl(value: string | undefined): string {
   const parsed = databaseUrlSchema.safeParse(value)
   if (!parsed.success) {
     throw new Error(
-      'Set DATABASE_URL to the postgres:// URL of the database: local, Railway-private, or with ?sslmode=no-verify (or another encrypting sslmode)',
+      'Set DATABASE_URL to the postgres:// URL of the database: local, Railway-private, or with ?sslmode=no-verify (or another encrypting sslmode), and no other query parameter',
     )
   }
   return parsed.data
