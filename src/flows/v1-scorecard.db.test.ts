@@ -70,8 +70,11 @@ async function addGuest(
 ): Promise<string> {
   const checkInId = await checkInOf(stayId)
   const id = newId()
+  // Positions are unique within a check-in (a database rule), so each guest takes the next one.
   await db.execute(sql`insert into guest (id, stay_id, check_in_id, position, entry_method, status)
-    values (${id}, ${stayId}, ${checkInId}, 1, ${entryMethod}, 'confirmed')`)
+    values (${id}, ${stayId}, ${checkInId},
+      (select coalesce(max(position), 0) + 1 from guest where check_in_id = ${checkInId}),
+      ${entryMethod}, 'confirmed')`)
   return id
 }
 
@@ -84,10 +87,18 @@ async function register(
     readonly exportedAt?: Date
   },
 ): Promise<void> {
+  const exportedAt = over.exportedAt === undefined ? null : iso(over.exportedAt)
+  // An exported or submitted row must name its batch (a database rule), so give it one of its own.
+  const batchId =
+    over.status === 'exported' || over.status === 'submitted' ? newId() : null
+  if (batchId !== null) {
+    await db.execute(sql`insert into registration_batch (id, apartment_id, place_uin, row_count, exported_at)
+      values (${batchId}, ${A10_ID}, '123456', 1, ${exportedAt})`)
+  }
   await db.execute(sql`insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin,
-      action, status, exported_at)
+      action, status, exported_at, batch_id)
     values (${newId()}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${newId()}, ${over.action ?? 'NEW'},
-      ${over.status}, ${over.exportedAt === undefined ? null : iso(over.exportedAt)})`)
+      ${over.status}, ${exportedAt}, ${batchId})`)
 }
 
 async function grant(
