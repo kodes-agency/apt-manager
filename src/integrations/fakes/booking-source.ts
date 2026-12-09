@@ -9,7 +9,14 @@ import type {
   SourceError,
   WebhookError,
 } from '#/modules/stays'
-import { WEBHOOK_SECRET_HEADER } from '#/integrations/beds24'
+import { bookingSnapshotSchema } from '#/modules/stays'
+import {
+  INVALID_REQUEST,
+  WEBHOOK_SECRET_HEADER,
+  isBookingId,
+  isValidGuestLinkInput,
+  isValidListQuery,
+} from '#/integrations/beds24'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 
@@ -73,17 +80,35 @@ function matches(booking: BookingSnapshot, q: ListQuery): boolean {
   )
 }
 
+/**
+ * The adapter checks every booking against `bookingSnapshotSchema` and reports one that fails as invalid, never as a
+ * snapshot. A fake that held such a booking would hand a flow something the real source never could, so seeding one
+ * is a mistake in the test.
+ */
 function seedInto(state: FakeState, booking: BookingSnapshot): void {
+  const checked = bookingSnapshotSchema.safeParse(booking)
+  if (!checked.success) {
+    throw new Error(
+      `Fake booking ${booking.bookingId} would not map in the real source: ${checked.error.issues
+        .map((issue) => issue.path.join('.'))
+        .join(', ')}`,
+    )
+  }
   state.bookings = new Map([...state.bookings, [booking.bookingId, booking]])
 }
 
-/** Records the call and takes the next scripted failure for the method, if any. */
+/**
+ * Records the call and takes the next scripted failure for the method, if any. A request the adapter would refuse
+ * before sending (`isValid` false) fails like the adapter does, and does not use up a scripted failure.
+ */
 function begin(
   state: FakeState,
   method: SourceMethod,
   arg: unknown,
+  isValid = true,
 ): SourceError | null {
   state.calls = [...state.calls, { method, arg }]
+  if (!isValid) return INVALID_REQUEST
   const index = state.failures.findIndex((f) => f.method === method)
   if (index === -1) return null
   const failure = state.failures.at(index)
@@ -174,7 +199,7 @@ export function createFakeBookingSource(
   }
   return {
     async listChanged(q) {
-      const failure = begin(state, 'listChanged', q)
+      const failure = begin(state, 'listChanged', q, isValidListQuery(q))
       if (failure) return err(failure)
       return ok({
         snapshots: [...state.bookings.values()].filter((b) => matches(b, q)),
@@ -182,11 +207,21 @@ export function createFakeBookingSource(
       })
     },
     async getBooking(bookingId) {
-      const failure = begin(state, 'getBooking', bookingId)
+      const failure = begin(
+        state,
+        'getBooking',
+        bookingId,
+        isBookingId(bookingId),
+      )
       return failure ? err(failure) : ok(state.bookings.get(bookingId) ?? null)
     },
     async writeGuestLink(input) {
-      const failure = begin(state, 'writeGuestLink', input)
+      const failure = begin(
+        state,
+        'writeGuestLink',
+        input,
+        isValidGuestLinkInput(input),
+      )
       return failure ? err(failure) : writeLink(state, input)
     },
     parseWebhook: (request) => parseFakeWebhook(state, secret, request),

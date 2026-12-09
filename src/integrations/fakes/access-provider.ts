@@ -9,6 +9,11 @@ import type {
   ProviderCodeRequest,
   ProviderError,
 } from '#/modules/access'
+import {
+  isValidCodeRequest,
+  isValidDeviceId,
+  isValidKeyId,
+} from '#/integrations/switchbot'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 
@@ -36,6 +41,11 @@ export interface FakeAccessProviderOptions {
   readonly deletesStick?: boolean
   /** Battery per device (locks too); a keypad without an entry reports null. */
   readonly batteries?: Readonly<Record<DeviceId, number | null>>
+  /**
+   * Like the adapter's `ownCodePrefix`: only codes whose name starts with it list their PIN, the others (the cleaner's,
+   * the family's) list `pin: null`. Left out: every PIN is listed.
+   */
+  readonly ownCodePrefix?: string
 }
 
 export interface FakeAccessProvider extends AccessProvider {
@@ -71,6 +81,18 @@ type Keypads = ReadonlyMap<DeviceId, readonly ProviderCode[]>
 
 const notFound = (): Result<never, ProviderError> =>
   err(FAKE_PROVIDER_ERRORS.deviceNotFound)
+
+// What the adapter answers before it makes a call: a malformed device id looks like a missing device, anything else
+// it refuses to send (a PIN of the wrong length, a name over the limit, a window that ends before it starts) is `unknown`.
+const INVALID_DEVICE = FAKE_PROVIDER_ERRORS.deviceNotFound
+const INVALID_REQUEST: ProviderError = {
+  kind: 'unknown',
+  detail: 'fake code request invalid',
+}
+const INVALID_KEY_ID: ProviderError = {
+  kind: 'unknown',
+  detail: 'fake key id invalid',
+}
 
 function firstFreeId(keypads: Keypads): number {
   const ids = [...keypads.values()].flat().map((code) => Number(code.id))
@@ -136,12 +158,31 @@ function begin(
   return { state: { ...recorded, queued }, failure: scripted.error }
 }
 
-function listStep(state: FakeState): Step<Keypads> {
+/** What a list call shows: every PIN, or only those of codes with our prefix. */
+function listedKeypads(keypads: Keypads, ownCodePrefix: string | undefined) {
+  if (ownCodePrefix === undefined) return keypads
+  return new Map(
+    [...keypads].map(([device, codes]) => [
+      device,
+      codes.map((code) =>
+        code.name.startsWith(ownCodePrefix) ? code : { ...code, pin: null },
+      ),
+    ]),
+  )
+}
+
+function listStep(
+  state: FakeState,
+  ownCodePrefix: string | undefined,
+): Step<Keypads> {
   const keypads = landDue(state.keypads, state.pending)
   const pending = state.pending
     .filter((item) => item.listsLeft > 0 && keypads.has(item.device))
     .map((item) => ({ ...item, listsLeft: item.listsLeft - 1 }))
-  return { state: { ...state, keypads, pending }, result: ok(keypads) }
+  return {
+    state: { ...state, keypads, pending },
+    result: ok(listedKeypads(keypads, ownCodePrefix)),
+  }
 }
 
 function createStep(
@@ -150,6 +191,10 @@ function createStep(
   request: ProviderCodeRequest,
   landAfterLists: number,
 ): Step<void> {
+  if (!isValidDeviceId(device)) return { state, result: err(INVALID_DEVICE) }
+  if (!isValidCodeRequest(request)) {
+    return { state, result: err(INVALID_REQUEST) }
+  }
   if (!state.keypads.has(device)) return { state, result: notFound() }
   if (state.dropNext) {
     return { state: { ...state, dropNext: false }, result: ok(undefined) }
@@ -176,6 +221,10 @@ function deleteStep(
   providerCodeId: string,
   deletesStick: boolean,
 ): Step<void> {
+  if (!isValidDeviceId(device)) return { state, result: err(INVALID_DEVICE) }
+  if (!isValidKeyId(providerCodeId)) {
+    return { state, result: err(INVALID_KEY_ID) }
+  }
   const codes = state.keypads.get(device)
   if (codes === undefined) return { state, result: notFound() }
   if (deletesStick) return { state, result: ok(undefined) }
@@ -237,6 +286,7 @@ function batteryStep(
   batteries: ReadonlyMap<DeviceId, number | null>,
   device: DeviceId,
 ): Step<number | null> {
+  if (!isValidDeviceId(device)) return { state, result: err(INVALID_DEVICE) }
   const battery = batteries.get(device)
   if (battery !== undefined) return { state, result: ok(battery) }
   return { state, result: state.keypads.has(device) ? ok(null) : notFound() }
@@ -275,7 +325,10 @@ export function createFakeAccessProvider(
     get calls() {
       return state.calls
     },
-    listCodes: () => run({ method: 'listCodes' }, listStep),
+    listCodes: () =>
+      run({ method: 'listCodes' }, (now) =>
+        listStep(now, options.ownCodePrefix),
+      ),
     createCode: (device, request) =>
       run({ method: 'createCode', device, request }, (now) =>
         createStep(now, device, request, options.landAfterLists ?? 0),

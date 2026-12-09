@@ -4,7 +4,13 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
-    include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'scripts/**/*.test.ts',
+      // The contract suites run each fake and its real adapter (on recorded replies) through the same cases.
+      'test/contracts/**/*.test.ts',
+      'test/support/**/*.test.ts',
+    ],
     exclude: ['src/**/*.db.test.ts', 'scripts/**/*.db.test.ts'],
     environment: 'node',
     coverage: {

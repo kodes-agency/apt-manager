@@ -26,6 +26,9 @@ const inputSchema = z.object({
   bookingId: z.number().int().positive(),
   text: z.string().min(1).max(MAX_MESSAGE_LENGTH),
 })
+/** Whether a message can be sent (the same check the fake guest messenger applies). */
+export const isValidGuestMessage = (message: unknown): boolean =>
+  inputSchema.safeParse(message).success
 const replySchema = z.array(z.looseObject({ success: z.boolean() })).min(1)
 
 export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
@@ -61,7 +64,7 @@ export async function sendBeds24Message(
   client: Beds24Client,
   message: { readonly bookingId: number; readonly text: string },
 ): Promise<Result<void, GuestMessengerError>> {
-  if (!inputSchema.safeParse(message).success) return err(NOT_SENT)
+  if (!isValidGuestMessage(message)) return err(NOT_SENT)
   const reply = await client.send('POST', apiUrl(MESSAGES_PATH), [
     { bookingId: message.bookingId, message: message.text },
   ])
