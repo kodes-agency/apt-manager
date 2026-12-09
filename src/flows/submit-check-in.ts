@@ -43,6 +43,7 @@ import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import {
+  busyOnLockTimeout,
   completeIfReady,
   guestStatusViewOf,
   lockStayCheckIn,
@@ -66,6 +67,8 @@ export interface SubmitCheckInDeps {
   readonly now: () => Date
   /** `checkin.house_rules` version from the settings; null while the owner has written none. */
   readonly currentHouseRulesVersion: number | null
+  /** How long a step waits for the stay's check-in lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
 
 /** How a guest filled in their card through the link; `owner` is the admin's alone. */
@@ -73,6 +76,12 @@ export type GuestSideEntryMethod = 'typed' | 'scanned'
 const GUEST_SIDE_METHODS: readonly string[] = ['typed', 'scanned']
 
 type GateError = { readonly kind: StayGateError }
+/**
+ * The stay's check-in lock stayed taken past its wait (the owner or another phone writing the same stay): nothing was
+ * written, and the page says "busy, try again in a moment" and keeps what the guest typed.
+ */
+type Busy = { readonly kind: 'busy' }
+const BUSY: Busy = { kind: 'busy' }
 type Invalid = {
   readonly kind: 'invalid'
   readonly issues: readonly FieldError[]
@@ -170,6 +179,7 @@ export interface SavedGuest {
 export type SaveGuestError =
   | GateError
   | Invalid
+  | Busy
   | {
       readonly kind:
         | 'guest_not_found'
@@ -201,7 +211,7 @@ async function saveDraftInTx(
   identity: Identity,
   deps: SubmitCheckInDeps,
 ): Promise<Result<SavedGuest, SaveGuestError>> {
-  await lockStayCheckIn(tx, input.stayId)
+  await lockStayCheckIn(tx, input.stayId, deps.lockWaitMs)
   const stay = await openStay(tx, deps.cipher, input.stayId, {
     requireBooked: true,
   })
@@ -258,8 +268,11 @@ export async function saveGuestDraft(
   if (issues.length > 0) return err({ kind: 'invalid', issues })
   const parsed = parseIdentity(input.identity)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
-  const result = await deps.db.transaction((tx) =>
-    saveDraftInTx(tx, input, parsed.value, deps),
+  const result = await busyOnLockTimeout<SavedGuest, SaveGuestError>(
+    { action: 'guest_draft_save', stayId: input.stayId },
+    BUSY,
+    () =>
+      deps.db.transaction((tx) => saveDraftInTx(tx, input, parsed.value, deps)),
   )
   if (result.ok) {
     logInfo('guest_draft_saved', {
@@ -319,14 +332,17 @@ export interface ConfirmedGuestView {
   readonly warnings: readonly FieldWarning[]
 }
 export type ConfirmGuestError =
-  GateError | Invalid | { readonly kind: 'guest_not_found' | 'guest_confirmed' }
+  | GateError
+  | Invalid
+  | Busy
+  | { readonly kind: 'guest_not_found' | 'guest_confirmed' }
 
 async function confirmInTx(
   tx: AppDb,
   input: ConfirmGuestInput,
   deps: SubmitCheckInDeps,
 ): Promise<Result<ConfirmedGuestView, ConfirmGuestError>> {
-  await lockStayCheckIn(tx, input.stayId)
+  await lockStayCheckIn(tx, input.stayId, deps.lockWaitMs)
   const stay = await openStay(tx, deps.cipher, input.stayId, {
     requireBooked: true,
   })
@@ -374,7 +390,11 @@ export async function confirmCheckInGuest(
     ...ownDateIssues(input),
   ]
   if (issues.length > 0) return err({ kind: 'invalid', issues })
-  const result = await deps.db.transaction((tx) => confirmInTx(tx, input, deps))
+  const result = await busyOnLockTimeout<ConfirmedGuestView, ConfirmGuestError>(
+    { action: 'guest_confirm', stayId: input.stayId },
+    BUSY,
+    () => deps.db.transaction((tx) => confirmInTx(tx, input, deps)),
+  )
   if (result.ok)
     logInfo('guest_confirmed', { stayId: input.stayId, guestId: input.guestId })
   return result
@@ -384,6 +404,7 @@ export async function confirmCheckInGuest(
 
 export type AcceptHouseRulesError =
   | GateError
+  | Busy
   | { readonly kind: 'no_house_rules' }
   | { readonly kind: 'house_rules_changed'; readonly currentVersion: number }
 
@@ -399,12 +420,24 @@ export async function acceptCheckInHouseRules(
   if (current === null) return err({ kind: 'no_house_rules' })
   if (input.version !== current)
     return err({ kind: 'house_rules_changed', currentVersion: current })
+  return busyOnLockTimeout<{ readonly version: number }, AcceptHouseRulesError>(
+    { action: 'house_rules_accept', stayId: input.stayId },
+    BUSY,
+    () => acceptInTx(input.stayId, current, deps),
+  )
+}
+
+function acceptInTx(
+  stayId: string,
+  current: number,
+  deps: SubmitCheckInDeps,
+): Promise<Result<{ readonly version: number }, AcceptHouseRulesError>> {
   return deps.db.transaction(
     async (
       tx,
     ): Promise<Result<{ readonly version: number }, AcceptHouseRulesError>> => {
-      await lockStayCheckIn(tx, input.stayId)
-      const stay = await openStay(tx, deps.cipher, input.stayId, {
+      await lockStayCheckIn(tx, stayId, deps.lockWaitMs)
+      const stay = await openStay(tx, deps.cipher, stayId, {
         requireBooked: true,
       })
       if (!stay.ok) return err({ kind: stay.error })
@@ -456,6 +489,7 @@ export interface SubmittedCheckIn {
 }
 export type SubmitCheckInError =
   | GateError
+  | Busy
   | {
       readonly kind: 'blocked'
       readonly blockers: readonly CompletionBlocker[]
@@ -466,10 +500,25 @@ export async function submitCheckIn(
   input: { readonly stayId: string },
   deps: SubmitCheckInDeps,
 ): Promise<Result<SubmittedCheckIn, SubmitCheckInError>> {
-  const result = await deps.db.transaction(
+  const result = await busyOnLockTimeout<SubmittedCheckIn, SubmitCheckInError>(
+    { action: 'check_in_submit', stayId: input.stayId },
+    BUSY,
+    () => submitInTx(input.stayId, deps),
+  )
+  if (result.ok && result.value.newlyCompleted) {
+    logInfo('check_in_completed', { stayId: input.stayId })
+  }
+  return result
+}
+
+function submitInTx(
+  stayId: string,
+  deps: SubmitCheckInDeps,
+): Promise<Result<SubmittedCheckIn, SubmitCheckInError>> {
+  return deps.db.transaction(
     async (tx): Promise<Result<SubmittedCheckIn, SubmitCheckInError>> => {
-      await lockStayCheckIn(tx, input.stayId)
-      const stay = await openStay(tx, deps.cipher, input.stayId, {
+      await lockStayCheckIn(tx, stayId, deps.lockWaitMs)
+      const stay = await openStay(tx, deps.cipher, stayId, {
         requireBooked: true,
       })
       if (!stay.ok) return err({ kind: stay.error })
@@ -483,8 +532,4 @@ export async function submitCheckIn(
       return ok({ status: 'completed', newlyCompleted: outcome.newlyCompleted })
     },
   )
-  if (result.ok && result.value.newlyCompleted) {
-    logInfo('check_in_completed', { stayId: input.stayId })
-  }
-  return result
 }

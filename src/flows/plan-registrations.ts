@@ -29,7 +29,11 @@ import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { StayWindow } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
-import { lockNamedXact } from '#/platform/db/lock-timeout'
+import {
+  isLockTimeout,
+  lockNamedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -90,10 +94,35 @@ const LOCK_NAME = 'registration.plan'
 /**
  * Serialises every registration write (plan, export, batch actions) with one transaction-scoped advisory lock: two
  * runs planning the same guest at once would each add a NEW row. Call it first inside the transaction. The wait is
- * bounded (LOCK_WAIT_MS unless the transaction already has a shorter bound).
+ * bounded (LOCK_WAIT_MS unless the transaction already has a shorter bound, or `waitMs` is given: tests).
  */
-export async function lockRegistrations(tx: AppDb): Promise<void> {
+export async function lockRegistrations(
+  tx: AppDb,
+  waitMs?: number,
+): Promise<void> {
+  if (waitMs !== undefined) await withLockTimeout(tx, waitMs)
   await lockNamedXact(tx, LOCK_NAME)
+}
+
+/** The registration lock stayed taken past its wait: nothing was written; the owner tries again in a moment. */
+export type RegistrationsBusy = { readonly kind: 'busy' }
+
+/**
+ * Runs an owner's registration write. When the registration lock stays taken past its wait (an export, the planning
+ * of the 5-minute run or another action in flight), the answer is `busy`, which the ЕСТИ page puts as "try again in
+ * a moment", instead of a server error.
+ */
+export async function busyOnRegistrationLock<T, TError>(
+  action: string,
+  write: () => Promise<Result<T, TError>>,
+): Promise<Result<T, TError | RegistrationsBusy>> {
+  try {
+    return await write()
+  } catch (error: unknown) {
+    if (!isLockTimeout(error)) throw error
+    logInfo('esti_busy', { action })
+    return err({ kind: 'busy' })
+  }
 }
 
 /** Every apartment with its ЕСТИ settings (place uin, floor, default night price live on the apartment row). */

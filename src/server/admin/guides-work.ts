@@ -166,12 +166,16 @@ export async function saveGuide(
   values: unknown,
 ): Promise<SaveOutcome<{ readonly id: string; readonly changed: boolean }>> {
   if (guideId === null) {
-    const made = await createGuide(services.db, values)
+    const made = await createGuide(services.db, values, {
+      lockWaitMs: services.lockWaitMs,
+    })
     return made.ok
       ? { ok: true, id: made.value.id, changed: true }
       : refused(made.error)
   }
-  const saved = await updateGuide(services.db, guideId, values)
+  const saved = await updateGuide(services.db, guideId, values, {
+    lockWaitMs: services.lockWaitMs,
+  })
   return saved.ok
     ? { ok: true, id: guideId, changed: saved.value.changed }
     : refused(saved.error)

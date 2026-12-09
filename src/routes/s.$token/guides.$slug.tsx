@@ -12,6 +12,7 @@ import { guideMessages } from '../-guides/guide-messages'
 import { GuideView } from '../-guides/GuideView'
 import { GuestLink } from './-guest/guest-link'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { guestPageHead } from './-guest/page-titles'
 
 const UNAVAILABLE: GuestGuideAnswer = { kind: 'unavailable' }
 
@@ -20,6 +21,7 @@ export const Route = createFileRoute('/s/$token/guides/$slug')({
     context.shell.kind === 'ok'
       ? getGuestGuide({ data: { token: params.token, slug: params.slug } })
       : UNAVAILABLE,
+  head: ({ match }) => guestPageHead('guide', match.context.shell),
   component: GuestGuideRoute,
 })
 

@@ -6,7 +6,8 @@ import type { SubmitEvent } from 'react'
 import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
 import { saveBlockFn } from '#/server/admin/guides'
 import { Button, Cluster, SelectField, TextAreaField, TextField } from '#/ui'
-import { ActionStatus, useAction } from '../-ops/use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { blockFromForm, formIssues, formValuesOf } from './block-form'
 import { BLOCK_TYPE_NAMES, EDITABLE_TYPES, options } from './labels'
 
@@ -138,7 +139,7 @@ function TypeFields({
 
 export function BlockForm({ guideId, blockId, block, onDone }: Props) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [type, setType] = useState<EditableBlockType>(block?.type ?? 'text')
   const [issues, setIssues] = useState<
     Readonly<Partial<Record<string, string>>>
@@ -196,7 +197,7 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
           Cancel
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </form>
   )
 }

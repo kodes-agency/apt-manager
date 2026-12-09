@@ -7,9 +7,13 @@ import {
 
 import appCss from '../styles.css?url'
 import { htmlLangOf } from './-html-lang'
-// The one font file every page needs first (src/ui/styles/fonts.css): Manrope, Latin (digits and punctuation
-// are in it, so Bulgarian pages need it too).
+import { PROPERTY_BRAND } from '#/shared/brand'
+// The two font files every page needs first (src/ui/styles/fonts.css): Manrope Latin for the text (digits and
+// punctuation are in it, so Bulgarian pages need it too), and Cormorant Garamond Latin for the property's name in the
+// header and the Latin titles. Preloaded, so the title is drawn once in its own face instead of in Georgia and then
+// again, a shift of the whole page below it.
 import textFont from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
+import titleFont from '@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-wght-normal.woff2?url'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -22,13 +26,20 @@ export const Route = createRootRoute({
         content: 'width=device-width, initial-scale=1',
       },
       {
-        title: 'Elegance Expo',
+        title: PROPERTY_BRAND,
       },
     ],
     links: [
       {
         rel: 'preload',
         href: textFont,
+        as: 'font',
+        type: 'font/woff2',
+        crossOrigin: 'anonymous',
+      },
+      {
+        rel: 'preload',
+        href: titleFont,
         as: 'font',
         type: 'font/woff2',
         crossOrigin: 'anonymous',

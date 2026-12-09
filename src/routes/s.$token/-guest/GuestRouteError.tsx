@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Heading, Lede, LinkButton, PageShell, Stack, useT } from '#/ui'
 import type { Locale } from '#/ui'
-import { PROPERTY_NAME } from '../route'
+import { PROPERTY_BRAND } from '#/shared/brand'
 import { guestStayPathOf, localeForFailure } from './route-failure'
 import { routeFailureMessages } from './route-failure-messages'
 
@@ -63,7 +63,7 @@ function Framed({
   // Inside the layout the frame and the page's language are already there; on its own the screen brings both.
   if (hasLayout) return <>{children}</>
   return (
-    <PageShell variant="guest" locale={locale} brand={PROPERTY_NAME}>
+    <PageShell variant="guest" locale={locale} brand={PROPERTY_BRAND}>
       {children}
     </PageShell>
   )

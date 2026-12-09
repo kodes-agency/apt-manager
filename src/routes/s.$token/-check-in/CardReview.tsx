@@ -64,7 +64,10 @@ export function CardReview({
       ? [
           {
             term: t('documentIssuedOn'),
-            value: shown(formatCardDate(values.documentIssuedOn)),
+            value:
+              values.issueDateNotPrinted === 'yes'
+                ? t('issueDateNotPrintedShort')
+                : shown(formatCardDate(values.documentIssuedOn)),
           },
         ]
       : []),

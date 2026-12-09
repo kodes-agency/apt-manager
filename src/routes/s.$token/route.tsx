@@ -3,6 +3,7 @@
 // failure shows the one generic page and nothing else. The pages themselves (home, check-in, access) are children.
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { getGuestShell } from '#/server/guest/shell'
+import { PROPERTY_BRAND } from '#/shared/brand'
 import {
   Icon,
   LanguageSwitch,
@@ -17,8 +18,6 @@ import { DroppedNotice } from './-guest/DroppedNotice'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
 import { OutboxSync } from './-guest/report-outbox'
 import { shellMessages } from './-guest/shell-messages'
-
-export const PROPERTY_NAME = 'Elegance Expo'
 
 interface GuestSearch {
   readonly lang?: Locale
@@ -57,7 +56,7 @@ function GuestLayout() {
     <PageShell
       variant="guest"
       locale={shell.locale}
-      brand={PROPERTY_NAME}
+      brand={PROPERTY_BRAND}
       brandNote={t('brandNote')}
       languageSwitch={
         <LanguageSwitch

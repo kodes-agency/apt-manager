@@ -10,6 +10,7 @@ const DOCUMENT_FIELDS: ReadonlySet<string> = new Set([
   'documentNumber',
   'documentCountry',
   'documentIssuedOn',
+  'issueDateNotPrinted',
   'arrivalOn',
   'departureOn',
 ])

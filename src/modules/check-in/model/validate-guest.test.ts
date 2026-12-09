@@ -171,6 +171,27 @@ describe('validateGuest: required fields', () => {
     expect(errorCodes(UKRAINIAN)).toEqual([])
   })
 
+  test('a document with no date of issue printed on it passes without one', () => {
+    expect(errorCodes(without(GERMAN, 'documentIssuedOn'))).toEqual([
+      'documentIssuedOn:required',
+    ])
+    expect(
+      validateGuest(
+        { ...without(GERMAN, 'documentIssuedOn'), issueDateNotPrinted: 'yes' },
+        CONTEXT,
+      ),
+    ).toEqual({ errors: [], warnings: [] })
+  })
+
+  test('"no date printed" stands in for the date of issue only, not for the rest of the document', () => {
+    expect(
+      errorCodes({
+        ...without(GERMAN, 'documentIssuedOn', 'documentNumber'),
+        issueDateNotPrinted: 'yes',
+      }),
+    ).toEqual(['documentNumber:required'])
+  })
+
   test('a middle name is not allowed outside the Bulgarian group, and neither is an ЕГН', () => {
     expect(errorCodes({ ...GERMAN, middleName: 'Maria' })).toEqual([
       'middleName:not_allowed',

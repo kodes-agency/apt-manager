@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { REQUIRED_FIELDS } from './required-fields'
+import { REQUIRED_FIELDS, fieldNeed } from './required-fields'
 
 describe('REQUIRED_FIELDS', () => {
   test('covers the four citizenship groups', () => {
@@ -59,5 +59,52 @@ describe('REQUIRED_FIELDS', () => {
         expect(group.fields[field]).toBe('required')
       }
     }
+  })
+})
+
+describe('fieldNeed: what one guest must give', () => {
+  const adult = { isMinor: false, hasDocumentData: false }
+  const minor = { isMinor: true, hasDocumentData: false }
+  const minorWithDocument = { isMinor: true, hasDocumentData: true }
+
+  test('a field the group is not asked stays not asked', () => {
+    expect(fieldNeed(REQUIRED_FIELDS.eea_ch, 'egn', adult)).toBe('not_asked')
+    expect(fieldNeed(REQUIRED_FIELDS.eea_ch, 'middleName', adult)).toBe(
+      'not_asked',
+    )
+  })
+
+  test('required, recommended and optional are what the table says', () => {
+    expect(fieldNeed(REQUIRED_FIELDS.bg, 'egn', minor)).toBe('required')
+    expect(fieldNeed(REQUIRED_FIELDS.bg, 'middleName', adult)).toBe(
+      'recommended',
+    )
+    expect(fieldNeed(REQUIRED_FIELDS.other, 'documentIssuedOn', adult)).toBe(
+      'optional',
+    )
+  })
+
+  test('an adult must give the whole document', () => {
+    expect(fieldNeed(REQUIRED_FIELDS.oecd, 'documentNumber', adult)).toBe(
+      'required',
+    )
+    expect(fieldNeed(REQUIRED_FIELDS.oecd, 'documentIssuedOn', adult)).toBe(
+      'required',
+    )
+  })
+
+  test('a minor may give no document, but one who starts it gives the identifying parts', () => {
+    expect(fieldNeed(REQUIRED_FIELDS.eea_ch, 'documentNumber', minor)).toBe(
+      'optional',
+    )
+    expect(
+      fieldNeed(REQUIRED_FIELDS.eea_ch, 'documentNumber', minorWithDocument),
+    ).toBe('required')
+    expect(
+      fieldNeed(REQUIRED_FIELDS.eea_ch, 'documentCountry', minorWithDocument),
+    ).toBe('required')
+    expect(
+      fieldNeed(REQUIRED_FIELDS.eea_ch, 'documentIssuedOn', minorWithDocument),
+    ).toBe('optional')
   })
 })

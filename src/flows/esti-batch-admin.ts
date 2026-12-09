@@ -29,6 +29,7 @@ import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import {
+  busyOnRegistrationLock,
   loadPlanApartments,
   lockRegistrations,
   registrationWindow,
@@ -36,12 +37,20 @@ import {
   settleStays,
   stayIdsToPlan,
 } from './plan-registrations'
-import type { RegistrationPlanDeps } from './plan-registrations'
+import type {
+  RegistrationPlanDeps,
+  RegistrationsBusy,
+} from './plan-registrations'
 
 export interface BatchActionDeps {
   readonly db: AppDb
   readonly now: () => Date
+  /** How long to wait for the registration lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
+
+/** A batch action's refusal: the batch's own, or busy. */
+export type BatchActionError = BatchError | RegistrationsBusy
 
 export interface BatchActionInput {
   readonly batchId: string
@@ -53,24 +62,26 @@ async function batchAction(
   input: BatchActionInput,
   deps: BatchActionDeps,
   action: BatchAction,
-): Promise<Result<RegistrationBatchRecord, BatchError>> {
+): Promise<Result<RegistrationBatchRecord, BatchActionError>> {
   const at = deps.now()
-  const result = await deps.db.transaction(async (tx) => {
-    await lockRegistrations(tx)
-    const done =
-      action === 'esti_batch_marked_submitted'
-        ? await markBatchSubmitted(tx, input.batchId, at)
-        : await discardBatch(tx, input.batchId, at)
-    if (!done.ok) return done
-    await recordAudit(tx, {
-      actor: 'owner',
-      action,
-      subjectType: 'esti_batch',
-      subjectId: done.value.id,
-      details: { batchId: done.value.id, rowCount: done.value.rowCount },
-    })
-    return done
-  })
+  const result = await busyOnRegistrationLock(action, () =>
+    deps.db.transaction(async (tx) => {
+      await lockRegistrations(tx, deps.lockWaitMs)
+      const done =
+        action === 'esti_batch_marked_submitted'
+          ? await markBatchSubmitted(tx, input.batchId, at)
+          : await discardBatch(tx, input.batchId, at)
+      if (!done.ok) return done
+      await recordAudit(tx, {
+        actor: 'owner',
+        action,
+        subjectType: 'esti_batch',
+        subjectId: done.value.id,
+        details: { batchId: done.value.id, rowCount: done.value.rowCount },
+      })
+      return done
+    }),
+  )
   logInfo(result.ok ? action : `${action}_refused`, {
     batchId: input.batchId,
     ...(result.ok
@@ -84,7 +95,7 @@ async function batchAction(
 export function markEstiBatchSubmitted(
   input: BatchActionInput,
   deps: BatchActionDeps,
-): Promise<Result<RegistrationBatchRecord, BatchError>> {
+): Promise<Result<RegistrationBatchRecord, BatchActionError>> {
   return batchAction(input, deps, 'esti_batch_marked_submitted')
 }
 
@@ -92,7 +103,7 @@ export function markEstiBatchSubmitted(
 export function discardEstiBatch(
   input: BatchActionInput,
   deps: BatchActionDeps,
-): Promise<Result<RegistrationBatchRecord, BatchError>> {
+): Promise<Result<RegistrationBatchRecord, BatchActionError>> {
   return batchAction(input, deps, 'esti_batch_discarded')
 }
 
@@ -334,7 +345,8 @@ export interface EstiIdInput {
   readonly value: string
 }
 
-export type EstiIdSetError = EstiIdError | { readonly kind: 'invalid' }
+export type EstiIdSetError =
+  EstiIdError | RegistrationsBusy | { readonly kind: 'invalid' }
 
 /**
  * Stores the id ЕСТИ shows for a reported row (architecture 7.4 step 6), with its audit row (never the id itself) in
@@ -346,9 +358,9 @@ export async function setEstiRegistrationIdByOwner(
 ): Promise<Result<void, EstiIdSetError>> {
   const parsed = parseEstiRegistrationId(input.value)
   if (!parsed.ok) return err({ kind: 'invalid' })
-  const result = await deps.db.transaction(
-    async (tx): Promise<Result<void, EstiIdSetError>> => {
-      await lockRegistrations(tx)
+  const result = await busyOnRegistrationLock('esti_registration_id_set', () =>
+    deps.db.transaction(async (tx): Promise<Result<void, EstiIdSetError>> => {
+      await lockRegistrations(tx, deps.lockWaitMs)
       const set = await setEstiRegistrationId(
         tx,
         input.registrationId,
@@ -363,7 +375,7 @@ export async function setEstiRegistrationIdByOwner(
         details: {},
       })
       return ok(undefined)
-    },
+    }),
   )
   logInfo(
     result.ok ? 'esti_registration_id_set' : 'esti_registration_id_refused',
@@ -382,6 +394,7 @@ export interface CorrectionDoneInput {
 
 export type CorrectionDoneError =
   | DoneInPortalError
+  | RegistrationsBusy
   /** The stay changed since the list was shown: this correction was replaced. Reload the list. */
   | { readonly kind: 'out_of_date' }
 
@@ -392,9 +405,9 @@ export type CorrectionDoneError =
 async function correctionDoneInTransaction(
   tx: AppDb,
   input: CorrectionDoneInput,
-  deps: RegistrationPlanDeps,
+  deps: CorrectionDoneDeps,
 ): Promise<Result<void, CorrectionDoneError>> {
-  await lockRegistrations(tx)
+  await lockRegistrations(tx, deps.lockWaitMs)
   const rows = await listStayRegistrations(tx, input.stayId)
   const row = rows.find((r) => r.id === input.registrationId)
   if (row === undefined) return err({ kind: 'not_found' })
@@ -416,12 +429,17 @@ async function correctionDoneInTransaction(
   return ok(undefined)
 }
 
+export interface CorrectionDoneDeps extends RegistrationPlanDeps {
+  /** How long to wait for the registration lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
+}
+
 export async function markCorrectionDone(
   input: CorrectionDoneInput,
-  deps: RegistrationPlanDeps,
+  deps: CorrectionDoneDeps,
 ): Promise<Result<void, CorrectionDoneError>> {
-  const result = await deps.db.transaction((tx) =>
-    correctionDoneInTransaction(tx, input, deps),
+  const result = await busyOnRegistrationLock('esti_correction_done', () =>
+    deps.db.transaction((tx) => correctionDoneInTransaction(tx, input, deps)),
   )
   logInfo(result.ok ? 'esti_correction_done' : 'esti_correction_refused', {
     registrationId: input.registrationId,

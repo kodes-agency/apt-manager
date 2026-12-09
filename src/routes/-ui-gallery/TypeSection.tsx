@@ -1,4 +1,5 @@
 import { Heading, Kicker, Lede, Prose, Text, useT } from '#/ui'
+import { PROPERTY_BRAND } from '#/shared/brand'
 import { BothLanguages, GallerySection, Specimen } from './Specimen'
 import { galleryMessages } from './gallery-messages'
 
@@ -26,7 +27,7 @@ export function TypeSection() {
     <GallerySection title="Type" kicker="Cormorant Garamond and Manrope">
       <Specimen name="Heading sizes">
         <Heading level={3} size="display">
-          Display: Elegance Expo
+          Display: {PROPERTY_BRAND}
         </Heading>
         <Heading level={3} size="xl">
           Extra large: Your stay

@@ -4,6 +4,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { authClient } from '#/platform/auth/client'
+import { ADMIN_BRAND } from '#/shared/brand'
 import {
   Button,
   Card,
@@ -81,7 +82,7 @@ function SignIn() {
     })
 
   return (
-    <PageShell variant="admin" brand="Elegance Expo" brandNote="Owner">
+    <PageShell variant="admin" brand={ADMIN_BRAND} brandNote="Owner">
       <Stack gap="lg" isNarrow>
         <Heading level={1} kicker="Owner only">
           Sign in

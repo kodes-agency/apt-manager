@@ -150,6 +150,7 @@ export type {
   FormOutcome,
   GuestOutcome,
   HouseRulesView,
+  RulesOutcome,
   SimpleOutcome,
   SubmitOutcome,
 } from './check-in-work'

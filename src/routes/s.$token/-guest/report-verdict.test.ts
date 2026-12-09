@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { answerOf } from '#/server/guest/problems-work'
 import { verdictOf } from './report-verdict'
 
 test('a saved report or a replay is done', () => {
@@ -29,4 +30,9 @@ test('a daily cap, a closed window and a dead link drop the entry', () => {
 
 test('a temporarily blocked address keeps the entry for a later try', () => {
   expect(verdictOf({ kind: 'try_later' })).toBe('later')
+})
+
+test('a busy stay keeps the entry for a later try, never drops it', () => {
+  // The server's answer to a busy send, through the same verdict the pages loaded before busy existed use.
+  expect(verdictOf(answerOf({ kind: 'busy' }))).toBe('later')
 })

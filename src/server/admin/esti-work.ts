@@ -10,6 +10,7 @@ import {
   setEstiRegistrationIdByOwner,
 } from '#/flows/esti-batch-admin'
 import type {
+  BatchActionError,
   CorrectionDoneError,
   CorrectionDueItem,
   CorrectionField,
@@ -31,7 +32,6 @@ import type {
   RegistrationAction,
 } from '#/modules/registration'
 import type {
-  BatchError,
   RegistrationBatchRecord,
   RegistrationRecord,
 } from '#/modules/registration/index.server'
@@ -108,6 +108,11 @@ export interface EstiPageView {
   readonly openBatches: readonly BatchItem[]
   readonly history: readonly BatchItem[]
   readonly corrections: readonly CorrectionItem[]
+}
+
+/** The page's own wait (tests), else the services' one, else the flows' default (LOCK_WAIT_MS). */
+function lockWaitOf(deps: EstiOwnerDeps): number | undefined {
+  return deps.lockWaitMs ?? deps.services.lockWaitMs
 }
 
 async function planDepsOf(
@@ -297,6 +302,8 @@ export type ExportOutcome =
     }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'apartment_not_found' }
+  /** Another registration write held the lock past its wait: no file was made; the owner tries again. */
+  | { readonly kind: 'busy' }
 
 /** "Export" for one apartment: writes the batch and returns its file. */
 export async function exportForOwner(
@@ -306,7 +313,11 @@ export async function exportForOwner(
   const plan = await planDepsOf(deps)
   const result = await exportEsti(
     { apartmentId },
-    { ...plan, channel: deps.services.estiChannel },
+    {
+      ...plan,
+      channel: deps.services.estiChannel,
+      lockWaitMs: lockWaitOf(deps),
+    },
   )
   if (result.ok) {
     const { value } = result
@@ -342,10 +353,10 @@ function outcomeOf<TReason extends string>(
 export async function markSubmittedForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome<BatchError['kind']>> {
+): Promise<ActionOutcome<BatchActionError['kind']>> {
   const result = await markEstiBatchSubmitted(
     { batchId },
-    { db: services.db, now: services.now },
+    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
   )
   return outcomeOf(result)
 }
@@ -353,10 +364,10 @@ export async function markSubmittedForOwner(
 export async function discardForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome<BatchError['kind']>> {
+): Promise<ActionOutcome<BatchActionError['kind']>> {
   const result = await discardEstiBatch(
     { batchId },
-    { db: services.db, now: services.now },
+    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
   )
   return outcomeOf(result)
 }
@@ -366,7 +377,10 @@ export async function correctionDoneForOwner(
   input: { readonly stayId: string; readonly registrationId: string },
 ): Promise<ActionOutcome<CorrectionDoneError['kind']>> {
   const plan = await planDepsOf(deps)
-  const result = await markCorrectionDone(input, plan)
+  const result = await markCorrectionDone(input, {
+    ...plan,
+    lockWaitMs: lockWaitOf(deps),
+  })
   return outcomeOf(result)
 }
 
@@ -378,7 +392,7 @@ export async function estiIdForOwner(
 ): Promise<ActionOutcome<EstiIdSetError['kind']>> {
   const result = await setEstiRegistrationIdByOwner(
     { registrationId, value },
-    { db: services.db, now: services.now },
+    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
   )
   return outcomeOf(result)
 }

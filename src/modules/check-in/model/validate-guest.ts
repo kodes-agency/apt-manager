@@ -22,7 +22,7 @@ import type {
   Identity,
   IdentityField,
 } from './identity'
-import { REQUIRED_FIELDS } from './required-fields'
+import { REQUIRED_FIELDS, fieldNeed } from './required-fields'
 import type {
   GroupRules,
   NameScript,
@@ -59,12 +59,6 @@ const DOCUMENT_FIELDS = [
   'documentCountry',
   'documentIssuedOn',
 ] as const
-// A document is identified by these three; a minor who gives any document data must give all of them.
-const DOCUMENT_IDENTIFYING_FIELDS = [
-  'documentType',
-  'documentNumber',
-  'documentCountry',
-] as const
 
 // Letters of one script, joined by single separators: space, apostrophes, full stop, hyphen. No stray edges.
 const SEPARATORS = String.raw`[ '’.-]`
@@ -95,26 +89,26 @@ const RULE_FIELDS: readonly RuleField[] = IDENTITY_FIELDS.filter(
   (f): f is RuleField => f !== 'citizenship',
 )
 
+/** A field left empty that the guest answered another way: the date of issue of a document that prints none. */
+function answeredOtherwise(identity: Identity, field: RuleField): boolean {
+  return field === 'documentIssuedOn' && identity.issueDateNotPrinted === 'yes'
+}
+
 function requirementErrors(
   identity: Identity,
   rules: GroupRules,
   isMinor: boolean,
 ): readonly FieldError[] {
-  const hasDocumentData = DOCUMENT_FIELDS.some((f) => identity[f] !== undefined)
+  const facts = {
+    isMinor,
+    hasDocumentData: DOCUMENT_FIELDS.some((f) => identity[f] !== undefined),
+  }
   return RULE_FIELDS.flatMap((field) => {
-    const requirement = rules.fields[field]
+    const need = fieldNeed(rules, field, facts)
     const given = identity[field] !== undefined
-    if (requirement === 'not_asked')
-      return given ? [issue(field, 'not_allowed')] : []
-    if (given) return []
-    if (requirement === 'required') return [issue(field, 'required')]
-    if (requirement !== 'required_for_adults') return []
-    if (!isMinor) return [issue(field, 'required')]
-    // A minor may have no document at all, but a half-given one cannot be exported.
-    const mustCompleteDocument =
-      hasDocumentData &&
-      (DOCUMENT_IDENTIFYING_FIELDS as readonly string[]).includes(field)
-    return mustCompleteDocument ? [issue(field, 'required')] : []
+    if (need === 'not_asked') return given ? [issue(field, 'not_allowed')] : []
+    const missing = !given && !answeredOtherwise(identity, field)
+    return need === 'required' && missing ? [issue(field, 'required')] : []
   })
 }
 

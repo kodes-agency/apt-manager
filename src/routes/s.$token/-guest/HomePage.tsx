@@ -9,6 +9,7 @@ import {
   Lede,
   Notice,
   Stack,
+  Text,
   formatDay,
   formatSofiaDateTime,
   useLocale,
@@ -174,6 +175,13 @@ function NextStep({
             </GuestLink>
           </div>
         )}
+        {/* Decision 89: check-in is a condition of the door code, so the owner's release is offered as the way in
+            for a guest who will not do it. */}
+        {step === 'check_in' ? (
+          <Text size="sm" tone="soft">
+            {t('checkInOtherWay')}
+          </Text>
+        ) : null}
       </Stack>
     </Card>
   )

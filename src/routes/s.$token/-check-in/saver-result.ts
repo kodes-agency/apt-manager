@@ -7,7 +7,7 @@ export type DraftSend = 'skipped' | 'saved' | 'errors' | 'problem'
 
 /** The slice of the server's answer that decides the result; `threw` is a call that failed (no connection). */
 export interface DraftAnswer {
-  readonly kind: 'ok' | 'invalid' | 'unavailable' | 'refused' | 'threw'
+  readonly kind: 'ok' | 'invalid' | 'unavailable' | 'busy' | 'refused' | 'threw'
 }
 
 export function sendResultOf(answer: DraftAnswer): DraftSend {

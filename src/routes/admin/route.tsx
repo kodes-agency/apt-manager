@@ -14,6 +14,7 @@ import { requireOwner } from './-owner-status'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 import { AdminNav } from './-shared/AdminNav'
 import { MissingSetupNotice } from './-shared/MissingSetupNotice'
+import { ADMIN_BRAND } from '#/shared/brand'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ location }) => requireOwner(location.pathname),
@@ -32,7 +33,7 @@ function AdminLayout() {
   return (
     <PageShell
       variant="admin"
-      brand="Elegance Expo"
+      brand={ADMIN_BRAND}
       brandNote="Owner"
       navLabel="Admin"
       languageSwitch={

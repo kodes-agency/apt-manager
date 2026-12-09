@@ -33,7 +33,11 @@ export {
 } from './model/identity'
 export {
   REQUIRED_FIELDS,
+  fieldNeed,
+  type FieldNeed,
+  type GuestFacts,
   type RequiredFieldsTable,
+  type RuleField,
 } from './model/required-fields'
 export {
   assessGuest,

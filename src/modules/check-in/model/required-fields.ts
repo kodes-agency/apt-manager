@@ -56,3 +56,37 @@ export const REQUIRED_FIELDS: RequiredFieldsTable = {
     fields: { ...BASE_FIELDS, documentIssuedOn: 'optional' },
   },
 }
+
+/** How firmly one guest is asked a field, once their age and document are known. */
+export type FieldNeed = 'required' | 'recommended' | 'optional' | 'not_asked'
+
+/** What decides the need beyond the table: under 18 on the arrival day, and any document field given yet. */
+export interface GuestFacts {
+  readonly isMinor: boolean
+  readonly hasDocumentData: boolean
+}
+
+// A document is identified by these three; a minor who gives any document data must give all of them.
+const DOCUMENT_IDENTIFYING_FIELDS: readonly RuleField[] = [
+  'documentType',
+  'documentNumber',
+  'documentCountry',
+]
+
+/**
+ * Whether this guest must give a field. A minor may give no document at all (decision 24), but a half-given one
+ * cannot be exported, so one who starts it must give the identifying parts. The rules and the check-in page both
+ * read it from here, so the page never marks a field differently than "Save guest" judges it.
+ */
+export function fieldNeed(
+  rules: GroupRules,
+  field: RuleField,
+  facts: GuestFacts,
+): FieldNeed {
+  const requirement = rules.fields[field]
+  if (requirement !== 'required_for_adults') return requirement
+  if (!facts.isMinor) return 'required'
+  return facts.hasDocumentData && DOCUMENT_IDENTIFYING_FIELDS.includes(field)
+    ? 'required'
+    : 'optional'
+}

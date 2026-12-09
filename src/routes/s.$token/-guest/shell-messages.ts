@@ -1,5 +1,6 @@
 // The guest layout's words: navigation and the one page every dead link gets (decision 119). English and
 // Bulgarian; the catalogue is checked in shell-messages.test.ts.
+import { PROPERTY_BRAND, PROPERTY_CITY } from '#/shared/brand'
 import { defineCatalogue } from '#/ui'
 
 export const shellMessages = defineCatalogue({
@@ -8,8 +9,8 @@ export const shellMessages = defineCatalogue({
     navHome: 'Home',
     navCheckIn: 'Check-in',
     navAccess: 'Access',
-    brandNote: 'Sofia',
-    footer: 'Elegance Expo · Sofia',
+    brandNote: PROPERTY_CITY.en,
+    footer: `${PROPERTY_BRAND} · ${PROPERTY_CITY.en}`,
     unavailableKicker: 'Page not found',
     unavailableTitle: 'This page is not available',
     unavailableText:
@@ -20,8 +21,8 @@ export const shellMessages = defineCatalogue({
     navHome: 'Начало',
     navCheckIn: 'Регистрация',
     navAccess: 'Достъп',
-    brandNote: 'София',
-    footer: 'Elegance Expo · София',
+    brandNote: PROPERTY_CITY.bg,
+    footer: `${PROPERTY_BRAND} · ${PROPERTY_CITY.bg}`,
     unavailableKicker: 'Страницата не е намерена',
     unavailableTitle: 'Тази страница не е достъпна',
     unavailableText:

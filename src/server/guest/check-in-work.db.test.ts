@@ -6,9 +6,11 @@ import {
   BG_LEAD,
   DE_ADULT,
   NOW,
+  SHORT_LOCK_WAIT_MS,
   UNKNOWN_ID,
   cipher,
   db,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
 } from '#/flows/check-in-flows.test-support'
@@ -230,6 +232,38 @@ describe('guests', () => {
     expect(confirmed.kind).toBe('invalid')
     const form = await formOf(stayId)
     expect(form.checkIn.guests.map((g) => g.status)).toEqual(['draft'])
+  })
+})
+
+describe('a busy stay', () => {
+  test('saving, confirming, accepting and submitting answer busy, so the page can say "try again"', async () => {
+    const stayId = await insertStay()
+    const leadId = await leadOf(stayId)
+    const busyServices = { ...services, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    const lock = await holdCheckInLock(stayId)
+    try {
+      expect(
+        await saveGuestCard(busyServices, stayId, {
+          guestId: leadId,
+          entryMethod: 'typed',
+          identity: BG_LEAD,
+        }),
+      ).toEqual({ kind: 'busy' })
+      expect(
+        await confirmGuestCard(busyServices, stayId, {
+          guestId: leadId,
+          identity: BG_LEAD,
+        }),
+      ).toEqual({ kind: 'busy' })
+      expect(await acceptRules(busyServices, stayId, RULES.version)).toEqual({
+        kind: 'busy',
+      })
+      expect(await submitForm(busyServices, stayId, later)).toEqual({
+        kind: 'busy',
+      })
+    } finally {
+      await lock.release()
+    }
   })
 })
 

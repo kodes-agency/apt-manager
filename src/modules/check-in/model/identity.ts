@@ -105,6 +105,12 @@ export const identitySchema = z.object({
   ),
   documentCountry: optionalText(country),
   documentIssuedOn: optionalText(day),
+  // The guest's "my document has no date of issue printed on it" (some EU ID cards print none). It answers the
+  // date of issue instead of a made-up date, which is never stored. Not an ID field of its own: ЕСТИ has no column
+  // for the date of issue, so it never reaches the export.
+  issueDateNotPrinted: optionalText(
+    z.literal('yes', { error: code('invalid') }),
+  ),
 })
 
 export type Identity = Readonly<z.output<typeof identitySchema>>
@@ -131,7 +137,9 @@ export function parseIdentity(
   raw: unknown,
 ): Result<Identity, readonly FieldError[]> {
   const parsed = identitySchema.safeParse(raw)
-  return parsed.success
-    ? ok(parsed.data)
-    : err(parsed.error.issues.map(toFieldError))
+  if (!parsed.success) return err(parsed.error.issues.map(toFieldError))
+  // A date given beside "not printed" is the answer; the note beside it would only contradict it.
+  if (parsed.data.documentIssuedOn === undefined) return ok(parsed.data)
+  const { issueDateNotPrinted: _dropped, ...identity } = parsed.data
+  return ok(identity)
 }

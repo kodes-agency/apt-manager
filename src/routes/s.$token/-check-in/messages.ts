@@ -60,6 +60,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Could not save the draft. Check your connection. What you typed is still on this page.',
     generalError: 'Something went wrong. Please try again.',
+    busyTryAgain:
+      'Busy right now. Nothing you typed is lost; please try again in a moment.',
     errLeadExists:
       'Your own details were already started, maybe on another phone. Reload the page to continue.',
     errTooMany: 'This booking cannot take more guests.',
@@ -96,6 +98,8 @@ export const checkInMessages = defineCatalogue({
     documentNumberHint: 'Letters and digits only, as printed on the document.',
     documentCountry: 'Issuing country',
     documentIssuedOn: 'Date of issue',
+    issueDateNotPrinted: 'My document has no date of issue printed on it',
+    issueDateNotPrintedShort: 'Not printed on the document',
     arrivalOn: 'Arrives on',
     departureOn: 'Leaves on',
     ownDatesHint: 'Leave both empty if this guest stays for the whole booking.',
@@ -291,6 +295,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Черновата не можа да се запази. Проверете връзката. Написаното остава на страницата.',
     generalError: 'Нещо се обърка. Опитайте отново.',
+    busyTryAgain:
+      'В момента сме заети. Нищо от въведеното не се губи; опитайте отново след малко.',
     errLeadExists:
       'Вашите данни вече са започнати, може би на друг телефон. Презаредете страницата, за да продължите.',
     errTooMany: 'Резервацията не може да поеме повече гости.',
@@ -324,6 +330,8 @@ export const checkInMessages = defineCatalogue({
     documentNumberHint: 'Само букви и цифри, както са отпечатани в документа.',
     documentCountry: 'Издаващата държава',
     documentIssuedOn: 'Дата на издаване',
+    issueDateNotPrinted: 'В документа ми няма отпечатана дата на издаване',
+    issueDateNotPrintedShort: 'Не е отпечатана в документа',
     arrivalOn: 'Пристига на',
     departureOn: 'Заминава на',
     ownDatesHint: 'Оставете двете празни, ако гостът е за цялата резервация.',

@@ -328,3 +328,56 @@ describe('batch rows and the ЕСТИ id', () => {
     ).toEqual({ ok: false, reason: 'invalid' })
   })
 })
+
+describe('a busy registration lock', () => {
+  /** Holds the registration lock in its own transaction (an export or the 5-minute plan in flight) until released. */
+  async function holdRegistrations(): Promise<() => Promise<void>> {
+    let release = (): void => undefined
+    let taken = (): void => undefined
+    const isTaken = new Promise<void>((resolve) => {
+      taken = resolve
+    })
+    const holder = db.transaction(async (tx) => {
+      await lockRegistrations(tx)
+      taken()
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    await isTaken
+    return async () => {
+      release()
+      await holder
+    }
+  }
+
+  test('every ЕСТИ action answers busy and changes nothing', async () => {
+    const stayId = await insertStay()
+    await addConfirmedGuest(stayId, IVAN)
+    const deps = ownerDeps()
+    await fileOf(deps, A10_ID)
+    const [batch] = (await loadEstiPage(deps)).openBatches
+    const registrationId = batch.rows[0]?.registrationId ?? ''
+    const short = { ...deps, lockWaitMs: 200 }
+    const shortServices = { ...deps.services, lockWaitMs: 200 }
+    const busy = { ok: false, reason: 'busy' }
+
+    const release = await holdRegistrations()
+    try {
+      expect(await exportForOwner(short, A10_ID)).toEqual({ kind: 'busy' })
+      expect(await markSubmittedForOwner(shortServices, batch.id)).toEqual(busy)
+      expect(await discardForOwner(shortServices, batch.id)).toEqual(busy)
+      expect(
+        await estiIdForOwner(shortServices, registrationId, 'ESTI-1'),
+      ).toEqual(busy)
+      expect(
+        await correctionDoneForOwner(short, { stayId, registrationId }),
+      ).toEqual(busy)
+    } finally {
+      await release()
+    }
+    const [still] = (await loadEstiPage(deps)).openBatches
+    expect(still).toMatchObject({ id: batch.id, state: 'open' })
+    expect(still.rows[0]?.estiRegistrationId).toBeNull()
+  })
+})

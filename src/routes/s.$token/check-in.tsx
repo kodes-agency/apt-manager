@@ -9,6 +9,7 @@ import type { FormOutcome } from '#/server/guest/check-in'
 import { isLocale } from '#/ui'
 import { CheckInPage, UnavailableView } from './-check-in/CheckInPage'
 import { LicencesLink } from './-check-in/scanner/LicencesLink'
+import { guestPageTitle } from './-guest/page-titles'
 import './-check-in/check-in.css'
 
 const searchSchema = z.object({ lang: z.string().max(8).optional() })
@@ -26,7 +27,12 @@ export const Route = createFileRoute('/s/$token/check-in')({
           },
         })
       : UNAVAILABLE,
-  head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
+  head: ({ match }) => ({
+    meta: [
+      { title: guestPageTitle('checkIn', match.context.shell) },
+      { name: 'robots', content: 'noindex' },
+    ],
+  }),
   component: CheckIn,
 })
 

@@ -25,6 +25,8 @@ export const homeMessages = defineCatalogue({
     checkInText:
       'Registering your stay is required by Bulgarian law. Do it before you arrive, and your door code then appears on your phone.',
     checkInButton: 'Start check-in',
+    checkInOtherWay:
+      'If you cannot or would rather not check in online, write to the host in the booking chat. They can let you in another way.',
     seeCodeTitle: 'See your door code',
     seeCodeText:
       'Open the Access page to see your code and save it on your phone, so that it works at the door without internet.',
@@ -66,6 +68,8 @@ export const homeMessages = defineCatalogue({
     checkInText:
       'Регистрацията на престоя е задължителна по българското законодателство. Направете я преди пристигане и кодът за вратата ще се появи на телефона Ви.',
     checkInButton: 'Започнете регистрацията',
+    checkInOtherWay:
+      'Ако не можете или не искате да се регистрирате онлайн, пишете на домакина в чата на резервацията. Той може да Ви пусне по друг начин.',
     seeCodeTitle: 'Вижте кода за вратата',
     seeCodeText:
       'Отворете страницата „Достъп“, за да видите кода и да го запазите на телефона си, така че да работи пред вратата и без интернет.',

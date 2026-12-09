@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { Card, Heading, PageShell, Text } from '#/ui'
+import { PROPERTY_BRAND } from '#/shared/brand'
 
 const SOFIA_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Sofia',
@@ -36,7 +37,7 @@ function OfflineCheck() {
   }, [])
 
   return (
-    <PageShell variant="guest" brand="Elegance Expo" brandNote="Phase 0 check">
+    <PageShell variant="guest" brand={PROPERTY_BRAND} brandNote="Phase 0 check">
       <Heading level={1} kicker="Test page">
         Offline check
       </Heading>

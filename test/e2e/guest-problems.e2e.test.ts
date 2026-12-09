@@ -382,3 +382,69 @@ describe('every problem page at both widths', () => {
     },
   )
 })
+
+// A guest's phone may hold a report saved by the app as it was before a deploy. It replays it to the id it knew, with
+// the input it knew, in the wire form today's client uses. Both are written out here on purpose (not taken from
+// function-ids.ts or the validator), so a change to either fails this test.
+const SEND_REPORT_ID =
+  'ab6349ea46bea88a034a058dc0ed97e1d88ef913d6247c723c151541de52e175'
+
+/** `{ data, context: {} }` in Seroval's JSON form, as the client sends a POST server function's input. */
+function queuedPayload(data: Readonly<Record<string, string>>): string {
+  const keys = Object.keys(data)
+  const node = {
+    t: 10,
+    i: 0,
+    p: {
+      k: ['data', 'context'],
+      v: [
+        {
+          t: 10,
+          i: 1,
+          p: { k: keys, v: keys.map((key) => ({ t: 1, s: data[key] })) },
+          o: 0,
+        },
+        { t: 10, i: 2, p: { k: [], v: [] }, o: 0 },
+      ],
+    },
+    o: 0,
+  }
+  return JSON.stringify({ t: node, f: 127, m: [] })
+}
+
+describe('a report queued on a phone by the app before this build', () => {
+  test('is accepted on its frozen id with its old input, and saved once', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    const send = () =>
+      fetch(`${server.url}/_serverFn/${SEND_REPORT_ID}`, {
+        method: 'POST',
+        headers: {
+          'x-tsr-serverFn': 'true',
+          accept: 'application/json',
+          'content-type': 'application/json',
+          origin: server.origin,
+          'sec-fetch-site': 'same-origin',
+          'x-real-ip': '198.51.100.77',
+        },
+        body: queuedPayload({
+          token: stay.token,
+          clientId: '5b0c7a52-6f0e-4d47-9a8e-3f1f6c2b9d10',
+          category: 'wifi',
+          message: 'The wifi drops every few minutes.',
+        }),
+      })
+
+    const first = await send()
+    expect(first.status).toBe(200)
+    expect(await first.text()).toContain('reported')
+    // The outbox replays after a lost answer: the same client id is answered, not saved again.
+    const replay = await send()
+    expect(replay.status).toBe(200)
+    expect(await replay.text()).toContain('already_sent')
+    expect((await reportsOf(stay)).map((r) => r.category)).toEqual(['wifi'])
+  })
+})

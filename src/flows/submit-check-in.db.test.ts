@@ -10,6 +10,7 @@ import {
   DE_CHILD,
   NOW,
   UNKNOWN_ID,
+  SHORT_LOCK_WAIT_MS,
   XK_ADULT,
   auditRows,
   captureLogs,
@@ -17,6 +18,7 @@ import {
   cipher,
   db,
   guestRows,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
   rawRows,
@@ -265,6 +267,45 @@ describe('a full check-in', () => {
       Array(5).fill('stay_not_found'),
     ])
     expect(await rawRows(sql`select id from guest`)).toEqual([])
+  })
+})
+
+describe('a stay whose check-in is being written elsewhere', () => {
+  test('every writing step answers busy once the lock wait runs out, and writes nothing', async () => {
+    const stayId = await insertStay()
+    const draftId = valueOf(
+      await saveGuestDraft(
+        { stayId, isLead: true, entryMethod: 'typed', identity: BG_LEAD },
+        deps,
+      ),
+    ).guest.id
+    const shortWait = { ...deps, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    const lock = await holdCheckInLock(stayId)
+    try {
+      const busy = { ok: false, error: { kind: 'busy' } }
+      expect(
+        await saveGuestDraft(
+          { stayId, entryMethod: 'typed', identity: DE_ADULT },
+          shortWait,
+        ),
+      ).toEqual(busy)
+      expect(
+        await confirmCheckInGuest(
+          { stayId, guestId: draftId, identity: BG_LEAD },
+          shortWait,
+        ),
+      ).toEqual(busy)
+      expect(
+        await acceptCheckInHouseRules({ stayId, version: 3 }, shortWait),
+      ).toEqual(busy)
+      expect(await submitCheckIn({ stayId }, shortWait)).toEqual(busy)
+    } finally {
+      await lock.release()
+    }
+    const rows = await guestRows(stayId)
+    expect(rows.map((row) => row.status)).toEqual(['draft'])
+    expect((await checkInRow(stayId))?.house_rules_version).toBeNull()
+    expect(await auditRows()).toEqual([])
   })
 })
 
@@ -584,6 +625,29 @@ describe('validation', () => {
       'documentCountry',
       'documentIssuedOn',
     ])
+  })
+
+  test('a document with no date of issue printed on it is confirmed, and no date is stored', async () => {
+    const stayId = await insertStay()
+    const { documentIssuedOn: _none, ...undated } = DE_ADULT
+    const identity = { ...undated, issueDateNotPrinted: 'yes' }
+    const draft = valueOf(
+      await saveGuestDraft(
+        { stayId, isLead: true, entryMethod: 'typed', identity },
+        deps,
+      ),
+    )
+
+    valueOf(
+      await confirmCheckInGuest(
+        { stayId, guestId: draft.guest.id, identity },
+        deps,
+      ),
+    )
+
+    const stored = (await listGuests(db, cipher, stayId))[0]?.identity
+    expect(stored).toMatchObject({ issueDateNotPrinted: 'yes' })
+    expect(stored?.documentIssuedOn).toBeUndefined()
   })
 
   test('Kosovo (XK) is accepted in group other, without a date of issue', async () => {

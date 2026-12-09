@@ -8,6 +8,10 @@ import type {
   setEstiIdFn,
 } from '#/server/admin/esti'
 
+/** Every ЕСТИ action answers this when another registration write held the lock for 5 s (decision 148). */
+export const ESTI_BUSY =
+  'Busy with another ЕСТИ change. Nothing was changed: try again in a moment.'
+
 type RefusalOf<TFn extends (...args: never[]) => unknown> =
   Awaited<ReturnType<TFn>> extends infer TAnswer
     ? TAnswer extends { readonly ok: false; readonly reason: infer TReason }
@@ -16,6 +20,7 @@ type RefusalOf<TFn extends (...args: never[]) => unknown> =
     : never
 
 export const BATCH_REFUSALS = {
+  busy: ESTI_BUSY,
   already_submitted: 'This batch was already marked submitted.',
   discarded: 'This batch was already discarded.',
   not_found: 'This batch no longer exists.',
@@ -25,6 +30,7 @@ export const BATCH_REFUSALS = {
 >
 
 export const CORRECTION_REFUSALS = {
+  busy: ESTI_BUSY,
   out_of_date:
     'The stay changed since this list was made. The list is updated: check the new row.',
   not_found: 'This correction no longer exists.',
@@ -32,6 +38,7 @@ export const CORRECTION_REFUSALS = {
 } as const satisfies Record<RefusalOf<typeof correctionDoneFn>, string>
 
 export const ESTI_ID_REFUSALS = {
+  busy: ESTI_BUSY,
   invalid:
     'Use the id as ЕСТИ shows it: letters, digits and . _ / - only, starting with a letter or digit.',
   not_found: 'This row no longer exists.',
