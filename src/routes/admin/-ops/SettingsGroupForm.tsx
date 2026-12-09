@@ -3,6 +3,7 @@
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
+import { CHANGED_ELSEWHERE_MESSAGE } from '#/shared/changed-elsewhere'
 import { saveSettingsFn } from '#/server/admin/settings'
 import type { SettingGroupView } from '#/server/admin/settings-work'
 import { Button, Card, CheckboxField, Stack, Text, TextField } from '#/ui'
@@ -76,8 +77,16 @@ export function SettingsGroupForm({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const values = valuesOf(event.currentTarget, group.fields)
+    // What this page loaded: the server refuses the save if any of these keys was saved again since.
+    const loaded = Object.fromEntries(
+      group.fields.map((field) => [field.key, field.value]),
+    )
     void run(async () => {
-      const outcome = await saveSettingsFn({ data: { values } })
+      const outcome = await saveSettingsFn({ data: { values, loaded } })
+      if (!outcome.ok && 'kind' in outcome) {
+        // No reload here: it would show the newer values over what was typed, and the next save would go through.
+        return { tone: 'danger', text: CHANGED_ELSEWHERE_MESSAGE }
+      }
       if (!outcome.ok) {
         setErrors(outcome.errors)
         return {

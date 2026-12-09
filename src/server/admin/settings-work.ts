@@ -4,6 +4,8 @@
 // the key and the schema's message, never the value. Also the house rules editor and a read-only list of which
 // outside services this deployment has set up (names only, no keys or addresses).
 import type { AppServices } from '#/flows/services'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
+import { CHANGED_ELSEWHERE } from '#/shared/changed-elsewhere'
 import {
   MAX_RULE_DETAIL,
   MAX_RULE_HIGHLIGHTS,
@@ -14,6 +16,7 @@ import {
   saveHouseRules,
   setSetting,
 } from '#/modules/settings/index.server'
+import type { SettingsDb } from '#/modules/settings/index.server'
 import type { RuleHighlight, SettingKey } from '#/modules/settings'
 import {
   EDITABLE_KEYS,
@@ -152,11 +155,28 @@ export type SaveSettingsOutcome =
       /** Key to the schema's messages (where it went wrong, never the value). */
       readonly errors: Readonly<Record<string, string>>
     }
+  | {
+      readonly ok: false
+      /** A key of the form was saved again since the page loaded it: nothing was written. */
+      readonly kind: typeof CHANGED_ELSEWHERE
+      readonly errors: Readonly<Record<string, string>>
+    }
 
-/** A key the form sent that is not an editable one is refused whole: the form never produces it. */
+/** Serialises settings form saves, so the check of what the page loaded and the writes are one step. */
+const SETTINGS_SAVE_LOCK = 'settings_form_save'
+
+type FormValues = Readonly<Record<string, FormValue>>
+
+/**
+ * A key the form sent that is not an editable one is refused whole: the form never produces it. `loaded` is what the
+ * page showed when it loaded (the form's values as strings and booleans): when any sent key no longer has that value
+ * the save is refused whole, so a stale tab cannot put old values back over a newer save. A page from before this
+ * check sends no `loaded`, and is saved as before (a deploy can land while the owner has the page open).
+ */
 export async function saveSettings(
   services: AppServices,
-  values: Readonly<Record<string, FormValue>>,
+  values: FormValues,
+  loaded?: FormValues,
 ): Promise<SaveSettingsOutcome> {
   const entries = Object.entries(values)
   const unknown = entries.filter(([key]) => !isEditableKey(key))
@@ -168,44 +188,56 @@ export async function saveSettings(
       ),
     }
   }
-  const keys = entries.map(([key]) => key).filter(isEditableKey)
-  const current = await getSettings(services.db, keys)
-  const next = entries.flatMap(([key, raw]) =>
-    isEditableKey(key) ? [{ key, value: fromFormValue(key, raw) }] : [],
-  )
-  const changed = next.filter(
-    ({ key, value }) =>
-      JSON.stringify(current[key]) !== JSON.stringify(value) &&
-      !(current[key] === null && value === null),
-  )
-  const errors: Record<string, string> = {}
-  const done: string[] = []
-  // Check every changed key first against a throwaway read of the schema through setSetting's own refusal: a key
-  // is only written when all are valid, so validate by dry run in one transaction that rolls back on any error.
   try {
-    await services.db.transaction(async (tx) => {
-      for (const { key, value } of changed) {
-        const result = await setSetting(tx, key, value, 'owner')
-        if (!result.ok) {
-          errors[key] =
-            result.error.kind === 'invalid'
-              ? result.error.issues.join('; ')
-              : 'This setting cannot be changed here.'
-        } else {
-          done.push(key)
-        }
-      }
-      if (Object.keys(errors).length > 0) throw new RollBack()
-    })
+    return await services.db.transaction((tx) =>
+      saveFormKeys(tx, entries, loaded),
+    )
   } catch (error) {
-    if (!(error instanceof RollBack)) throw error
-    return { ok: false, errors }
+    if (error instanceof RollBack) return { ok: false, errors: error.errors }
+    throw error
   }
-  return { ok: true, changed: done.length }
+}
+
+async function saveFormKeys(
+  tx: SettingsDb,
+  entries: readonly (readonly [string, FormValue])[],
+  loaded: FormValues | undefined,
+): Promise<SaveSettingsOutcome> {
+  await lockNamedXact(tx, SETTINGS_SAVE_LOCK)
+  const keys = entries.map(([key]) => key).filter(isEditableKey)
+  const current = await getSettings(tx, keys)
+  const isStale = keys.some(
+    (key) =>
+      loaded?.[key] !== undefined &&
+      toFormValue(key, current[key]) !== loaded[key],
+  )
+  if (isStale) return { ok: false, kind: CHANGED_ELSEWHERE, errors: {} }
+  const changed = entries
+    .flatMap(([key, raw]) =>
+      isEditableKey(key) ? [{ key, value: fromFormValue(key, raw) }] : [],
+    )
+    .filter(
+      ({ key, value }) =>
+        JSON.stringify(current[key]) !== JSON.stringify(value) &&
+        !(current[key] === null && value === null),
+    )
+  // Every changed key goes through setSetting's own checks in this one transaction; one refusal rolls all back.
+  const errors: Record<string, string> = {}
+  for (const { key, value } of changed) {
+    const result = await setSetting(tx, key, value, 'owner')
+    if (!result.ok) {
+      errors[key] =
+        result.error.kind === 'invalid'
+          ? result.error.issues.join('; ')
+          : 'This setting cannot be changed here.'
+    }
+  }
+  if (Object.keys(errors).length > 0) throw new RollBack(errors)
+  return { ok: true, changed: changed.length }
 }
 
 class RollBack extends Error {
-  constructor() {
+  constructor(readonly errors: Readonly<Record<string, string>>) {
     super('settings form refused')
   }
 }
