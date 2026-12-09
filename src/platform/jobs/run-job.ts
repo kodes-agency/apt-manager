@@ -6,17 +6,26 @@
 // in this process goes on: the scheduler skips every mark while a run is pending, and one promise that never settles
 // (a half-open connection, a hung vendor call) would otherwise stop that schedule until a restart. The lease is NOT
 // released then: the late run may still be working, and a released lease would let the next run start beside it.
-// The next runs are skipped until the late run settles and releases its own lease, or the lease expires.
+// The next runs are skipped until the late run settles and releases its own lease, or the lease expires. The lease
+// outlasts the deadline by as long again plus a minute (`leaseSecondsFor`), so a late run that is slow but still
+// working has that long to finish before a next run can start beside it. It is not renewed: a run that never settles
+// (a hung promise) must not hold the job for ever, and every vendor call and statement has its own time limit.
 import { randomUUID } from 'node:crypto'
 import { runWithLogContext } from '#/platform/log'
 import type { LogFields } from '#/platform/log'
 
 /**
- * Longer than any run should take; a run that dies holds the lease this long at most. There is no renewal: a run
- * still going after this long can overlap the next one, so a phase 1 job that may run longer needs renewal or its
- * own lease length.
+ * The shortest lease: longer than any run should take; a run that dies holds the lease this long at most (longer
+ * when the job's deadline asks for it, see `leaseSecondsFor`).
  */
 export const LEASE_SECONDS = 10 * 60
+const LATE_RUN_SLACK_SECONDS = 60
+
+/** Twice the deadline plus a minute, never under LEASE_SECONDS: a run past its deadline has as long again to end. */
+export function leaseSecondsFor(deadlineMs: number): number {
+  const twice = Math.ceil((2 * deadlineMs) / 1000) + LATE_RUN_SLACK_SECONDS
+  return Math.max(LEASE_SECONDS, twice)
+}
 
 export interface JobLease {
   /** True if this holder now has the lease; false while another holder's lease has not expired. */
@@ -158,7 +167,11 @@ export function runJob(
     const fields = { job: name }
     let isTaken: boolean
     try {
-      isTaken = await deps.lease.take(name, holder, LEASE_SECONDS)
+      isTaken = await deps.lease.take(
+        name,
+        holder,
+        leaseSecondsFor(deps.deadlineMs),
+      )
     } catch (error: unknown) {
       deps.log.error('job_lease_failed', error, fields)
       return { status: 'failed' }

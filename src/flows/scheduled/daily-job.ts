@@ -27,7 +27,7 @@ import type { StepStatus } from './job-steps'
 
 export const DAILY_CHECKS = 'daily-checks'
 const JOB = DAILY_CHECKS
-/** A daily run still going after this is failed (its lease kept); it takes seconds, so this is the lease's length. */
+/** A daily run still going after this is failed (its lease kept, see `leaseSecondsFor`); it takes seconds. */
 export const DAILY_DEADLINE_MS = 10 * 60_000
 
 export interface DailyJobResult {
