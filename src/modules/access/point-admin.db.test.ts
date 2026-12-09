@@ -230,3 +230,41 @@ describe('updateAccessPoint', () => {
     expect((await listAccessPointRecords(db))[0]?.name).toBe('A10 door')
   })
 })
+
+describe('the Bulgarian name', () => {
+  test('is stored as a label with the name, read back and audited by field name', async () => {
+    const made = await createAccessPoint(db, cipher, {
+      ...door,
+      nameBg: 'Врата A10',
+    })
+    if (!made.ok) throw new Error('not created')
+
+    const [row] = await listAccessPointRecords(db)
+    expect(row.label).toEqual({ en: 'A10 door', bg: 'Врата A10' })
+    const [entry] = await audits()
+    expect(entry).toMatchObject({
+      details: { fields: expect.arrayContaining(['name', 'label']) },
+    })
+    expect(JSON.stringify(entry)).not.toContain('Врата')
+  })
+
+  test('an edit that empties it removes the label and audits only that', async () => {
+    const made = await createAccessPoint(db, cipher, {
+      ...door,
+      nameBg: 'Врата A10',
+    })
+    if (!made.ok) throw new Error('not created')
+
+    const saved = await updateAccessPoint(db, cipher, made.value.id, {
+      ...door,
+      nameBg: '',
+    })
+
+    expect(saved).toEqual({ ok: true, value: { changed: true } })
+    const [row] = await listAccessPointRecords(db)
+    expect(row.label).toBeNull()
+    expect((await audits())[1]).toMatchObject({
+      details: { fields: ['label'] },
+    })
+  })
+})

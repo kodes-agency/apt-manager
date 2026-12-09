@@ -2,6 +2,7 @@
 // "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
 // saves itself on the phone (public/sw.js) so the code and the night contact show without a connection, and saves
 // itself again when a code appears while it is open (offline-save.ts).
+import { accessPointTitle } from '#/modules/access'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import type { GuestAccessItem, GuestAccessScreen } from '#/server/guest/access'
 import {
@@ -149,7 +150,8 @@ function AccessItem({
 }) {
   const t = useT(accessMessages)
   const locale = useLocale()
-  const { code, name } = item
+  const { code } = item
+  const name = accessPointTitle(item, locale)
   const instructions = item.instructions?.[locale]
   const text = instructions ? (
     <p className="ui-text guest-text">{instructions}</p>

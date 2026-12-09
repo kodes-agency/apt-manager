@@ -1,6 +1,7 @@
 // The guest home: where the stay is, the one next step, the dates, and directions from the first visit (decision
 // 97). A held link or a stay that is no longer booked shows the neutral notice only (spec 3.1, decision 118).
 import { useEffect } from 'react'
+import { accessPointTitle } from '#/modules/access'
 import { saveForOffline } from '#/pwa/save-for-offline'
 import {
   Card,
@@ -201,7 +202,7 @@ function Directions({
         {directions.map((direction, index) => (
           <div key={`${direction.name}-${index}`}>
             <Heading level={3} size="sm">
-              {direction.name}
+              {accessPointTitle(direction, locale)}
             </Heading>
             <p className="ui-text guest-text">
               {direction.instructions[locale]}

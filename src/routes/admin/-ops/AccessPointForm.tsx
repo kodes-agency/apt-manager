@@ -98,6 +98,7 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
     const values = {
       apartmentId: text('apartmentId') === '' ? null : text('apartmentId'),
       name: text('name'),
+      nameBg: text('nameBg'),
       kind: text('kind'),
       method,
       providerDeviceId:
@@ -144,12 +145,21 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
     >
       <TextField
         label="Name"
-        hint="Only you see this, like 'A10 door' or 'Gate lockbox'."
+        hint="Guests see it as the title of this way in, like 'Apartment door' or 'Gate lockbox'."
         name="name"
         defaultValue={point?.name ?? ''}
         maxLength={80}
         error={issues.name}
         required
+      />
+      <TextField
+        label="Title in Bulgarian"
+        hint="Optional: shown on Bulgarian pages instead of the name above."
+        name="nameBg"
+        defaultValue={point?.label?.bg ?? ''}
+        maxLength={80}
+        lang="bg"
+        error={issues.nameBg}
       />
       <div className="ops-grid-2">
         <SelectField

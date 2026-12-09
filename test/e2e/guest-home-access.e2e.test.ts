@@ -560,6 +560,30 @@ describe('the access page', () => {
     await visitor.context.close()
   })
 
+  test('a Bulgarian page shows the Bulgarian name of the door, an English page its name', async () => {
+    const label = { en: 'Apartment door', bg: 'Врата на апартамента' }
+    await db.execute(
+      sql`update access_point set label = ${JSON.stringify(label)}::jsonb where id = ${doorPoint}`,
+    )
+    try {
+      const bg = await visit(path(duringStay, '/access'), 320, {
+        acceptLanguage: 'bg',
+      })
+      await expect(bg.page.getByText(label.bg)).toBeVisible()
+      expect(await pageText(bg.page)).not.toContain(label.en)
+      await bg.context.close()
+      const en = await visit(path(duringStay, '/access'), 320, {
+        acceptLanguage: 'en',
+      })
+      await expect(en.page.getByText(label.en)).toBeVisible()
+      await en.context.close()
+    } finally {
+      await db.execute(
+        sql`update access_point set label = null where id = ${doorPoint}`,
+      )
+    }
+  })
+
   test('a stay without an apartment shows no code, and the confirming wording', async () => {
     const visitor = await visit(path(waiting, '/access'), 320)
     const text = await pageText(visitor.page)

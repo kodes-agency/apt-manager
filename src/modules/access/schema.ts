@@ -34,6 +34,8 @@ export const accessPoint = pgTable(
       onDelete: 'restrict',
     }),
     name: text().notNull(),
+    // The name guests see, bilingual: { en, bg }. Empty = `name` in both languages.
+    label: jsonb(),
     kind: text().notNull(),
     method: text().notNull(),
     provider: text(),

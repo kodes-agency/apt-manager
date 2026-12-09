@@ -253,6 +253,29 @@ describe('loadGuestAccess', () => {
     expect(changed(await pageAt(60 * 25))?.codeChanged).toBe(false)
   })
 
+  test('a point has its Bulgarian name with it; a stored label it cannot read is none', async () => {
+    await setUpPoints()
+    await db.execute(sql`
+      update access_point set label = ${JSON.stringify({ en: 'Entrance', bg: 'Вход' })}::jsonb
+      where name = 'Entrance'`)
+    const stay = await insertStay()
+
+    const page = await loadGuestAccess({ stayId: stay.id }, depsAt(ARRIVAL_DAY))
+
+    expect(page?.items[0]).toMatchObject({
+      name: 'Entrance',
+      label: { en: 'Entrance', bg: 'Вход' },
+    })
+    await db.execute(
+      sql`update access_point set label = '"Вход"'::jsonb where name = 'Entrance'`,
+    )
+    const unreadable = await loadGuestAccess(
+      { stayId: stay.id },
+      depsAt(ARRIVAL_DAY),
+    )
+    expect(unreadable?.items[0]?.label).toBeNull()
+  })
+
   test('an unknown stay is null', async () => {
     const page = await loadGuestAccess(
       { stayId: '01a00000-0000-7000-8000-000000000000' },
