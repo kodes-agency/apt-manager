@@ -5,6 +5,7 @@
 // that block goes (the registration rules reach it too, through isMinorOn). Age and calendar-day checks live in
 // #/shared (age, sofia-time); the ЕСТИ length limits in #/shared/esti-limits. The queries are behind index.server.ts.
 export { ADULT_AGE, isMinorOn } from './model/calendar'
+export { FIELD_ERROR_CODES, FIELD_WARNING_CODES } from './model/code-lists'
 export {
   evaluateCheckIn,
   guestCountStatus,
@@ -26,7 +27,9 @@ export {
   parseIdentity,
   type DocumentType,
   type FieldError,
+  type FieldErrorCode,
   type FieldWarning,
+  type FieldWarningCode,
   type Identity,
   type IdentityField,
 } from './model/identity'

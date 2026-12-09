@@ -16,7 +16,9 @@ import type { GuestOwnDates, StayDates } from './guest-dates'
 import { IDENTITY_FIELDS, parseIdentity } from './identity'
 import type {
   FieldError,
+  FieldErrorCode,
   FieldWarning,
+  FieldWarningCode,
   Identity,
   IdentityField,
 } from './identity'
@@ -74,16 +76,20 @@ const NAME_PATTERNS: Readonly<Record<NameScript, RegExp>> = {
   cyrillic: namePattern('Cyrillic'),
   latin: namePattern('Latin'),
 }
-const NAME_ERROR_CODES: Readonly<Record<NameScript, string>> = {
+const NAME_ERROR_CODES: Readonly<Record<NameScript, FieldErrorCode>> = {
   cyrillic: 'name_not_cyrillic',
   latin: 'name_not_latin',
 }
 const PLAIN_LATIN = /^[A-Za-z '’.-]*$/
 
-const issue = (field: IdentityField, code: string): FieldError => ({
+const issue = (field: IdentityField, code: FieldErrorCode): FieldError => ({
   field,
   code,
 })
+const warning = (
+  field: IdentityField,
+  code: FieldWarningCode,
+): FieldWarning => ({ field, code })
 
 const RULE_FIELDS: readonly RuleField[] = IDENTITY_FIELDS.filter(
   (f): f is RuleField => f !== 'citizenship',
@@ -120,7 +126,7 @@ function requirementWarnings(
   return RULE_FIELDS.filter(
     (field) =>
       rules.fields[field] === 'recommended' && identity[field] === undefined,
-  ).map((field) => issue(field, 'recommended_missing'))
+  ).map((field) => warning(field, 'recommended_missing'))
 }
 
 function nameErrors(
@@ -146,7 +152,7 @@ function nameWarnings(
     return value !== undefined &&
       NAME_PATTERNS.latin.test(value) &&
       !PLAIN_LATIN.test(value)
-      ? [issue(field, 'name_has_diacritics')]
+      ? [warning(field, 'name_has_diacritics')]
       : []
   })
 }
@@ -165,17 +171,17 @@ function egnWarnings(identity: Identity): readonly FieldWarning[] {
   return [
     ...(hasValidEgnChecksum(egn)
       ? []
-      : [issue('egn', 'egn_checksum_mismatch')]),
+      : [warning('egn', 'egn_checksum_mismatch')]),
     ...(encodedBirth === null
-      ? [issue('egn', 'egn_birth_date_unreadable')]
+      ? [warning('egn', 'egn_birth_date_unreadable')]
       : []),
     ...(encodedBirth !== null &&
     birthDate !== undefined &&
     birthDate !== encodedBirth
-      ? [issue('birthDate', 'egn_birth_date_mismatch')]
+      ? [warning('birthDate', 'egn_birth_date_mismatch')]
       : []),
     ...(sex !== undefined && sex !== egnSex(egn)
-      ? [issue('sex', 'egn_sex_mismatch')]
+      ? [warning('sex', 'egn_sex_mismatch')]
       : []),
   ]
 }
@@ -204,7 +210,7 @@ function ageWarnings(
 ): readonly FieldWarning[] {
   return identity.birthDate !== undefined &&
     ageOn(identity.birthDate, arrivalOn) > IMPLAUSIBLE_AGE
-    ? [issue('birthDate', 'birth_date_implausible')]
+    ? [warning('birthDate', 'birth_date_implausible')]
     : []
 }
 

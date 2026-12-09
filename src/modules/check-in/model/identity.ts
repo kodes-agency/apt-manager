@@ -10,6 +10,8 @@ import {
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { isCalendarDay } from '#/shared/sofia-time'
+import { FIELD_ERROR_CODES } from './code-lists'
+import type { FIELD_WARNING_CODES } from './code-lists'
 
 export const DOCUMENT_TYPES = ['ICA', 'PAS', 'DRL'] as const
 export const SEXES = ['M', 'F'] as const
@@ -33,12 +35,20 @@ export type Sex = (typeof SEXES)[number]
 
 /** Where a problem is shown: an identity field, the dates of a late-added guest, or the whole value. */
 export type FieldName = IdentityField | 'arrivalOn' | 'departureOn' | 'identity'
+export type FieldErrorCode = (typeof FIELD_ERROR_CODES)[number]
+export type FieldWarningCode = (typeof FIELD_WARNING_CODES)[number]
 /** `code` is a machine code such as 'egn_invalid'; the form maps it to English or Bulgarian text. */
 export interface FieldError {
   readonly field: FieldName
-  readonly code: string
+  readonly code: FieldErrorCode
 }
-export type FieldWarning = FieldError
+export interface FieldWarning {
+  readonly field: FieldName
+  readonly code: FieldWarningCode
+}
+
+/** A Zod message that is one of the error codes, typed so a misspelt or unlisted code fails to compile. */
+const code = (value: FieldErrorCode): FieldErrorCode => value
 
 // A form sends '' for a field the guest left alone: that means "not entered", not an empty value.
 function blankToUndefined(value: unknown): unknown {
@@ -50,46 +60,48 @@ function optionalText<T extends z.ZodType>(inner: T) {
 }
 
 const name = z
-  .string({ error: 'invalid' })
+  .string({ error: code('invalid') })
   .trim()
-  .max(MAX_NAME_LENGTH, { error: 'name_too_long' })
+  .max(MAX_NAME_LENGTH, { error: code('name_too_long') })
 const day = z
-  .string({ error: 'invalid' })
+  .string({ error: code('invalid') })
   .trim()
-  .refine(isCalendarDay, { error: 'date_invalid' })
+  .refine(isCalendarDay, { error: code('date_invalid') })
 const country = z
-  .string({ error: 'invalid' })
+  .string({ error: code('invalid') })
   .trim()
-  .refine(isCountryCode, { error: 'country_invalid' })
+  .refine(isCountryCode, { error: code('country_invalid') })
 
 export const identitySchema = z.object({
   firstName: optionalText(name),
   middleName: optionalText(name),
   lastName: optionalText(name),
   birthDate: optionalText(day),
-  sex: optionalText(z.enum(SEXES, { error: 'sex_invalid' })),
+  sex: optionalText(z.enum(SEXES, { error: code('sex_invalid') })),
   citizenship: optionalText(country),
   // Digits only, up to ten: a half-typed number may be saved as a draft; exactly ten is checked on confirm.
   egn: optionalText(
     z
-      .string({ error: 'invalid' })
+      .string({ error: code('invalid') })
       .trim()
-      .regex(/^[0-9]{0,10}$/, { error: 'egn_invalid' }),
+      .regex(/^[0-9]{0,10}$/, { error: code('egn_invalid') }),
   ),
   documentType: optionalText(
-    z.enum(DOCUMENT_TYPES, { error: 'document_type_invalid' }),
+    z.enum(DOCUMENT_TYPES, { error: code('document_type_invalid') }),
   ),
   // Shown and stored as the document prints it in the MRZ: upper case, no spaces. Only A-Z and 0-9 pass, which
   // also keeps spreadsheet formulas out of the ЕСТИ CSV.
   documentNumber: optionalText(
     z
-      .string({ error: 'invalid' })
+      .string({ error: code('invalid') })
       .overwrite((value) => value.replaceAll(/\s+/g, '').toUpperCase())
       .max(MAX_DOCUMENT_NUMBER_LENGTH, {
-        error: 'document_number_too_long',
+        error: code('document_number_too_long'),
         abort: true,
       })
-      .regex(DOCUMENT_NUMBER_PATTERN, { error: 'document_number_invalid' }),
+      .regex(DOCUMENT_NUMBER_PATTERN, {
+        error: code('document_number_invalid'),
+      }),
   ),
   documentCountry: optionalText(country),
   documentIssuedOn: optionalText(day),
@@ -97,8 +109,10 @@ export const identitySchema = z.object({
 
 export type Identity = Readonly<z.output<typeof identitySchema>>
 
-const CODE_FORMAT = /^[a-z][a-z_]*$/
 const IDENTITY_FIELD_SET: ReadonlySet<string> = new Set(IDENTITY_FIELDS)
+const ERROR_CODE_SET: ReadonlySet<string> = new Set(FIELD_ERROR_CODES)
+const isFieldErrorCode = (value: string): value is FieldErrorCode =>
+  ERROR_CODE_SET.has(value)
 
 function toFieldError(issue: z.core.$ZodIssue): FieldError {
   const key = issue.path[0]
@@ -107,8 +121,8 @@ function toFieldError(issue: z.core.$ZodIssue): FieldError {
       typeof key === 'string' && IDENTITY_FIELD_SET.has(key)
         ? (key as IdentityField)
         : 'identity',
-    // Zod's own wording (with spaces) means no code was set for that case.
-    code: CODE_FORMAT.test(issue.message) ? issue.message : 'invalid',
+    // A message that is not one of the codes is Zod's own wording: no code was set for that case.
+    code: isFieldErrorCode(issue.message) ? issue.message : 'invalid',
   }
 }
 
