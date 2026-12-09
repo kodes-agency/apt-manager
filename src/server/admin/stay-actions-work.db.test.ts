@@ -395,6 +395,25 @@ describe('with door codes paused, no answer promises a keypad change on the next
   })
 })
 
+test('a time override on another day than the booked one is refused in plain words', async () => {
+  const stay = await insertStay()
+  const result = await setTimeOverrideAction(
+    testServices(NOW).services,
+    stay.id,
+    {
+      checkInDay: '2027-01-09',
+      checkInTime: '12:00',
+      checkOutDay: null,
+      checkOutTime: null,
+    },
+  )
+  expect(result).toEqual({
+    ok: false,
+    message:
+      'Keep the booked days: check-in on the arrival day and check-out on the departure day. Only the time can move.',
+  })
+})
+
 test('new door code without SwitchBot is refused in plain words', async () => {
   const stayId = (await insertStay()).id
   const result = await newDoorCodeAction(

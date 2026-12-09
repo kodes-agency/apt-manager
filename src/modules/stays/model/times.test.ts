@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import { effectiveStayTimes, linkExpiresAt, settingsStayTimes } from './times'
+import {
+  effectiveStayTimes,
+  linkExpiresAt,
+  overrideKeepsBookedDays,
+  settingsStayTimes,
+} from './times'
 
 const SETTINGS = { checkInTime: '15:00', checkOutTime: '11:00' } as const
 const DATES = { arrivalOn: '2027-01-10', departureOn: '2027-01-12' } as const
@@ -116,4 +121,56 @@ describe('linkExpiresAt', () => {
       expect(() => linkExpiresAt('2027-01-12', days)).toThrow(RangeError)
     },
   )
+})
+
+describe('overrideKeepsBookedDays', () => {
+  test('a time on the booked Sofia day passes, on either side or both', () => {
+    // 23:30 Sofia on the arrival day is 21:30 UTC; 00:30 Sofia on the departure day is 22:30 UTC the day before.
+    expect(
+      overrideKeepsBookedDays(
+        {
+          checkInAt: new Date('2027-01-10T21:30:00Z'),
+          checkOutAt: new Date('2027-01-11T22:30:00Z'),
+        },
+        DATES,
+      ),
+    ).toBe(true)
+    expect(
+      overrideKeepsBookedDays(
+        { checkInAt: null, checkOutAt: new Date('2027-01-12T13:00:00Z') },
+        DATES,
+      ),
+    ).toBe(true)
+  })
+
+  test('another Sofia day is refused, even when the UTC day matches', () => {
+    expect(
+      overrideKeepsBookedDays(
+        { checkInAt: new Date('2027-01-09T10:00:00Z'), checkOutAt: null },
+        DATES,
+      ),
+    ).toBe(false)
+    expect(
+      overrideKeepsBookedDays(
+        { checkInAt: null, checkOutAt: new Date('2027-01-14T10:00:00Z') },
+        DATES,
+      ),
+    ).toBe(false)
+    // 22:30 UTC on 2027-01-10 is already 00:30 on the 11th in Sofia.
+    expect(
+      overrideKeepsBookedDays(
+        { checkInAt: new Date('2027-01-10T22:30:00Z'), checkOutAt: null },
+        DATES,
+      ),
+    ).toBe(false)
+  })
+
+  test('an unreadable instant is left to the write, which refuses it as invalid times', () => {
+    expect(
+      overrideKeepsBookedDays(
+        { checkInAt: new Date('nope'), checkOutAt: null },
+        DATES,
+      ),
+    ).toBe(true)
+  })
 })

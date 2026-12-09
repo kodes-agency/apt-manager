@@ -1,6 +1,7 @@
 // Arrival and times: "Did not arrive" and "Left early" with their undo, and the check-in / check-out override for an
-// early check-in or late check-out the owner agreed in the chat (decision 100), with its clear. "Did not arrive" and
-// "Mark left early" ask first in the in-page danger dialog and say what follows.
+// early check-in or late check-out the owner agreed in the chat (decision 100), with its clear. The override picks a
+// time only: the day stays the booked one, since ЕСТИ is sent the booked day. "Did not arrive" and "Mark left early"
+// ask first in the in-page danger dialog and say what follows.
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import {
@@ -12,7 +13,7 @@ import {
   setTimeOverrideFn,
 } from '#/server/admin/stay-actions'
 import type { StayDetail } from '#/server/admin/stays-work'
-import { sofiaDateOf, sofiaTimeOf } from '#/shared/sofia-time'
+import { sofiaTimeOf } from '#/shared/sofia-time'
 import {
   Button,
   Card,
@@ -22,20 +23,16 @@ import {
   Stack,
   Text,
   TextField,
+  formatDay,
 } from '#/ui'
 import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
 import { noShowWords } from './door-code-words'
 import { useDoorCodesPaused } from './use-door-codes-paused'
 
-/** The override side as the form shows it: its Sofia day and time, or empty when the side keeps the usual time. */
-function sideOf(
-  iso: string | null,
-  overridden: boolean,
-): { day: string; time: string } {
-  if (!overridden || iso === null) return { day: '', time: '' }
-  const instant = new Date(iso)
-  return { day: sofiaDateOf(instant), time: sofiaTimeOf(instant) }
+/** The override side's Sofia time as the form shows it, or empty when the side keeps the usual time. */
+function timeOf(iso: string | null, overridden: boolean): string {
+  return !overridden || iso === null ? '' : sofiaTimeOf(new Date(iso))
 }
 
 const textOf = (form: FormData, name: string): string | null => {
@@ -69,20 +66,22 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
       markLeftEarlyFn({ data: { stayId, day: leftOn } }),
     )
   }
-  const checkIn = sideOf(stay.checkInAt, stay.overridden.checkIn)
-  const checkOut = sideOf(stay.checkOutAt, stay.overridden.checkOut)
+  const checkInTime = timeOf(stay.checkInAt, stay.overridden.checkIn)
+  const checkOutTime = timeOf(stay.checkOutAt, stay.overridden.checkOut)
 
   const saveTimes = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const inTime = textOf(form, 'checkInTime')
+    const outTime = textOf(form, 'checkOutTime')
     await action.run('times', () =>
       setTimeOverrideFn({
         data: {
           stayId,
-          checkInDay: textOf(form, 'checkInDay'),
-          checkInTime: textOf(form, 'checkInTime'),
-          checkOutDay: textOf(form, 'checkOutDay'),
-          checkOutTime: textOf(form, 'checkOutTime'),
+          checkInDay: inTime === null ? null : stay.arrivalOn,
+          checkInTime: inTime,
+          checkOutDay: outTime === null ? null : stay.departureOn,
+          checkOutTime: outTime,
         },
       }),
     )
@@ -178,36 +177,27 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
             {defaults.checkInTime && defaults.checkOutTime
               ? ` (check-in ${defaults.checkInTime}, check-out ${defaults.checkOutTime})`
               : ''}
-            . The door code is recreated for the new times.
+            . The days stay as booked; only the time moves. The door code is
+            recreated for the new times.
           </Text>
           <fieldset className="stay-times__side">
-            <legend>Check-in</legend>
-            <DateField
-              label="Day"
-              name="checkInDay"
-              defaultValue={checkIn.day}
-            />
+            <legend>Check-in on {formatDay(stay.arrivalOn, 'en')}</legend>
             <TextField
               label="Time"
               name="checkInTime"
               type="time"
               width="short"
-              defaultValue={checkIn.time}
+              defaultValue={checkInTime}
             />
           </fieldset>
           <fieldset className="stay-times__side">
-            <legend>Check-out</legend>
-            <DateField
-              label="Day"
-              name="checkOutDay"
-              defaultValue={checkOut.day}
-            />
+            <legend>Check-out on {formatDay(stay.departureOn, 'en')}</legend>
             <TextField
               label="Time"
               name="checkOutTime"
               type="time"
               width="short"
-              defaultValue={checkOut.time}
+              defaultValue={checkOutTime}
             />
           </fieldset>
           <Cluster gap="sm">

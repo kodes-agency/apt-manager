@@ -138,6 +138,8 @@ export async function setTimeOverrideAction(
       wordsFor(result.error, {
         invalid_times:
           'Those times do not work: the check-out must come after the check-in.',
+        not_booked_day:
+          'Keep the booked days: check-in on the arrival day and check-out on the departure day. Only the time can move.',
       }),
     )
   const paused = doorCodesPausedNote(await readPauses(services))
