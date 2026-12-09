@@ -56,7 +56,24 @@ const config = defineConfig({
       ],
     }),
 
-    tanstackStart(),
+    tanstackStart({
+      importProtection: {
+        // A denied file in the browser build fails it, in dev too, rather than shipping a mock.
+        behavior: 'error',
+        client: {
+          // Server-only code that a page must never load: the server work behind each server function, the
+          // composition root, the flows and the database layer. Pages reach them only through server functions
+          // (the compiler keeps handler bodies on the server) and `import type`. The first entry is Start's default.
+          files: [
+            '**/*.server.*',
+            'src/**/*-work.*',
+            'src/container.*',
+            'src/flows/**',
+            'src/platform/db/**',
+          ],
+        },
+      },
+    }),
     viteReact(),
   ],
 })
