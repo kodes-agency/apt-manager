@@ -15,7 +15,7 @@ import { buildAlert } from '#/modules/alerts'
 import { raiseAlert } from '#/modules/alerts/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
-import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { addDays, sofiaDateOf, sofiaWallTime } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import { insertStay } from '../support/insert-stay'
@@ -421,6 +421,26 @@ describe('the stay page', () => {
       )
       .toBe(true)
     expect(await auditActions(alerted)).toContain('guest_data_erased')
+    expect(v.errors).toEqual([])
+    await v.context.close()
+  })
+})
+
+describe('the times form', () => {
+  test('says when an override was stored for another day than the booked one', async () => {
+    const stayId = await seedStay(5)
+    const departureOn = addDays(sofiaDateOf(new Date()), 7)
+    // An override from before the booked-day rule: 00:30 on the day after departure.
+    await db.execute(sql`
+      update stay set times_overridden = true,
+        check_out_at = ${sofiaWallTime(addDays(departureOn, 1), '00:30').toISOString()}
+      where id = ${stayId}`)
+    const v = await visit(`/admin/stays/${stayId}`, 1440)
+    const notes = v.page.getByText(/; saving keeps the booked day\.$/)
+    await expect.poll(() => notes.count()).toBe(1)
+    expect(await notes.textContent()).toMatch(
+      /^Stored for \w{3} \d{1,2} \w{3};/,
+    )
     expect(v.errors).toEqual([])
     await v.context.close()
   })

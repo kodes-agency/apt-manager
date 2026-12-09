@@ -33,7 +33,20 @@ async function listed(
   script: string,
   seed: (tx: typeof db) => Promise<void>,
 ): Promise<readonly string[]> {
-  let rules: string[] = []
+  return (await listedRows(script, seed)).map((row) => row.rule)
+}
+
+interface ListedRow {
+  readonly rule: string
+  readonly row_id: string
+  readonly detail: string
+}
+
+async function listedRows(
+  script: string,
+  seed: (tx: typeof db) => Promise<void>,
+): Promise<readonly ListedRow[]> {
+  let rows: ListedRow[] = []
   await db
     .transaction(async (tx) => {
       for (const [table, name] of CHECKS) {
@@ -47,13 +60,17 @@ async function listed(
       )
       await seed(tx as unknown as typeof db)
       const result = await tx.execute(sql.raw(script.replace(/;\s*$/, '')))
-      rules = result.rows.map((row) => String(row.rule))
+      rows = result.rows.map((row) => ({
+        rule: String(row.rule),
+        row_id: String(row.row_id),
+        detail: String(row.detail),
+      }))
       throw ROLLBACK
     })
     .catch((error: unknown) => {
       if (error !== ROLLBACK) throw error
     })
-  return rules
+  return rows
 }
 
 async function loadScript(): Promise<string> {
@@ -108,5 +125,52 @@ describe('scripts/check-constraints.sql', () => {
         'stay_dates_check',
       ].sort(),
     )
+  })
+
+  test('lists a time override stored for another Sofia day than the booked one, side by side', async () => {
+    const rows = await listedRows(await loadScript(), async (tx) => {
+      await insertStay(tx, {
+        id: 'off-day',
+        beds24BookingId: 970_002,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-13',
+        timesOverridden: true,
+      })
+      await insertStay(tx, {
+        id: 'on-day',
+        beds24BookingId: 970_003,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-13',
+        timesOverridden: true,
+      })
+      await insertStay(tx, {
+        id: 'not-overridden',
+        beds24BookingId: 970_004,
+        arrivalOn: '2027-01-10',
+        departureOn: '2027-01-13',
+      })
+      // Sofia is UTC+2 in January: 23:30 UTC is 01:30 the next day, 22:30 UTC is 00:30 the next day.
+      await tx.execute(sql`
+        update stay set check_in_at = '2027-01-10T23:30:00Z', check_out_at = '2027-01-13T22:30:00Z'
+        where id in ('off-day', 'not-overridden')`)
+      await tx.execute(sql`
+        update stay set check_in_at = '2027-01-10T08:00:00Z', check_out_at = '2027-01-12T22:30:00Z'
+        where id = 'on-day'`)
+    })
+
+    expect(rows).toEqual([
+      {
+        rule: 'stay_override_on_booked_day',
+        row_id: 'off-day',
+        detail:
+          'the check-in override is stored for 2027-01-11, booked 2027-01-10',
+      },
+      {
+        rule: 'stay_override_on_booked_day',
+        row_id: 'off-day',
+        detail:
+          'the check-out override is stored for 2027-01-14, booked 2027-01-13',
+      },
+    ])
   })
 })

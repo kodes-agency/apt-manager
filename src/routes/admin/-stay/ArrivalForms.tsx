@@ -11,6 +11,7 @@ import type { StayDetail } from '#/server/admin/stays-work'
 import { sofiaTimeOf } from '#/shared/sofia-time'
 import { Button, Cluster, DateField, Text, TextField, formatDay } from '#/ui'
 import type { AdminAction } from '../-shared/use-admin-action'
+import { otherDayNote } from './override-day'
 
 /** The override side's Sofia time as the form shows it, or empty when the side keeps the usual time. */
 function timeOf(iso: string | null, overridden: boolean): string {
@@ -180,6 +181,13 @@ export function TimesForm({
           type="time"
           width="short"
           defaultValue={checkInTime}
+          hint={
+            otherDayNote(
+              stay.checkInAt,
+              stay.overridden.checkIn,
+              stay.arrivalOn,
+            ) ?? undefined
+          }
         />
       </fieldset>
       <fieldset className="stay-times__side">
@@ -190,6 +198,13 @@ export function TimesForm({
           type="time"
           width="short"
           defaultValue={checkOutTime}
+          hint={
+            otherDayNote(
+              stay.checkOutAt,
+              stay.overridden.checkOut,
+              stay.departureOn,
+            ) ?? undefined
+          }
         />
       </fieldset>
       <Cluster gap="sm">

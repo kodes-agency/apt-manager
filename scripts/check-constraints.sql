@@ -1,5 +1,6 @@
--- Read-only: lists the rows that would break a rule added by migration 0010 (database_constraints). Run it against
--- production and staging BEFORE the deploy that carries the migration, for example:
+-- Read-only: lists the rows that would break a rule added by migration 0010 (database_constraints), and the stays
+-- whose time override is not on the booked day (below). Run it against production and staging BEFORE the deploy that
+-- carries the migration, for example:
 --   psql "$DATABASE_URL" -f scripts/check-constraints.sql
 -- No rows back means every rule holds for the old data too. A row back names the rule, the table and the row id (no
 -- personal data is selected).
@@ -11,6 +12,12 @@
 -- fix every row listed here before deploying, then check the old rows too with
 --   ALTER TABLE <table> VALIDATE CONSTRAINT <rule>;
 -- (it does not block writes).
+--
+-- One check is a rule of the app, not of the database: `stay_override_on_booked_day` lists a stay whose check-in or
+-- check-out time override is stored for another Sofia day than the booked one (decision 100: an override moves the
+-- time, never the day). Overrides saved before that rule keep their old day for the door window and send ЕСТИ a wrong
+-- date. Open each stay listed in the admin and save its times again (they are kept on the booked days, and the form
+-- says which day each was stored for), or press "Back to the usual times".
 
 select 'guest_check_in_position_uq' as rule, 'guest' as "table", check_in_id as row_id,
   'position ' || position || ' is used by ' || count(*) || ' guests' as detail
@@ -58,4 +65,16 @@ select 'registration_reported_has_batch_check', 'registration', id, 'status is '
 from registration
 where status in ('exported', 'submitted') and batch_id is null
 
-order by rule, row_id;
+union all
+select 'stay_override_on_booked_day', 'stay', id,
+  'the check-in override is stored for ' || (check_in_at at time zone 'Europe/Sofia')::date || ', booked ' || arrival_on
+from stay
+where times_overridden and (check_in_at at time zone 'Europe/Sofia')::date <> arrival_on
+
+union all
+select 'stay_override_on_booked_day', 'stay', id,
+  'the check-out override is stored for ' || (check_out_at at time zone 'Europe/Sofia')::date || ', booked ' || departure_on
+from stay
+where times_overridden and (check_out_at at time zone 'Europe/Sofia')::date <> departure_on
+
+order by rule, row_id, detail;
