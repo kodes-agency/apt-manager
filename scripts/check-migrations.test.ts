@@ -77,6 +77,38 @@ describe('check-migrations', () => {
       'ALTER TABLE a ALTER COLUMN c TYPE bigint USING c::bigint;',
     ],
     ['DROP DEFAULT', 'ALTER TABLE "a" ALTER COLUMN "c" DROP DEFAULT;'],
+    [
+      'ADD COLUMN NOT NULL without DEFAULT',
+      'ALTER TABLE "a" ADD COLUMN "c" text NOT NULL;',
+    ],
+    [
+      'ADD COLUMN NOT NULL without DEFAULT',
+      'ALTER TABLE a ADD COLUMN ok integer DEFAULT 1, ADD COLUMN c integer NOT NULL;',
+    ],
+    ['DROP CONSTRAINT', 'ALTER TABLE "a" DROP CONSTRAINT "a_c_check";'],
+    ['DROP INDEX', 'DROP INDEX "a_c_idx";'],
+    ['DROP TYPE', 'DROP TYPE "kind";'],
+    ['ALTER TYPE', 'ALTER TYPE "kind" ADD VALUE \'x\';'],
+    [
+      'ADD FOREIGN KEY without NOT VALID',
+      'ALTER TABLE "a" ADD CONSTRAINT "a_b_fk" FOREIGN KEY ("b_id") REFERENCES "b"("id");',
+    ],
+    [
+      'ADD UNIQUE or PRIMARY KEY constraint',
+      'ALTER TABLE "a" ADD CONSTRAINT "a_c_uq" UNIQUE("c");',
+    ],
+    [
+      'ADD UNIQUE or PRIMARY KEY constraint',
+      'ALTER TABLE "a" ADD PRIMARY KEY ("c");',
+    ],
+    [
+      'CREATE INDEX on an existing table (not CONCURRENTLY)',
+      'CREATE INDEX "a_c_idx" ON "a" USING btree ("c");',
+    ],
+    [
+      'CREATE INDEX on an existing table (not CONCURRENTLY)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS a_c_uq ON public.a (c);',
+    ],
   ])('fails for %s without a marker', (label, sql) => {
     commit({ '0001_bad.sql': `${sql}\n` })
 
@@ -111,6 +143,58 @@ describe('check-migrations', () => {
       expect(run().code).toBe(0)
     },
   )
+
+  test.each([
+    'ALTER TABLE "a" ADD COLUMN "c" text;',
+    'ALTER TABLE "a" ADD COLUMN "c" text NOT NULL DEFAULT \'x\';',
+    'ALTER TABLE "a" ADD COLUMN "c" integer DEFAULT 0 NOT NULL;',
+    'ALTER TABLE "a" ADD CONSTRAINT "a_b_fk" FOREIGN KEY ("b_id") REFERENCES "b"("id") NOT VALID;',
+    'CREATE INDEX CONCURRENTLY "a_c_idx" ON "a" ("c");',
+    'CREATE TABLE "a" ("c" text NOT NULL);',
+  ])('passes %s without a marker', (sql) => {
+    commit({ '0001_ok.sql': `${sql}\n` })
+
+    expect(run().code).toBe(0)
+  })
+
+  test('a constraint or index on a table the same migration creates needs no marker', () => {
+    commit({
+      '0001_new_table.sql': [
+        'CREATE TABLE "fresh" ("id" uuid PRIMARY KEY, "a_id" uuid NOT NULL, "n" integer NOT NULL, "k" text);',
+        'CREATE UNIQUE INDEX "fresh_k_uq" ON "fresh" USING btree ("k");',
+        'ALTER TABLE "fresh" ADD CONSTRAINT "fresh_a_fk" FOREIGN KEY ("a_id") REFERENCES "a"("id");',
+        'ALTER TABLE "fresh" ADD CONSTRAINT "fresh_n_uq" UNIQUE("n");',
+      ].join('\n--> statement-breakpoint\n'),
+    })
+
+    expect(run().code).toBe(0)
+  })
+
+  test('the same statements on a table another migration made still need a marker', () => {
+    commit({
+      '0001_old_table.sql':
+        'ALTER TABLE "a" ADD CONSTRAINT "a_b_fk" FOREIGN KEY ("b_id") REFERENCES "b"("id");\n',
+    })
+
+    expect(run().stderr).toContain('ADD FOREIGN KEY without NOT VALID')
+  })
+
+  test.each([
+    'ALTER TABLE a ADD COLUMN c text NOT NULL;',
+    'ALTER TABLE a DROP CONSTRAINT x;',
+    'DROP INDEX x;',
+    'DROP TYPE x;',
+    "ALTER TYPE x ADD VALUE 'y';",
+    'ALTER TABLE a ADD CONSTRAINT x FOREIGN KEY (b) REFERENCES b (id);',
+    'ALTER TABLE a ADD CONSTRAINT x UNIQUE (b);',
+    'CREATE INDEX x ON a (b);',
+  ])('passes %s when the migration carries a marker with a reason', (sql) => {
+    commit({
+      '0001_ok.sql': `-- contract-step: the table is empty, nothing reads it yet\n${sql}\n`,
+    })
+
+    expect(run().code).toBe(0)
+  })
 
   test('a CHECK added NOT VALID needs no marker, each statement on its own', () => {
     commit({
