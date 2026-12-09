@@ -14,9 +14,10 @@
 // migration that already existed and is CHANGED or DELETED by the change always fails, marker or not: a database
 // that ran it will never run it again, so the edit would silently not happen there. On a pull request the change is
 // everything since the merge base with the target branch, so a migration the pull request adds and later amends is
-// still an added one. On a push it is everything since the previous tip of the branch; when that tip is unknown
-// (zero, not fetched, or gone after a force-push and not fetchable) it is everything since the merge base with
-// origin/master, and only when that is the current commit (a push to master itself) the previous commit.
+// still an added one. On a push it is everything since the head of the last successful CI run on master
+// (`LAST_GREEN_SHA`, looked up by the workflow), so a migration stays judged until a run passes with it; with no
+// green run it is everything since the previous tip of the branch; when that is unknown too, everything since the
+// merge base with origin/master, and only when that is the current commit the previous commit. `chooseBase` says why.
 // `--base <ref>` picks the base by hand.
 //
 // Plain Node and git, no dependencies: it runs in the "Migration checks" job before anything is installed matters.
@@ -187,32 +188,97 @@ const fetched = (sha) => {
   }
 }
 
-/** The commit the current change starts from. Throws when it cannot be found: a silent pass would check nothing. */
-export function baseCommit(env, argv) {
+const isCommitId = (value) =>
+  /^[0-9a-f]{40}$/i.test(value ?? '') && !NO_COMMIT.test(value)
+
+/**
+ * The commit the current change starts from, and why, chosen from the environment and a few answers about the
+ * repository (`repo`), so each case can be tested without git or the network. Throws when there is no base: a silent
+ * pass would check nothing.
+ *
+ * On a push, the base is the head of the newest successful CI run on master (`LAST_GREEN_SHA`, which the workflow
+ * looks up). The previous tip of the branch ("before") is not enough: Railway deploys a commit only when its own run
+ * is green, so a commit whose guard failed is never deployed, but the next push compares with it, finds no migration
+ * added since, goes green, and the risky migration deploys with it. A run cancelled by a newer push never judges its
+ * commit at all. Against the last green commit, every migration not yet deployed is judged until a run passes, and
+ * adding the marker to a migration that never went green is an edit to an added file, not to an old one.
+ */
+export function chooseBase(env, argv, repo) {
   const flag = argv.indexOf('--base')
-  if (flag !== -1 && argv[flag + 1]) return git(['rev-parse', argv[flag + 1]])
+  if (flag !== -1 && argv[flag + 1]) {
+    return { sha: repo.resolve(argv[flag + 1]), why: '--base' }
+  }
   if (env.GITHUB_EVENT_NAME === 'pull_request' && env.GITHUB_BASE_REF) {
-    return git(['merge-base', `origin/${env.GITHUB_BASE_REF}`, 'HEAD'])
+    const target = `origin/${env.GITHUB_BASE_REF}`
+    return {
+      sha: repo.mergeBaseWithHead(target),
+      why: `the merge base with ${target}`,
+    }
   }
-  // The previous tip, also after a force-push: the diff against it is exactly what is new since that tip, which is
-  // what was last deployed.
+  const green = env.LAST_GREEN_SHA
+  if (isCommitId(green) && repo.available(green)) {
+    if (repo.isAncestorOfHead(green)) {
+      return { sha: green, why: 'the head of the last successful CI run' }
+    }
+    // A force-push left the last green commit off the new history: everything after the common part counts.
+    const common = repo.mergeBaseWithHead(green)
+    if (common !== null) {
+      return {
+        sha: common,
+        why: 'the merge base with the head of the last successful CI run (the history was rewritten)',
+      }
+    }
+  }
+  // No green run on record, or its commit is gone: the previous tip, also after a force-push.
   const before = env.BEFORE_SHA ?? ''
-  if (before !== '' && !NO_COMMIT.test(before)) {
-    if (commitExists(before) || fetched(before)) return before
+  if (isCommitId(before) && repo.available(before)) {
+    return { sha: before, why: 'the previous tip of the branch' }
   }
-  if (commitExists(MAIN_BRANCH)) {
-    const mergeBase = git(['merge-base', MAIN_BRANCH, 'HEAD'])
-    if (mergeBase !== git(['rev-parse', 'HEAD'])) return mergeBase
+  const mainBase = repo.mergeBaseWithHead(MAIN_BRANCH)
+  if (mainBase !== null && mainBase !== repo.head()) {
+    return { sha: mainBase, why: `the merge base with ${MAIN_BRANCH}` }
   }
-  if (commitExists('HEAD~1')) {
-    console.log(
-      'The previous tip is unknown: checking only the migrations of the last commit.',
-    )
-    return git(['rev-parse', 'HEAD~1'])
+  const parent = repo.parentOfHead()
+  if (parent !== null) {
+    return {
+      sha: parent,
+      why: 'the previous commit only (the previous tip is unknown)',
+    }
   }
   throw new Error(
     'No base commit to compare with (is the history fetched? use fetch-depth: 0)',
   )
+}
+
+const succeeds = (args) => {
+  try {
+    git(args)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The answers `chooseBase` needs, from git in the current directory. */
+const gitRepo = {
+  resolve: (ref) => git(['rev-parse', ref]),
+  available: (sha) => commitExists(sha) || fetched(sha),
+  isAncestorOfHead: (sha) =>
+    succeeds(['merge-base', '--is-ancestor', sha, 'HEAD']),
+  mergeBaseWithHead: (ref) =>
+    commitExists(ref) && succeeds(['merge-base', ref, 'HEAD'])
+      ? git(['merge-base', ref, 'HEAD'])
+      : null,
+  head: () => git(['rev-parse', 'HEAD']),
+  parentOfHead: () =>
+    commitExists('HEAD~1') ? git(['rev-parse', 'HEAD~1']) : null,
+}
+
+/** The base commit for the real run, named in the log with the reason it was chosen. */
+export function baseCommit(env, argv) {
+  const { sha, why } = chooseBase(env, argv, gitRepo)
+  console.log(`Comparing with ${sha.slice(0, 7)}: ${why}`)
+  return sha
 }
 
 /** Migration files with the given git status letters between `base` and HEAD. */

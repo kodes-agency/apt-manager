@@ -1101,8 +1101,11 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
     without `NOT VALID`, drops a constraint, an index or a type, alters a type, adds a foreign key without `NOT VALID`, adds
     a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index without `CONCURRENTLY`, unless the file carries a
     `-- contract-step: <reason>` line (below); constraints and indexes on a table created in the same migration are exempt, and fails any change to or deletion of a migration that already existed
-    (on a pull request, one the pull request itself added still counts as added); and `pnpm audit --prod` runs as an
-    advisory step that does not block.
+    (on a pull request, one the pull request itself added still counts as added). "The change" is everything since the
+    merge base on a pull request, and on a push to `master` everything since the commit of the last successful CI run on
+    `master` (the job looks it up with `gh run list`, so it has `actions: read`), not since the previous tip: Railway
+    deploys only green commits, so a migration in a red or cancelled run stays judged until a run passes with it. With no
+    green run yet it falls back to the previous tip. And `pnpm audit --prod` runs as an advisory step that does not block.
   - `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`.
   - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first). A failed browser
     test uploads its screenshot and, with `E2E_TRACE=1` or in CI, its trace (`test/support/failure-artifacts.ts`).

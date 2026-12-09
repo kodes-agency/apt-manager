@@ -234,6 +234,30 @@ describe('check-migrations', () => {
     expect(run().code).toBe(0)
   })
 
+  test('on a push, a red commit stays red under a later push: the base is the last green run, not the previous tip', () => {
+    const green = git('rev-parse', 'HEAD')
+    commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
+    const red = git('rev-parse', 'HEAD')
+    commit({ '0002_add.sql': 'ALTER TABLE a ADD COLUMN c text;\n' })
+
+    const result = run([], { LAST_GREEN_SHA: green, BEFORE_SHA: red })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('0001_bad.sql')
+  })
+
+  test('on a push, adding the marker to a migration that never went green counts as fixing it, not as editing an old one', () => {
+    const green = git('rev-parse', 'HEAD')
+    commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
+    const red = git('rev-parse', 'HEAD')
+    commit({
+      '0001_bad.sql':
+        '-- contract-step: nothing reads table a since the release of 2026-12-01\nDROP TABLE a;\n',
+    })
+
+    expect(run([], { LAST_GREEN_SHA: green, BEFORE_SHA: red }).code).toBe(0)
+  })
+
   test('on a push it covers every commit since the previous tip', () => {
     const before = git('rev-parse', 'HEAD')
     commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
