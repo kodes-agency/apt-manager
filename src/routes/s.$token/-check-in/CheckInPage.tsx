@@ -31,7 +31,7 @@ import {
   progressOf,
   stepFromSearch,
 } from './check-in-steps'
-import type { Refreshed, StepId } from './check-in-steps'
+import type { Refreshed, StepId, StepMove } from './check-in-steps'
 import { checkInMessages } from './messages'
 import type { CheckInT } from './messages'
 import { useCheckInForm } from './use-check-in-form'
@@ -43,8 +43,8 @@ interface CheckInPageProps {
   readonly initial: CheckInFormView
   /** The step in the address; the page holds it back until the steps before it are done. */
   readonly requestedStep: StepId | undefined
-  /** Moves to a step (a new history entry). */
-  readonly onStep: (id: StepId) => void
+  /** Moves from the shown step to another (check-in-steps.ts: forward, the page's Back, or settling the address). */
+  readonly onStep: (move: StepMove, from: StepId, to: StepId) => void
 }
 
 /** The page for a link that cannot be used: one generic text for every reason (decision 119). */
@@ -145,6 +145,13 @@ export function CheckInPage({
   const [isResumed] = useState(lead !== undefined)
   const [hasStarted, setHasStarted] = useState(isResumed)
   const stepHeading = useStepFocus(step, hasStarted)
+  const current = STEP_IDS[step] ?? 'you'
+  const isDone = isUnavailable || form.checkIn.status === 'completed'
+  // The address names the step on screen (in place of its entry): an address with no step, or one held back, would
+  // otherwise leave an entry that Back returns to showing the same screen.
+  useEffect(() => {
+    if (!isDone && requestedStep !== current) onStep('settle', current, current)
+  }, [isDone, requestedStep, current, onStep])
 
   if (isUnavailable) return <UnavailableView />
 
@@ -152,8 +159,10 @@ export function CheckInPage({
   if (form.checkIn.status === 'completed')
     return <CheckInDone {...stepProps} lang={lang} />
 
-  const next = () => onStep(STEP_IDS[Math.min(step + 1, LAST_STEP)] ?? 'you')
-  const back = () => onStep(STEP_IDS[Math.max(step - 1, 0)] ?? 'you')
+  const next = () =>
+    onStep('forward', current, STEP_IDS[Math.min(step + 1, LAST_STEP)] ?? 'you')
+  const back = () =>
+    onStep('back', current, STEP_IDS[Math.max(step - 1, 0)] ?? 'you')
   const onLeadSaved = async () => {
     const refreshed = await refresh()
     setHasLeadRefreshFailed(refreshed === 'failed')
@@ -162,7 +171,6 @@ export function CheckInPage({
 
   const isAtStart = step === 0 && !hasStarted
   const labels = stepLabels(t)
-  const current = STEP_IDS[step] ?? 'you'
 
   let body: ReactNode
   switch (current) {
