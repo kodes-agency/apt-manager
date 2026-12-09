@@ -252,18 +252,21 @@ describe('clipRange', () => {
         { length: 2_400_000 },
         () => random() * 255,
       )
-      // The fastest of three runs each, so a GC pause or a busy machine during one run can't flip the comparison.
-      const fastestMs = (work: () => void): number =>
-        Math.min(
-          ...[0, 1, 2].map(() => {
-            const started = performance.now()
-            work()
-            return performance.now() - started
-          }),
-        )
-      const histogramMs = fastestMs(() => clipRange(data, 0.02))
-      const sortMs = fastestMs(() => sortedClip(data, 0.02))
-      expect(histogramMs).toBeLessThan(sortMs / 3)
+      const timeMs = (work: () => void): number => {
+        const started = performance.now()
+        work()
+        return performance.now() - started
+      }
+      // The two take turns, and each keeps its fastest of five runs. A full parallel `pnpm test` loads the machine in
+      // waves, so timing one after the other let a wave land on only one of them. The histogram is about 5 times
+      // faster on an idle machine; a return to sorting would make the ratio about 1, which 2 still catches.
+      const rounds = [0, 1, 2, 3, 4].map(() => ({
+        histogram: timeMs(() => clipRange(data, 0.02)),
+        sort: timeMs(() => sortedClip(data, 0.02)),
+      }))
+      const histogramMs = Math.min(...rounds.map((round) => round.histogram))
+      const sortMs = Math.min(...rounds.map((round) => round.sort))
+      expect(histogramMs).toBeLessThan(sortMs / 2)
     },
   )
 })
