@@ -38,6 +38,26 @@ export function refusalFor(
     : { kind: 'unavailable' }
 }
 
+/** A send's outcome as the flow has it, less `busy`, which goes to the phone as "try later" (answerOf). */
+export type SentOutcome = Exclude<
+  ReportProblemOutcome,
+  { readonly kind: 'busy' }
+>
+
+export type SendAnswer =
+  LinkRefusalAnswer | { readonly kind: 'ok'; readonly outcome: SentOutcome }
+
+/**
+ * What the phone gets for a send. A busy stay answers "try later", the answer the outbox already keeps a report for.
+ * Not a new outcome kind: a page loaded before busy existed counts only "reported" and "already sent" as sent and
+ * drops the report on any other outcome, so a new kind there would lose reports from tabs still open over a deploy.
+ */
+export function answerOf(outcome: ReportProblemOutcome): SendAnswer {
+  return outcome.kind === 'busy'
+    ? { kind: 'try_later' }
+    : { kind: 'ok', outcome }
+}
+
 export function loadReportPage(
   services: AppServices,
   opened: OpenedStay,
@@ -68,6 +88,7 @@ export async function sendReport(
       now: services.now,
       adminOrigin: services.adminOrigin,
       linkFailureUrgentHours: settings.linkFailureUrgentHours,
+      lockWaitMs: services.lockWaitMs,
     },
   )
   if (outcome.kind === 'reported') {
