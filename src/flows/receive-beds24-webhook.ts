@@ -1,8 +1,8 @@
-// What POST /webhooks/beds24 runs (architecture 7.1 step 1): handleBeds24Webhook with the apply settings read per
-// request (only after the secret and body were accepted), then the owner alerts of the outcome (the unassigned stay;
-// a changed near stay whose way in was shown is raised inside the apply; ignored bookings are derived on the
-// alert-check run). Alerts are database writes only; delivery happens on the next
-// 5-minute run.
+// What POST /webhooks/beds24 runs (architecture 7.1 step 1): handleBeds24Webhook, which reads the booking back from
+// Beds24 and applies that, with the apply settings read per request (only after the secret and body were accepted),
+// then the owner alerts of the outcome (the unassigned stay; a changed near stay whose way in was shown is raised
+// inside the apply; ignored bookings are derived on the alert-check run). Alerts are database writes only; delivery
+// happens on the next 5-minute run.
 //
 // The phase-0 summary (`beds24_webhook_events`, field names and ids, no personal values) is still recorded for every
 // authenticated call through `services.webhookRecorder`, until P0.2 on the real account has confirmed the body shape:
@@ -34,8 +34,9 @@ export async function receiveBeds24Webhook(
       services.guestOrigin,
       services.adminOrigin,
     ))
-  // The tie read uses the short call budget: one try of at most 5 s, so the webhook answers before Beds24
-  // gives up on it and retries (another tie, another read). The read holds no lock or transaction.
+  // The read back of the booking (the webhook is a signal, see handle-beds24-webhook.ts) and a same-second tie read
+  // use the short call budget: one try of at most 5 s, so the webhook answers before Beds24 gives up on it and
+  // retries. The reads hold no lock or transaction.
   const sources = services.linkWriter ?? services.bookingSource
   const result = await handleBeds24Webhook(request, {
     db: services.db,
@@ -44,7 +45,7 @@ export async function receiveBeds24Webhook(
     lockWaitMs: services.lockWaitMs,
     source: services.webhookParser,
     settings: async () => (await settings()).apply,
-    // A same-second tie is resolved by reading the booking; without the API it answers 500.
+    // Without the API nothing can be read back, so nothing is applied (the webhook still answers 200).
     reader:
       sources === null
         ? null
