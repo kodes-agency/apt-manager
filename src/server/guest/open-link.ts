@@ -1,7 +1,11 @@
 // The first step of every guest server function (decision 122): open the link in the request's path for this
 // request's client. One failure counter per process (decision 121), shared by every guest server function, so a
 // scanner cannot spread its guesses over several endpoints.
-import { getRequestHeader } from '@tanstack/react-start/server'
+import {
+  getRequestHeader,
+  setResponseHeader,
+  setResponseStatus,
+} from '@tanstack/react-start/server'
 import { z } from 'zod'
 import {
   GUEST_LINK_LIMITS,
@@ -12,6 +16,7 @@ import type { OpenGuestLinkOutcome } from '#/flows/open-guest-link'
 import type { AppServices } from '#/flows/services'
 import { createFailureLimiter } from '#/platform/rate-limit'
 import type { FailureLimiter } from '#/platform/rate-limit'
+import { shellRefusalFor } from './shell-refusal'
 
 // Made on first use, not at import: pages import `guestTokenInput` from this file, so nothing here may run when the
 // browser loads it (a module-level call would keep the server-only imports in the page bundle).
@@ -60,4 +65,16 @@ export function openLinkForRequest(
       lookupLimiter: guestLinkLookupLimiter(),
     },
   )
+}
+
+/**
+ * Sets the status of a link that did not open: 404 for a dead link, 429 with `Retry-After` for a blocked address
+ * (shell-refusal.ts). Every guest read calls it, not only the layout's: past the lookup cap a live link is refused
+ * too, and a 404 would make the phone delete its saved door-code page. Call it inside a server function handler only.
+ */
+export function answerRefusedOpen(kind: 'unavailable' | 'rate_limited'): void {
+  const refusal = shellRefusalFor(kind)
+  setResponseStatus(refusal.status)
+  if (refusal.retryAfterSeconds !== null)
+    setResponseHeader('retry-after', String(refusal.retryAfterSeconds))
 }

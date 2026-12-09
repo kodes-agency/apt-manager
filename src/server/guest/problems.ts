@@ -5,7 +5,11 @@ import { createServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getServices } from '#/container'
-import { guestTokenInput, openLinkForRequest } from './open-link'
+import {
+  answerRefusedOpen,
+  guestTokenInput,
+  openLinkForRequest,
+} from './open-link'
 import {
   answerOf,
   loadReportPage,
@@ -32,7 +36,7 @@ export const getGuestProblems = createServerFn({ method: 'POST' })
     const services = getServices()
     const opened = await openLinkForRequest(services, data.token)
     if (opened.kind !== 'ok') {
-      setResponseStatus(NOT_FOUND)
+      answerRefusedOpen(opened.kind)
       return { kind: 'unavailable' }
     }
     return { kind: 'ok', view: await loadReportPage(services, opened) }
