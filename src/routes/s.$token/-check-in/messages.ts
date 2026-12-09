@@ -73,6 +73,7 @@ export const checkInMessages = defineCatalogue({
     leadLede:
       'Enter your own details first, as they appear in your identity document. Everything you type is saved on the server as you go, so you can leave and come back.',
     leadSaved: 'Your details are saved.',
+    leadSavedReload: 'Saved. Reload to continue.',
     leadSavedFor: 'Saved for {name}.',
     savedNoCorrections: 'To correct saved details, please message your host.',
     // The card
@@ -312,6 +313,7 @@ export const checkInMessages = defineCatalogue({
     leadLede:
       'Първо попълнете собствените си данни, както са в личния ви документ. Всичко написано се запазва на сървъра в движение, така че можете да излезете и да се върнете.',
     leadSaved: 'Вашите данни са запазени.',
+    leadSavedReload: 'Запазено. Презаредете страницата, за да продължите.',
     leadSavedFor: 'Запазено за {name}.',
     savedNoCorrections: 'За поправка на запазени данни пишете на домакина.',
     citizenship: 'Гражданство',

@@ -347,6 +347,21 @@ describe('the step in the address', () => {
     await v.context.close()
   })
 
+  test('a lead card saved whose re-read failed says it is saved and offers a reload', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await fillForeignCard(page, FAKE_DE)
+    await page.route(`**/_serverFn/${FORM_READ_FN}**`, (route) => route.abort())
+    await page.getByRole('button', { name: 'Save guest' }).click()
+    await shows(page.getByText('Saved. Reload to continue.'))
+    await page.unroute(`**/_serverFn/${FORM_READ_FN}**`)
+    await page.getByRole('button', { name: 'Reload the page' }).click()
+    await hydrated(page)
+    await shows(page.getByText('Your details are saved.'))
+    await v.context.close()
+  })
+
   test('a step asked for before the steps ahead of it are done opens the first one not done', async () => {
     const { token } = await stayWithLink({ numAdult: 1 })
     const v = await visit(`/s/${token}/check-in?lang=en&step=review`, 320)
