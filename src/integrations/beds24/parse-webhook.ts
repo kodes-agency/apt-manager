@@ -13,6 +13,13 @@ import { WEBHOOK_SECRET_HEADER, isAuthorized } from './webhook'
 /** A booking webhook is a few KB; this is far above that and far below anything worth holding in memory. */
 export const MAX_WEBHOOK_BYTES = 256 * 1024
 
+/**
+ * The most time a body may take to arrive, all of it together. A real webhook is a few KB and arrives at once; a
+ * sender that holds the request open (a stalled proxy, or someone with the secret) must not keep the request and its
+ * buffers for as long as the server's own request timeout, which is minutes.
+ */
+export const WEBHOOK_READ_TIMEOUT_MS = 10_000
+
 const webhookError = (
   kind: WebhookError['kind'],
   detail: string,
@@ -29,8 +36,13 @@ const envelopeSchema = z.looseObject({
 })
 
 const TOO_LARGE = webhookError('invalid_body', 'Webhook body too large')
+const TOO_SLOW = webhookError('invalid_body', 'Webhook body took too long')
+const TIMED_OUT = Symbol('timed out')
 
-/** The body as text, read chunk by chunk and abandoned at the limit. A stream that fails is an error, not a throw. */
+/**
+ * The body as text, read chunk by chunk and abandoned at the size limit or the time limit. A stream that fails is an
+ * error, not a throw.
+ */
 async function readText(
   request: Request,
 ): Promise<Result<string, WebhookError>> {
@@ -39,10 +51,20 @@ async function readText(
   if (request.body === null) return ok('')
   const chunks: Array<Uint8Array> = []
   let total = 0
+  // One deadline for the whole body, not one per chunk, so a trickle of bytes cannot stretch it.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), WEBHOOK_READ_TIMEOUT_MS)
+  })
   try {
     const reader = request.body.getReader()
     for (;;) {
-      const { done, value } = await reader.read()
+      const next = await Promise.race([reader.read(), deadline])
+      if (next === TIMED_OUT) {
+        void reader.cancel().catch(() => undefined)
+        return err(TOO_SLOW)
+      }
+      const { done, value } = next
       if (done) break
       total += value.byteLength
       if (total > MAX_WEBHOOK_BYTES) {
@@ -55,6 +77,8 @@ async function readText(
     }
   } catch {
     return err(INVALID_BODY)
+  } finally {
+    clearTimeout(timer)
   }
   return ok(Buffer.concat(chunks).toString('utf8'))
 }
