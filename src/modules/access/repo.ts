@@ -8,6 +8,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -328,6 +329,42 @@ export async function loadGrantsForNewCode(
   )
   const seen = new Set(ofStay.map((g) => g.id))
   return [...ofStay, ...onKeypads.filter((g) => !seen.has(g.id))]
+}
+
+/** Statuses of a code that was sent to a keypad and is not known to be gone. */
+const SENT_STATUSES: readonly GrantStatus[] = [
+  'creating',
+  'confirmed',
+  'revoking',
+]
+
+export interface UnendedSentGrant {
+  readonly stayId: string
+  readonly status: GrantStatus
+}
+
+/**
+ * Codes sent to a keypad whose window has not ended (no PIN read): what may still open a door. The door-code pause
+ * reminder uses it to find codes waiting to be removed while nothing removes them.
+ */
+export async function listUnendedSentGrants(
+  db: AccessDb,
+  now: Date,
+): Promise<readonly UnendedSentGrant[]> {
+  const rows = await db
+    .select({ stayId: accessGrant.stayId, status: accessGrant.status })
+    .from(accessGrant)
+    .where(
+      and(
+        inArray(accessGrant.status, [...SENT_STATUSES]),
+        gt(accessGrant.endsAt, now),
+      ),
+    )
+    .orderBy(asc(accessGrant.createdAt), asc(accessGrant.id))
+  return rows.map((r) => ({
+    stayId: r.stayId,
+    status: readEnum(ACCESS_GRANT_STATUSES, r.status, 'access_grant.status'),
+  }))
 }
 
 /** True when the stay has a live (planned, creating or confirmed), not held grant on this access point. */

@@ -129,6 +129,19 @@ export function linkFailureIsUrgent(
   now: Date,
   hours: number,
 ): boolean {
+  return arrivesWithin(arrivalOn, checkInAt, now, hours)
+}
+
+/**
+ * Whether a stay's arrival is at most `hours` away, or already past. Without a check-in time the arrival day starts
+ * at midnight Sofia, which is never later than any real check-in time.
+ */
+export function arrivesWithin(
+  arrivalOn: string,
+  checkInAt: Date | null,
+  now: Date,
+  hours: number,
+): boolean {
   const arrivalAt = checkInAt ?? sofiaWallTime(arrivalOn, '00:00')
   return isArrivalWithin(arrivalAt, now, hours)
 }

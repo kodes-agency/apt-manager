@@ -1,12 +1,14 @@
 // The 5-minute job (architecture section 7, `*/5`), one lease. Steps in order, each isolated (a step that throws or
 // fails is logged and the next still runs; deliver-alerts always runs): reconcile door codes → send door codes in
-// the chat → write guest links back to Beds24 → time and job-health alert checks → deliver alerts. Each step records
-// its own `last_success`; only a run with no failed step records `every-5-minutes` and pings the external monitor.
-// Settings are read once per run. A step whose integration has no env vars is skipped and logged (in production it
-// fails instead, as does a run with no monitor URL or no alert channel); the two steps that write to Beds24 are
-// skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on
-// purpose (the DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings):
-// those steps report "paused" and the run still counts.
+// the chat → write guest links back to Beds24 → time and job-health alert checks (with the door-code pause reminder)
+// → deliver alerts. Each step records its own `last_success`; only a run with no failed step records
+// `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
+// env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
+// channel), and a run where alerts were due and every alert channel went down fails its delivery step; the two
+// steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
+// DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
+// report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
+// raises the pause reminder.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -17,6 +19,7 @@ import {
   reconcileAlertInput,
 } from '../access-alert-facts'
 import { deliverAlerts } from '../deliver-alerts'
+import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
 import { isDoorCodeAlert, raiseAlertsFrom } from '../raise-alerts'
@@ -192,6 +195,11 @@ async function alertChecksStep({
     ...(services.startedAt === undefined
       ? {}
       : { watchSince: services.startedAt }),
+  })
+  await raiseDoorCodePauseAlerts({
+    ...raise,
+    stayTimes: settings.stayTimes,
+    doorCodesPaused: isPaused(pauses, 'door_codes'),
   })
   await recordJobSuccess(services.db, 'run-alert-checks', services.now())
   return 'ok'

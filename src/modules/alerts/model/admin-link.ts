@@ -18,6 +18,7 @@ export function adminPathOf(subject: AlertSubject): string {
   switch (subject.kind) {
     case 'times_not_set':
     case 'no_access_point':
+    case 'door_codes_paused':
       return SETTINGS_PAGE
     case 'problem_report':
       return PROBLEMS_PAGE

@@ -35,6 +35,7 @@ export const ALERT_KINDS = [
   'booking_ignored',
   'link_missing',
   'no_access_point',
+  'door_codes_paused',
 ] as const
 // What an alert can be about (the table the subject id points into, or a fixed name for jobs and integrations).
 export const ALERT_SUBJECT_TYPES = [

@@ -527,6 +527,35 @@ describe('the 5-minute job', () => {
     expect(sentCount(windowInvalid.id)).toBe(2)
   })
 
+  test('paused door codes with a guest arriving within a day: the pause reminder is raised, repeats while paused, and resolves when unpaused', async () => {
+    await bookedStayWithKeypad()
+    await putSetting('automation.door_codes_paused', true)
+    // Check-in 2027-01-10 15:00 Sofia is 23 hours ahead.
+    const soon = minutesAfter(NOW, 120)
+    const { services: first, telegram } = testServices(soon)
+    const at = (now: Date) =>
+      testServices(now, { notifiers: first.notifiers }).services
+    const reminders = () =>
+      telegram.sent.filter((m) => m.title === 'Door codes are paused')
+
+    const raised = await every5Minutes(at(soon))
+    await every5Minutes(at(minutesAfter(soon, 10)))
+
+    expect(raised.clean).toBe(true)
+    const open = (await openRows()).filter(
+      (r) => r.kind === 'door_codes_paused',
+    )
+    expect(open.map((r) => r.severity)).toEqual(['urgent'])
+    expect(reminders()).toHaveLength(2)
+
+    await putSetting('automation.door_codes_paused', false)
+    await every5Minutes(at(minutesAfter(soon, 15)))
+
+    expect(
+      (await openRows()).filter((r) => r.kind === 'door_codes_paused'),
+    ).toEqual([])
+  })
+
   test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {
     const t = testServices(NOW, {
       isProduction: true,

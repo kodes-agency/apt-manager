@@ -24,6 +24,7 @@ export const ALERT_SOURCES = [
   'beds24_ignored',
   'beds24_changes',
   'lockbox',
+  'door_code_pause',
 ] as const
 export type AlertSource = (typeof ALERT_SOURCES)[number]
 
@@ -66,6 +67,8 @@ export const SOURCE_KINDS: Readonly<Record<AlertSource, readonly AlertKind[]>> =
     // Event kinds: never reported again, so these sources resolve nothing (the owner or the departure does).
     beds24_changes: [],
     lockbox: [],
+    // Raised while door codes are paused and a guest arrives or a code should go; resolved when the pause ends.
+    door_code_pause: ['door_codes_paused'],
   }
 
 const OWNED: ReadonlySet<AlertKind> = new Set(

@@ -32,6 +32,7 @@ export {
   checkinMissingUrgentDueAt,
   estiReminderDueAt,
   isDue,
+  arrivesWithin,
   linkFailureIsUrgent,
   linkUnopenedDueAt,
   needsEstiReminder,
