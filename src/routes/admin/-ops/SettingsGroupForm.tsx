@@ -6,7 +6,8 @@ import type { SubmitEvent } from 'react'
 import { saveSettingsFn } from '#/server/admin/settings'
 import type { SettingGroupView } from '#/server/admin/settings-work'
 import { Button, Card, CheckboxField, Stack, Text, TextField } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 type FieldView = SettingGroupView['fields'][number]
 
@@ -70,7 +71,7 @@ export function SettingsGroupForm({
   readonly group: SettingGroupView
 }) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -115,7 +116,7 @@ export function SettingsGroupForm({
             Save {group.title.toLowerCase()}
           </Button>
         </div>
-        <ActionStatus result={result} />
+        <ActionStatus line={line} />
       </form>
     </Card>
   )

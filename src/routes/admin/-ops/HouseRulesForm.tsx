@@ -8,7 +8,8 @@ import type { HouseRulesView } from '#/server/admin/settings-work'
 import { Button, Card, Heading, Notice, Stack, Text, TextAreaField } from '#/ui'
 import { RuleHighlightsEditor } from './RuleHighlightsEditor'
 import type { RuleDraft } from './RuleHighlightsEditor'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const NEW_RULE = {
   sign: 'info',
@@ -19,7 +20,7 @@ const NEW_RULE = {
 
 export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [drafts, setDrafts] = useState<readonly RuleDraft[]>(() =>
     rules.highlights.map((rule, id) => ({ ...rule, id })),
   )
@@ -104,7 +105,7 @@ export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
             Save house rules
           </Button>
         </div>
-        <ActionStatus result={result} />
+        <ActionStatus line={line} />
       </form>
     </Card>
   )
