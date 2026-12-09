@@ -46,6 +46,12 @@ export async function putStayTimes(): Promise<void> {
   await putSetting('stay.check_out_time', '11:00')
 }
 
+/** The owner has not set the usual check-in and check-out times yet. */
+export async function clearStayTimes(): Promise<void> {
+  await db.execute(sql`
+    delete from setting where key in ('stay.check_in_time', 'stay.check_out_time')`)
+}
+
 const lastSuccessSchema = z.object({ at: z.string() })
 
 export async function lastSuccess(job: JobName): Promise<string | null> {

@@ -485,8 +485,9 @@ code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot
 (`src/flows/scheduled/pauses.ts`). A paused step logs `step_paused` with what paused it (`by`) and reports `paused`,
 which is neither a failure nor a success: it records no `last_success`, the run still counts as clean, and the paused
 job is left off the stale-job watch. A pause changes no stored code, so a code on a keypad keeps working. While door
-codes are paused the keypad alerts are not re-checked and their repeats are held (`holdRepeats`; `stay_unassigned`,
-`times_not_set` and `window_invalid` keep repeating), the stay actions say so ("Revoke now" keeps the code working),
+codes are paused the keypad alerts are not re-checked and their repeats are held (`holdRepeats`). `stay_unassigned`,
+`times_not_set` and `window_invalid` keep repeating, and the paused reconcile step still judges them from the stays and
+settings alone, with no SwitchBot call (`judgeStaysOnly`), so they resolve once the owner fixes them; the stay actions say so ("Revoke now" keeps the code working),
 and "New door code" and "Retry" are refused. A booked stay checking in within 24 hours, or a code waiting to be removed,
 raises one urgent `door_codes_paused` alert that repeats until acknowledged and resolves when the pause ends (decision 157). The admin header lists what is paused (`pausedSteps`, a calmer
 "Paused on purpose" notice) apart from missing setup, because a pause is a choice, and each line names its switch.
@@ -915,9 +916,10 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 - **Test alert** (go-live gate 6): "Send a test alert" on the settings page sends one fixed message, with no guest
   data and no link, through each configured channel and shows sent, failed (the error kind in plain words) or not set
   up per channel. Audited as `test_alert_sent` (outcomes only); at most one test per 30 s, kept in memory.
-- **Undeliverable alerts** (decision 158): when alerts were due in a run and every alert channel it tried was down (a revoked
-  token, a spent mail quota), the delivery step fails (`alerts_undeliverable` in the log), so the run is not clean and the
-  external monitor is not pinged. One channel down while the other delivers is a log line only.
+- **Undeliverable alerts** (decision 158): when sends were tried in a run and none got through, whatever the error (a revoked
+  token, a spent mail quota, a wrong chat id, a vendor outage), the delivery step fails (`alerts_undeliverable` in the log),
+  so the run is not clean and the external monitor is not pinged. One failed run is enough: the monitor's 20-minute grace
+  absorbs a single transient failure. One channel failing while the other delivers is a log line only.
 - **Job health:** if the scheduler breaks, the alerts it runs break too. Each successful
   5-minute run pings an external monitor (for example a free Healthchecks.io check), which
   notifies the owner after 20 minutes without a ping (`jobs.monitor_grace_minutes`). The admin header shows the last reconcile and
@@ -938,8 +940,9 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   from the booked check-out date.
 - **Guests entered but never completed** (decision 92) are purged on the normal schedule.
 - **Judged again under the lock** (decision 159): the listing only picks candidates. Each stay is purged in its own transaction,
-  under its check-in lock (the one a reinstatement takes), and is read and judged again there. A stay reinstated since the
-  listing keeps its data.
+  under its check-in lock (the one a reinstatement takes), and is read again there with its row locked (`FOR UPDATE`, after
+  the check-in lock) and judged again. A stay reinstated since the listing, or with a no-show cleared (a write that takes no
+  check-in lock), keeps its data, also when that write is still in flight: the purge waits for it and reads the result.
 - **Erase guest data now** (decision 101): an action in the stay detail (`erase-guest-data` flow,
   logged in the audit log). During retention it keeps only the fields the ЕСТИ register duty
   requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The stay page

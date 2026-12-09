@@ -43,6 +43,26 @@ export function staleDatabaseNames(
 }
 
 /**
+ * Drops each name in turn. A leftover that cannot be dropped (owned by another role, or connected to between the check
+ * and the drop) must not stop this run from creating its own database: the failure is reported with its reason, and
+ * the next name is tried.
+ */
+export async function dropStaleDatabases(
+  names: readonly string[],
+  drop: (name: string) => Promise<void>,
+  report: (line: string) => void,
+): Promise<void> {
+  for (const name of names) {
+    try {
+      await drop(name)
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error)
+      report(`could not drop the stale test database ${name}: ${reason}\n`)
+    }
+  }
+}
+
+/**
  * Drops the leftovers of killed runs: by the age in the name, and only those nobody is connected to right now, so a
  * database another run on this machine is using is never touched.
  */
@@ -53,8 +73,13 @@ async function dropStaleTestDatabases(): Promise<void> {
      where d.datname like '${NAME_PREFIX.replaceAll('_', '\\_')}%' and s.numbackends = 0`,
   )
   const names = rows.map((row) => String(row.datname))
-  for (const name of staleDatabaseNames(names, Date.now(), STALE_AFTER_MS))
-    await adminQuery(`drop database if exists "${name}"`)
+  await dropStaleDatabases(
+    staleDatabaseNames(names, Date.now(), STALE_AFTER_MS),
+    async (name) => {
+      await adminQuery(`drop database if exists "${name}"`)
+    },
+    (line) => process.stderr.write(line),
+  )
 }
 
 export async function createTestDatabase(): Promise<TestDatabase> {

@@ -12,8 +12,10 @@ import {
   listStayRegistrations,
   markBatchSubmitted,
   markDoneInPortal,
+  registrationStayId,
   setEstiRegistrationId,
 } from '#/modules/registration/index.server'
+import { getStayRecordForUpdate } from '#/modules/stays/index.server'
 import { parseEstiRegistrationId } from '#/modules/registration'
 import type {
   BatchError,
@@ -23,6 +25,7 @@ import type {
   RegistrationRecord,
 } from '#/modules/registration/index.server'
 import type { RegistrationAction, RowSnapshot } from '#/modules/registration'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { isLockTimeout, withLockTimeout } from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
@@ -346,21 +349,48 @@ export interface EstiIdInput {
 }
 
 export type EstiIdSetError =
-  EstiIdError | RegistrationsBusy | { readonly kind: 'invalid' }
+  | EstiIdError
+  | RegistrationsBusy
+  | { readonly kind: 'invalid' }
+  /** The stay's personal data was purged: the purge cleared the id and never comes back to the stay. */
+  | { readonly kind: 'stay_purged' }
+
+export interface EstiIdDeps extends BatchActionDeps {
+  readonly cipher: FieldCipher
+}
+
+/**
+ * A row of a purged stay keeps no ЕСТИ id (the portal can resolve it to the person). The stay row is locked, so a
+ * purge running now either finishes first (and this sees it) or waits for this write and then clears it.
+ */
+async function isStayOfRowPurged(
+  tx: AppDb,
+  cipher: FieldCipher,
+  registrationId: string,
+): Promise<boolean> {
+  const stayId = await registrationStayId(tx, registrationId)
+  if (stayId === null) return false
+  const stay = await getStayRecordForUpdate(tx, cipher, stayId, {
+    decryptName: false,
+  })
+  return stay?.purgedAt != null
+}
 
 /**
  * Stores the id ЕСТИ shows for a reported row (architecture 7.4 step 6), with its audit row (never the id itself) in
- * one transaction under the registration lock.
+ * one transaction under the registration lock. Refused on a purged stay.
  */
 export async function setEstiRegistrationIdByOwner(
   input: EstiIdInput,
-  deps: BatchActionDeps,
+  deps: EstiIdDeps,
 ): Promise<Result<void, EstiIdSetError>> {
   const parsed = parseEstiRegistrationId(input.value)
   if (!parsed.ok) return err({ kind: 'invalid' })
   const result = await busyOnRegistrationLock('esti_registration_id_set', () =>
     deps.db.transaction(async (tx): Promise<Result<void, EstiIdSetError>> => {
       await lockRegistrations(tx, deps.lockWaitMs)
+      if (await isStayOfRowPurged(tx, deps.cipher, input.registrationId))
+        return err({ kind: 'stay_purged' })
       const set = await setEstiRegistrationId(
         tx,
         input.registrationId,

@@ -14,6 +14,7 @@ export {
   markDoneInPortal,
   purgeRowHashes,
   registeredGuestIds,
+  registrationStayId,
   setEstiRegistrationId,
 } from './repo'
 export type {

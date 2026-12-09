@@ -56,7 +56,7 @@ async function exportedStay(): Promise<{
   return { stayId, batchId: result.value.batchId }
 }
 
-const adminDeps = { db, now: () => NEXT_EVENING }
+const adminDeps = { db, cipher, now: () => NEXT_EVENING }
 
 describe('mark submitted and discard', () => {
   test('mark submitted turns the rows submitted, once', async () => {
@@ -397,6 +397,23 @@ describe('setEstiRegistrationIdByOwner', () => {
       ok: false,
       error: { kind: 'not_found' },
     })
+    expect(await auditActions()).not.toContain('esti_registration_id_set')
+  })
+
+  test('refuses a row of a purged stay: the purge has cleared its id and does not come back to it', async () => {
+    const { stayId } = await exportedStay()
+    const [row] = await rowsOf(stayId)
+    await db.execute(
+      sql`update stay set purged_at = ${NEXT_EVENING.toISOString()} where id = ${stayId}`,
+    )
+
+    const result = await setEstiRegistrationIdByOwner(
+      { registrationId: row.id, value: 'R-1' },
+      adminDeps,
+    )
+
+    expect(result).toEqual({ ok: false, error: { kind: 'stay_purged' } })
+    expect((await rowsOf(stayId))[0]?.estiRegistrationId).toBeNull()
     expect(await auditActions()).not.toContain('esti_registration_id_set')
   })
 })

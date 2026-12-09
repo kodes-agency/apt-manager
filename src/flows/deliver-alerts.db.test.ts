@@ -424,21 +424,46 @@ describe('deliverAlerts', () => {
       })
     })
 
-    test('a message one channel refuses is not a channel down, and nothing due is not a failure', async () => {
+    test('nothing due is not a failure', async () => {
       const fakes = channels()
       expect((await deliverAlerts(deps(T0, fakes))).noChannelReached).toBe(
         false,
       )
+    })
 
-      await raiseDirect(
-        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
-        T0,
-      )
-      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
-      const refused = await deliverAlerts(deps(T0, { email: fakes.email }))
+    // A wrong chat id comes back as `rejected` and a vendor outage as `unknown`: neither marks the channel down for
+    // the run, but when every send fails nothing reached the owner all the same.
+    test.each([
+      ['refused (a wrong chat id or address)', 'rejected'],
+      ['failed for an unknown reason (a vendor outage)', 'unknown'],
+    ] as const)(
+      'every send %s and nothing got through: no channel reached',
+      async (_case, kind) => {
+        await raiseDirect({ kind: 'times_not_set' }, T0)
+        const fakes = channels()
+        fakes.telegram.failAlways({ kind, detail: 'x' })
+        fakes.email.failAlways({ kind, detail: 'x' })
 
-      expect(refused).toMatchObject({
-        sent: 0,
+        const result = await deliverAlerts(deps(T0, fakes))
+
+        expect(result).toMatchObject({
+          sent: 0,
+          failed: 2,
+          skippedChannelDown: 0,
+          noChannelReached: true,
+        })
+      },
+    )
+
+    test('a message one channel refuses while the other delivers is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'chat not found' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 1,
         failed: 1,
         noChannelReached: false,
       })

@@ -7,6 +7,7 @@ import {
   diffGrants,
   needsKeyList,
   reconcileWithKeypads,
+  staySignals,
 } from '#/modules/access'
 import {
   applyDiffActions,
@@ -17,6 +18,7 @@ import {
 } from '#/modules/access/index.server'
 import type {
   AccessSignal,
+  AccessStay,
   CopyDeletes,
   DeviceId,
   DiffInput,
@@ -120,19 +122,46 @@ class DiffRolledBack extends Error {
   }
 }
 
-async function diffInput(
+/** The stays a run judges: those in the reconcile window, plus those of open or recent grants outside it. */
+async function reconcileStays(
   db: AppDb,
-  deps: ReconcileAccessDeps,
+  deps: Pick<ReconcileAccessDeps, 'cipher' | 'stayTimes'>,
   now: Date,
-): Promise<DiffInput> {
+): Promise<readonly AccessStay[]> {
   const open = await loadReconcilerGrants(db, deps.cipher, { now })
-  const stays = await loadStaysForReconcile(
+  return loadStaysForReconcile(
     db,
     deps.cipher,
     now,
     deps.stayTimes,
     open.map((g) => g.stayId),
   )
+}
+
+export type StayJudgementDeps = Pick<
+  ReconcileAccessDeps,
+  'db' | 'cipher' | 'now' | 'settings' | 'stayTimes'
+>
+
+/**
+ * The reconciler's judgement of the stays and settings alone (no room, no stay times, a window that cannot be built),
+ * over the same stays as a full run, with no keypad call and no write. For while door codes are paused: the owner
+ * fixes these in Beds24 or the settings, so their alerts must still resolve then.
+ */
+export async function judgeStaysOnly(
+  deps: StayJudgementDeps,
+): Promise<readonly AccessSignal[]> {
+  const now = deps.now()
+  const stays = await reconcileStays(deps.db, deps, now)
+  return staySignals(stays, deps.settings, now)
+}
+
+async function diffInput(
+  db: AppDb,
+  deps: ReconcileAccessDeps,
+  now: Date,
+): Promise<DiffInput> {
+  const stays = await reconcileStays(db, deps, now)
   const grants = await loadReconcilerGrants(db, deps.cipher, {
     now,
     stayIds: stays.map((s) => s.id),

@@ -202,6 +202,22 @@ export async function getStayRecord(
   return row === undefined ? null : recordOf(row, cipher, options)
 }
 
+/**
+ * The stay, its row locked until the caller's transaction ends: a write that has not committed yet is waited for and
+ * then read, and no other write can change the row before this transaction decides on it.
+ */
+export async function getStayRecordForUpdate(
+  tx: StaysDb,
+  cipher: FieldCipher,
+  id: string,
+  options?: LeadNameOptions,
+): Promise<StayRecord | null> {
+  const row = (
+    await tx.select().from(stay).where(eq(stay.id, id)).for('update')
+  ).at(0)
+  return row === undefined ? null : recordOf(row, cipher, options)
+}
+
 export interface StayWindow {
   /** Sofia calendar days, inclusive. */
   readonly fromDay: string

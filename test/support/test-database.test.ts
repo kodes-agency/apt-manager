@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { STALE_AFTER_MS, staleDatabaseNames } from './test-database'
+import {
+  STALE_AFTER_MS,
+  dropStaleDatabases,
+  staleDatabaseNames,
+} from './test-database'
 
 const NOW = Date.UTC(2027, 0, 10, 12)
 const created = (msAgo: number, pid = 4242) =>
@@ -29,5 +33,26 @@ describe('staleDatabaseNames', () => {
     ]
 
     expect(staleDatabaseNames(names, NOW, STALE_AFTER_MS)).toEqual([])
+  })
+})
+
+describe('dropStaleDatabases', () => {
+  test('a drop that fails is reported with its reason and the others are still dropped', async () => {
+    const dropped: string[] = []
+    const reported: string[] = []
+    const drop = (name: string): Promise<void> => {
+      if (name === 'b') return Promise.reject(new Error('must be owner'))
+      dropped.push(name)
+      return Promise.resolve()
+    }
+
+    await dropStaleDatabases(['a', 'b', 'c'], drop, (line) => {
+      reported.push(line)
+    })
+
+    expect(dropped).toEqual(['a', 'c'])
+    expect(reported).toHaveLength(1)
+    expect(reported[0]).toContain('b')
+    expect(reported[0]).toContain('must be owner')
   })
 })

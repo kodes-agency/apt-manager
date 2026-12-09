@@ -69,8 +69,8 @@ gone. The kinds are listed in `src/modules/alerts/model/code-lists.ts`: add a ro
 | `no_access_point` | The stay's apartment has no active way in (keypad, lockbox or instructions) | Urgent, repeats until acknowledged | Add one in Settings before arrival |
 | `door_codes_paused` | Door codes are paused while a guest checks in within 24 h, or a code that should be removed still opens a door | Urgent, repeats until acknowledged | Resume door codes in Settings (or `DOOR_CODES=on` in Railway), or acknowledge if the pause is meant. It resolves when the pause ends |
 
-A run where alerts were due and every alert channel was down does not raise an alert (nothing could carry it): the run fails,
-the monitor is not pinged, and the log says `alerts_undeliverable`. See [a monitor is red](#a-monitor-is-red-or-a-job-is-stale).
+A run where alerts were due and no send got through, whatever the error, does not raise an alert (nothing could carry it): the
+run fails, the monitor is not pinged, and the log says `alerts_undeliverable`. See [a monitor is red](#a-monitor-is-red-or-a-job-is-stale).
 
 ## Deploy settings that live only in Railway
 
@@ -144,8 +144,10 @@ interval plus 20 minutes. A job that is paused on purpose is not watched. Only t
    - `job_step_failed` names the step that failed. Read its error; a vendor refusing a token is the usual cause.
    - `required_integration_missing` names the integration (Beds24, SwitchBot, the alert channels, the monitor URL). Production
      needs all of them set.
-   - `alerts_undeliverable`: alerts were due and every channel was down. Renew the Telegram bot token or the Resend key, or
-     wait out a spent mail quota.
+   - `alerts_undeliverable`: alerts were due and no send got through. The `alert_send_failed` lines before it give each
+     channel's error kind: renew the Telegram bot token or the Resend key (`unauthorized`), wait out a spent mail quota
+     (`rate_limited`), check `TELEGRAM_CHAT_ID` and `ALERT_EMAIL_TO` (`rejected`), or wait out the vendor (`network`,
+     `unknown`).
    - `job_timed_out` or `job_failed`: a vendor call hung or a run broke. The next run starts by itself; if it repeats, the step
      named in the log is the one to look at.
    - `process_crash` or `config_invalid`: the process exited. Railway restarts it; fix the cause in the log.

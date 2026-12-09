@@ -4,11 +4,11 @@
 // → deliver alerts. Each step that has a monitor (reconcile, link write-back, alert checks) records its own `last_success`; only a run with no failed step records
 // `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
 // env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
-// channel), and a run where alerts were due and every alert channel went down fails its delivery step; the two
+// channel), and a run where alerts were due and no send got through fails its delivery step; the two
 // steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
 // DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
 // report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
-// raises the pause reminder.
+// raises the pause reminder. A paused reconcile still judges the stay and settings alerts, with no SwitchBot call.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -22,9 +22,13 @@ import { deliverAlerts } from '../deliver-alerts'
 import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
-import { isDoorCodeAlert, raiseAlertsFrom } from '../raise-alerts'
+import {
+  RECONCILE_KEYPAD_KINDS,
+  isDoorCodeAlert,
+  raiseAlertsFrom,
+} from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
-import { reconcileAccess } from '../reconcile-access'
+import { judgeStaysOnly, reconcileAccess } from '../reconcile-access'
 import { recordJobSuccess, runAlertChecks } from '../run-alert-checks'
 import { sendCodeMessages } from '../send-code-message'
 import type { AppServices } from '../services'
@@ -84,15 +88,36 @@ export interface Every5MinutesResult {
   readonly pinged: boolean
 }
 
-async function reconcileStep({
+/**
+ * While door codes are paused, the stay and settings alerts (no room, no stay times, a window that cannot be built) are
+ * still judged, with no keypad call: the owner fixes those in Beds24 or the settings, so they resolve during the pause.
+ * The keypad kinds are left as they are. Only where SwitchBot is set up, as for a run that is not paused.
+ */
+async function judgeStaysWhilePaused({
   services,
   settings,
-  pauses,
   raise,
-}: Run): Promise<StepStatus> {
+}: Run): Promise<void> {
+  if (services.access === null) return
+  const signals = await judgeStaysOnly({
+    db: services.db,
+    cipher: services.cipher,
+    now: services.now,
+    settings: settings.access,
+    stayTimes: settings.stayTimes,
+  })
+  await raiseAlertsFrom('reconcile_access', signals, raise, {
+    uncheckedKinds: RECONCILE_KEYPAD_KINDS,
+  })
+}
+
+async function reconcileStep(run: Run): Promise<StepStatus> {
+  const { services, settings, pauses, raise } = run
   const { access } = services
-  if (isPaused(pauses, 'door_codes'))
+  if (isPaused(pauses, 'door_codes')) {
+    await judgeStaysWhilePaused(run)
     return paused(JOB, 'reconcile-access', 'door_codes', pauses.door_codes)
+  }
   if (access === null)
     return notConfigured(services, JOB, 'reconcile-access', 'switchbot')
   const { provider, callCount } = access.openRun()
@@ -207,9 +232,10 @@ async function alertChecksStep({
 
 /**
  * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. A run
- * where alerts were due and every channel it tried was down (a revoked token, a spent quota) fails the step: the run
- * is then not clean, the monitor is not pinged, and the external monitor tells the owner what the channels cannot.
- * One channel down while the other delivers is a log line only. While door codes are paused, the door-code alerts are
+ * where sends were tried and none got through (a revoked token, a spent quota, a wrong chat id, a vendor outage)
+ * fails the step: the run is then not clean, the monitor is not pinged, and the external monitor tells the owner what
+ * the channels cannot. One failed run alone does not: the monitor's grace outlasts it. One channel failing while the
+ * other delivers is a log line only. While door codes are paused, the door-code alerts are
  * not re-checked, so their repeats wait for the pause to end.
  */
 async function deliverStep({
