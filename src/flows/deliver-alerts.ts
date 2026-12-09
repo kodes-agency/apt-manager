@@ -5,8 +5,10 @@
 // `recordDelivery` (one short transaction), so a failure on one channel never holds back or re-sends the other.
 // A channel without its env vars is passed as absent: counted and logged once per run; no channel at all while alerts
 // are due is an error (and in the result), and so is a run where sends were tried and none got through, whatever the
-// error (`noChannelReached`). A run stops starting sends after its time budget, skips a channel that is
-// down (network, unauthorized, rate limited) for the rest of the run, and re-reads an alert right before a repeat.
+// error, and a failed one was a repeat or was for an alert no channel had reached yet (`noChannelReached`). One channel
+// failing for an alert the other already reached, in this run or an earlier one, is a log line only. A run stops
+// starting sends after its time budget, skips a channel that is down (network, unauthorized, rate limited) for the
+// rest of the run, and re-reads an alert right before a repeat.
 // Logs ids, channels and error kinds only.
 import {
   channelsToSend,
@@ -89,9 +91,10 @@ export interface DeliverAlertsResult {
   readonly noChannelConfigured: boolean
   /**
    * Sends were tried and none got through, whatever the error: a channel that is down (`network`, `unauthorized`,
-   * `rate_limited`), one that refuses every message (`rejected`: a wrong chat id) or a vendor outage (`unknown`).
-   * Configured channels that reach nobody are as silent as having none. One channel failing while another delivers
-   * is not this.
+   * `rate_limited`), one that refuses every message (`rejected`: a wrong chat id) or a vendor outage (`unknown`), and
+   * at least one failed send was a repeat or was for an alert no channel had reached yet. Configured channels that
+   * reach nobody are as silent as having none. One channel failing for an alert the other already reached, in this
+   * run or an earlier one, is not this.
    */
   readonly noChannelReached: boolean
 }
@@ -183,6 +186,11 @@ interface RunState {
   readonly result: DeliverAlertsResult
   readonly down: readonly NotifyChannel[]
   readonly unconfigured: Readonly<Record<NotifyChannel, number>>
+  /**
+   * Failed sends that leave the owner unreached: a repeat (the pager), or a first send for an alert that, as this run
+   * read it, no channel had reached yet.
+   */
+  readonly unreachedFailures: number
 }
 
 const EMPTY_RESULT: DeliverAlertsResult = {
@@ -240,6 +248,17 @@ async function stillRepeating(
   }
 }
 
+/**
+ * A failed repeat always leaves the owner unreached: repeats are the pager. A failed first send does only when no channel
+ * had reached the alert before this run; the other channel's retry of an alert already delivered is a log line.
+ */
+function leftUnreached(send: Send): boolean {
+  return (
+    send.isRepeat ||
+    (send.alert.telegramSentAt === null && send.alert.emailSentAt === null)
+  )
+}
+
 async function sendAndRecord(
   notifier: Notifier,
   send: Send,
@@ -257,7 +276,10 @@ async function sendAndRecord(
     channel: send.channel,
     kind: outcome.error.kind,
   })
-  const failed = count(state, 'failed')
+  const counted = count(state, 'failed')
+  const failed = leftUnreached(send)
+    ? { ...counted, unreachedFailures: counted.unreachedFailures + 1 }
+    : counted
   return CHANNEL_DOWN_KINDS.has(outcome.error.kind)
     ? { ...failed, down: [...failed.down, send.channel] }
     : failed
@@ -318,13 +340,13 @@ function reportUnconfigured(
 }
 
 /**
- * Sends were tried and nothing got through. Any error kind counts: a wrong chat id (`rejected`) or a vendor outage
- * (`unknown`) reaches the owner no more than a revoked token does. One failed run is enough: the monitor's grace
- * (20 minutes on a 5-minute job) already absorbs a single transient failure, so only a failure that lasts several
- * runs reaches the owner through the monitor.
+ * Sends were tried, nothing got through, and a failure left the owner unreached (`leftUnreached`). Any error kind
+ * counts: a wrong chat id (`rejected`) or a vendor outage (`unknown`) reaches the owner no more than a revoked token
+ * does. One failed run is enough: the monitor's grace (20 minutes on a 5-minute job) already absorbs a single
+ * transient failure, so only a failure that lasts several runs reaches the owner through the monitor.
  */
-function noChannelReached({ result }: RunState): boolean {
-  return result.sent === 0 && result.failed > 0
+function noChannelReached({ result, unreachedFailures }: RunState): boolean {
+  return result.sent === 0 && unreachedFailures > 0
 }
 
 /**
@@ -356,6 +378,7 @@ export async function deliverAlerts(
     },
     down: [],
     unconfigured: { telegram: 0, email: 0 },
+    unreachedFailures: 0,
   }
   for (const [index, send] of sends.entries()) {
     if (deps.now().getTime() - started.getTime() >= budgetMs) {

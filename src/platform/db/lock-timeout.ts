@@ -1,15 +1,19 @@
 // Bounded waits for a lock. `withLockTimeout` sets Postgres `lock_timeout` for the rest of the
 // current transaction (like SET LOCAL), so a statement that waits longer for any lock (an advisory lock included)
-// fails with SQLSTATE 55P03 instead of waiting for ever. `isLockTimeout` recognises that failure, however the driver
-// or Drizzle wrapped it, so a flow can turn it into its own "busy" or "conflict" answer.
+// fails with SQLSTATE 55P03 instead of waiting for ever. `isLockTimeout` recognises that failure, and a deadlock
+// (40P01), however the driver or Drizzle wrapped it, so a flow can turn it into its own "busy" or "conflict" answer.
 import { sql } from 'drizzle-orm'
 import type { AppDb } from './client'
 
 /** How long a flow waits for a stay's lock before it gives up (webhook 500, owner "busy"). */
 export const LOCK_WAIT_MS = 5_000
 
-/** SQLSTATE lock_not_available: lock_timeout ran out (or NOWAIT found the lock taken). */
-const LOCK_NOT_AVAILABLE = '55P03'
+/**
+ * SQLSTATE lock_not_available (lock_timeout ran out, or NOWAIT found the lock taken) and deadlock_detected (Postgres
+ * chose this transaction as the victim of a lock cycle). Both roll the transaction back with nothing written, so the
+ * answer is the same: busy, try again.
+ */
+const BUSY_CODES: ReadonlySet<unknown> = new Set(['55P03', '40P01'])
 const MAX_CAUSE_DEPTH = 5
 
 /** Run first inside a transaction: later lock waits of this transaction end after `ms` (default LOCK_WAIT_MS). */
@@ -64,11 +68,15 @@ function causeOf(error: unknown): unknown {
     : undefined
 }
 
-/** True for Postgres "lock not available" (lock_timeout), also when wrapped in `cause` (Drizzle's query error). */
+/**
+ * True for Postgres "lock not available" (lock_timeout) and for a deadlock, also when wrapped in `cause` (Drizzle's
+ * query error). A deadlock victim is rolled back like a lock timeout and no caller reuses the transaction, so every
+ * caller's "busy" or "conflict" answer fits it too. The lock orders are still kept so that a deadlock does not happen.
+ */
 export function isLockTimeout(error: unknown): boolean {
   let current: unknown = error
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth += 1) {
-    if (codeOf(current) === LOCK_NOT_AVAILABLE) return true
+    if (BUSY_CODES.has(codeOf(current))) return true
     current = causeOf(current)
   }
   return false

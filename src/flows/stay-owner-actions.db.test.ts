@@ -3,6 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { applyBooking } from './apply-booking'
+import { lockStayCheckIn } from './check-in-support'
+import { purgeStayPersonal } from './purge-expired'
 import {
   DEFAULT_EXPIRY,
   NOW,
@@ -48,6 +50,10 @@ async function bookedStay(): Promise<string> {
   const bookingId = newBookingId()
   await applyBooking(snapshot({ bookingId }), 'webhook', applyDeps())
   return stayIdOf(bookingId)
+}
+
+async function rows(query: ReturnType<typeof sql>) {
+  return (await db.execute(query)).rows
 }
 
 async function marksOf(stayId: string) {
@@ -223,6 +229,82 @@ describe('no-show', () => {
       ok: false,
       error: 'not_found',
     })
+  })
+})
+
+describe('no-show cleared on a stay the purge already cleared', () => {
+  /** A booked stay with a completed check-in, marked "did not arrive" by the owner, then purged (decision 102). */
+  async function noShowAndPurged(): Promise<string> {
+    const stayId = await bookedStay()
+    await db.execute(sql`
+      insert into check_in (id, stay_id, status, completed_at, completed_by, guests_scanned)
+      values ('ci-1', ${stayId}, 'completed', now(), 'guest', 1)`)
+    await db.execute(sql`
+      insert into guest (id, stay_id, check_in_id, position, is_lead, entry_method, status, citizenship_group)
+      values ('g-lead', ${stayId}, 'ci-1', 1, true, 'typed', 'confirmed', 'bg')`)
+    await markStayNoShow(stayId, deps)
+    await db.transaction((tx) => purgeStayPersonal(tx, stayId, NOW))
+    return stayId
+  }
+
+  test('reopens it as a reinstatement does: purged_at cleared, the purged guests gone, check-in started over', async () => {
+    const stayId = await noShowAndPurged()
+
+    expect(await clearStayNoShow(stayId, deps)).toMatchObject({ ok: true })
+
+    expect(
+      await rows(sql`select purged_at from stay where id = ${stayId}`),
+    ).toEqual([{ purged_at: null }])
+    expect(
+      await rows(sql`select id from guest where stay_id = ${stayId}`),
+    ).toEqual([])
+    expect(
+      await rows(
+        sql`select status, completed_at from check_in where stay_id = ${stayId}`,
+      ),
+    ).toEqual([{ status: 'not_started', completed_at: null }])
+  })
+
+  test('a cancelled stay stays purged', async () => {
+    const stayId = await noShowAndPurged()
+    await db.execute(
+      sql`update stay set status = 'cancelled' where id = ${stayId}`,
+    )
+
+    expect(await clearStayNoShow(stayId, deps)).toMatchObject({ ok: true })
+
+    expect(
+      await rows(
+        sql`select purged_at is not null as purged from stay where id = ${stayId}`,
+      ),
+    ).toEqual([{ purged: true }])
+  })
+
+  test("answers busy and changes nothing while the stay's check-in lock is held", async () => {
+    const stayId = await noShowAndPurged()
+    let release: () => void = () => undefined
+    let held: () => void = () => undefined
+    const isHeld = new Promise<void>((resolve) => {
+      held = resolve
+    })
+    const holder = db.transaction(async (tx) => {
+      await lockStayCheckIn(tx, stayId)
+      held()
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    await isHeld
+
+    const result = await clearStayNoShow(stayId, {
+      ...deps,
+      lockWaitMs: SHORT_LOCK_WAIT_MS,
+    })
+    release()
+    await holder
+
+    expect(result).toEqual({ ok: false, error: 'busy' })
+    expect(await marksOf(stayId)).toMatchObject({ noShowBy: 'owner' })
   })
 })
 

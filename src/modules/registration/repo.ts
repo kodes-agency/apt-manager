@@ -534,6 +534,30 @@ export async function purgeRowHashes(
   return rows.length
 }
 
+/**
+ * The purge's last sweep: clears `row_hash` and `esti_registration_id` on every row of a purged stay that still holds
+ * either. A row inserted while a stay was being purged (the ЕСТИ plan replacing a row it voided) is not seen by that
+ * stay's `purgeRowHashes`, and the purge does not come back to a purged stay. Returns the rows changed.
+ */
+export async function clearRowHashesOfPurgedStays(
+  db: RegistrationDb,
+): Promise<number> {
+  const rows = await db
+    .update(registration)
+    .set({ rowHash: null, estiRegistrationId: null })
+    .where(
+      and(
+        or(
+          isNotNull(registration.rowHash),
+          isNotNull(registration.estiRegistrationId),
+        ),
+        sql`exists (select 1 from stay s where s.id = ${registration.stayId} and s.purged_at is not null)`,
+      ),
+    )
+    .returning({ id: registration.id })
+  return rows.length
+}
+
 /** The rows of these batches (the batch view on the ЕСТИ page), oldest first. A discarded batch has none. */
 export async function listBatchRegistrations(
   db: RegistrationDb,

@@ -535,8 +535,9 @@ holder fails with SQLSTATE 55P03 instead of waiting for ever and starving the 10
 (`lockWaitMs` in `AppServices`, passed to `withLockTimeout`), so the busy tests take 200 ms instead of 5 s. What a lock
 timeout means depends on the caller: the webhook answers 500 (Beds24 retries), the owner's check-in writes, the ЕСТИ
 plan and the link actions answer `busy` ("try again in a moment", `busyOnLockTimeout`, decision 148), and a guest's
-problem report or check-in save fails with the generic server function error. There is no global `lock_timeout`; each flow
-sets its own.
+problem report or check-in save fails with the generic server function error. A deadlock (SQLSTATE 40P01) is answered the
+same way (`isLockTimeout` matches both): Postgres rolls the victim back with nothing written, as a lock timeout does. The
+lock orders above still keep one from happening. There is no global `lock_timeout`; each flow sets its own.
 
 **Request and run ids, `Server-Timing`.** Every request gets its own id, always generated here: it is in `requestId` on
 every log line written while the request is handled and comes back in the `x-request-id` response header, so an owner
@@ -587,7 +588,7 @@ Errors log `errorName` and a short stack of file paths and function names (no me
 | `confirmed` or `new` | Stay confirmed; create a guest link if none is active. `new` counts as booked (**assumption**, decision 64) until P0.2 shows what it means |
 | `inquiry`, `request` | Stay pending, no link. A confirmed stay that becomes pending is handled like a cancellation: link revoked unless the code is protected (phase 1.1 question 19) |
 | `cancelled` | Revoke the link and codes, unless the code is protected (7.3): then both are held for the owner; ЕСТИ rows void or DEL |
-| Sub-status `noShow` | ЕСТИ rows void, or DEL if exported. When Beds24 later clears the no-show, only a no-show it set itself (`no_show_by` = `beds24`) is cleared; the owner's "did not arrive" mark stays (decision 112) |
+| Sub-status `noShow` | ЕСТИ rows void, or DEL if exported. When Beds24 later clears the no-show, only a no-show it set itself (`no_show_by` = `beds24`) is cleared; the owner's "did not arrive" mark stays (decision 112). A stay the purge already cleared as a no-show (decision 102) and that is not cancelled is reopened when the no-show is cleared, by Beds24 or by the owner, as a reinstatement is (decision 159) |
 | Dates changed | New check-in/out times; codes replaced (7.3: same PIN where possible, protected rule applies); ЕСТИ UPD if exported; link expiry moves |
 | Room changed (761531 → A10/A11, A10 ↔ A11) | Codes follow the real room: old room's code revoked or held, new room's code planned; ЕСТИ: DEL for the old place and NEW for the new one if exported, otherwise void + NEW (**assumption**) |
 | Cancelled → confirmed | Stay confirmed; new link. A stay whose personal data was purged takes its lead name and OTA reference back only here: any other message leaves a purged stay's lead name and OTA reference empty (the pull re-applies readable bookings while an unreadable one holds its cursor). The reinstatement also reopens the check-in, including the privacy confirmation, and takes the stay's check-in lock before the stay row, the same order as the purge |
@@ -941,9 +942,12 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   from the booked check-out date.
 - **Guests entered but never completed** (decision 92) are purged on the normal schedule.
 - **Judged again under the lock** (decision 159): the listing only picks candidates. Each stay is purged in its own transaction,
-  under its check-in lock (the one a reinstatement takes), and is read again there with its row locked (`FOR UPDATE`, after
-  the check-in lock) and judged again. A stay reinstated since the listing, or with a no-show cleared (a write that takes no
-  check-in lock), keeps its data, also when that write is still in flight: the purge waits for it and reads the result.
+  under its check-in lock (the one a reinstatement and a no-show clear take), and is read again there with its row locked
+  (`FOR NO KEY UPDATE`, after the check-in lock) and judged again. A stay reinstated or with its no-show cleared since the listing
+  keeps its data, also when that write is still in flight: the purge waits for it and reads the result. One reinstated or
+  with its no-show cleared after the purge reopens: `purged_at` cleared, purged guests removed, check-in started over.
+  After the last stay, one sweep clears `row_hash` and `esti_registration_id` on any row of a purged stay that still
+  holds one (a row the ЕСТИ plan inserted while its stay was being purged).
 - **Erase guest data now** (decision 101): an action in the stay detail (`erase-guest-data` flow,
   logged in the audit log). During retention it keeps only the fields the ЕСТИ register duty
   requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The stay page

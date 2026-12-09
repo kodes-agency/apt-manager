@@ -2,6 +2,7 @@
 // only; Start refuses a `*.server.*` file in the browser build.
 export {
   applyRegistrationPlan,
+  clearRowHashesOfPurgedStays,
   createExportBatch,
   discardBatch,
   hasReportedRegistrations,

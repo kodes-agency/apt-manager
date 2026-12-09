@@ -15,7 +15,7 @@ import {
   registrationStayId,
   setEstiRegistrationId,
 } from '#/modules/registration/index.server'
-import { getStayRecordForUpdate } from '#/modules/stays/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import { parseEstiRegistrationId } from '#/modules/registration'
 import type {
   BatchError,
@@ -40,6 +40,7 @@ import {
   settleStays,
   stayIdsToPlan,
 } from './plan-registrations'
+import { lockStayCheckIn } from './check-in-support'
 import type {
   RegistrationPlanDeps,
   RegistrationsBusy,
@@ -360,8 +361,12 @@ export interface EstiIdDeps extends BatchActionDeps {
 }
 
 /**
- * A row of a purged stay keeps no ЕСТИ id (the portal can resolve it to the person). The stay row is locked, so a
- * purge running now either finishes first (and this sees it) or waits for this write and then clears it.
+ * A row of a purged stay keeps no ЕСТИ id (the portal can resolve it to the person). The stay's check-in lock is
+ * taken first, the one the nightly purge and the owner's erase take before they write anything, so a purge running
+ * now either finishes first (and this sees it) or waits for this write and then clears it. The stay row itself is
+ * not locked: the erase writes the registration rows before the stay row, and a lock on the stay row taken here
+ * before the registration row would meet it in the opposite order. The wait is bounded by the registration lock's
+ * timeout, and a timeout answers `busy`.
  */
 async function isStayOfRowPurged(
   tx: AppDb,
@@ -370,9 +375,8 @@ async function isStayOfRowPurged(
 ): Promise<boolean> {
   const stayId = await registrationStayId(tx, registrationId)
   if (stayId === null) return false
-  const stay = await getStayRecordForUpdate(tx, cipher, stayId, {
-    decryptName: false,
-  })
+  await lockStayCheckIn(tx, stayId)
+  const stay = await getStayRecord(tx, cipher, stayId, { decryptName: false })
   return stay?.purgedAt != null
 }
 

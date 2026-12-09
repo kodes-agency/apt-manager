@@ -204,7 +204,10 @@ export async function getStayRecord(
 
 /**
  * The stay, its row locked until the caller's transaction ends: a write that has not committed yet is waited for and
- * then read, and no other write can change the row before this transaction decides on it.
+ * then read, and no other write can change the row before this transaction decides on it. The lock is `FOR NO KEY
+ * UPDATE`: it still blocks every update of the row and every other lock taken to update it, but not the key-share lock
+ * a new row of another table takes to refer to the stay (a registration row the ЕСТИ plan inserts), so a caller that
+ * then waits for such a writer's other rows does not deadlock with it.
  */
 export async function getStayRecordForUpdate(
   tx: StaysDb,
@@ -213,7 +216,7 @@ export async function getStayRecordForUpdate(
   options?: LeadNameOptions,
 ): Promise<StayRecord | null> {
   const row = (
-    await tx.select().from(stay).where(eq(stay.id, id)).for('update')
+    await tx.select().from(stay).where(eq(stay.id, id)).for('no key update')
   ).at(0)
   return row === undefined ? null : recordOf(row, cipher, options)
 }
