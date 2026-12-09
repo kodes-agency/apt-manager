@@ -316,6 +316,73 @@ describe('house rules', () => {
     })
     expect((await loadSettingsView(services())).houseRules.version).toBeNull()
   })
+
+  describe('a save from a page loaded before another save', () => {
+    const text = { en: 'No parties.', bg: 'Без партита.' }
+
+    test('is refused, keeps the newer rules and does not raise the version', async () => {
+      await saveHouseRulesFromAdmin(services(), { ...text, highlights: [] })
+      const loaded = (await loadSettingsView(services())).houseRules
+      await saveHouseRulesFromAdmin(services(), {
+        en: 'No parties or pets.',
+        bg: 'Без партита и животни.',
+        highlights: [],
+        expectedVersion: loaded.version,
+      })
+
+      const stale = await saveHouseRulesFromAdmin(services(), {
+        en: 'Quiet after 22:00.',
+        bg: 'Тишина след 22:00.',
+        highlights: [],
+        expectedVersion: loaded.version,
+      })
+
+      expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
+      expect((await loadSettingsView(services())).houseRules).toMatchObject({
+        version: 2,
+        en: 'No parties or pets.',
+      })
+      expect(
+        (await audit()).filter((r) => r.subject_id === 'checkin.house_rules'),
+      ).toHaveLength(2)
+    })
+
+    test('a page loaded before the first save is refused once rules exist', async () => {
+      await saveHouseRulesFromAdmin(services(), { ...text, highlights: [] })
+
+      const stale = await saveHouseRulesFromAdmin(services(), {
+        en: 'Other.',
+        bg: 'Друго.',
+        highlights: [],
+        expectedVersion: null,
+      })
+
+      expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
+    })
+
+    test('the current version saves, and a page from before the check saves too', async () => {
+      const first = await saveHouseRulesFromAdmin(services(), {
+        ...text,
+        highlights: [],
+        expectedVersion: null,
+      })
+      const second = await saveHouseRulesFromAdmin(services(), {
+        en: 'No parties or pets.',
+        bg: 'Без партита и животни.',
+        highlights: [],
+        expectedVersion: 1,
+      })
+      const third = await saveHouseRulesFromAdmin(services(), {
+        en: 'Quiet hours.',
+        bg: 'Тихи часове.',
+        highlights: [],
+      })
+
+      expect(first).toEqual({ ok: true, version: 1, changed: true })
+      expect(second).toEqual({ ok: true, version: 2, changed: true })
+      expect(third).toEqual({ ok: true, version: 3, changed: true })
+    })
+  })
 })
 
 describe('connections', () => {

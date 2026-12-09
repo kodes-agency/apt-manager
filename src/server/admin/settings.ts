@@ -57,6 +57,8 @@ export const saveHouseRulesFn = createServerFn({ method: 'POST' })
       en: z.string().max(MAX_RULES_LENGTH),
       bg: z.string().max(MAX_RULES_LENGTH),
       highlights: z.array(ruleHighlight).max(MAX_RULE_HIGHLIGHTS),
+      // The version the page loaded. Optional: a page from before this check has no field, and its save goes unchecked.
+      expectedVersion: z.number().int().nullable().optional(),
     }),
   )
   .handler(({ data }) => saveHouseRulesFromAdmin(getServices(), data))

@@ -698,6 +698,60 @@ describe('settings', () => {
     },
   )
 
+  test('house rules from a tab opened before another save are refused, and save after a reload', async () => {
+    const forget = async () => {
+      await db.execute(
+        sql`delete from setting where key = 'checkin.house_rules'`,
+      )
+      await db.execute(
+        sql`delete from audit_log where subject_id = 'checkin.house_rules'`,
+      )
+    }
+    await forget()
+    const v = await visit('/admin/settings', 1440)
+    const card = v.page.getByRole('region', { name: 'House rules' })
+    await card
+      .getByLabel('English', { exact: true })
+      .fill('Typed in a stale tab.')
+    await card
+      .getByLabel('Bulgarian', { exact: true })
+      .fill('Написано в стар раздел.')
+    // Another tab saved the first rules while this one was open.
+    await db.execute(sql`
+      insert into setting (key, value) values ('checkin.house_rules',
+        '{"version":1,"text":{"en":"Saved elsewhere.","bg":"Запазено другаде."},"highlights":[]}'::jsonb)`)
+
+    await card.getByRole('button', { name: 'Save house rules' }).click()
+    await expect
+      .poll(() =>
+        card
+          .getByText(
+            'This was changed in another tab or by another save. Reload to see the latest, then save again.',
+          )
+          .isVisible(),
+      )
+      .toBe(true)
+    const kept = await db.execute<{
+      value: { version: number; text: { en: string } }
+    }>(sql`select value from setting where key = 'checkin.house_rules'`)
+    expect(kept.rows[0].value).toMatchObject({
+      version: 1,
+      text: { en: 'Saved elsewhere.' },
+    })
+
+    await v.page.reload()
+    await expect
+      .poll(() => card.getByLabel('English', { exact: true }).inputValue())
+      .toBe('Saved elsewhere.')
+    await card.getByLabel('English', { exact: true }).fill('Seen and changed.')
+    await card.getByRole('button', { name: 'Save house rules' }).click()
+    await expect
+      .poll(() => card.getByText('Saved as version 2.').isVisible())
+      .toBe(true)
+    await v.context.close()
+    await forget()
+  })
+
   test.each(WIDTHS)('renders every group at %i px', async (width) => {
     const v = await visit('/admin/settings', width)
     await expect

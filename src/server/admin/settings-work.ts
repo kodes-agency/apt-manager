@@ -5,7 +5,10 @@
 // outside services this deployment has set up (names only, no keys or addresses).
 import type { AppServices } from '#/flows/services'
 import { lockNamedXact } from '#/platform/db/lock-timeout'
-import { CHANGED_ELSEWHERE } from '#/shared/changed-elsewhere'
+import {
+  CHANGED_ELSEWHERE,
+  CHANGED_ELSEWHERE_MESSAGE,
+} from '#/shared/changed-elsewhere'
 import {
   MAX_RULE_DETAIL,
   MAX_RULE_HIGHLIGHTS,
@@ -245,6 +248,11 @@ class RollBack extends Error {
 export type SaveHouseRulesOutcome =
   | { readonly ok: true; readonly version: number; readonly changed: boolean }
   | { readonly ok: false; readonly message: string }
+  | {
+      readonly ok: false
+      readonly kind: typeof CHANGED_ELSEWHERE
+      readonly message: string
+    }
 
 export type { RuleHighlight }
 
@@ -252,6 +260,11 @@ export interface HouseRulesInput {
   readonly en: string
   readonly bg: string
   readonly highlights: readonly RuleHighlight[]
+  /**
+   * The version the page loaded (null: none saved yet). Missing means no check: a page from before this check sends
+   * none, and a deploy can land while the owner has the page open.
+   */
+  readonly expectedVersion?: number | null
 }
 
 /** Titles and details without the spaces around them, as they will be stored. */
@@ -304,9 +317,20 @@ export async function saveHouseRulesFromAdmin(
       message: 'Give every highlighted rule a title in both languages.',
     }
   }
-  const saved = await saveHouseRules(services.db, { text, highlights }, 'owner')
+  const saved = await saveHouseRules(
+    services.db,
+    { text, highlights },
+    'owner',
+    { expectedVersion: input.expectedVersion },
+  )
   if (!saved.ok) {
-    return { ok: false, message: 'Write the rules in both languages.' }
+    return saved.error.kind === 'changed_elsewhere'
+      ? {
+          ok: false,
+          kind: CHANGED_ELSEWHERE,
+          message: CHANGED_ELSEWHERE_MESSAGE,
+        }
+      : { ok: false, message: 'Write the rules in both languages.' }
   }
   return { ok: true, version: saved.value.version, changed: true }
 }
