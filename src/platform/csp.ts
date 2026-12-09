@@ -89,7 +89,7 @@ function basePage(nonce: string): Directives {
   }
 }
 
-// /s/<token>/check-in, in any case as the router matches it; the spike's policy is in spikes/mrz-scan/scripts/serve.mjs.
+// /s/<token>/check-in, in any case as the router matches it; the scanner spike's earlier policy is in git history.
 const CHECK_IN_PAGE = /^\/s\/[^/]+\/check-in\/?$/i
 
 const ROUTE_EXTRAS: ReadonlyArray<RouteExtra> = [
