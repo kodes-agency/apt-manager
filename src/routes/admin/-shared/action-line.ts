@@ -50,3 +50,31 @@ export function lineOfAnswer(answer: ActionAnswer): ActionLine {
 export function isSuccess(line: ActionLine): boolean {
   return line.tone === 'success'
 }
+
+/** Added to an action's own words when it worked but the page could not reload to show it. */
+export const RELOAD_FAILED =
+  'The page could not refresh: reload it to see the change.'
+
+/**
+ * Runs an owner action to its line. When `reload` is given and the action worked, the page's data reloads before
+ * this settles, so the caller keeps its button busy until the page shows the change. A reload that fails is said
+ * in the line (the action itself is done).
+ */
+export async function settleAction(
+  call: () => Promise<ActionAnswer>,
+  reload: (() => Promise<void>) | null,
+): Promise<ActionLine> {
+  let line: ActionLine
+  try {
+    line = lineOfAnswer(await call())
+  } catch (error: unknown) {
+    return failureLine(error)
+  }
+  if (reload === null || !isSuccess(line)) return line
+  try {
+    await reload()
+  } catch {
+    return { tone: 'danger', text: `${line.text} ${RELOAD_FAILED}` }
+  }
+  return line
+}

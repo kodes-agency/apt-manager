@@ -1,7 +1,6 @@
 // Create or edit one access point. Only the fields that belong to the chosen way in are shown. The lockbox code is
 // typed here and never comes back: an edit leaves the box empty to keep the stored code, and "Show code" is a
 // separate action on the list.
-import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { saveAccessPointFn } from '#/server/admin/access-points'
@@ -20,6 +19,7 @@ import {
 } from '#/ui'
 import { defaultShowFrom } from './access-point-defaults'
 import { ActionStatus } from '../-shared/ActionStatus'
+import { isSuccess } from '../-shared/action-line'
 import { useAdminAction } from '../-shared/use-admin-action'
 
 type Point = AccessPointsView['points'][number]
@@ -74,8 +74,7 @@ const SAVE_REFUSALS: Readonly<Record<string, string>> = {
 }
 
 export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
-  const router = useRouter()
-  const { isBusy, line, run, clear } = useAdminAction()
+  const { isBusy, line, run, clear } = useAdminAction({ refresh: true })
   const [method, setMethod] = useState<Point['method']>(
     point?.method ?? 'provider_code',
   )
@@ -129,9 +128,10 @@ export function AccessPointForm({ point, apartments, guides, onDone }: Props) {
         }
       }
       setIssues({})
-      await router.invalidate()
-      onDone()
       return { tone: 'success', text: 'Saved.' }
+    }).then((saved) => {
+      // Closed once the list shows the saved point (the hook reloads it first).
+      if (isSuccess(saved)) onDone()
     })
   }
   return (

@@ -1,7 +1,7 @@
 // One guest problem report for the owner (product spec 3.7 "Problem reports"): category, apartment, stay and dates,
 // when it came, its status, and two actions. "Read the message" fetches the guest's text (audited as
 // problem_report_viewed on every opening); "Resolve" closes the report and its alert, with an optional note.
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { readProblemTextFn, resolveProblemFn } from '#/server/admin/problems'
 import type {
@@ -138,8 +138,7 @@ function ProblemText({ problem }: { readonly problem: AdminProblemItem }) {
 }
 
 function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
-  const router = useRouter()
-  const { isBusy, line, run } = useAdminAction()
+  const { isBusy, line, run } = useAdminAction({ refresh: true })
   const [isOpen, setIsOpen] = useState(false)
   const [note, setNote] = useState('')
   const noteId = `note-${problem.id}`
@@ -149,7 +148,6 @@ function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
         data: { reportId: problem.id, ownerNote: note },
       })
       if (outcome === 'resolved') {
-        await router.invalidate()
         return { tone: 'success', text: 'Resolved. Its alert is closed too.' }
       }
       return outcome === 'invalid'

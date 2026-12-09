@@ -1,10 +1,11 @@
 // One owner action at a time on a card or a section of the stay page: remembers which action is working, keeps the
-// line to show beside it, and, where asked, reloads the page's data after a change that worked. A call that throws
-// is told apart in plain words (action-line.ts). The words of an answer are made in action-line.ts; this is only the
+// line to show beside it, and, where asked, reloads the page's data after a change that worked; the action stays busy
+// until that reload is done, so its button cannot be pressed again on stale data. A call that throws is told apart in
+// plain words (action-line.ts). The words of an answer are made in action-line.ts; this is only the
 // state around them.
 import { useRouter } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
-import { failureLine, isSuccess, lineOfAnswer } from './action-line'
+import { settleAction } from './action-line'
 import type { ActionAnswer, ActionLine } from './action-line'
 
 export interface UseAdminActionOptions {
@@ -48,15 +49,12 @@ export function useAdminAction({
         args.length === 1 ? ([ONLY_ACTION, args[0]] as const) : args
       setBusy(action)
       setLast(null)
-      let line: ActionLine
-      try {
-        line = lineOfAnswer(await call())
-      } catch (error: unknown) {
-        line = failureLine(error)
-      }
+      const line = await settleAction(
+        call,
+        refresh ? () => router.invalidate() : null,
+      )
       setLast({ action, line })
       setBusy(null)
-      if (refresh && isSuccess(line)) await router.invalidate()
       return line
     },
     [refresh, router],

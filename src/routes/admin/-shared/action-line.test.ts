@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import { FAILURE_WORDS } from './failure'
-import { failureLine, isSuccess, lineOfAnswer } from './action-line'
+import {
+  RELOAD_FAILED,
+  failureLine,
+  isSuccess,
+  lineOfAnswer,
+  settleAction,
+} from './action-line'
 
 const online = { isOnline: true }
 
@@ -72,5 +78,54 @@ describe('isSuccess', () => {
   test('only a success line reloads the page', () => {
     expect(isSuccess({ tone: 'success', text: 'ok' })).toBe(true)
     expect(isSuccess({ tone: 'danger', text: 'no' })).toBe(false)
+  })
+})
+
+describe('settleAction', () => {
+  test('an action that worked reloads the page before it settles', async () => {
+    const steps: Array<string> = []
+    const line = await settleAction(
+      async () => {
+        steps.push('call')
+        return { ok: true, message: 'Saved.' }
+      },
+      async () => {
+        steps.push('reload')
+      },
+    )
+    steps.push('settled')
+    expect(steps).toEqual(['call', 'reload', 'settled'])
+    expect(line).toEqual({ tone: 'success', text: 'Saved.' })
+  })
+
+  test('a refusal or a throw does not reload', async () => {
+    let reloads = 0
+    const reload = async () => {
+      reloads += 1
+    }
+    expect(
+      await settleAction(async () => ({ ok: false, message: 'No.' }), reload),
+    ).toEqual({ tone: 'danger', text: 'No.' })
+    const thrown = await settleAction(async () => {
+      throw new Error('boom')
+    }, reload)
+    expect(thrown.tone).toBe('danger')
+    expect(reloads).toBe(0)
+  })
+
+  test('without a reload the line is the answer', async () => {
+    expect(
+      await settleAction(async () => ({ ok: true, message: 'Done.' }), null),
+    ).toEqual({ tone: 'success', text: 'Done.' })
+  })
+
+  test('a reload that fails keeps what was done and says the page is behind', async () => {
+    const line = await settleAction(
+      async () => ({ ok: true, message: 'Saved.' }),
+      async () => {
+        throw new Error('reload failed')
+      },
+    )
+    expect(line).toEqual({ tone: 'danger', text: `Saved. ${RELOAD_FAILED}` })
   })
 })
