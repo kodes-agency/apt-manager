@@ -535,8 +535,9 @@ holder fails with SQLSTATE 55P03 instead of waiting for ever and starving the 10
 (`lockWaitMs` in `AppServices`, passed to `withLockTimeout`), so the busy tests take 200 ms instead of 5 s. What a lock
 timeout means depends on the caller: the webhook answers 500 (Beds24 retries), the owner's check-in writes, the ЕСТИ
 plan and the link actions answer `busy` ("try again in a moment", `busyOnLockTimeout`, decision 148), and a guest's
-problem report or check-in save fails with the generic server function error. There is no global `lock_timeout`; each flow
-sets its own.
+problem report or check-in save fails with the generic server function error. A deadlock (SQLSTATE 40P01) is answered the
+same way (`isLockTimeout` matches both): Postgres rolls the victim back with nothing written, as a lock timeout does. The
+lock orders above still keep one from happening. There is no global `lock_timeout`; each flow sets its own.
 
 **Request and run ids, `Server-Timing`.** Every request gets its own id, always generated here: it is in `requestId` on
 every log line written while the request is handled and comes back in the `x-request-id` response header, so an owner
