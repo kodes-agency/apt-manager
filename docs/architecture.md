@@ -677,8 +677,12 @@ not resend by itself.
    and scrolls it into view.
 
    **The check-in step is in the address** (`?step=you|guests|rules|privacy|review`, `-check-in/check-in-steps.ts`), and each
-   step is a history entry, so Back and a reload stay in check-in. A step whose earlier steps are not done opens the first
-   unfinished one. The language switch keeps the other search parameters. A failed re-read of the form shows the general
+   step is a history entry, so Back and a reload stay in check-in. The page writes the step it shows into the address in
+   place of the entry, so Back never shows the same screen twice, and the page's Back button steps back through the
+   history when the entry before is the step before. A move that changes only the search keeps the guest layout's shell,
+   so a step costs no link check (`-guest/shell-reuse.ts`); every server call still opens the link. A step whose earlier
+   steps are not done opens the first unfinished one. The language switch keeps the other search parameters. A failed
+   re-read after the lead card is saved says it is saved and offers a reload; other failed re-reads show the general
    error; after a submit it reloads the page. The search schema uses `zod/mini`.
 5. Submit needs a connection. Each guest is already saved encrypted on the server (decision 92);
    submit validates with the same Zod schema and, in one Postgres transaction (under a per-stay lock),
