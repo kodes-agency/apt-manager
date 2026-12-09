@@ -39,9 +39,9 @@ and writes). The registration and guest-links doors use `node:crypto`, so they a
 - A sentence or a constant that a page and the server both need lives in `src/shared/`, because a page may not import server
   code: `DOOR_CODES_PAUSED` (the pause wording) in `src/shared/door-codes-paused.ts`, `SOFIA_TIME_ZONE` in
   `src/shared/sofia-time.ts` (SQL takes the zone from it).
-- Files under 800 lines (200-400 typical); functions aim for under 50 lines, and ESLint stops a plain function over 80 code
-  lines and a React component over 150 (blank and comment lines not counted). No deep nesting, no `console.log` (use
-  `platform/log`), immutable updates. Comments say why, in plain English.
+- Files under 800 lines (200-400 typical); functions aim for under 50 lines, and none passes 80 code lines (a React
+  component: 150; blank and comment lines not counted). Split a long one when you write it. No deep nesting, no
+  `console.log` (use `platform/log`), immutable updates. Comments say why, in plain English.
 
 ## How to add things
 
