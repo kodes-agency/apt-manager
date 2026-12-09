@@ -354,7 +354,7 @@ describe('the stay page', () => {
     await v.context.close()
   })
 
-  test('the owner resolves an event alert on the stay page, and it is logged (ADM-1)', async () => {
+  test('the owner resolves an event alert on the stay page, and it is logged', async () => {
     const today = sofiaDateOf(new Date())
     const built = buildAlert(
       {
@@ -432,7 +432,7 @@ describe('the stay page', () => {
   })
 })
 
-describe('when a call fails (final review ADM-9, ADM-12)', () => {
+describe('when a call fails', () => {
   test('an action after the session ended says so and offers "Sign in again"', async () => {
     const stayId = await seedStay(5)
     const v = await visit(`/admin/stays/${stayId}`, 1440)

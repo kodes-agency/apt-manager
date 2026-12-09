@@ -97,7 +97,7 @@ function slowFirstWrite(source: FakeBookingSource, result: 'fail' | 'succeed') {
   return { raced, isWriting, open }
 }
 
-describe('Resend while Replace is writing (B1)', () => {
+describe('Resend while Replace is writing', () => {
   test("Replace's write fails: Resend writes and returns the NEW link, never the revoked one", async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
@@ -164,7 +164,7 @@ describe('Resend while Replace is writing (B1)', () => {
   })
 })
 
-describe('Replace commits the rotation before it writes to Beds24 (B5)', () => {
+describe('Replace commits the rotation before it writes to Beds24', () => {
   test('while the Beds24 write runs, the new link is already stored and the old one revoked', async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
@@ -194,7 +194,7 @@ describe('Replace commits the rotation before it writes to Beds24 (B5)', () => {
   })
 })
 
-describe('the stay lock held too long (B3)', () => {
+describe('the stay lock held too long', () => {
   test('Resend and Replace answer busy when the lock wait runs out and change nothing', async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)

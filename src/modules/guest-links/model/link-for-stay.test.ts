@@ -59,7 +59,7 @@ describe('planLinkForStay: a booked stay', () => {
 
 describe('planLinkForStay: a stay that is not booked', () => {
   test.each(['cancelled', 'pending'] as const)(
-    '%s, code not protected: the live link is revoked as cancelled (M2 for pending)',
+    '%s, code not protected: the live link is revoked as cancelled',
     (status) => {
       expect(plan({ stay: aStay({ status }) })).toEqual({
         action: 'revoke',
@@ -187,7 +187,7 @@ function carryOut(
   }
 }
 
-describe('H2: the held link comes back on every path into booked', () => {
+describe('the held link comes back on every path into booked', () => {
   test('confirmed → cancelled (code protected) → request → confirmed unholds the same link', () => {
     const s0 = apply(null, snapshot('confirmed', 0))
     const link0 = aLink({ stayId: s0.id })
@@ -220,7 +220,7 @@ describe('H2: the held link comes back on every path into booked', () => {
     expect(link.id).toBe(link0.id)
   })
 
-  test('cancelled (held) → confirmed on new dates in one message: unhold, then the expiry follows (review p4 c)', () => {
+  test('cancelled (held) → confirmed on new dates in one message: unhold, then the expiry follows', () => {
     const s0 = apply(null, snapshot('confirmed', 0))
     const s1 = apply(s0, snapshot('cancelled', 5))
     const held = aLink({ stayId: s0.id, revokeHeld: true })
@@ -257,7 +257,7 @@ describe('H2: the held link comes back on every path into booked', () => {
     })
   })
 
-  test('confirmed → request (code not protected) → confirmed: revoked, then a new link (M2)', () => {
+  test('confirmed → request (code not protected) → confirmed: revoked, then a new link', () => {
     const s0 = apply(null, snapshot('confirmed', 0))
     const link0 = aLink({ stayId: s0.id })
     const s1 = apply(s0, snapshot('request', 5))

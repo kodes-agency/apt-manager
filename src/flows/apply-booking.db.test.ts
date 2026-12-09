@@ -375,7 +375,7 @@ describe('applyBooking: cancellation and the link', () => {
   })
 })
 
-describe('applyBooking: a purged cancelled stay that is reinstated (review L7-03)', () => {
+describe('applyBooking: a purged cancelled stay that is reinstated', () => {
   /** A booked stay with a completed check-in and a confirmed lead, then cancelled and purged on the grace period. */
   async function cancelledAndPurged(bookingId: number) {
     const deps = applyDeps()

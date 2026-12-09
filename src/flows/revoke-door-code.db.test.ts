@@ -86,7 +86,7 @@ describe('revokeDoorCode', () => {
     expect((await onlyGrant(stay.id)).status).toBe('revoked')
   })
 
-  test('the booking confirmed again after "Revoke now": no new code is planned behind the owner (decision 118, P4)', async () => {
+  test('the booking confirmed again after "Revoke now": no new code is planned behind the owner (decision 118)', async () => {
     const { stay, grant, provider } = await heldAfterCancellation()
     await revokeDoorCode({ stayId: stay.id, grantId: grant.id }, deps)
     await updateStay(stay.id, { status: 'confirmed' })
@@ -101,7 +101,7 @@ describe('revokeDoorCode', () => {
     })
   })
 
-  test('the booking reinstated with a later check-out after "Revoke now": still nothing planned for that door (C5)', async () => {
+  test('the booking reinstated with a later check-out after "Revoke now": still nothing planned for that door', async () => {
     const { stay, grant, provider } = await heldAfterCancellation()
     await revokeDoorCode({ stayId: stay.id, grantId: grant.id }, deps)
     await updateStay(stay.id, {

@@ -197,7 +197,7 @@ describe('"Code not working?" (decision 68)', () => {
   })
 })
 
-describe('the "Code not working?" window the page re-checks against its clock (GST-4)', () => {
+describe('the "Code not working?" window the page re-checks against its clock', () => {
   const windowOf = (
     now: Date,
     stay: StayOver = { checkInStatus: 'completed' },
@@ -407,7 +407,7 @@ describe('lockbox fallback with several doors', () => {
   })
 })
 
-describe('a stay that is not booked keeps only its held codes (A8)', () => {
+describe('a stay that is not booked keeps only its held codes', () => {
   const SWITCHBOT_ENTRANCE = makePoint({
     id: 'ap-entrance-switchbot',
     apartmentId: null,
@@ -463,7 +463,7 @@ describe('a stay that is not booked keeps only its held codes (A8)', () => {
   })
 })
 
-describe('a confirmed code whose PIN cannot be read (A10)', () => {
+describe('a confirmed code whose PIN cannot be read', () => {
   test('shows "being prepared" and counts as waiting: the lockbox fallback shows', () => {
     const unreadable = confirmed({ pin: null })
     const v = view({ checkInStatus: 'completed' }, [unreadable], IN_WINDOW)
@@ -477,7 +477,7 @@ describe('a confirmed code whose PIN cannot be read (A10)', () => {
   })
 })
 
-describe('a confirmed code that one bad key-list read sent back to creating (L3-03)', () => {
+describe('a confirmed code that one bad key-list read sent back to creating', () => {
   // `missing` puts a confirmed grant back to creating and keeps `confirmedAt`; the re-create uses the same PIN.
   const demoted = makeGrant({
     status: 'creating',
@@ -517,7 +517,7 @@ describe('a confirmed code that one bad key-list read sent back to creating (L3-
   })
 })
 
-describe('a door code still being made right after check-in (GR-2)', () => {
+describe('a door code still being made right after check-in', () => {
   const COMPLETED = IN_WINDOW
   const minutesAfter = (date: Date, minutes: number) =>
     new Date(date.getTime() + minutes * 60_000)

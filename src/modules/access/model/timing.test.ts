@@ -241,7 +241,7 @@ describe('isProtected', () => {
   })
 })
 
-describe('isStayCodeProtected (review WR-3)', () => {
+describe('isStayCodeProtected', () => {
   const DOOR = 'point-a10'
   const NOW_IN_WINDOW = at('2027-01-11T09:00:00Z')
   const shownGrant = {

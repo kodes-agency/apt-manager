@@ -388,7 +388,7 @@ describe('the owner actions the flows needed (2026-12-08)', () => {
   })
 })
 
-describe('the owner actions of the final admin review (2026-12-08)', () => {
+describe('the owner actions for alerts, the lockbox, code messages and ЕСТИ ids (2026-12-08)', () => {
   test.each([
     ['alert_resolved', { kind: 'code_not_working' }, 'alert'],
     ['esti_registration_id_set', {}, 'registration'],
@@ -453,7 +453,7 @@ describe('test_alert_sent (go-live gate 6)', () => {
   })
 })
 
-describe('problem reports (wave 8)', () => {
+describe('problem reports', () => {
   const REPORT = '0193a1f2-cccc-7ddd-8eee-0123456789a1'
 
   test('opening a report’s text carries nothing but its subject, the report', () => {

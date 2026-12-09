@@ -30,7 +30,7 @@ describe('planReplace', () => {
     expect(record.expiresAt.toISOString()).toBe('2027-01-11T21:59:59.999Z')
   })
 
-  test('keeps the secret apart from the new record (L1)', () => {
+  test('keeps the secret apart from the new record', () => {
     const result = planReplace(base)
     if (!result.ok) throw new Error('expected ok')
     expect(Object.keys(result.value.record)).not.toContain('token')
@@ -43,13 +43,13 @@ describe('planReplace', () => {
     expect(result.value.write).toEqual({ kind: 'update', infoItemId: 555 })
   })
 
-  test('with no stored info item the flow must look it up in Beds24 first, never create blindly (M1)', () => {
+  test('with no stored info item the flow must look it up in Beds24 first, never create blindly', () => {
     const result = planReplace({ ...base, infoItemId: null })
     if (!result.ok) throw new Error('expected ok')
     expect(result.value.write).toEqual({ kind: 'look_up_first' })
   })
 
-  test('a held link (its stay is cancelled) is refused: reinstate it first (L3)', () => {
+  test('a held link (its stay is cancelled) is refused: reinstate it first', () => {
     const current = aLink({ revokeHeld: true })
     expect(
       planReplace({ ...base, current, stay: aStay({ status: 'cancelled' }) }),
@@ -60,7 +60,7 @@ describe('planReplace', () => {
     })
   })
 
-  test('the new link expires at a late check-out when that is later (D2)', () => {
+  test('the new link expires at a late check-out when that is later', () => {
     const checkOutAt = new Date('2027-01-12T10:00:00Z')
     const result = planReplace({ ...base, stay: aStay({ checkOutAt }) })
     if (!result.ok) throw new Error('expected ok')
@@ -84,7 +84,7 @@ describe('planReplace', () => {
     })
   })
 
-  test('an expired, unrevoked link whose stay was extended can be replaced (H1)', () => {
+  test('an expired, unrevoked link whose stay was extended can be replaced', () => {
     // Expired on its old dates; the stay now runs to 10 Jan, so a new link works again.
     const current = aLink({ expiresAt: new Date(now().getTime() - 1) })
     const result = planReplace({ ...base, current })

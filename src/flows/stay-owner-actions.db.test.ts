@@ -228,7 +228,7 @@ describe('left early', () => {
   })
 })
 
-describe('the stay lock held too long (B3)', () => {
+describe('the stay lock held too long', () => {
   test('an owner action answers busy when the lock wait runs out and changes nothing', async () => {
     const stayId = await bookedStay()
     const lock = await holdStayLock(stayId)

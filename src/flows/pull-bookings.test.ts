@@ -56,7 +56,7 @@ describe('pullBookings and a lost race', () => {
     expect(writeStateValue).not.toHaveBeenCalled()
   })
 
-  test('a failed pull still returns the owner facts collected before it (B4)', async () => {
+  test('a failed pull still returns the owner facts collected before it', async () => {
     applyBooking
       .mockResolvedValueOnce({
         kind: 'ignored',

@@ -103,7 +103,7 @@ describe('receiveBeds24Webhook', () => {
     expect(await linkCount(String(stayId))).toBe(0)
   })
 
-  test('a same-second tie is read with the short-budget source (linkWriter), not the full one (D7)', async () => {
+  test('a same-second tie is read with the short-budget source (linkWriter), not the full one', async () => {
     const booking = bookingSnapshot()
     const t = testServices(NOW)
     const linkWriterReads: number[] = []

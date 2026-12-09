@@ -151,7 +151,7 @@ describe('stay personal data', () => {
     ])
   })
 
-  test('the owner note of a released access and the OTA reference are cleared too (review L7-08, L2-12)', async () => {
+  test('the owner note of a released access and the OTA reference are cleared too', async () => {
     const stayId = await insertStay()
     await checkedIn(stayId)
     await db.execute(
@@ -179,7 +179,7 @@ describe('stay personal data', () => {
     expect((await stayRow(stayId))?.ota_reference).toBeNull()
   })
 
-  test('one unreadable lead name does not stop the purge: the other stays go and the bad value is cleared (review L7-02)', async () => {
+  test('one unreadable lead name does not stop the purge: the other stays go and the bad value is cleared', async () => {
     const bad = await insertStay()
     const good = await insertStay()
     await db.execute(

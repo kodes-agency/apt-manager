@@ -181,7 +181,7 @@ describe('waiting for an apartment', () => {
     expect(plan({ stay: unassigned, guests: [] }).blockers).toEqual([])
   })
 
-  test('an exported stay moved back to the virtual room keeps its entry: no DEL while still active (M2)', () => {
+  test('an exported stay moved back to the virtual room keeps its entry: no DEL while still active', () => {
     const exported = row({ status: 'exported', rowHash: CURRENT })
     expect(plan({ stay: unassigned, existingRows: [exported] })).toEqual({
       toAdd: [],
@@ -223,7 +223,7 @@ describe('waiting for an apartment', () => {
   })
 })
 
-describe('times not set (D7)', () => {
+describe('times not set', () => {
   test('blocks the row with times_not_set', () => {
     expect(plan({ stay: { ...STAY, checkInTime: null } }).blockers).toEqual([
       { guestId: 'g1', apartmentId: A10.id, kind: 'times_not_set' },
@@ -317,13 +317,13 @@ describe('after export', () => {
     ],
     ['room code', { apartments: [{ ...A10, code: 'A-10' }] }],
   ])(
-    'a changed settings %s creates no UPD for an exported stay (D8)',
+    'a changed settings %s creates no UPD for an exported stay',
     (_name, patch: Partial<PlanInput>) => {
       expect(plan({ existingRows: [exported], ...patch }).toAdd).toEqual([])
     },
   )
 
-  test("the stay's own price override still creates a UPD (D8)", () => {
+  test("the stay's own price override still creates a UPD", () => {
     const stay = { ...STAY, priceOverride: '95' }
     const result = plan({ stay, existingRows: [exported] })
     expect(result.toAdd[0]).toMatchObject({
@@ -337,7 +337,7 @@ describe('after export', () => {
     })
   })
 
-  test("the stay's own time override still creates a UPD (D8)", () => {
+  test("the stay's own time override still creates a UPD", () => {
     const stay = { ...STAY, checkInTime: '12:00', checkInOverridden: true }
     expect(plan({ stay, existingRows: [exported] }).toAdd[0]?.action).toBe(
       'UPD',
@@ -359,7 +359,7 @@ describe('after export', () => {
     })
   })
 
-  test('leaving early on the arrival day after export gives a UPD with a same-day departure, never stuck (M4)', () => {
+  test('leaving early on the arrival day after export gives a UPD with a same-day departure, never stuck', () => {
     const stay = { ...STAY, leftEarlyOn: STAY.arrivalOn }
     const result = plan({ stay, existingRows: [exported] })
     expect(result.blockers).toEqual([])
@@ -370,7 +370,7 @@ describe('after export', () => {
     })
   })
 
-  test("with the 'del' rule, leaving on the arrival day gives a DEL instead (M4 owner question)", () => {
+  test("with the 'del' rule, leaving on the arrival day gives a DEL instead (owner question)", () => {
     const stay = { ...STAY, leftEarlyOn: STAY.arrivalOn }
     const result = plan({
       stay,
@@ -561,7 +561,7 @@ describe('cancellation and no-show after export', () => {
     })
   })
 
-  test('the DEL hash is its DEL content, so the export check passes for it (M1)', () => {
+  test('the DEL hash is its DEL content, so the export check passes for it', () => {
     const result = plan({ stay: cancelled, existingRows: [exported] })
     const del = result.toAdd[0]
     expect(isRowHashCurrent(del.rowHash, delContent(g1, SNAPSHOT), KEY)).toBe(
@@ -654,7 +654,7 @@ describe('room move after export', () => {
     })
   })
 
-  test('upd_at_new_place settles: once the UPD is planned or exported, later runs add nothing (M1)', () => {
+  test('upd_at_new_place settles: once the UPD is planned or exported, later runs add nothing', () => {
     const strategy = { roomMoveStrategy: 'upd_at_new_place' as const }
     const first = plan({ stay: moved, existingRows: [exported], ...strategy })
     const afterPlanning = [exported, ...stored(first.toAdd, 'pending')]
@@ -787,7 +787,7 @@ describe('blockers and protection', () => {
     })
   })
 
-  test('a guest back to draft after export is held as reported: no DEL, pending rows voided (L4)', () => {
+  test('a guest back to draft after export is held as reported: no DEL, pending rows voided', () => {
     const exported = row({ status: 'exported', rowHash: CURRENT })
     const pendingUpd = row({ action: 'UPD', status: 'pending', rowHash: 'x' })
     const draft = guest('g1', BG_IDENTITY, { status: 'draft' })

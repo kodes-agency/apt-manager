@@ -142,7 +142,7 @@ describe('resolveDepartedStayEventAlerts', () => {
     expect(await auditRows()).toEqual([])
   })
 
-  test('a problem report stays open after the stay departs: the owner marks it resolved (AR-6, decision 50)', async () => {
+  test('a problem report stays open after the stay departs: the owner marks it resolved (decision 50)', async () => {
     const gone = await insertStay({
       arrivalOn: '2027-01-06',
       departureOn: '2027-01-09',

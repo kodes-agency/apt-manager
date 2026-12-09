@@ -216,7 +216,7 @@ describe('the 5-minute job', () => {
     expect((await openRows()).map((r) => r.kind)).toContain('device_offline')
   })
 
-  test('the chat step gives up on a code: code_chat_failed opens, and resolves once the stay no longer wants it (A6)', async () => {
+  test('the chat step gives up on a code: code_chat_failed opens, and resolves once the stay no longer wants it', async () => {
     const stayId = await bookedStayWithKeypad()
     await completeCheckIn(stayId, NOW)
     const provider = createFakeAccessProvider({

@@ -519,7 +519,7 @@ describe('purge and erasure', () => {
   })
 })
 
-describe('syncMinorFlags (review L3: the stored minor flag follows the arrival day)', () => {
+describe('syncMinorFlags (the stored minor flag follows the arrival day)', () => {
   // Turns 18 on 2027-01-15: a minor for the booked arrival on the 10th, an adult if the booking moves to the 20th.
   const TURNING_18: Identity = { ...DE_GUEST, birthDate: '2009-01-15' }
 

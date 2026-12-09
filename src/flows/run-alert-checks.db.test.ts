@@ -145,7 +145,7 @@ describe('link not opened and check-in missing', () => {
     expect(await openKinds()).toEqual([])
   })
 
-  test('a stay whose check-in time is no longer known keeps its open arrival alerts (A5b)', async () => {
+  test('a stay whose check-in time is no longer known keeps its open arrival alerts', async () => {
     const stay = await insertStay()
     await run(at('2027-01-10T10:00:00Z'))
     expect(await openKinds()).toEqual([
@@ -166,7 +166,7 @@ describe('link not opened and check-in missing', () => {
   })
 })
 
-describe('one stay that cannot be checked (A5a)', () => {
+describe('one stay that cannot be checked', () => {
   test('keeps its own alerts open, the other stays and job health are still checked', async () => {
     const broken = await insertStay()
     const fine = await insertStay()
@@ -231,7 +231,7 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
     expect(await estiKinds()).toEqual(['esti_reminder'])
   })
 
-  test('comes at check-in time when that is before the reminder time (L2-04)', async () => {
+  test('comes at check-in time when that is before the reminder time', async () => {
     const stay = await insertStay({
       arrivalOn: '2027-03-28',
       departureOn: '2027-03-30',
@@ -251,7 +251,7 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
     expect(await estiKinds()).toEqual([])
   })
 
-  test('counts confirmed guests that no row was planned for yet, until they are submitted (L1)', async () => {
+  test('counts confirmed guests that no row was planned for yet, until they are submitted', async () => {
     const stay = await insertStay({
       arrivalOn: '2027-03-28',
       departureOn: '2027-03-30',
@@ -296,7 +296,7 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
   })
 })
 
-describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () => {
+describe('a stay arriving soon with no written guest link', () => {
   // Arrival 2027-01-10, check-in 15:00 Sofia = 13:00Z, so the 72 h window opens 2027-01-07T13:00Z.
   const linkMissing = async () =>
     (await openRows()).filter((r) => r.kind === 'link_missing')
@@ -427,7 +427,7 @@ describe('a stay arriving soon with no written guest link (L10-04, L4-02)', () =
   })
 })
 
-describe('an apartment with no way in for a stay arriving soon (L3-02, L10-03)', () => {
+describe('an apartment with no way in for a stay arriving soon', () => {
   const noAccess = async () =>
     (await openRows()).filter((r) => r.kind === 'no_access_point')
   const NOW = at('2027-01-08T13:00:00Z')
@@ -517,7 +517,7 @@ describe('job health', () => {
     expect(await openKinds()).toEqual([])
   })
 
-  test('with watchSince, a job that never recorded a success is judged from that time (A12)', async () => {
+  test('with watchSince, a job that never recorded a success is judged from that time', async () => {
     await run(T, { jobs: ['pull-bookings'], watchSince: minutesAfter(-35) })
     expect(await openKinds()).toEqual([])
 
@@ -539,7 +539,7 @@ describe('job health', () => {
   })
 })
 
-describe("a departed stay's event alerts (final admin review ADM-1)", () => {
+describe("a departed stay's event alerts", () => {
   test('the run resolves a "code not working" alert once the stay has departed', async () => {
     const stay = await insertStay({
       arrivalOn: '2027-01-06',

@@ -100,7 +100,7 @@ describe('creating and confirming', () => {
     expect(value(done, { type: 'gave_up', at: NOW }).status).toBe('failed')
   })
 
-  test('a create refused because the hub, keypad or quota is down gives the attempt back (C1)', () => {
+  test('a create refused because the hub, keypad or quota is down gives the attempt back', () => {
     const claimed = makeGrant({
       status: 'creating',
       attempts: 3,
@@ -116,7 +116,7 @@ describe('creating and confirming', () => {
     })
   })
 
-  test('only the down-environment refusals give the attempt back; the others keep counting (C1, L3-05)', () => {
+  test('only the down-environment refusals give the attempt back; the others keep counting', () => {
     expect([...ATTEMPT_FREE_REFUSALS].sort()).toEqual([
       'device_offline',
       'hub_offline',
@@ -130,7 +130,7 @@ describe('creating and confirming', () => {
     ).toMatchObject({ ok: false, error: { kind: 'counts_as_attempt' } })
   })
 
-  test('a network failure gives the attempt back but keeps the send time, so the resend wait still holds (L3-05)', () => {
+  test('a network failure gives the attempt back but keeps the send time, so the resend wait still holds', () => {
     const claimed = makeGrant({
       status: 'creating',
       attempts: 2,

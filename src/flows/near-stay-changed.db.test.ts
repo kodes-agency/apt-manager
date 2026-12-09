@@ -208,7 +208,7 @@ const departureOf = async (stayId: string): Promise<string> => {
   return String(found.rows[0]?.d)
 }
 
-describe('near_stay_changed is raised in the apply transaction (review WR-1)', () => {
+describe('near_stay_changed is raised in the apply transaction', () => {
   test('webhook: a failed raise rolls the apply back (500); the redelivery applies it and raises exactly one alert', async () => {
     const booking = bookingSnapshot()
     const stayId = await createdStay(booking)
@@ -286,7 +286,7 @@ describe('near_stay_changed is raised in the apply transaction (review WR-1)', (
   })
 })
 
-describe('"shown" is judged over every grant of the door (review WR-3)', () => {
+describe('"shown" is judged over every grant of the door', () => {
   test('a near date change replaces the shown grant; a later cancellation still raises', async () => {
     const booking = bookingSnapshot()
     const stayId = await createdStay(booking)
@@ -317,7 +317,7 @@ describe('"shown" is judged over every grant of the door (review WR-3)', () => {
   })
 })
 
-describe('the departure clean-up waits for delivery (review WR-2)', () => {
+describe('the departure clean-up waits for delivery', () => {
   test('a retroactive departure-shortening change stays open until delivered, then closes on the next clean-up', async () => {
     const booking = bookingSnapshot({
       arrival: '2027-01-09',

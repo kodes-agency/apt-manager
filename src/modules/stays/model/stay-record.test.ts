@@ -13,7 +13,7 @@ const EXTRA = Object.freeze({
 })
 
 describe('stayRecordOf', () => {
-  test('adds the short id from the Beds24 booking id (D1)', () => {
+  test('adds the short id from the Beds24 booking id', () => {
     const record = stayRecordOf(stored(), EXTRA)
     expect(record.shortId).toBe((81000001).toString(36))
     expect(record.shortId).toMatch(SHORT_ID_PATTERN)

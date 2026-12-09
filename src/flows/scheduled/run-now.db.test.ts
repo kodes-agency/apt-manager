@@ -113,7 +113,7 @@ describe('reconcileAfterCheckIn', () => {
     expect(await leaseRows()).toBe(0)
   })
 
-  test('a code it created is confirmed by one follow-up run about a minute later (GR-2)', async () => {
+  test('a code it created is confirmed by one follow-up run about a minute later', async () => {
     const stayId = await checkedInStay()
     const t = testServices(NOW)
     const held = heldLater()
@@ -257,7 +257,7 @@ describe('deliverAlertsNow', () => {
     expect(t.telegram.sent).toEqual([])
   })
 
-  test('with the lease held, it tries once more about 30 seconds later and delivers then (GR-3)', async () => {
+  test('with the lease held, it tries once more about 30 seconds later and delivers then', async () => {
     await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
     await createJobLease(db).take(EVERY_5_MINUTES, OTHER_HOLDER, 600)
     const t = testServices(NOW)

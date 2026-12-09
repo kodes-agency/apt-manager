@@ -125,7 +125,7 @@ describe('parseIdentity', () => {
     ])
   })
 
-  test('accepts Kosovo (XK) as citizenship and issuing country (decision D9)', () => {
+  test('accepts Kosovo (XK) as citizenship and issuing country', () => {
     expect(parsed({ citizenship: 'XK', documentCountry: 'XK' })).toEqual({
       citizenship: 'XK',
       documentCountry: 'XK',

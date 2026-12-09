@@ -86,7 +86,7 @@ describe('decideApply: new bookings', () => {
     })
   })
 
-  test('a booking first seen as a no-show says so in its changes, not only `created` (L2)', () => {
+  test('a booking first seen as a no-show says so in its changes, not only `created`', () => {
     const decision = applied(
       decideApply(null, { ...SNAPSHOT, subStatus: 'noShow' }, CONTEXT, null),
     )
@@ -112,7 +112,7 @@ describe('decideApply: new bookings', () => {
   })
 })
 
-describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
+describe('decideApply: the GUESTLINK info item id', () => {
   const withItem = (): ReturnType<typeof stored> =>
     stored({ guestLinkItem: { id: 555, text: 'https://x.test/s/a' } })
 
@@ -144,7 +144,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     guestLinkWrittenAt: writtenAt(),
   })
 
-  test('a late message from before the app wrote the item keeps the stored id (M1)', () => {
+  test('a late message from before the app wrote the item keeps the stored id', () => {
     const decision = applied(
       decideApply(
         withItem(),
@@ -157,7 +157,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     expect(decision.stay.numAdult).toBe(2)
   })
 
-  test('a message from the very second of the write keeps the stored id too (M1)', () => {
+  test('a message from the very second of the write keeps the stored id too', () => {
     const decision = applied(
       decideApply(
         withItem(),
@@ -263,7 +263,7 @@ describe('decideApply: ignored and stale', () => {
     expect(decision.stay.lastSyncedAt).toEqual(nextDay())
   })
 
-  test('cancelled seen first (ignored), then the older confirmed message arrives late: stale (D17, H1)', () => {
+  test('cancelled seen first (ignored), then the older confirmed message arrives late: stale', () => {
     const cancelledSeen = change({ status: 'cancelled' }, 10).modifiedAt
     expect(decideApply(null, SNAPSHOT, CONTEXT, cancelledSeen)).toEqual({
       kind: 'stale',
@@ -385,8 +385,8 @@ describe('decideApply: status changes', () => {
   })
 })
 
-describe('decideApply: review wave 4 guards', () => {
-  test('a message dated more than 5 minutes ahead of now is ignored as future_time (B8)', () => {
+describe('decideApply: same-second and future-dated messages', () => {
+  test('a message dated more than 5 minutes ahead of now is ignored as future_time', () => {
     const ahead = (minutes: number) =>
       new Date(CONTEXT.now.getTime() + minutes * 60_000)
     expect(
@@ -398,7 +398,7 @@ describe('decideApply: review wave 4 guards', () => {
     ).toBe('create')
   })
 
-  test('a same-second message never moves a cancelled stay back (B2)', () => {
+  test('a same-second message never moves a cancelled stay back', () => {
     const cancelled: StayFacts = {
       ...stored(),
       status: 'cancelled',
@@ -418,7 +418,7 @@ describe('decideApply: review wave 4 guards', () => {
     ).toBe('confirmed')
   })
 
-  test('a fresh read from Beds24 of the same second is the truth, a reinstatement included (D4)', () => {
+  test('a fresh read from Beds24 of the same second is the truth, a reinstatement included', () => {
     const cancelled: StayFacts = {
       ...stored(),
       status: 'cancelled',
@@ -448,7 +448,7 @@ describe('decideApply: review wave 4 guards', () => {
   })
 })
 
-describe('decideApply: a cancelled booking is not news (D5)', () => {
+describe('decideApply: a cancelled booking is not news', () => {
   test.each([
     ['an unknown room', { roomId: 5 }],
     ['another property', { propertyId: 1 }],

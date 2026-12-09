@@ -68,7 +68,7 @@ describe('reconcileAlertInput', () => {
     })
   })
 
-  test('stored SwitchBot calls at half the daily limit: a switchbot_calls_high fact for that UTC day (A7)', () => {
+  test('stored SwitchBot calls at half the daily limit: a switchbot_calls_high fact for that UTC day', () => {
     const input = reconcileAlertInput(
       reconcileResult({ switchbotCalls: { day: '2027-01-09', calls: 5_000 } }),
     )
@@ -98,7 +98,7 @@ describe('reconcileAlertInput', () => {
     expect(input.uncheckedKinds).toContain('switchbot_calls_high')
   })
 
-  test('one device answering never clears device_offline for the others (A4)', () => {
+  test('one device answering never clears device_offline for the others', () => {
     const input = reconcileAlertInput(
       reconcileResult({ answeredDeviceIds: ['B1C2D3E4F5A6'] }),
     )
@@ -293,7 +293,7 @@ describe('linkWriteAlertInput', () => {
     })
   })
 
-  test('a stay the run could not judge (locked, gone) keeps its link_not_written alert (A3)', () => {
+  test('a stay the run could not judge (locked, gone) keeps its link_not_written alert', () => {
     const input = linkWriteAlertInput(writeResult({ unjudgedStayIds: [STAY] }))
 
     expect(input.uncheckedKeys).toEqual([`link_not_written:${STAY}`])
@@ -307,7 +307,7 @@ describe('linkWriteAlertInput', () => {
   })
 })
 
-describe('chatAlertInput (A6)', () => {
+describe('chatAlertInput', () => {
   test('each given-up stay is a code_chat_failed fact; unjudged stays keep their alert', () => {
     const input = chatAlertInput({
       sent: 0,

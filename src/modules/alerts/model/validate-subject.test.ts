@@ -237,7 +237,7 @@ describe('fields that are closed lists', () => {
     ).toBeNull()
   })
 
-  test('accepts an ignored booking whose change is dated in the future (D3)', () => {
+  test('accepts an ignored booking whose change is dated in the future', () => {
     expect(
       refused({
         kind: 'booking_ignored',

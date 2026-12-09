@@ -54,7 +54,7 @@ describe('hashContent', () => {
   })
 
   test.each([0, 1, 16, 31, 33])(
-    'refuses a key of %i bytes: only a 32-byte derived key is safe (security L2)',
+    'refuses a key of %i bytes: only a 32-byte derived key is safe',
     (length) => {
       expect(() => hashContent(CONTENT, Buffer.alloc(length, 1))).toThrow(
         '32 bytes',

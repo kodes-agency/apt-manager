@@ -174,7 +174,7 @@ describe('createEstiCsvChannel', () => {
     ['firstName', '\uFF1D1+1', 'FirstName'],
     ['lastName', '\uFF20A1', 'LastName'],
   ] as const)(
-    'refuses a %s Excel would run as a formula, naming row and column but not the value (D10)',
+    'refuses a %s Excel would run as a formula, naming row and column but not the value',
     async (field, value, header) => {
       const result = await channel.deliver(
         batch([row(), row({ [field]: value })]),

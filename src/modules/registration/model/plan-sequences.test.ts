@@ -163,7 +163,7 @@ const edited = guest('g1', { ...BG_IDENTITY, documentNumber: '999999999' })
 const settled = (p: RegistrationPlan): boolean =>
   p.toAdd.length === 0 && p.toVoid.length === 0
 
-describe('H1: a room move into a blocked place', () => {
+describe('a room move into a blocked place', () => {
   test.each([
     ['no place uin', { ...A11, placeUin: null }, 'place_uin_missing'],
     ['no price', { ...A11, defaultNightPrice: null }, 'price_missing'],
@@ -205,7 +205,7 @@ describe('H1: a room move into a blocked place', () => {
   })
 })
 
-describe('H2: discarding an older batch after a later correction was reported', () => {
+describe('discarding an older batch after a later correction was reported', () => {
   test.each(['done in the portal', 'exported in a later batch'] as const)(
     'registers the guest afresh when the UPD was %s',
     (how) => {
@@ -238,7 +238,7 @@ describe('H2: discarding an older batch after a later correction was reported', 
   })
 })
 
-describe('M1: DEL rows pass the hash check and never loop', () => {
+describe('DEL rows pass the hash check and never loop', () => {
   test('export, edit (UPD pending), cancel: the DEL hashes its own content with the current identity', () => {
     const r = new Register()
     r.plan(STAY, [g1])
@@ -277,8 +277,8 @@ describe('M1: DEL rows pass the hash check and never loop', () => {
   })
 })
 
-describe('M2: overrides after export (D8)', () => {
-  test('a removed time override gives a UPD back to the default (S1)', () => {
+describe('overrides after export', () => {
+  test('a removed time override gives a UPD back to the default', () => {
     const r = new Register()
     r.plan({ ...STAY, checkInTime: '12:00', checkInOverridden: true }, [g1])
     r.export()
@@ -289,7 +289,7 @@ describe('M2: overrides after export (D8)', () => {
     expect(settled(r.plan(STAY, [g1]))).toBe(true)
   })
 
-  test('a removed price override gives a UPD back to the default (S2)', () => {
+  test('a removed price override gives a UPD back to the default', () => {
     const r = new Register()
     r.plan({ ...STAY, priceOverride: '95.00' }, [g1])
     r.export()
@@ -299,7 +299,7 @@ describe('M2: overrides after export (D8)', () => {
     expect(settled(r.plan(STAY, [g1]))).toBe(true)
   })
 
-  test('a Beds24 date change that drops the override reports the default time on the new dates (S1b)', () => {
+  test('a Beds24 date change that drops the override reports the default time on the new dates', () => {
     const r = new Register()
     r.plan({ ...STAY, checkInTime: '12:00', checkInOverridden: true }, [g1])
     r.export()
@@ -313,7 +313,7 @@ describe('M2: overrides after export (D8)', () => {
     })
   })
 
-  test('with only the check-out overridden, a new default check-in makes no UPD (S13)', () => {
+  test('with only the check-out overridden, a new default check-in makes no UPD', () => {
     const r = new Register()
     const late = { ...STAY, checkOutTime: '13:00', checkOutOverridden: true }
     r.plan(late, [g1])
@@ -322,8 +322,8 @@ describe('M2: overrides after export (D8)', () => {
   })
 })
 
-describe('M3 and L4: a stay that may still happen is held, never deleted', () => {
-  test('a booking back to request/inquiry keeps its entry and says why (S3)', () => {
+describe('a stay that may still happen is held, never deleted', () => {
+  test('a booking back to request/inquiry keeps its entry and says why', () => {
     const r = new Register()
     r.plan(STAY, [g1])
     r.export()
@@ -335,7 +335,7 @@ describe('M3 and L4: a stay that may still happen is held, never deleted', () =>
     expect(settled(r.plan(STAY, [g1]))).toBe(true)
   })
 
-  test('a guest back to draft keeps the entry (S24)', () => {
+  test('a guest back to draft keeps the entry', () => {
     const r = new Register()
     r.plan(STAY, [g1])
     r.export()
@@ -345,10 +345,10 @@ describe('M3 and L4: a stay that may still happen is held, never deleted', () =>
   })
 })
 
-describe("M4: a late guest's own dates follow the stay", () => {
+describe("a late guest's own dates follow the stay", () => {
   const late = guest('g2', BG_IDENTITY, { arrivalOn: '2027-01-11' })
 
-  test('a booking moved later reports the late guest inside the new stay (S6)', () => {
+  test('a booking moved later reports the late guest inside the new stay', () => {
     const r = new Register()
     r.plan(STAY, [g1, late])
     r.export()
@@ -363,7 +363,7 @@ describe("M4: a late guest's own dates follow the stay", () => {
     })
   })
 
-  test('own dates that no longer overlap are held with a guestDates blocker, never exported outside (S6b)', () => {
+  test('own dates that no longer overlap are held with a guestDates blocker, never exported outside', () => {
     const r = new Register()
     r.plan(STAY, [g1, late])
     r.export()
@@ -382,7 +382,7 @@ describe("M4: a late guest's own dates follow the stay", () => {
     ])
   })
 
-  test('everyone left before the late guest arrived: the late guest is deleted, the others updated (S7)', () => {
+  test('everyone left before the late guest arrived: the late guest is deleted, the others updated', () => {
     const r = new Register()
     const later = guest('g2', BG_IDENTITY, { arrivalOn: '2027-01-12' })
     r.plan(STAY, [g1, later])
@@ -398,8 +398,8 @@ describe("M4: a late guest's own dates follow the stay", () => {
   })
 })
 
-describe('M5: a place uin corrected after export', () => {
-  test('the entry stays at its reported place: no UPD for the correction, DEL goes to the old place (S14)', () => {
+describe('a place uin corrected after export', () => {
+  test('the entry stays at its reported place: no UPD for the correction, DEL goes to the old place', () => {
     const r = new Register()
     r.apartments = [{ ...A10, placeUin: 'P-A10-old' }, A11]
     r.plan(STAY, [g1])

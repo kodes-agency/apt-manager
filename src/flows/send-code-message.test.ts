@@ -32,7 +32,7 @@ describe('codeMessageText', () => {
     )
   })
 
-  test('codes with different windows: each code with its own window (A5)', () => {
+  test('codes with different windows: each code with its own window', () => {
     const later = {
       startsAt: new Date('2027-01-10T15:21:00Z'),
       endsAt: WINDOW.endsAt,

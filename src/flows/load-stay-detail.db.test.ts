@@ -257,8 +257,8 @@ describe('alerts', () => {
   })
 })
 
-describe('final admin review', () => {
-  test('an event alert can be resolved by the owner; one a check owns clears by itself (ADM-1)', async () => {
+describe('owner actions and attention on the stay detail', () => {
+  test('an event alert can be resolved by the owner; one a check owns clears by itself', async () => {
     const stay = await insertStay()
     await raise({ kind: 'code_not_working', stay: refOf(stay) })
     await raise({ kind: 'code_failed', stay: refOf(stay) })
@@ -270,7 +270,7 @@ describe('final admin review', () => {
     expect(byKind.get('code_failed')?.canResolve).toBe(false)
   })
 
-  test('without SwitchBot no code action is offered (ADM-13)', async () => {
+  test('without SwitchBot no code action is offered', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
@@ -291,7 +291,7 @@ describe('final admin review', () => {
     expect((await loaded(other.id)).can.newDoorCode).toBe(true)
   })
 
-  test('the code message writes one code_message_viewed row about the stay; none when there is no code (lead item e)', async () => {
+  test('the code message writes one code_message_viewed row about the stay; none when there is no code', async () => {
     await insertPoint()
     const stay = await insertStay()
     await completeCheckIn(stay.id, DAY_BEFORE)
@@ -318,7 +318,7 @@ describe('final admin review', () => {
     expect(JSON.stringify(subject.rows)).not.toContain(grant.pin ?? 'no-pin')
   })
 
-  test('a departed stay with guests never entered keeps that, and its open alert, in attention until ЕСТИ has rows reported (ADM-2, AR-5)', async () => {
+  test('a departed stay with guests never entered keeps that, and its open alert, in attention until ЕСТИ has rows reported', async () => {
     const stay = await insertStay({
       arrivalOn: '2027-01-05',
       departureOn: '2027-01-07',

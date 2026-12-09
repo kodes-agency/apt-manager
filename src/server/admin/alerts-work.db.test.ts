@@ -132,7 +132,7 @@ describe('alertLinkPath', () => {
   })
 })
 
-describe('resolve (final admin review ADM-1)', () => {
+describe('resolve', () => {
   test('an event alert offers Resolve; one a check owns says it clears by itself', async () => {
     await raiseDirect({ kind: 'code_not_working', stay: fakeStayRef() }, NOW)
     await raiseDirect({ kind: 'code_failed', stay: fakeStayRef() }, NOW)

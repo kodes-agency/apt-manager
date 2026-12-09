@@ -131,7 +131,7 @@ describe('planning new grants', () => {
     expect(run({ grants: [revoked] }).actions).toEqual([])
   })
 
-  test('the owner block holds whatever the window does: a later check-out plans nothing (decision 118, C5)', () => {
+  test('the owner block holds whatever the window does: a later check-out plans nothing (decision 118)', () => {
     const revoked = makeGrant({
       status: 'revoked',
       attempts: 1,
