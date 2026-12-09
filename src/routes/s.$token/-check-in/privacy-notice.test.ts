@@ -1,0 +1,45 @@
+// Ties the privacy notice's words to PRIVACY_NOTICE_VERSION: the version is stored with each confirmation as evidence
+// of which words the guest was shown, so a change to the words must not slip through without a decision about it.
+import { createHash } from 'node:crypto'
+import { describe, expect, test } from 'vitest'
+import {
+  PRIVACY_NOTICE_TEXT_HASH,
+  PRIVACY_NOTICE_VERSION,
+} from '#/modules/check-in'
+import { LOCALES } from '#/ui'
+import { checkInMessages } from './messages'
+
+/** Every `privacy*` entry of the catalogue in both languages, in a fixed order, as one fingerprint. */
+function privacyNoticeTextHash(): string {
+  const entries = LOCALES.flatMap((locale) =>
+    Object.entries(checkInMessages[locale])
+      .filter(([key]) => key.startsWith('privacy'))
+      .map(([key, text]) => [locale, key, text]),
+  ).sort(([aLocale, aKey], [bLocale, bKey]) =>
+    `${aLocale}.${aKey}`.localeCompare(`${bLocale}.${bKey}`),
+  )
+  return createHash('sha256').update(JSON.stringify(entries)).digest('hex')
+}
+
+describe('the privacy notice words and their version', () => {
+  test('are covered by the stored fingerprint, so a changed text needs a decision about the version', () => {
+    expect(
+      privacyNoticeTextHash(),
+      'The privacy notice text (the `privacy` entries in messages.ts, English or Bulgarian) changed. If its meaning ' +
+        'changed (controller, purposes, legal bases, recipients, what is kept, rights), raise PRIVACY_NOTICE_VERSION ' +
+        `(now ${PRIVACY_NOTICE_VERSION}) in src/modules/check-in/model/privacy-notice.ts. A typo or layout change ` +
+        'needs no new version. Either way, set PRIVACY_NOTICE_TEXT_HASH in the same file to the Received hash below.',
+    ).toBe(PRIVACY_NOTICE_TEXT_HASH)
+  })
+
+  test('the fingerprint covers both languages and the whole notice', () => {
+    const t = Object.keys(checkInMessages.en).filter((k) =>
+      k.startsWith('privacy'),
+    )
+    expect(t).toContain('privacyController')
+    expect(t).toContain('privacyRights')
+    expect(
+      Object.keys(checkInMessages.bg).filter((k) => k.startsWith('privacy')),
+    ).toEqual(t)
+  })
+})

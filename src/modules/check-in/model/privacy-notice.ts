@@ -6,4 +6,9 @@
 // bases, the recipients or processors, what is kept, or the guest's rights. A typo or a layout change does not need a
 // bump. The retention periods come from the settings (`retention.id_days`, `retention.problem_days`), not from this
 // version: a change there is recorded by its own `settings_changed` audit row.
+//
+// PRIVACY_NOTICE_TEXT_HASH is the fingerprint of those words (src/routes/s.$token/-check-in/privacy-notice.test.ts
+// computes it). A change to the words fails that test until the version is looked at and this hash is updated.
 export const PRIVACY_NOTICE_VERSION = 1
+export const PRIVACY_NOTICE_TEXT_HASH =
+  'f0b0eb8bbbad1b6cb740178e7c0b92a53d6692d924a7b4c7931948c2bed4a3b3'
