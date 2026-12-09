@@ -240,6 +240,89 @@ describe('the check catches a missing guard', () => {
     expect(own('src/server/guest/things.ts', text)).toEqual([])
   })
 
+  test('work started beside the guard, as in Promise.all, is reported: the guard must finish first', () => {
+    const text = `${GUEST_IMPORT}
+      export const together = createServerFn({ method: 'POST' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) => {
+          const services = getServices()
+          await Promise.all([
+            openLinkForRequest(services, data.token),
+            deleteEverything(services.db),
+          ])
+        })`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'guest function together does work before openLinkForRequest (deleteEverything)',
+    )
+  })
+
+  test('work started after an unawaited guard, in a later statement, is reported', () => {
+    const text = `${GUEST_IMPORT}
+      export const racing = createServerFn({ method: 'POST' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) => {
+          const opening = openLinkForRequest(getServices(), data.token)
+          await deleteEverything()
+          return opening
+        })`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'guest function racing does work before openLinkForRequest (deleteEverything)',
+    )
+  })
+
+  test('work after an awaited guard in the same statement runs after it and passes', () => {
+    const text = `${GUEST_IMPORT}
+      export const after = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) =>
+          shape(await openLinkForRequest(getServices(), data.token), loadMore()),
+        )`
+    expect(own('src/server/guest/things.ts', text)).toEqual([])
+  })
+
+  test('reading the input inside the guard call is not work', () => {
+    const text = `${GUEST_IMPORT}
+      export const trimmed = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) =>
+          openLinkForRequest(getServices(), data.token.trim()),
+        )`
+    expect(own('src/server/guest/things.ts', text)).toEqual([])
+  })
+
+  test('a handler passed by name is followed to its function in the same file', () => {
+    const text = `${GUEST_IMPORT}
+      async function handle({ data }) {
+        const opened = await openLinkForRequest(getServices(), data.token)
+        return opened
+      }
+      const early = async ({ data }) => {
+        await audit(data)
+        return openLinkForRequest(getServices(), data.token)
+      }
+      export const named = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(handle)
+      export const namedEarly = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(early)`
+    const problems = own('src/server/guest/things.ts', text)
+    expect(problems).toEqual([
+      'src/server/guest/things.ts: guest function namedEarly does work before openLinkForRequest (audit); the guard must come first',
+    ])
+  })
+
+  test('a handler passed by name that is not a function in the same file is reported as such', () => {
+    const text = `${GUEST_IMPORT}
+      import { handle } from './elsewhere'
+      export const imported = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(handle)`
+    expect(own('src/server/guest/things.ts', text).join('\n')).toContain(
+      'guest function imported passes its handler by a name this check cannot follow (handle)',
+    )
+  })
+
   test('a function outside the admin and guest folders is in no category', () => {
     const text = `${ADMIN_IMPORT}
       export const sneaky = createServerFn({ method: 'GET' })

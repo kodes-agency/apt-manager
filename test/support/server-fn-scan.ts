@@ -25,10 +25,13 @@ export interface ServerFnInfo {
   /** Whether the handler (or a same-file function it calls) calls `openLinkForRequest`. */
   readonly handlerOpensGuestLink: boolean
   /**
-   * What the handler calls before it reaches `openLinkForRequest` (other than reading the services or a header);
-   * empty when the guard comes first. Callbacks and other functions defined along the way do not count.
+   * What the handler calls before it reaches `openLinkForRequest`, or while the guard is still running (beside it in
+   * `Promise.all`, or after it without an `await`), other than reading the services, a header or its own input; empty
+   * when the guard comes first. Callbacks and other functions defined along the way do not count.
    */
   readonly workBeforeGuestGuard: readonly string[]
+  /** The name of a handler passed by name that is not a function in the same file, so the scan cannot read it. */
+  readonly unresolvedHandler: string | null
 }
 
 export interface ScanResult {
@@ -191,16 +194,72 @@ function calleeText(call: ts.CallExpression): string {
   return call.expression.getText()
 }
 
+/** The handler's validated input: a guest function reads its token from `data`. */
+const INPUT_NAME = 'data'
+
 /**
- * What a function body calls before it reaches a guard call, other than the harmless reads in SETUP_CALLS. The guard
- * is the first call to a name in `guarded`; a body that never calls one has nothing "before" it.
+ * A method call on the handler's own input (`data.token.trim()`): it reads a value the validator already checked and
+ * touches no service, so it is not work.
+ */
+function readsInput(call: ts.CallExpression): boolean {
+  if (!ts.isPropertyAccessExpression(call.expression)) return false
+  let target: ts.Expression = call.expression
+  while (
+    ts.isPropertyAccessExpression(target) ||
+    ts.isElementAccessExpression(target) ||
+    ts.isCallExpression(target) ||
+    ts.isNonNullExpression(target) ||
+    ts.isParenthesizedExpression(target)
+  )
+    target = target.expression
+  return ts.isIdentifier(target) && target.text === INPUT_NAME
+}
+
+/** Whether `outer` contains `inner` (and is not it). */
+const encloses = (outer: ts.Node, inner: ts.Node): boolean =>
+  outer !== inner &&
+  outer.getStart() <= inner.getStart() &&
+  outer.getEnd() >= inner.getEnd()
+
+/** The node a value flows into, past any parentheses around it. */
+function consumerOf(node: ts.Node): ts.Node {
+  let current = node.parent
+  while (ts.isParenthesizedExpression(current)) current = current.parent
+  return current
+}
+
+/** `await openLinkForRequest(..)`: the rest of its statement runs only once the guard has answered. */
+const isAwaitedDirectly = (guard: ts.CallExpression): boolean =>
+  ts.isAwaitExpression(consumerOf(guard))
+
+/**
+ * Whether the guard has answered by the end of its statement: it is awaited, or it is part of an expression that is
+ * (`await Promise.all([guard, ..])`), or its statement returns it.
+ */
+function settlesInStatement(
+  guard: ts.CallExpression,
+  statement: ts.Node,
+): boolean {
+  for (let node: ts.Node = guard; node !== statement; node = node.parent) {
+    if (ts.isAwaitExpression(node) || ts.isReturnStatement(node.parent))
+      return true
+  }
+  return ts.isReturnStatement(statement) || !ts.isBlock(statement.parent)
+}
+
+/**
+ * What a function body calls before a guard call has answered, other than the harmless reads in SETUP_CALLS and reads
+ * of its own input. The guard is the first call to a name in `guarded`; a body that never calls one has nothing
+ * "before" it. Counted: the statements before the guard's; in its statement, the calls that run first (earlier, or in
+ * the guard's arguments) and, unless the guard is awaited right there, those after it, which start while it runs
+ * (`Promise.all([guard, work])`); and, unless the statement waits for the guard, every later statement.
  */
 function workBeforeGuard(
   body: ts.Node,
   guarded: ReadonlySet<string>,
 ): string[] {
   const statements = ts.isBlock(body) ? [...body.statements] : [body]
-  for (const statement of statements) {
+  for (const [index, statement] of statements.entries()) {
     const calls = immediateCalls(statement)
     const guard = calls.find(
       (call) =>
@@ -208,20 +267,27 @@ function workBeforeGuard(
     )
     // No guard yet: anything this statement calls is counted when a later statement reaches the guard.
     if (guard === undefined) continue
-    const before = calls.filter(
+    const awaited = isAwaitedDirectly(guard)
+    const inStatement = calls.filter(
       (call) =>
         call !== guard &&
-        // Calls that run first: earlier in the statement, or an argument of the guard call itself.
+        // A call around the guard (Promise.all, a .then) only receives what the guard gives back.
+        !encloses(call, guard) &&
         (call.getEnd() <= guard.getStart() ||
-          (call.getStart() >= guard.getStart() &&
-            call.getEnd() <= guard.getEnd())),
+          encloses(guard, call) ||
+          !awaited),
     )
+    const later = settlesInStatement(guard, statement)
+      ? []
+      : statements.slice(index + 1).flatMap(immediateCalls)
     return [
-      ...statements
-        .slice(0, statements.indexOf(statement))
-        .flatMap((earlier) => immediateCalls(earlier).map(calleeText)),
-      ...before.map(calleeText),
-    ].filter((name) => !SETUP_CALLS.has(name))
+      ...statements.slice(0, index).flatMap(immediateCalls),
+      ...inStatement,
+      ...later,
+    ]
+      .filter((call) => !readsInput(call))
+      .map(calleeText)
+      .filter((name) => !SETUP_CALLS.has(name))
   }
   return []
 }
@@ -234,15 +300,8 @@ function callsGuard(body: ts.Node, guarded: ReadonlySet<string>): boolean {
   )
 }
 
-/**
- * Top-level functions of a file (declarations and arrow-function constants) that open the guest link first. The
- * guard itself counts only when the file imports it from its real module; a helper counts only when its own body
- * calls a guarded name before doing other work.
- */
-function guardedHelpers(
-  sourceFile: ts.SourceFile,
-  importsGuard: boolean,
-): Set<string> {
+/** The bodies of a file's top-level functions (declarations and arrow-function or function-expression constants). */
+function functionBodies(sourceFile: ts.SourceFile): Map<string, ts.Node> {
   const bodies = new Map<string, ts.Node>()
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && statement.body)
@@ -259,6 +318,17 @@ function guardedHelpers(
       }
     }
   }
+  return bodies
+}
+
+/**
+ * Top-level functions of a file that open the guest link first. The guard itself counts only when the file imports it
+ * from its real module; a helper counts only when its own body calls a guarded name before doing other work.
+ */
+function guardedHelpers(
+  bodies: ReadonlyMap<string, ts.Node>,
+  importsGuard: boolean,
+): Set<string> {
   const guarded = new Set<string>(importsGuard ? [GUEST_GUARD] : [])
   let grew = true
   while (grew) {
@@ -312,7 +382,8 @@ export function scanSource(file: string, text: string): ScanResult {
     GUEST_GUARD_MODULES,
     GUEST_GUARD,
   )
-  const guarded = guardedHelpers(sourceFile, importsGuestGuard)
+  const bodies = functionBodies(sourceFile)
+  const guarded = guardedHelpers(bodies, importsGuestGuard)
   const importsAdminAuth = importsNamed(
     sourceFile,
     [ADMIN_AUTH_MODULE],
@@ -337,11 +408,21 @@ export function scanSource(file: string, text: string): ScanResult {
       const middlewareIndex = steps.findIndex((s) => s.name === 'middleware')
       const handlerIndex = steps.findIndex((s) => s.name === 'handler')
       const handler = steps.at(handlerIndex)?.call.arguments.at(0)
+      // An inline handler, or one passed by name and defined in this file: both are read the same way.
       const handlerBody =
+        handler === undefined
+          ? undefined
+          : ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)
+            ? handler.body
+            : ts.isIdentifier(handler)
+              ? bodies.get(handler.text)
+              : undefined
+      const unresolvedHandler =
         handler !== undefined &&
-        (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
-          ? handler.body
-          : undefined
+        ts.isIdentifier(handler) &&
+        handlerBody === undefined
+          ? handler.text
+          : null
       const middlewareStep = steps.at(middlewareIndex)
       functions.push({
         name: declaration.name.text,
@@ -360,6 +441,7 @@ export function scanSource(file: string, text: string): ScanResult {
           handlerBody === undefined
             ? []
             : workBeforeGuard(handlerBody, guarded),
+        unresolvedHandler,
       })
     }
   }
@@ -454,6 +536,10 @@ export function findGuardProblems(scan: ScanResult): string[] {
       if (!fn.importsGuestGuard)
         problems.push(
           `${fn.file}: guest function ${fn.name} does not import ${GUEST_GUARD} from ./open-link (a look-alike of the same name does not count)`,
+        )
+      else if (fn.unresolvedHandler !== null)
+        problems.push(
+          `${fn.file}: guest function ${fn.name} passes its handler by a name this check cannot follow (${fn.unresolvedHandler}); write it inline or as a function in the same file`,
         )
       else if (!fn.handlerOpensGuestLink)
         problems.push(
