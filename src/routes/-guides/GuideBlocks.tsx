@@ -1,6 +1,7 @@
 // The guide blocks as the guest reads them, also used by the owner's preview. All text is shown as text (never as
 // HTML), in the page's language with the other one as the fallback; `lang` marks a fallback for screen readers.
 import { useEffect, useId, useRef, useState } from 'react'
+import { isWebLink } from '#/modules/guides'
 import type { GuideBlockContent } from '#/modules/guides'
 import {
   Button,
@@ -193,7 +194,7 @@ function LinkButtonBlock({
   const t = useT(guideMessages)
   const locale = useLocale()
   const label = localText(content.label, locale)
-  const isWeb = content.url.startsWith('https://')
+  const isWeb = isWebLink(content.url)
   return (
     <p className="guide-link">
       <a

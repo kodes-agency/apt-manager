@@ -1,5 +1,6 @@
 // Every word of the check-in page, in English and Bulgarian (decision 86). Field problems come from the server as
 // codes (`err_<code>` for errors, `warn_<code>` for soft warnings); an unknown code falls back to a general message.
+import type { FieldErrorCode, FieldWarningCode } from '#/modules/check-in'
 import { defineCatalogue } from '#/ui'
 import type { Translate } from '#/ui'
 
@@ -479,14 +480,53 @@ type IssueKey = Extract<
   `err_${string}` | `warn_${string}`
 >
 
-/** The text for a server problem code; a code with no text of its own gets the general one. */
+// The words of every code the rules can return, keyed by the module's own code lists: a new code fails to compile
+// here until it has its words in both languages. 'invalid' and 'entry_method_invalid' are not the guest's to fix on
+// a field, so they show the general message.
+const ERROR_WORDS = {
+  invalid: 'err_invalid',
+  required: 'err_required',
+  not_allowed: 'err_not_allowed',
+  date_invalid: 'err_date_invalid',
+  name_too_long: 'err_name_too_long',
+  name_not_cyrillic: 'err_name_not_cyrillic',
+  name_not_latin: 'err_name_not_latin',
+  sex_invalid: 'err_sex_invalid',
+  country_invalid: 'err_country_invalid',
+  egn_invalid: 'err_egn_invalid',
+  document_type_invalid: 'err_document_type_invalid',
+  document_number_invalid: 'err_document_number_invalid',
+  document_number_too_long: 'err_document_number_too_long',
+  birth_date_in_future: 'err_birth_date_in_future',
+  issued_on_in_future: 'err_issued_on_in_future',
+  issued_before_birth: 'err_issued_before_birth',
+  arrival_before_stay: 'err_arrival_before_stay',
+  arrival_after_stay: 'err_arrival_after_stay',
+  departure_before_stay: 'err_departure_before_stay',
+  departure_after_stay: 'err_departure_after_stay',
+  departure_not_after_arrival: 'err_departure_not_after_arrival',
+  entry_method_invalid: 'err_invalid',
+} as const satisfies Record<FieldErrorCode, IssueKey>
+const WARNING_WORDS = {
+  recommended_missing: 'warn_recommended_missing',
+  name_has_diacritics: 'warn_name_has_diacritics',
+  egn_checksum_mismatch: 'warn_egn_checksum_mismatch',
+  egn_birth_date_unreadable: 'warn_egn_birth_date_unreadable',
+  egn_birth_date_mismatch: 'warn_egn_birth_date_mismatch',
+  egn_sex_mismatch: 'warn_egn_sex_mismatch',
+  birth_date_implausible: 'warn_birth_date_implausible',
+} as const satisfies Record<FieldWarningCode, IssueKey>
+
+/**
+ * The text for a server problem code. The server's code arrives as a plain string, so one this page does not know
+ * (a newer server) gets the general message instead of a bare code.
+ */
 export function issueMessage(
   t: CheckInT,
   kind: 'error' | 'warning',
   code: string,
 ): string {
-  const key = `${kind === 'error' ? 'err' : 'warn'}_${code}`
-  return Object.hasOwn(checkInMessages.en, key)
-    ? t(key as IssueKey)
-    : t('err_invalid')
+  const words: Readonly<Record<string, IssueKey>> =
+    kind === 'error' ? ERROR_WORDS : WARNING_WORDS
+  return t(Object.hasOwn(words, code) ? words[code] : 'err_invalid')
 }

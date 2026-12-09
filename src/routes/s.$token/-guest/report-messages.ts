@@ -1,22 +1,14 @@
 // The report page's words (English and Bulgarian): the form, the outcomes, the phone's outbox and the list of this
 // stay's reports. Also the short "Report a problem" link the home and access pages show. Checked in
 // report-messages.test.ts.
+import { PROBLEM_CATEGORIES, PROBLEM_MESSAGE_MAX } from '#/modules/problems'
+import type { ProblemCategory } from '#/modules/problems'
 import { defineCatalogue } from '#/ui'
-import type { GuestProblemView } from '#/server/guest/problems-work'
 
-export type ReportCategory = GuestProblemView['category']
+export type ReportCategory = ProblemCategory
 
-/** The order the categories are offered in (the problems module's list; the test keeps them equal). */
-export const REPORT_CATEGORIES = [
-  'door_access',
-  'heating_cooling',
-  'water',
-  'electricity',
-  'wifi',
-  'appliance',
-  'cleanliness',
-  'other',
-] as const satisfies readonly ReportCategory[]
+/** The order the categories are offered in: the problems module's own list. */
+export const REPORT_CATEGORIES = PROBLEM_CATEGORIES
 
 export const CATEGORY_KEYS = {
   door_access: 'catDoorAccess',
@@ -29,8 +21,8 @@ export const CATEGORY_KEYS = {
   other: 'catOther',
 } as const satisfies Record<ReportCategory, string>
 
-/** The text box's limit, as the server checks it (src/modules/problems/model/report.ts). */
-export const MESSAGE_MAX = 2000
+/** The text box's limit: the one the server checks. The catalogue's "2000" in words is kept equal by the test. */
+export const MESSAGE_MAX = PROBLEM_MESSAGE_MAX
 
 export const reportMessages = defineCatalogue({
   en: {

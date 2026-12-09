@@ -1,13 +1,5 @@
-// The guide categories in the order the guest reads them (spec 3.5: building, entrance, area, then the apartment's
-// own notes), with the message key of each one's name.
+// The message key of each guide category's name. The order the guest reads them in is the module's GUIDE_CATEGORIES.
 import type { GuideCategory } from '#/modules/guides'
-
-export const CATEGORY_ORDER: readonly GuideCategory[] = [
-  'building',
-  'entrance',
-  'area',
-  'apartment',
-]
 
 export const CATEGORY_LABELS = {
   building: 'categoryBuilding',

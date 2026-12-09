@@ -1,39 +1,10 @@
 import { describe, expect, test } from 'vitest'
+import { FIELD_ERROR_CODES, FIELD_WARNING_CODES } from '#/modules/check-in'
 import { catalogueProblems, translator } from '#/ui'
 import { bookedParty, checkInMessages, issueMessage } from './messages'
 
-// Every code the check-in rules can return (validate-guest.ts, identity.ts, guest-dates.ts).
-const ERROR_CODES = [
-  'required',
-  'not_allowed',
-  'name_not_cyrillic',
-  'name_not_latin',
-  'name_too_long',
-  'egn_invalid',
-  'birth_date_in_future',
-  'issued_on_in_future',
-  'issued_before_birth',
-  'date_invalid',
-  'sex_invalid',
-  'country_invalid',
-  'document_type_invalid',
-  'document_number_invalid',
-  'document_number_too_long',
-  'arrival_before_stay',
-  'arrival_after_stay',
-  'departure_before_stay',
-  'departure_after_stay',
-  'departure_not_after_arrival',
-]
-const WARNING_CODES = [
-  'recommended_missing',
-  'name_has_diacritics',
-  'egn_checksum_mismatch',
-  'egn_birth_date_unreadable',
-  'egn_birth_date_mismatch',
-  'egn_sex_mismatch',
-  'birth_date_implausible',
-]
+// The codes the module lists that have no words of their own: they show the general message.
+const GENERAL_ONLY = new Set<string>(['invalid', 'entry_method_invalid'])
 
 describe('the check-in catalogue', () => {
   test('has both languages for every key and the same placeholders', () => {
@@ -45,16 +16,21 @@ describe('the check-in catalogue', () => {
     (locale) => {
       const t = translator(checkInMessages, locale)
       const general = t('err_invalid')
-      for (const code of ERROR_CODES)
+      for (const code of FIELD_ERROR_CODES.filter((c) => !GENERAL_ONLY.has(c)))
         expect(issueMessage(t, 'error', code), code).not.toBe(general)
-      for (const code of WARNING_CODES)
+      for (const code of FIELD_WARNING_CODES)
         expect(issueMessage(t, 'warning', code), code).not.toBe(general)
     },
   )
 
-  test('an unknown code gets the general message', () => {
+  test('an unknown code, or one the guest cannot fix on a field, gets the general message', () => {
     const t = translator(checkInMessages, 'en')
     expect(issueMessage(t, 'error', 'something_new')).toBe(t('err_invalid'))
+    expect(issueMessage(t, 'warning', 'something_new')).toBe(t('err_invalid'))
+    expect(issueMessage(t, 'error', 'constructor')).toBe(t('err_invalid'))
+    expect(issueMessage(t, 'error', 'entry_method_invalid')).toBe(
+      t('err_invalid'),
+    )
   })
 })
 

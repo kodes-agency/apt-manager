@@ -3,6 +3,7 @@
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
+import { GUIDE_CATEGORIES } from '#/modules/guides'
 import { saveGuideFn } from '#/server/admin/guides'
 import type { ApartmentOption } from '#/server/admin/access-points-work'
 import type { GuideEditorView } from '#/server/admin/guides-work'
@@ -10,7 +11,6 @@ import { Button, Cluster, SelectField, TextField } from '#/ui'
 import { ActionStatus, useAction } from '../-ops/use-action'
 import {
   CATEGORY_NAMES,
-  CATEGORY_ORDER,
   VISIBILITY_HINTS,
   VISIBILITY_NAMES,
   options,
@@ -105,7 +105,7 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
         <SelectField
           label="Category"
           name="category"
-          options={options(CATEGORY_NAMES, CATEGORY_ORDER)}
+          options={options(CATEGORY_NAMES, GUIDE_CATEGORIES)}
           placeholder={false}
           defaultValue={guide?.category ?? 'area'}
           error={issues.category}
