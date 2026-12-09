@@ -3,6 +3,7 @@ import { useRouter } from '@tanstack/react-router'
 import { exportEstiFn } from '#/server/admin/esti'
 import type { ApartmentRows, ExportOutcome } from '#/server/admin/esti-work'
 import { Button, Card, Cluster, FactList, Text } from '#/ui'
+import { ESTI_BUSY } from './esti-refusals'
 import { saveTextFile } from './save-text-file'
 import { ActionStatus } from '../-shared/ActionStatus'
 import { useAdminAction } from '../-shared/use-admin-action'
@@ -49,6 +50,8 @@ export function describeExport(outcome: ExportOutcome): ActionLine {
       }
     case 'apartment_not_found':
       return { tone: 'danger', text: 'This apartment is not known.' }
+    case 'busy':
+      return { tone: 'danger', text: ESTI_BUSY }
   }
 }
 

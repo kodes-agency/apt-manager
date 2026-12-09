@@ -2,7 +2,12 @@
 // their audit row (`guide_created`, `guide_changed` with field names only, `guide_published`, `guide_unpublished`,
 // `guide_deleted`); block edits are `guide_changed` with the field `blocks`. Every block is checked by its type's
 // schema on the way in and again on the way out, so a stored row that no longer fits is never shown to a guest.
-import { lockNumberedXact } from '#/platform/db/lock-timeout'
+import {
+  LOCK_WAIT_MS,
+  isLockTimeout,
+  lockNumberedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
 import { readEnum } from '#/platform/db/read-enum'
 import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm'
 import { z } from 'zod'
@@ -73,6 +78,19 @@ export type SaveGuideError =
   | { readonly kind: 'invalid'; readonly issues: readonly GuideIssue[] }
   | { readonly kind: 'unknown_apartment' }
   | { readonly kind: 'not_found' }
+  /** The guide or the slug picker stayed locked past the wait (another save in flight): nothing was saved. */
+  | { readonly kind: 'busy' }
+
+/** How long a guide save waits for its locks (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+export interface GuideSaveOptions {
+  readonly lockWaitMs?: number
+}
+
+/** A save's failure that is an answer, not a bug: an unknown apartment, or a lock that stayed taken. */
+function saveRefusal(error: unknown): SaveGuideError | null {
+  if (foreignKeyViolation(error)) return { kind: 'unknown_apartment' }
+  return isLockTimeout(error) ? { kind: 'busy' } : null
+}
 
 export type SaveBlockError =
   | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
@@ -316,6 +334,7 @@ async function audit(
 export async function createGuide(
   db: GuidesDb,
   value: unknown,
+  options: GuideSaveOptions = {},
 ): Promise<
   Result<{ readonly id: string; readonly slug: string }, SaveGuideError>
 > {
@@ -324,6 +343,7 @@ export async function createGuide(
   const id = newId()
   try {
     const slug = await db.transaction(async (tx) => {
+      await withLockTimeout(tx, options.lockWaitMs ?? LOCK_WAIT_MS)
       const free = await freeSlug(tx, parsed.value.title.en, id)
       await tx
         .insert(guide)
@@ -333,8 +353,9 @@ export async function createGuide(
     })
     return ok({ id, slug })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
-    throw error
+    const refusal = saveRefusal(error)
+    if (refusal === null) throw error
+    return err(refusal)
   }
 }
 
@@ -367,6 +388,7 @@ export async function updateGuide(
   db: GuidesDb,
   id: string,
   value: unknown,
+  options: GuideSaveOptions = {},
 ): Promise<
   Result<{ readonly changed: boolean; readonly slug: string }, SaveGuideError>
 > {
@@ -375,6 +397,8 @@ export async function updateGuide(
   const input = parsed.value
   try {
     return await db.transaction(async (tx) => {
+      // Bounds the guide's row lock as well as the slug picker's: a save behind a stuck one answers busy.
+      await withLockTimeout(tx, options.lockWaitMs ?? LOCK_WAIT_MS)
       const row = await lockGuide(tx, id)
       if (row === undefined) return err(NOT_FOUND)
       const fields = changedFields(row, input)
@@ -392,8 +416,9 @@ export async function updateGuide(
       return ok({ changed: true, slug })
     })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
-    throw error
+    const refusal = saveRefusal(error)
+    if (refusal === null) throw error
+    return err(refusal)
   }
 }
 

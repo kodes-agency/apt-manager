@@ -29,6 +29,7 @@ interface Props {
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   unknown_apartment: 'That apartment is not known.',
   not_found: 'This guide no longer exists.',
+  busy: 'Another save of the guidebook is still running. Nothing was saved: try again in a moment.',
 }
 
 /** The typed order; not a number becomes -1, which the server refuses with a message on the field. */

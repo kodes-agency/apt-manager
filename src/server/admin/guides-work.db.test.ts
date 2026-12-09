@@ -153,3 +153,30 @@ test('the last visible block of a published guide cannot be deleted', async () =
     issues: {},
   })
 })
+
+test('a save behind another save of the same guide answers busy and changes nothing', async () => {
+  const id = await newGuide()
+  let release = (): void => undefined
+  let taken = (): void => undefined
+  const isTaken = new Promise<void>((resolve) => {
+    taken = resolve
+  })
+  // Another save holds the guide's row until it commits.
+  const holder = db.transaction(async (tx) => {
+    await tx.execute(sql`select id from guide where id = ${id} for update`)
+    taken()
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+  })
+  await isTaken
+  const saved = await saveGuide({ ...services(), lockWaitMs: 200 }, id, {
+    ...values,
+    title: { en: 'Wi-Fi and TV', bg: '' },
+  }).finally(() => release())
+  await holder
+
+  expect(saved).toEqual({ ok: false, kind: 'busy', issues: {} })
+  const editor = await loadGuideEditor(services(), id)
+  expect(editor.kind === 'ok' && editor.guide.title.en).toBe('Wi-Fi')
+})

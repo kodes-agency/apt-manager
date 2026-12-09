@@ -20,6 +20,7 @@ import type {
 } from '#/modules/registration'
 import type { RegistrationRecord } from '#/modules/registration/index.server'
 import type { AppDb } from '#/platform/db/client'
+import { isLockTimeout } from '#/platform/db/lock-timeout'
 import { logError, logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -41,6 +42,8 @@ export interface ExportEstiDeps extends RegistrationPlanDeps {
   readonly channel: RegistrationChannel
   /** `esti.corrections_in_csv`: off until O5/P0.5 confirms how ЕСТИ matches UPD and DEL rows. */
   readonly correctionsInCsv: boolean
+  /** How long to wait for the registration lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
 
 export interface ExportEstiInput {
@@ -62,6 +65,8 @@ export interface EstiExport {
 
 export type ExportEstiError =
   | { readonly kind: 'apartment_not_found' }
+  /** The registration lock stayed taken past its wait: no batch was written; the owner tries again. */
+  | { readonly kind: 'busy' }
   | {
       readonly kind: 'nothing_to_export'
       readonly correctionsDue: number
@@ -201,7 +206,7 @@ async function exportInTransaction(
   input: ExportEstiInput,
   deps: ExportEstiDeps,
 ): Promise<Result<EstiExport, ExportEstiError>> {
-  await lockRegistrations(tx)
+  await lockRegistrations(tx, deps.lockWaitMs)
   const apartments = await loadPlanApartments(tx)
   const apartment = apartments.find((a) => a.id === input.apartmentId)
   if (apartment === undefined) return err({ kind: 'apartment_not_found' })
@@ -264,6 +269,10 @@ export async function exportEsti(
     logOutcome(input, result)
     return result
   } catch (error) {
+    if (isLockTimeout(error)) {
+      logInfo('esti_busy', { action: 'esti_exported' })
+      return err({ kind: 'busy' })
+    }
     if (!(error instanceof Rollback)) throw error
     // The channel's detail names a row and a column, never a value; it is still kept out of the log line.
     logError('esti_export_refused', null, {
