@@ -40,9 +40,9 @@ const SECOND_FACTOR_PATHS: ReadonlySet<string> = new Set([
 /**
  * Better Auth turns its limits on only when NODE_ENV is 'production', so they are switched on here instead, wherever
  * the app runs. The rules are the library's own, written out so an upgrade cannot loosen them: 3 tries per 10 s per
- * address for the password sign-in and for the authenticator and recovery codes. Other paths keep the library's rules
- * (100 per 10 s; a passkey sign-in needs the device itself). Kept in memory: there is one container, and a restart
- * only forgets the counts.
+ * address and per path, so the password sign-in, the authenticator code and the recovery code each have their own 3.
+ * Other paths keep the library's rules (100 per 10 s; a passkey sign-in needs the device itself). Kept in memory: there
+ * is one container, and a restart only forgets the counts. The per-account cap is `SECOND_FACTOR_LOCKOUT`.
  */
 const RATE_LIMIT = {
   enabled: true,
@@ -53,6 +53,18 @@ const RATE_LIMIT = {
     '/sign-in/*': { window: 10, max: 3 },
     '/two-factor/*': { window: 10, max: 3 },
   },
+} as const
+/**
+ * The cap that does not depend on the address: 10 wrong codes in a row, authenticator and recovery codes together,
+ * lock the second factor for 15 minutes, whatever addresses they came from. The count is kept in the database
+ * (`auth_two_factor.failed_verification_count`, `locked_until`), so a restart does not clear it, and a right code
+ * resets it. These are the library's defaults, written out so an upgrade cannot loosen them. Each sign-in also allows
+ * at most 5 codes before the password is needed again.
+ */
+const SECOND_FACTOR_LOCKOUT = {
+  enabled: true,
+  maxFailedAttempts: 10,
+  durationSeconds: 15 * 60,
 } as const
 // A passkey replaces the password and the code, so it must check the person (Face ID, fingerprint or PIN).
 const PASSKEY_AUTHENTICATOR = {
@@ -130,6 +142,7 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
         twoFactor({
           issuer: AUTH_APP_NAME,
           skipVerificationOnEnable: isBootstrap,
+          accountLockout: SECOND_FACTOR_LOCKOUT,
         }),
       ]
     : []

@@ -1167,9 +1167,11 @@ SHA-256 as 64 lower-case hex characters. A failed decryption's message names the
   nothing to set up again. Meant for staging; production keeps it unset, and it is refused wherever `SWITCHBOT_TOKEN` or `BEDS24_REFRESH_TOKEN` is
   set (decision 123).
 - **Sign-in rate limit** (decision 160). Better Auth's rate limit is switched on explicitly in `src/platform/auth/auth.ts`, not
-  tied to `NODE_ENV`: 3 tries per 10 s per client address (`X-Real-IP` from Railway's edge) for the password sign-in and for
-  the authenticator and recovery code checks, and the library's 100 per 10 s elsewhere. The counts are kept in memory, per
-  process.
+  tied to `NODE_ENV`: 3 tries per 10 s per client address (`X-Real-IP` from Railway's edge) and per path, so the password
+  sign-in, the authenticator code and the recovery code each have their own 3, and the library's 100 per 10 s elsewhere.
+  These counts are kept in memory, per process. Per account, 10 wrong codes in a row (both kinds together) lock the second
+  factor for 15 minutes from any address; that count is Better Auth's own, kept in `auth_two_factor`, so a restart does not
+  clear it, and its settings are written out in `auth.ts`.
 - `/api/auth/*` serves only the endpoints the owner screens use (`src/platform/auth/http-allowlist.ts`);
   the rest, such as sign-up, change password or new recovery codes, answer 404. "Trust this device" is
   refused, and a passkey must check the person (Face ID, fingerprint or PIN), because it replaces both
