@@ -19,6 +19,7 @@ import {
   notConfigured,
   paused,
   raiseDepsOf,
+  reportSwitchBotCredentials,
   runStep,
 } from './job-steps'
 import type { StepStatus } from './job-steps'
@@ -55,12 +56,9 @@ async function accessChecksStep(services: AppServices): Promise<StepStatus> {
     dailyCallLimit: access.dailyCallLimit,
   })
   const { facts, ...judged } = dailyAccessAlertInput(result)
-  await raiseAlertsFrom(
-    'daily_access',
-    facts,
-    raiseDepsOf(services, settings.linkFailureUrgentHours),
-    judged,
-  )
+  const raise = raiseDepsOf(services, settings.linkFailureUrgentHours)
+  await raiseAlertsFrom('daily_access', facts, raise, judged)
+  await reportSwitchBotCredentials(result.providerError, raise)
   if (isCleanProviderOutcome(result.providerError)) return 'ok'
   logInfo('job_step_not_clean', {
     job: JOB,

@@ -58,6 +58,47 @@ describe('the pull job', () => {
     expect(await lastSuccess('pull-bookings')).toBe(LATER.toISOString())
   })
 
+  test('the alert names the Beds24 error kind', async () => {
+    await afterLongGap()
+    const t = testServices(NOW)
+    t.source.failNext('listChanged', {
+      kind: 'rate_limited',
+      detail: 'fake 429',
+    })
+
+    await pullJob(t.services)
+
+    expect((await openRows()).map((r) => r.body)).toEqual([
+      expect.stringMatching(/Cause: Beds24 is limiting the calls/),
+    ])
+  })
+
+  test('a refused token opens its own urgent "renew the token" alert beside an open one, and a good pull resolves both', async () => {
+    await afterLongGap()
+    const blip = testServices(NOW)
+    blip.source.failNext('listChanged', { kind: 'network', detail: 'down' })
+    await pullJob(blip.services)
+    const refused = testServices(NOW)
+    refused.source.failNext('listChanged', {
+      kind: 'unauthorized',
+      detail: 'token refused',
+    })
+    await pullJob(refused.services)
+
+    const open = await openRows()
+    expect(open.map((r) => r.dedupeKey).sort()).toEqual([
+      'sync_failing:beds24:pull',
+      'sync_failing:beds24:pull:unauthorized',
+    ])
+    const token = open.find((r) => r.dedupeKey.endsWith(':unauthorized'))
+    expect(token?.severity).toBe('urgent')
+    expect(token?.title).toMatch(/Beds24 token refused/)
+    expect(token?.body).toMatch(/Renew the token/)
+
+    await pullJob(testServices(LATER).services)
+    expect(await openRows()).toEqual([])
+  })
+
   test('a booking that does not map raises sync_failing and records no new success, yet the readable bookings are applied (L4-01)', async () => {
     await afterLongGap()
     const booking = bookingSnapshot()

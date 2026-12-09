@@ -4,6 +4,7 @@
 import type { JobName } from '#/modules/alerts'
 import type { ProviderErrorKind } from '#/modules/access'
 import { logError, logErrorFields, logInfo } from '#/platform/log'
+import { raiseAlertsFrom } from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
 import type { AppServices } from '../services'
 
@@ -122,6 +123,35 @@ export function isCleanProviderOutcome(
   kind: ProviderErrorKind | null,
 ): boolean {
   return kind === null || kind === 'hub_offline' || kind === 'device_offline'
+}
+
+/** Outcomes in which SwitchBot answered: its credentials were accepted (a network failure or unknown error says nothing). */
+const SWITCHBOT_ANSWERED: ReadonlySet<ProviderErrorKind> = new Set([
+  'hub_offline',
+  'device_offline',
+  'device_not_found',
+  'rate_limited',
+])
+
+/**
+ * The SwitchBot credentials alert after a door-code run: raised (urgent, "renew the token") when SwitchBot refused
+ * them, resolved once SwitchBot answers again, left as it is when SwitchBot was not heard at all.
+ */
+export async function reportSwitchBotCredentials(
+  providerError: ProviderErrorKind | null,
+  raise: RaiseAlertsDeps,
+): Promise<void> {
+  if (providerError === 'unauthorized') {
+    await raiseAlertsFrom(
+      'switchbot_credentials',
+      [{ kind: 'sync_failing', source: 'switchbot', reason: 'unauthorized' }],
+      raise,
+    )
+    return
+  }
+  if (providerError === null || SWITCHBOT_ANSWERED.has(providerError)) {
+    await raiseAlertsFrom('switchbot_credentials', [], raise)
+  }
 }
 
 export type JobWatchServices = Pick<

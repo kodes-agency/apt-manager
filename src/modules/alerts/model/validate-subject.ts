@@ -10,6 +10,7 @@ import {
   BOOKING_IGNORED_REASONS,
   KEYPAD_DEVICES,
   NEAR_STAY_CHANGES,
+  SYNC_FAILURE_REASONS,
   SYNC_SOURCES,
   isJobName,
 } from './alert-subject'
@@ -160,7 +161,12 @@ function badSystemAlert(subject: AlertSubject): string | null {
         badCount('dailyLimit', subject.dailyLimit)
       )
     case 'sync_failing':
-      return badMember('source', SYNC_SOURCES, subject.source)
+      return (
+        badMember('source', SYNC_SOURCES, subject.source) ??
+        (subject.reason === undefined
+          ? null
+          : badMember('reason', SYNC_FAILURE_REASONS, subject.reason))
+      )
     case 'job_stale':
       return (
         (isJobName(subject.job) ? null : 'job is not a known job') ??
@@ -213,12 +219,21 @@ function isApartmentSubjectId(id: string): boolean {
   )
 }
 
+/** The fixed integration ids that carry no variable part. */
+const FIXED_INTEGRATION_IDS: readonly string[] = [
+  'settings:stay_times',
+  'switchbot:credentials',
+  'data_key:lead_names',
+]
+
 function isIntegrationSubjectId(id: string): boolean {
   const parts = id.split(':')
   const [vendor, what, ...rest] = parts
-  if (id === 'settings:stay_times') return true
-  if (vendor === 'beds24')
-    return parts.length === 2 && isOneOf(SYNC_SOURCES, what)
+  if (FIXED_INTEGRATION_IDS.includes(id)) return true
+  if (vendor === 'beds24') {
+    const refused = rest.length === 1 && rest[0] === 'unauthorized'
+    return (rest.length === 0 || refused) && isOneOf(SYNC_SOURCES, what)
+  }
   if (vendor !== 'switchbot') return false
   if (what === 'device') {
     return rest.length === 1 && DEVICE_ID_PATTERN.test(rest[0] ?? '')

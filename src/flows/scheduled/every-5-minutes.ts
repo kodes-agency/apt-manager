@@ -32,6 +32,7 @@ import {
   notConfigured,
   paused,
   raiseDepsOf,
+  reportSwitchBotCredentials,
   runStep,
   watchedJobs,
   writesOff,
@@ -88,6 +89,7 @@ async function reconcileStep({
   // The facts plus what this run could not judge, passed on as raiseAlertsFrom's options unchanged.
   const { facts, ...judged } = reconcileAlertInput(result)
   await raiseAlertsFrom('reconcile_access', facts, raise, judged)
+  await reportSwitchBotCredentials(result.providerError, raise)
   if (!isCleanProviderOutcome(result.providerError)) {
     logInfo('job_step_not_clean', {
       job: JOB,

@@ -121,7 +121,7 @@ describe('the daily job', () => {
     expect(provider.calls.map((c) => c.method)).not.toContain('deleteCode')
   })
 
-  test('SwitchBot unauthorized: the purge still runs, but no daily-checks success', async () => {
+  test('SwitchBot unauthorized: the purge still runs and the token alert opens, but no daily-checks success', async () => {
     const provider = createFakeAccessProvider({ keypads: { [KEYPAD_A10]: [] } })
     provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
     await resolvedAlertDaysAgo(91)
@@ -133,7 +133,10 @@ describe('the daily job', () => {
       dailyAccessChecks: 'failed',
       purgeExpired: 'ok',
     })
-    expect(await alertRows()).toEqual([])
+    // The resolved alert is purged; only the "renew the token" alert is there.
+    expect((await alertRows()).map((r) => r.dedupeKey)).toEqual([
+      'sync_failing:switchbot:credentials',
+    ])
     expect(await lastSuccess('daily-checks')).toBeNull()
     expect(await lastSuccess('purge-expired')).toBe(NOW.toISOString())
   })

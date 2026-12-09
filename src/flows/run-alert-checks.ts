@@ -3,7 +3,8 @@
 // soon with no written guest link (`link_missing`) or an apartment with no access point (`no_access_point`), both
 // urgent; the ЕСТИ reminder at `esti.reminder_time` (Sofia) on the arrival day, or at check-in time when that is
 // earlier; job health (`last_success` per job older than its interval plus `jobs.monitor_grace_minutes`); and
-// "change the lockbox code" once a stay that saw it has departed (lockbox-change-alerts.ts). It also resolves the
+// "change the lockbox code" once a stay that saw it has departed (lockbox-change-alerts.ts); and one data-key alert
+// while a stay in the window has a guest name that cannot be decrypted. It also resolves the
 // event alerts of stays that have departed (nothing else ever would; final admin review ADM-1). Facts go through
 // `raiseAlertsFrom`, which also resolves what is no longer reported. Each check is its own small function, so a
 // change in a module's signature is a one-line fix.
@@ -50,6 +51,7 @@ import { raiseAlertsFrom } from './raise-alerts'
 import { resolveDepartedStayEventAlerts } from './resolve-alert'
 import type {
   JobStaleFact,
+  NamesUnreadableFact,
   RaiseAlertsDeps,
   RaiseAlertsResult,
   TimeCheckFact,
@@ -132,6 +134,8 @@ export interface RunAlertChecksDeps extends RaiseAlertsDeps {
 
 export interface RunAlertChecksResult {
   readonly timeChecks: RaiseAlertsResult
+  /** The data-key alert: stays in the window whose guest name cannot be decrypted. */
+  readonly storedNames: RaiseAlertsResult
   readonly jobHealth: RaiseAlertsResult
   /** `booking_ignored`, derived from the recorded Beds24 events (review wave 4, B4). */
   readonly ignoredBookings: RaiseAlertsResult
@@ -375,7 +379,8 @@ async function estiFacts(
     : []
 }
 
-async function staysToCheck(
+/** Every stay in the alert-check window, booked or not (the window is wide enough for every time check). */
+async function staysInWindow(
   deps: RunAlertChecksDeps,
   now: Date,
 ): Promise<readonly StayRecord[]> {
@@ -394,7 +399,19 @@ async function staysToCheck(
     toDay: addDays(today, aheadDays),
   })
   if (!listed.ok) throw new Error('Alert check stay window is invalid')
-  return listed.value.filter(isBooked)
+  return listed.value
+}
+
+/**
+ * A guest name that cannot be decrypted reads as no name (stays repo), which would hide a wrong `DATA_KEY_V1` behind
+ * blank names: one alert for the owner while any stay in the window has one (the log names the stays).
+ */
+export function unreadableNameFacts(
+  stays: readonly StayRecord[],
+): readonly NamesUnreadableFact[] {
+  return stays.some((stay) => stay.leadNameUnreadable)
+    ? [{ kind: 'sync_failing', source: 'data_key' }]
+    : []
 }
 
 /**
@@ -449,8 +466,9 @@ async function checkStay(
 export async function timeCheckInput(
   deps: RunAlertChecksDeps,
   now: Date,
+  listed?: readonly StayRecord[],
 ): Promise<TimeCheckInput> {
-  const stays = await staysToCheck(deps, now)
+  const stays = (listed ?? (await staysInWindow(deps, now))).filter(isBooked)
   let input: TimeCheckInput = { facts: [], uncheckedKeys: [] }
   for (const stay of stays) {
     const one = await checkStay(stay, deps, now)
@@ -520,15 +538,22 @@ export async function runAlertChecks(
     await jobHealthFacts(deps, now),
     deps,
   )
-  const time = await timeCheckInput(deps, now)
+  const listed = await staysInWindow(deps, now)
+  const time = await timeCheckInput(deps, now, listed)
   const timeChecks = await raiseAlertsFrom('time_checks', time.facts, deps, {
     uncheckedKeys: time.uncheckedKeys,
   })
+  const storedNames = await raiseAlertsFrom(
+    'stored_names',
+    unreadableNameFacts(listed),
+    deps,
+  )
   const ignoredBookings = await raiseIgnoredBookingAlerts(deps)
   const lockboxChanges = await raiseLockboxChangeAlerts(deps)
   const departedStayEvents = await resolveDepartedStayEventAlerts(deps.db, now)
   return {
     timeChecks,
+    storedNames,
     jobHealth,
     ignoredBookings,
     lockboxChanges,

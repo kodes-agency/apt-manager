@@ -15,6 +15,7 @@ export {
   JOB_NAMES,
   KEYPAD_DEVICES,
   NEAR_STAY_CHANGES,
+  SYNC_FAILURE_REASONS,
   SYNC_SOURCES,
   isJobName,
 } from './model/alert-subject'
@@ -27,6 +28,7 @@ export type {
   NearStayChange,
   StayRef,
   SubjectType,
+  SyncFailureReason,
   SyncSource,
 } from './model/alert-subject'
 export { adminPathOf, adminUrlOf, isAdminUrl } from './model/admin-link'

@@ -1,7 +1,8 @@
 // The Beds24 reconcile pull job (architecture section 7, `*/15`, its own lease, job `pull-bookings`). A failed pull
-// raises `sync_failing` (source pull) once pulls keep failing (pull-failures.ts: two missed pulls, not one blip); a
-// good one resolves it, turns its owner facts into alerts and records `last_success`. An unexpected error counts as a
+// raises `sync_failing` (source pull, with the cause) once pulls keep failing (pull-failures.ts: two missed pulls, not
+// one blip); a refused token is its own alert with "renew the token" words. A good pull resolves both, turns its owner facts into alerts and records `last_success`. An unexpected error counts as a
 // failed pull, then fails the run. Settings are read once per run.
+import type { SyncFailureReason } from '#/modules/alerts'
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -9,8 +10,8 @@ import { logError, logInfo } from '#/platform/log'
 import { raiseBeds24OwnerAlerts } from '../beds24-owner-alerts'
 import { readSyncSettings } from '../flow-settings'
 import { pullBookings } from '../pull-bookings'
-import type { PullBookingsResult } from '../pull-bookings'
-import { raiseAlertsFrom } from '../raise-alerts'
+import type { PullBookingsResult, PullFailure } from '../pull-bookings'
+import { PULL_ALERT_KEYS, raiseAlertsFrom } from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
 import { recordJobSuccess } from '../run-alert-checks'
 import type { AppServices } from '../services'
@@ -22,10 +23,28 @@ export const PULL_BOOKINGS = 'pull-bookings'
 /** A pull still going after this is failed (its lease kept): shorter than the 15-minute interval, as long as the lease. */
 export const PULL_DEADLINE_MS = 10 * 60_000
 
-/** A failed pull: `sync_failing` only when the failure has lasted (a single blip heals by itself). */
-async function reportFailedPull(raise: RaiseAlertsDeps): Promise<void> {
+/** The alert's cause: the Beds24 error kind, or why the pull stopped. */
+function reasonOf(failure: PullFailure): SyncFailureReason {
+  return failure.reason === 'source_error' ? failure.kind : failure.reason
+}
+
+/**
+ * A failed pull: `sync_failing` only when the failure has lasted (a single blip heals by itself). It never resolves
+ * the pull's other alert (a refused token, or a failure for another cause): only a good pull says all is well.
+ * `failure` is null for an unexpected error (no cause known).
+ */
+async function reportFailedPull(
+  raise: RaiseAlertsDeps,
+  failure: PullFailure | null,
+): Promise<void> {
   if (await pullFailureIsLasting(raise.db, raise.now())) {
-    await raiseAlertsFrom('pull', [{ kind: 'sync_failing' }], raise)
+    const fact =
+      failure === null
+        ? { kind: 'sync_failing' as const }
+        : { kind: 'sync_failing' as const, reason: reasonOf(failure) }
+    await raiseAlertsFrom('pull', [fact], raise, {
+      uncheckedKeys: PULL_ALERT_KEYS,
+    })
   }
 }
 
@@ -36,7 +55,7 @@ async function pullOnce(
   try {
     return await run()
   } catch (error: unknown) {
-    await reportFailedPull(raise)
+    await reportFailedPull(raise, null)
     throw error
   }
 }
@@ -64,7 +83,7 @@ export async function pullJob(services: AppServices): Promise<StepStatus> {
   // A failed pull still reports the facts of the bookings it applied before the failure (review B4).
   await raiseBeds24OwnerAlerts(result.ownerFacts, raise)
   if (!result.ok) {
-    await reportFailedPull(raise)
+    await reportFailedPull(raise, result.failure)
     return 'failed'
   }
   await raiseAlertsFrom('pull', [], raise)

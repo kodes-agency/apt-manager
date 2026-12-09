@@ -134,6 +134,34 @@ describe('the 5-minute job', () => {
     expect(t.ping.urls()).toEqual([])
   })
 
+  test('SwitchBot unauthorized raises an urgent "renew the token" alert; an unreachable SwitchBot keeps it; an answer resolves it', async () => {
+    await bookedStayWithKeypad()
+    const provider = createFakeAccessProvider({
+      keypads: { [KEYPAD_A10]: [] },
+    })
+    const t = testServices(NOW, {}, provider)
+    const switchbotAlert = async () =>
+      (await openRows()).find(
+        (r) => r.dedupeKey === 'sync_failing:switchbot:credentials',
+      )
+
+    provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toMatchObject({
+      severity: 'urgent',
+      title: 'SwitchBot token refused',
+    })
+    expect((await switchbotAlert())?.body).toMatch(/Renew the token/)
+
+    provider.failAlways(FAKE_PROVIDER_ERRORS.network)
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toBeDefined()
+
+    provider.succeedAgain()
+    await every5Minutes(t.services)
+    expect(await switchbotAlert()).toBeUndefined()
+  })
+
   test('a job that never succeeded since the process started is judged from the start time (job_stale)', async () => {
     await bookedStayWithKeypad()
     const provider = createFakeAccessProvider({

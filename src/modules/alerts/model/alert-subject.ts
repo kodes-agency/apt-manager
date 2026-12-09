@@ -14,7 +14,31 @@ export const NEAR_STAY_CHANGES = [
   'dates_changed',
   'room_moved',
 ] as const
-export const SYNC_SOURCES = ['webhook', 'pull', 'token'] as const
+/**
+ * What keeps failing: a Beds24 channel (webhook, pull, token), the SwitchBot credentials, or the stored data key
+ * (guest names that cannot be decrypted). One alert kind for all of them, because a new kind needs a migration.
+ */
+export const SYNC_SOURCES = [
+  'webhook',
+  'pull',
+  'token',
+  'switchbot',
+  'data_key',
+] as const
+/**
+ * Why it fails: the vendor's error kind (never its detail text), or why a Beds24 pull could not finish. `unauthorized`
+ * is a refused credential: it gets "renew the token" words and its own alert.
+ */
+export const SYNC_FAILURE_REASONS = [
+  'unauthorized',
+  'rate_limited',
+  'network',
+  'invalid_response',
+  'rejected',
+  'unknown',
+  'apply_conflict',
+  'unreadable_booking',
+] as const
 export const KEYPAD_DEVICES = ['hub', 'keypad'] as const
 export const BATTERY_DEVICES = ['lock', 'keypad'] as const
 /** Why a Beds24 booking was not applied as a stay. */
@@ -27,6 +51,7 @@ export const BOOKING_IGNORED_REASONS = [
 ] as const
 export type NearStayChange = (typeof NEAR_STAY_CHANGES)[number]
 export type SyncSource = (typeof SYNC_SOURCES)[number]
+export type SyncFailureReason = (typeof SYNC_FAILURE_REASONS)[number]
 export type KeypadDevice = (typeof KEYPAD_DEVICES)[number]
 export type BatteryDevice = (typeof BATTERY_DEVICES)[number]
 export type BookingIgnoredReason = (typeof BOOKING_IGNORED_REASONS)[number]
@@ -109,7 +134,12 @@ export type AlertSubject =
       readonly callsToday: number
       readonly dailyLimit: number
     }
-  | { readonly kind: 'sync_failing'; readonly source: SyncSource }
+  | {
+      readonly kind: 'sync_failing'
+      readonly source: SyncSource
+      /** Absent when the cause is not known (or, for `data_key`, needs no word). */
+      readonly reason?: SyncFailureReason
+    }
   | {
       readonly kind: 'job_stale'
       readonly job: JobName

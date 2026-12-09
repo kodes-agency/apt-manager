@@ -575,3 +575,26 @@ describe("a departed stay's event alerts (final admin review ADM-1)", () => {
     expect(result.departedStayEvents).toBe(1)
   })
 })
+
+describe('unreadable guest names', () => {
+  const NAMES_KEY = 'sync_failing:data_key:lead_names'
+  const setNameEnc = (stayId: string, value: string | null) =>
+    db.execute(
+      sql`update stay set lead_name_enc = ${value} where id = ${stayId}`,
+    )
+
+  test('a stay whose guest name cannot be decrypted raises the data-key alert, resolved once the names read again', async () => {
+    const stay = await insertStay()
+    await insertLink(stay.id, { writtenAt: at('2027-01-05T10:00:00Z') })
+    await setNameEnc(stay.id, 'v1:not-a-real-ciphertext')
+
+    await run(at('2027-01-08T10:00:00Z'))
+    const alert = (await openRows()).find((r) => r.dedupeKey === NAMES_KEY)
+    expect(alert?.title).toBe('Guest names cannot be read')
+    expect(alert?.body).toMatch(/DATA_KEY_V1/)
+
+    await setNameEnc(stay.id, null)
+    await run(at('2027-01-08T10:05:00Z'))
+    expect((await openRows()).map((r) => r.dedupeKey)).not.toContain(NAMES_KEY)
+  })
+})
