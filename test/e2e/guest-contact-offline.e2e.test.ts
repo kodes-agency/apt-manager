@@ -26,6 +26,7 @@ import {
 } from '../support/guest-pages-seed'
 import type { SeededStay } from '../support/guest-pages-seed'
 import '../support/locator-matchers'
+import { GUEST_FUNCTION_IDS } from '#/server/guest/function-ids'
 
 const server = inject('server')
 const NETWORK_TIMEOUT_MS = 4000 // public/sw.js
@@ -469,11 +470,16 @@ describe('the guest pages own error and not-found screens', () => {
           ).reportViolation(`${event.violatedDirective} ${event.blockedURI}`),
       ),
     )
-    // The press goes through; the page then reloads its data (router.invalidate), and that read fails.
+    // The press goes through; the page then reloads its data (router.invalidate), and that read fails. Guest reads
+    // are POST like the press, so the press is told apart by its frozen function id.
+    const pressId =
+      GUEST_FUNCTION_IDS[
+        'src/server/guest/access.ts--pressCodeNotWorkingFn_createServerFn_handler'
+      ]
     await page.route('**/_serverFn/**', (route) =>
-      route.request().method() === 'GET'
-        ? route.fulfill({ status: 500, body: 'boom' })
-        : route.continue(),
+      route.request().url().includes(`/_serverFn/${pressId}`)
+        ? route.continue()
+        : route.fulfill({ status: 500, body: 'boom' }),
     )
     await page.getByRole('button', { name: 'Кодът не работи?' }).click()
     await page

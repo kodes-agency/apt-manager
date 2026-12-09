@@ -17,7 +17,7 @@ export type GuestShell =
   | { readonly kind: 'ok'; readonly acceptLanguage: string | null }
   | { readonly kind: 'unavailable'; readonly acceptLanguage: string | null }
 
-export const getGuestShell = createServerFn({ method: 'GET' })
+export const getGuestShell = createServerFn({ method: 'POST' })
   .validator(guestTokenInput)
   .handler(async ({ data }): Promise<GuestShell> => {
     const acceptLanguage = getRequestHeader('accept-language') ?? null

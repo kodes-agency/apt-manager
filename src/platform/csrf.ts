@@ -53,8 +53,9 @@ export interface AppCsrfOptions {
  *    (security-headers.ts) so their own calls carry it while the token in /s/<token> never leaves the site.
  * 4. With none of the three, the request is refused, GET included (`allowRequestsWithoutOriginCheck` stays off).
  *    A server function GET is not a navigation and CORS hides its answer from another site, but some GETs have side
- *    effects: every guest call records the link open, the access page marks grants shown and audits the lockbox
- *    code, the check-in form creates its row, and the ЕСТИ page plans rows. A page on another site could fire them
+ *    effects (the ЕСТИ page plans rows). Guest functions are all POST (the token stays out of URLs), and they write
+ *    too: every guest call records the link open, the access page marks grants shown and audits the lockbox code,
+ *    and the check-in form creates its row. A page on another site could fire them
  *    with `<img src>` and `referrerpolicy="no-referrer"` in a browser without Fetch Metadata, so signal-less GETs are
  *    refused and our own pages make sure they send a signal instead (step 3).
  */

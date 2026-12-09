@@ -1,6 +1,6 @@
 // Every server function is reachable from the browser by its id, so each one must carry its guard. This reads the
 // source (no build) and fails when a function is added without one: admin functions need the admin auth middleware,
-// guest functions must open the guest link first, and the few public ones are listed with a reason in
+// guest functions must open the guest link first (and be POST), and the few public ones are listed with a reason in
 // test/support/server-fn-scan.ts. The e2e twin (test/e2e/server-fn-guards-all.e2e.test.ts) calls them over HTTP.
 import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -33,6 +33,14 @@ describe('server functions in the source', () => {
     expect(count('src/server/admin/')).toBeGreaterThan(40)
     expect(count('src/server/guest/')).toBeGreaterThan(10)
     expect(scan.functions.map((fn) => fn.name)).toContain('getOwnerStatus')
+  })
+
+  test('every guest function is POST, so the link token travels in the body and never in a logged URL', () => {
+    const getters = scan.functions
+      .filter((fn) => fn.file.startsWith('src/server/guest/'))
+      .filter((fn) => fn.method !== 'POST')
+      .map((fn) => fn.name)
+    expect(getters).toEqual([])
   })
 
   test('every public entry says why', () => {
