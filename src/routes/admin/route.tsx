@@ -1,8 +1,8 @@
 // Owner app layout. Redirects to sign-in without a session, and to Security if the authenticator app is off (it is
 // on from the owner set-up) unless OWNER_SECOND_FACTOR=off, which a banner then points out on every page. This only
 // steers the pages: each admin server function checks the session (adminAuth).
-// The shell carries the navigation (AdminNav), the open urgent alert count, job health, and a banner while no alert channel
-// is set up (alerts review A10), all from one admin server function that runs on every navigation.
+// The shell carries the navigation (AdminNav), the open urgent alert count, job health, and a banner while no alert
+// channel is set up, all from one admin server function that runs on every navigation.
 import { Outlet, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { authClient } from '#/platform/auth/client'
