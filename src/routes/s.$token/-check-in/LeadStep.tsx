@@ -14,7 +14,7 @@ export interface LeadStepProps {
   readonly hasStarted: boolean
   /** The draft was there when the page opened: the first screen was skipped, so the card shows the short notice. */
   readonly isResumed: boolean
-  /** The card was saved but the form could not be read again. */
+  /** The card was saved but the form could not be read again: only a reload shows the saved card. */
   readonly hasRefreshFailed: boolean
   readonly onStart: () => void
   readonly onSaved: () => void
@@ -82,12 +82,24 @@ export function LeadStep({
       </Stack>
     )
   }
+  // Saved on the server, but this page still holds the unsaved card: saving it again would be refused, so the card
+  // gives way to a reload, which opens the page on the saved card.
+  if (hasRefreshFailed) {
+    return (
+      <Notice
+        tone="warning"
+        title={t('leadSavedReload')}
+        actions={
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            {t('reload')}
+          </Button>
+        }
+      />
+    )
+  }
   return (
     <Stack gap="lg">
       <Text>{t('leadLede')}</Text>
-      {hasRefreshFailed ? (
-        <Notice tone="danger">{t('generalError')}</Notice>
-      ) : null}
       {isResumed ? <PrivacyNotice /> : null}
       <DraftCard
         token={token}

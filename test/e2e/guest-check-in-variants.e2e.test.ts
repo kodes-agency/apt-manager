@@ -238,6 +238,14 @@ describe('keyboard', () => {
 describe('the step in the address', () => {
   const stepInAddress = (page: Page): string | null =>
     new URL(page.url()).searchParams.get('step')
+  const SHELL_FN =
+    GUEST_FUNCTION_IDS[
+      'src/server/guest/shell.ts--getGuestShell_createServerFn_handler'
+    ]
+  const FORM_READ_FN =
+    GUEST_FUNCTION_IDS[
+      'src/server/guest/check-in.ts--getCheckInForm_createServerFn_handler'
+    ]
 
   test('Back goes to the step before, a reload stays on the step, and a language switch keeps it', async () => {
     const { token } = await stayWithLink({ numAdult: 1 })
@@ -262,6 +270,95 @@ describe('the step in the address', () => {
     )
     expect(stepInAddress(page)).toBe('rules')
     await expectClean(v)
+    await v.context.close()
+  })
+
+  test('Back after the lead card goes to the saved card, never to the same screen again', async () => {
+    const { token } = await stayWithLink({ numAdult: 2 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await fillForeignCard(page, FAKE_DE)
+    await page.getByRole('button', { name: 'Save guest' }).click()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+
+    await page.goBack()
+    await shows(page.getByRole('heading', { level: 2, name: 'Your details' }))
+    await shows(page.getByText('Your details are saved.'))
+    expect(stepInAddress(page)).toBe('you')
+    await page.goForward()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+
+    // A guest who comes back opens on the other guests; Back from the step after it returns there.
+    await page.goto(`${server.url}/s/${token}/check-in?lang=en`)
+    await hydrated(page)
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await shows(page.getByRole('heading', { level: 2, name: 'House rules' }))
+    await page.goBack()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    await expectClean(v)
+    await v.context.close()
+  })
+
+  test('the page Back button and the phone Back button agree', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    // The page's Back stepped back through the history, so the phone's Back goes on to the step before it.
+    await page.goBack()
+    await shows(page.getByRole('heading', { level: 2, name: 'Your details' }))
+    expect(stepInAddress(page)).toBe('you')
+    await expectClean(v)
+    await v.context.close()
+  })
+
+  test('moving between steps does not open the link again, and a failed link check cannot interrupt the check-in', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    const shellCalls: Array<string> = []
+    page.on('request', (request) => {
+      if (request.url().includes(`/_serverFn/${SHELL_FN}`))
+        shellCalls.push(request.url())
+    })
+    await reachRules(page, 'en')
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    await page.goBack()
+    await shows(page.getByRole('heading', { level: 2, name: 'Your details' }))
+    await page.goForward()
+    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
+    expect(shellCalls).toEqual([])
+
+    // The link check fails from here on (a dropped connection): the steps still move.
+    await page.route(`**/_serverFn/${SHELL_FN}**`, (route) => route.abort())
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await shows(page.getByRole('heading', { level: 2, name: 'House rules' }))
+    await page.getByLabel(WORDS.en.accept).check()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await shows(
+      page.getByRole('heading', { level: 2, name: 'Tell the other guests' }),
+    )
+    expect(shellCalls).toEqual([])
+    await v.context.close()
+  })
+
+  test('a lead card saved whose re-read failed says it is saved and offers a reload', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await fillForeignCard(page, FAKE_DE)
+    await page.route(`**/_serverFn/${FORM_READ_FN}**`, (route) => route.abort())
+    await page.getByRole('button', { name: 'Save guest' }).click()
+    await shows(page.getByText('Saved. Reload to continue.'))
+    await page.unroute(`**/_serverFn/${FORM_READ_FN}**`)
+    await page.getByRole('button', { name: 'Reload the page' }).click()
+    await hydrated(page)
+    await shows(page.getByText('Your details are saved.'))
     await v.context.close()
   })
 
@@ -293,11 +390,7 @@ describe('the step in the address', () => {
       page.getByRole('heading', { level: 2, name: 'Review and submit' }),
     )
 
-    const formRead =
-      GUEST_FUNCTION_IDS[
-        'src/server/guest/check-in.ts--getCheckInForm_createServerFn_handler'
-      ]
-    await page.route(`**/_serverFn/${formRead}**`, (route) => route.abort())
+    await page.route(`**/_serverFn/${FORM_READ_FN}**`, (route) => route.abort())
     await page.getByRole('button', { name: 'Submit check-in' }).click()
     await shows(page.getByText('Check-in complete').first())
     await v.context.close()

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { STEP_IDS, progressOf, stepFromSearch } from './check-in-steps'
+import {
+  STEP_IDS,
+  cameFromOf,
+  cameFromState,
+  progressOf,
+  stepFromSearch,
+  stepNavigation,
+} from './check-in-steps'
 import type { StepProgress } from './check-in-steps'
 
 const nothingDone: StepProgress = {
@@ -79,5 +86,56 @@ describe('progressOf', () => {
       progressOf(form({ rulesVersion: 5, accepted: 4 })).areRulesDone,
     ).toBe(false)
     expect(progressOf(form({ rulesVersion: 4 })).areRulesDone).toBe(false)
+  })
+})
+
+describe('stepNavigation', () => {
+  test('moving on adds a history entry that remembers the step it came from', () => {
+    expect(stepNavigation('forward', 'you', 'guests', undefined)).toEqual({
+      kind: 'push',
+      to: 'guests',
+      cameFrom: 'you',
+    })
+  })
+
+  test("the page's Back steps back through the history when the entry before is the step before", () => {
+    expect(stepNavigation('back', 'rules', 'guests', 'guests')).toEqual({
+      kind: 'history-back',
+    })
+  })
+
+  test("the page's Back replaces the entry when the one before is not that step (opened on it, or after a reload of another page)", () => {
+    expect(stepNavigation('back', 'rules', 'guests', undefined)).toEqual({
+      kind: 'replace',
+      to: 'guests',
+    })
+    expect(stepNavigation('back', 'privacy', 'rules', 'guests')).toEqual({
+      kind: 'replace',
+      to: 'rules',
+    })
+  })
+
+  test('writing the shown step into the address replaces the entry, so Back never shows the same screen twice', () => {
+    expect(stepNavigation('settle', 'guests', 'guests', 'you')).toEqual({
+      kind: 'replace',
+      to: 'guests',
+    })
+  })
+})
+
+describe('cameFromOf', () => {
+  test('reads back what cameFromState wrote', () => {
+    expect(cameFromOf(cameFromState('rules'))).toBe('rules')
+  })
+
+  test('anything else is no step', () => {
+    for (const state of [
+      undefined,
+      null,
+      'rules',
+      {},
+      { checkInCameFrom: 'x' },
+    ])
+      expect(cameFromOf(state)).toBeUndefined()
   })
 })
