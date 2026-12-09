@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { saveHouseRulesFn } from '#/server/admin/settings'
 import type { HouseRulesView } from '#/server/admin/settings-work'
-import { Button, Card, Heading, Stack, Text, TextAreaField } from '#/ui'
+import { Button, Card, Heading, Notice, Stack, Text, TextAreaField } from '#/ui'
 import { RuleHighlightsEditor } from './RuleHighlightsEditor'
 import type { RuleDraft } from './RuleHighlightsEditor'
 import { ActionStatus, useAction } from './use-action'
@@ -59,11 +59,16 @@ export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
   return (
     <Card as="section" title="House rules" titleLevel={2}>
       <form className="ui-stack ui-gap-lg" onSubmit={submit} onChange={clear}>
-        <Text tone="soft">
-          {rules.version === null
-            ? 'Not written yet. Guests cannot finish check-in until they are.'
-            : `Version ${rules.version}. Guests accept the version current when they check in.`}
-        </Text>
+        {rules.version === null ? (
+          <Notice tone="warning" title="No house rules yet" announce="none">
+            Until you save them, guests finish check-in without accepting any
+            rules.
+          </Notice>
+        ) : (
+          <Text tone="soft">
+            {`Version ${rules.version}. Guests accept the version current when they check in.`}
+          </Text>
+        )}
         <Stack gap="md">
           <Heading level={3} size="sm">
             Rules shown as signs

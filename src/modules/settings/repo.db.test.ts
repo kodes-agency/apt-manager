@@ -10,7 +10,13 @@ import {
   lockNamedXact,
   withLockTimeout,
 } from '#/platform/db/lock-timeout'
-import { getSetting, getSettings, saveHouseRules, setSetting } from './repo'
+import {
+  getSetting,
+  getSettings,
+  hasSetting,
+  saveHouseRules,
+  setSetting,
+} from './repo'
 import { setting } from './schema'
 
 const db = drizzle(inject('databaseUrl'))
@@ -57,6 +63,14 @@ describe('getSetting', () => {
     const read = getSetting(db, 'stay.check_in_time')
     await expect(read).rejects.toThrow(/stay\.check_in_time/)
     await expect(read).rejects.not.toThrow(/99:99/)
+  })
+})
+
+describe('hasSetting', () => {
+  test('says whether a value is stored, without reading it', async () => {
+    expect(await hasSetting(db, 'checkin.house_rules')).toBe(false)
+    await storeRaw('checkin.house_rules', { version: 'unreadable' })
+    expect(await hasSetting(db, 'checkin.house_rules')).toBe(true)
   })
 })
 

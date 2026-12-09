@@ -16,6 +16,19 @@ export const MISSING_SETUP_WORDS: Readonly<Record<MissingSetupItem, string>> = {
   alert_channel: 'No alert channel (Telegram or email): alerts reach nobody.',
   healthcheck:
     'The external monitor is not set (HEALTHCHECK_PING_URL): nobody is told if this server stops.',
+  house_rules:
+    'No house rules are saved: guests finish check-in without accepting any. Write them under Settings, House rules.',
+}
+
+/** The items set on the Settings page; every other one is a Railway variable, which needs a redeploy. */
+const SET_IN_SETTINGS: ReadonlySet<MissingSetupItem> = new Set([
+  'link_cutover',
+  'house_rules',
+])
+
+/** Whether the notice should end with "set the variables in Railway": only when a variable is missing. */
+export function needsRailway(items: readonly MissingSetupItem[]): boolean {
+  return items.some((item) => !SET_IN_SETTINGS.has(item))
 }
 
 export function missingSetupLines(

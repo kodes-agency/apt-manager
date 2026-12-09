@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { missingSetupLines, pausedLines } from './missing-setup'
+import { missingSetupLines, needsRailway, pausedLines } from './missing-setup'
 
 describe('missingSetupLines', () => {
   test('is empty when nothing is missing', () => {
@@ -19,6 +19,20 @@ describe('missingSetupLines', () => {
         'Guest-link cut-over date (links.cutover_on) not set',
       ),
     ])
+  })
+})
+
+describe('missing house rules', () => {
+  test('warn that guests finish check-in without accepting any, and say where to write them', () => {
+    expect(missingSetupLines(['house_rules'])).toEqual([
+      'No house rules are saved: guests finish check-in without accepting any. Write them under Settings, House rules.',
+    ])
+  })
+
+  test('only a missing variable asks for Railway; settings alone do not', () => {
+    expect(needsRailway(['house_rules', 'link_cutover'])).toBe(false)
+    expect(needsRailway(['house_rules', 'healthcheck'])).toBe(true)
+    expect(needsRailway([])).toBe(false)
   })
 })
 

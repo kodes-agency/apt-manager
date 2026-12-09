@@ -17,7 +17,7 @@ import {
 } from '#/modules/alerts/index.server'
 import type { JobName } from '#/modules/alerts'
 import { countOpenReports } from '#/modules/problems/index.server'
-import { getSetting } from '#/modules/settings/index.server'
+import { getSetting, hasSetting } from '#/modules/settings/index.server'
 import { pausedStepWords } from './action-result'
 
 const MS_PER_MINUTE = 60_000
@@ -49,9 +49,17 @@ export interface JobHealthItem {
   readonly minutesSince: number | null
 }
 
-/** Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice). */
+/**
+ * Setup a production server cannot do without; the notice names each one (routes/admin/-shared/MissingSetupNotice).
+ * Most are variables; the cut-over date and the house rules are set on the Settings page.
+ */
 export type MissingSetupItem =
-  'beds24' | 'link_cutover' | 'switchbot' | 'alert_channel' | 'healthcheck'
+  | 'beds24'
+  | 'link_cutover'
+  | 'switchbot'
+  | 'alert_channel'
+  | 'healthcheck'
+  | 'house_rules'
 
 /** An automation switched off on purpose (an environment switch or the owner's setting), with the header's words. */
 export interface PausedStepItem {
@@ -87,16 +95,22 @@ function pausedStepsOf(pauses: Pauses): readonly PausedStepItem[] {
 /**
  * Only production is held to this: staging has no Beds24 on purpose, a laptop has no SwitchBot. The cut-over date is
  * listed because an empty one is the shadow week (no link is written, and `link_missing` stays silent), which must end
- * on purpose; it matters only once Beds24 is connected.
+ * on purpose; it matters only once Beds24 is connected. Without saved house rules a guest finishes check-in without
+ * accepting any, so their absence is listed too (only whether a value is stored: a stored value that no longer parses
+ * must not stop every admin page).
  */
 async function missingSetupOf(
   services: AppServices,
 ): Promise<readonly MissingSetupItem[]> {
   if (!services.isProduction) return []
   const { notifiers } = services
-  const cutoverEmpty =
+  const isCutoverEmpty = async () =>
     services.bookingSource !== null &&
     (await getSetting(services.db, 'links.cutover_on')) === ''
+  const [cutoverEmpty, hasHouseRules] = await Promise.all([
+    isCutoverEmpty(),
+    hasSetting(services.db, 'checkin.house_rules'),
+  ])
   const missing: ReadonlyArray<readonly [MissingSetupItem, boolean]> = [
     ['beds24', services.bookingSource === null],
     ['link_cutover', cutoverEmpty],
@@ -106,6 +120,7 @@ async function missingSetupOf(
       notifiers.telegram === undefined && notifiers.email === undefined,
     ],
     ['healthcheck', services.pingHealthcheck === null],
+    ['house_rules', !hasHouseRules],
   ]
   return missing.flatMap(([item, isMissing]) => (isMissing ? [item] : []))
 }
