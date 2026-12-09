@@ -16,9 +16,11 @@ every rule has its reason in a comment); do not weaken a rule to make an import 
 - A **module** owns one area: its tables (`schema.ts`), pure rules (`model/`), queries (`repo.ts`) and ports.
 - **Pages** take rules and types from a module's `index.ts` and data from server functions; never from `flows/`, `platform/`
   or `integrations/`.
-- **Flows** get everything as arguments (`AppServices`); only the edges call `getServices()` (server function files, the
-  webhook, auth and health routes, the Nitro plugin). Env is read in `platform/env.ts` and the few files that build things
-  from it. A flow owns the transaction and writes the audit row inside it.
+- **Flows** get everything as arguments: a flow is a function of `(input, deps)` with a narrow `XDeps` interface, and the edge
+  (a server `-work` file, a job, the webhook) builds the deps from `AppServices`. Only the edges call `getServices()` (server
+  function files, the webhook, auth and health routes, the Nitro plugin). Env is read in `platform/env.ts` and the few files
+  that build things from it. A flow owns the transaction and writes the audit row inside it. Only a module's server
+  files (`schema.ts`, `repo.ts`), `platform/db` and the few files named in `.dependency-cruiser.cjs` import `drizzle-orm`.
 - **Integrations** are reached only through their `index.ts`, return a `Result`, never throw across the seam.
 - Rules are pure functions with the time passed in. `new Date()` belongs at the edges.
 
@@ -26,29 +28,36 @@ every rule has its reason in a comment); do not weaken a rule to make an import 
 
 Each module has `index.ts` (pure: types, code lists, rules, ports; safe in the browser) and `index.server.ts` (repo
 queries, anything that touches the database). Nothing else of a module may be imported from outside. Status and kind lists
-live once in `model/code-lists.ts`. The registration and guest-links doors use `node:crypto`, so they are for server code
-and tests, not pages.
+live once in `model/code-lists.ts`. Settings has both doors too (`index.ts`: keys, defaults, schemas; `index.server.ts`: reads
+and writes). The registration and guest-links doors use `node:crypto`, so they are for server code and tests, not pages.
 
 ## File conventions
 
 - `src/server/<area>/<x>.ts` holds the `createServerFn` wrappers; `<x>-work.ts` holds the body as plain functions taking
   `AppServices`, so DB tests call it without HTTP.
 - `src/flows/<x>-support.ts` holds what several flows share. `*.test-support.ts` is for tests only.
-- Files under 800 lines (200-400 typical), functions under 50 lines, no deep nesting, no `console.log` (use
+- A sentence or a constant that a page and the server both need lives in `src/shared/`, because a page may not import server
+  code: `DOOR_CODES_PAUSED` (the pause wording) in `src/shared/door-codes-paused.ts`, `SOFIA_TIME_ZONE` in
+  `src/shared/sofia-time.ts` (SQL takes the zone from it).
+- Files under 800 lines (200-400 typical); functions aim for under 50 lines, and ESLint stops a plain function over 80 code
+  lines and a React component over 150 (blank and comment lines not counted). No deep nesting, no `console.log` (use
   `platform/log`), immutable updates. Comments say why, in plain English.
 
 ## How to add things
 
-- **A flow:** a file in `src/flows/`, a function of `(services, input)` returning a `Result`, one transaction with its audit
-  row, a `*.db.test.ts` with fakes. Wire it from a server function or a job, never from a module.
+- **A flow:** a file in `src/flows/`, a function of `(input, deps)` returning a `Result`, with a narrow `XDeps` interface for what it
+  uses; one transaction with its audit row, a `*.db.test.ts` with fakes. The edge builds the deps from `AppServices`: wire
+  it from a server `-work` file or a job, never from a module.
 - **A port and its adapter:** the interface in the module that uses it (`provider.ts`, `notifier.ts` ...); the adapter in
   `src/integrations/<vendor>/` with an `index.ts` factory; a fake in `src/integrations/fakes/`; add the port to the contract
   suites in `test/contracts/` so the fake and the real adapter are held to the same cases; build it in `src/container.ts`.
 - **A migration:** change `schema.ts`, run `pnpm db:generate`, commit the SQL. Never edit an existing migration. Expand, then
   contract: add the new thing first; a migration that drops, renames, sets NOT NULL, changes a column type, drops a
-  default or adds a CHECK without `NOT VALID` needs `-- contract-step: <reason>` (CI checks; a re-created code-list CHECK
-  that only adds values says so in that line). A new CHECK on a table with rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on
-  production and staging before the deploy.
+  default, adds a CHECK without `NOT VALID`, adds a NOT NULL column without a default, drops a constraint, index or type,
+  alters a type, adds a foreign key without `NOT VALID`, adds a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index
+  without `CONCURRENTLY` needs `-- contract-step: <reason>` (CI checks; a re-created code-list CHECK that only adds values says
+  so in that line; constraints and indexes on a table created in the same migration are exempt). A new CHECK on a table with
+  rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on production and staging before the deploy.
 - **A server function:** in `src/server/admin/` with `.middleware([adminAuth])`, or `src/server/guest/` opening the guest
   link first (`openLinkForRequest`). Anywhere else it must be in `PUBLIC_SERVER_FNS` (`test/support/server-fn-scan.ts`) with a
   reason; a plain-HTTP route goes in `HANDLER_ROUTES`. A guest function also needs an entry in
@@ -56,13 +65,16 @@ and tests, not pages.
 - **An environment variable:** add it to `envSchema` in `src/platform/env.ts`, to `.env.example` with a one-line comment, and
   to the table in `docs/architecture.md` section 8. Read it only in the files the `env-only-at-the-edges` rule allows.
 - **An integration_state key:** register it in `src/platform/state/keys.ts` first.
+- **A change to the privacy notice's words** (the `privacy` strings in `src/routes/s.$token/-check-in/messages.ts`): decide
+  whether the meaning changed and bump `PRIVACY_NOTICE_VERSION`, and update `PRIVACY_NOTICE_TEXT_HASH`, in the same change
+  (`privacy-notice.test.ts` fails until the hash matches).
 
 ## Commands
 
 |                                                   |                                                                                    |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `pnpm dev`                                        | dev server on :3000 (needs a local Postgres and `.env.local`)                      |
-| `pnpm typecheck` / `pnpm lint` / `pnpm lint:deps` | types (app and `public/sw.js`), ESLint, import rules                               |
+| `pnpm typecheck` / `pnpm lint` / `pnpm lint:deps` | types (app and `public/sw.js`), ESLint (fails on any warning), import rules        |
 | `pnpm check` / `pnpm format`                      | Prettier check / fix                                                               |
 | `pnpm test`                                       | unit tests, no database                                                            |
 | `pnpm test:db`                                    | `*.db.test.ts` against a throwaway database in the local Postgres (about a minute) |
@@ -73,14 +85,17 @@ and tests, not pages.
 | `pnpm bench:mrz`, `pnpm scorecard`                | scanner read rate; monthly v1 success numbers                                      |
 | `pnpm record:<vendor>`                            | refresh contract fixtures, staging credentials only                                |
 
+`pnpm lint` fails on any warning (`--max-warnings 0`); a rule is turned off only with a comment that says why.
+
 Before you finish: `pnpm typecheck && pnpm lint && pnpm lint:deps && pnpm check && pnpm test`, plus the DB or e2e files for
-what you touched.
+what you touched, and `pnpm build` when a page or a module door changed (Start's import protection only runs in the build).
 
 ## Testing conventions
 
 Tests first for risky logic. Fakes, not mocks (`src/integrations/fakes/`); the clock is injected (`now` is a parameter); no
-sleeps, no real network, no real vendor call. DB tests use `resetDatabase` and run one file at a time. Each port has a
-contract suite that runs over the fake and the real adapter on replayed exchanges. Guest and admin server functions are
+sleeps, no real network, no real vendor call. DB tests use `resetDatabase` and run one file at a time. Each vendor port that
+has a fake (access provider, booking source, guest messenger, notifier) has a contract suite that runs over the fake and the
+real adapter on replayed exchanges; the ЕСТИ CSV channel (`RegistrationChannel`) has none and its own tests cover it. Guest and admin server functions are
 checked by `src/server/server-fn-guards.test.ts`.
 
 ## Dependencies

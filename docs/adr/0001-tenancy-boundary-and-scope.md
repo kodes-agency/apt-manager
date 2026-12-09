@@ -49,3 +49,25 @@ Three facts of the current code shape the answer:
 - Needs first, when the trigger comes: the separate database role and a migration path that works under it; a test that
   proves a row of tenant A is invisible to tenant B through every repo; and the decision in ADR 0002 so deferred work
   carries its tenant.
+- Also needs first: the global singletons that a `tenant_id` column and row-level security will not cover, because they are
+  not rows of one tenant:
+  - the **settings key** is the primary key of the `settings` table, so two tenants cannot hold the same key;
+  - **`job_lease`** has one row per job name, and the scheduler runs each job once for the whole app (ADR 0006 plans a
+    sequential per-tenant loop under the existing lease);
+  - the **`integration_state` keys** (the Beds24 access token and pull cursor, the SwitchBot call count and clean-up time,
+    the pull's first-failure time, the last-success marks) are one per app and are registered in
+    `src/platform/state/keys.ts`; they become per-tenant keys, or per-connection rows (ADR 0006);
+  - the **advisory locks** with a global name: `registration.plan` (the ЕСТИ plan), the guide slug lock, and the house-rules lock
+    (`checkin.house_rules`). A global lock makes tenants wait for each other; it does not leak data, so it needs a
+    tenant in its name, not row-level security. The per-stay locks (`check_in:<stay>`, `problem_report:<stay>`, the stay's link
+    lock) are already scoped by a stay id;
+  - the **global unique rules**: `apartment.code`, `apartment.beds24_room_id`, `stay.beds24_booking_id`, `guide.slug`,
+    `access_grant.provider_key_name` and the alert's one-open-per-dedupe-key index must become unique per tenant;
+  - the **in-memory rate limiters** (failed guest-link lookups, the owner sign-in, the test alert) count per process and per
+    client address, not per tenant (ADR 0006 moves them to Postgres);
+  - the **process-wide container** (`getServices()` builds the adapters once, from one set of environment variables), which
+    ADR 0005 turns into services built per request or job run at the edges.
+- **One container is assumed today.** The scheduled jobs run inside the web process, protected by a Postgres lease, so a
+  second replica would not run a job twice; and the rate limiters count in memory, so each replica would allow the full
+  number of tries (two containers overlap for a minute at every deploy, which allows up to twice the limit and was accepted,
+  decision 121). More than one replica, or a separate worker, means moving the limiters to Postgres first.

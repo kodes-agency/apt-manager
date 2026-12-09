@@ -26,7 +26,7 @@ pnpm install
 createdb apt_manager
 cp .env.example .env.local   # then fill in DATABASE_URL and the secrets
 pnpm db:migrate              # applies drizzle/*.sql
-pnpm owner:create            # once: creates the owner account, writes the sign-in details to .secrets/
+OWNER_EMAIL=you@example.com pnpm owner:create   # once: creates the owner account, writes the sign-in details to .secrets/
 pnpm seed:dev                # optional: a stay with a working guest link; prints the link
 pnpm dev                     # http://localhost:3000
 ```
@@ -38,16 +38,16 @@ this machine.
 
 ## Commands
 
-| Command                               | What it does                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------- |
-| `pnpm dev`                            | Vite dev server on port 3000                                                    |
-| `pnpm build` / `pnpm start`           | Production build into `.output/` and run it                                     |
-| `pnpm typecheck`                      | TypeScript for the app and for the service worker (`public/sw.js`)              |
-| `pnpm lint` / `pnpm lint:deps`        | ESLint, and the import rules between layers (`docs/architecture.md`, section 6) |
-| `pnpm check` / `pnpm format`          | Check or fix formatting (Prettier, then ESLint --fix)                           |
-| `pnpm db:generate`                    | Write a migration after a schema change (never edit one that exists)            |
-| `pnpm db:migrate`                     | Apply migrations to `DATABASE_URL`; Railway runs it before each deploy          |
-| `pnpm owner:create` / `pnpm seed:dev` | Create the owner account / seed a local stay and print its guest link           |
+| Command                               | What it does                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`                            | Vite dev server on port 3000                                                                           |
+| `pnpm build` / `pnpm start`           | Production build into `.output/` and run it                                                            |
+| `pnpm typecheck`                      | TypeScript for the app and for the service worker (`public/sw.js`)                                     |
+| `pnpm lint` / `pnpm lint:deps`        | ESLint (fails on any warning), and the import rules between layers (`docs/architecture.md`, section 6) |
+| `pnpm check` / `pnpm format`          | Check or fix formatting (Prettier, then ESLint --fix)                                                  |
+| `pnpm db:generate`                    | Write a migration after a schema change (never edit one that exists)                                   |
+| `pnpm db:migrate`                     | Apply migrations to `DATABASE_URL`; Railway runs it before each deploy                                 |
+| `pnpm owner:create` / `pnpm seed:dev` | Create the owner account (set `OWNER_EMAIL`) / seed a local stay and print its guest link              |
 
 ## Testing
 

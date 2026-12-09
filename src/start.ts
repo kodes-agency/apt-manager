@@ -1,14 +1,16 @@
 // App-wide request middleware, outermost first:
-// 0. Request id: every log line written while the request is handled carries it (src/platform/log.ts), and the
+// 0. Server-Timing: the total time of the request goes back in the `Server-Timing` header on every answer, so a slow
+//    page can be split into server and network time (src/platform/server-timing.ts).
+// 1. Request id: every log line written while the request is handled carries it (src/platform/log.ts), and the
 //    answer returns it in `x-request-id`, so a report can be matched to its log lines (src/platform/request-id.ts).
 //    The id is always the app's own; a safe incoming `x-request-id` is logged beside it as `clientRequestId`.
-// 1. Security headers on every response the app produces, errors included (Nitro's route rules skip errors), and
+// 2. Security headers on every response the app produces, errors included (Nitro's route rules skip errors), and
 //    Cache-Control: no-store for admin, auth, server functions and the check-in pages; private, no-cache for the
 //    other guest pages (the ones the service worker may save). It also makes
 //    a fresh CSP nonce per request and hands it on in the request context: src/router.tsx gives it to the router,
 //    which puts it on every inline script, and the HTML page's Content-Security-Policy allows that nonce only
 //    (src/platform/csp.ts).
-// 2. CSRF (P0.4 check 7): server function calls and unsafe methods must come from the admin or the guest origin
+// 3. CSRF (P0.4 check 7): server function calls and unsafe methods must come from the admin or the guest origin
 //    (Sec-Fetch-Site, then Origin, then Referer; nothing at all is refused). Webhooks are exempt. See
 //    appCsrfOptions in src/platform/csrf.ts.
 // Function middleware: hideServerErrors logs an unexpected server function error and sends the browser a generic

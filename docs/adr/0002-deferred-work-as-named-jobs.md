@@ -13,8 +13,9 @@ because the 5-minute job does the same work anyway ("converge, don't chain").
 
 A closure cannot be stored, retried, routed to another process, or tied to a tenant. If the app ever moves its jobs to a
 queue such as pg-boss (jobs in the same Postgres, run by a worker), every place that starts deferred work has to be
-rewritten from a closure to a message. There are only a few such places today: two server work files for the guest pages
-and the run-now helpers themselves.
+rewritten from a closure to a message. There are only a few such places today: the three guest work files that take a
+`StartLater` (check-in, access and problem reports) and the two run-now helpers that start themselves again
+(`reconcileAfterCheckIn` and `deliverAlertsNow`).
 
 ## Decision
 
@@ -23,9 +24,8 @@ and the run-now helpers themselves.
    secrets or personal data). A registry maps each kind to the function that runs it. Today the registry runs it in the
    same process on the next turn, exactly as now; later it is `boss.send(kind, payload)` and nothing else changes.
 2. The payload carries what the job needs to find its tenant (ADR 0001) and nothing a flow can look up.
-3. **Not now.** Today's closure stays. One of the three callers is in a file under redesign (the guest check-in work), and
-   changing the type would touch it. The change is done when that file is next free, or when a worker is needed,
-   whichever comes first.
+3. **Not now.** Today's closure stays. Changing the type touches the three guest work files and the run-now helpers. The
+   change is done when those files are next free, or when a worker is needed, whichever comes first.
 
 ## Consequences
 

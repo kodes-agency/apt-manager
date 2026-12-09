@@ -89,7 +89,7 @@ under 14 nights, except Genius, which is priced in.**
 ## 5. How it is run
 
 1. The price calendar lives as data (`pricing/calendar-2027.json`, to be created) and is pushed to all three Beds24
-   rooms with the Beds24 API (`spikes/beds24-api`, calendar `price1`), so Booking.com and Airbnb update automatically.
+   rooms with the Beds24 API (`spikes/beds24-api`, a local folder that is not in git, calendar `price1`), so Booking.com and Airbnb update automatically.
 2. Weekly: check unsold event nights and apply the step-down rule.
 3. Monthly: refresh events from iec.bg; adjust TBC dates.
 4. Quarterly: compare occupancy per month; if January–February run below ~30% booked two weeks out, the only levers

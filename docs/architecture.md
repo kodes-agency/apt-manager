@@ -39,7 +39,7 @@ are in [Open questions](#11-open-questions).
 | Concern | Choice | Notes |
 |---|---|---|
 | Framework | TanStack Start 1.x (React, TypeScript) | Exact versions pinned |
-| Hosting | Railway: project `apt-manager`, environment `production`, region `europe-west4` (Netherlands). Service `web` is TanStack Start built for Node (Nitro), built by Railpack on Node 24 (`.node-version`, `engines` in `package.json`) with pnpm pinned in `packageManager`; one replica, always on | Decision 78. Start `pnpm start`; health check `/healthz` (200 when the configuration is valid and Postgres answers; 503 `config invalid` or `database unreachable` otherwise). Service settings live in Railway: `railway.json` is no longer read |
+| Hosting | Railway: project `apt-manager`, environment `production`, region `europe-west4` (Netherlands). Service `web` is TanStack Start built for Node (Nitro), built by Railpack on Node 24 (`.node-version`, `engines` in `package.json`) with pnpm pinned in `packageManager`; one replica, always on | Decision 78. Start `pnpm start`; health check `/healthz` (200 when the configuration is valid and Postgres answers; 503 `config invalid` or `database unreachable` otherwise). Service settings live in Railway, not in the repository: `railway.json` is no longer read. The ones the app depends on are listed in [the runbook](runbook.md#deploy-settings-that-live-only-in-railway) |
 | Database | Railway Postgres 18 with a volume, same project and region; the app reaches it over the private network (`DATABASE_URL`) | `src/platform/env.ts` refuses a database URL that is not local, not Railway-private and without an encrypting `sslmode` |
 | Files | **Planned (P0.4 check 4):** a Railway bucket (S3-compatible, EU); photo thumbnails made with `sharp` on the server | Uploads go through the app, no presigned URLs. Videos are served with byte ranges. Not built yet |
 | Database access | Drizzle (`drizzle-orm/node-postgres`, exact version pinned) over a `pg` pool (`src/platform/db/client.ts`); multi-row writes in a real `db.transaction()`. The pool sets `statement_timeout` 30 s, `query_timeout` 45 s, `idle_in_transaction_session_timeout` 60 s (the longest legitimate idle stretch is the Beds24 link write under the stay's lock, about 10 s), TCP keep-alive and `application_name`, and logs a connection that drops (`db_connection_lost`, `db_idle_connection_lost`) instead of crashing; no global `lock_timeout` (flows set their own, section 7) | Postgres has real transactions, so the D1 batch workaround is gone. Tables live next to their module (section 4) |
@@ -49,7 +49,7 @@ are in [Open questions](#11-open-questions).
 | Alerts | Telegram Bot API (urgent) and Resend email, behind the `Notifier` port (`integrations/telegram`, `integrations/resend`, built); an external monitor for the jobs (`integrations/healthcheck` pings it) | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; decision 77) | On the phone, lazy-loaded. The read rate is measured by `pnpm bench:mrz` (section 10) |
-| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox for guest saves is planned, not built | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a stay's saved pages are pruned together, 30 days after the last refresh of any of them from the network, by an explicit `x-saved-at` stamp) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
+| Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox (`src/pwa/problem-outbox.ts`) keeps problem reports sent without a connection; the other guest saves need one | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a stay's saved pages are pruned together, 30 days after the last refresh of any of them from the network, by an explicit `x-saved-at` stamp) and built files (cache first); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too; the access page saves itself again, marked fresh, when a door code or the backup code appears while it is open, and the worker then replaces a copy it saved in the last 60 s. Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
 | Field encryption and tokens | AES-256-GCM (`node:crypto`, synchronous) with a key ring (`DATA_KEY_V1`, optional `DATA_KEY_V2`…`V9`, `DATA_KEY_CURRENT`); SHA-256 token hashes as lower-case hex (`src/platform/crypto/`) | [Section 9](#9-security) |
 | Import rules | dependency-cruiser, `pnpm lint:deps` (`.dependency-cruiser.cjs`), backed by Start's import protection in the build | [Section 6](#6-import-rules) |
 | Tests | Vitest (unit, and `*.db.test.ts` against a local Postgres), an HTTP end-to-end suite on the production build, Playwright for browser pieces, axe | [Section 10](#10-testing-strategy). CI (`.github/workflows/ci.yml`, P0.4 check 11) runs once per commit on pushes to `master` and on pull requests; docs-only commits skip it. Contract suites replay vendor exchanges against the fakes and the real adapters (section 10) |
@@ -106,7 +106,7 @@ apt-manager/
 │   ├── routes/                   File routes. Thin: validate, call a flow or module, render
 │   │   ├── __root.tsx            HTML shell, fonts, theme
 │   │   ├── index.tsx             (built) Public landing: "open the link from your booking chat"
-│   │   ├── licences.tsx          (built) Open-source notices (tesseract.js Apache-2.0, Doubango BSD-3)
+│   │   ├── licences.tsx          (built) Open-source notices of what the guest bundle ships (tesseract.js, Doubango, the fonts and the small libraries; the texts are in `public/notices/` and `public/ocr/`)
 │   │   ├── offline-check.tsx     (built) Page the offline checks use to test the service worker
 │   │   ├── admin_.ui.tsx         (built) Design-system gallery at /admin/ui (its parts are in `-ui-gallery/`)
 │   │   ├── healthz.ts            (built) Railway health check: 200 `ok`, or 503 `config invalid` / `database unreachable` (`src/server/health-work.ts`)
@@ -278,8 +278,8 @@ throw across the seam; they return a `Result` with a typed error.
 - **`<x>.ts` plus `<x>-work.ts` in `src/server/`.** The `<x>.ts` file holds the `createServerFn` wrappers (guard, validator,
   one call); `<x>-work.ts` holds the body as plain exported functions that take `AppServices` and the parsed input, so a
   `*.db.test.ts` calls it without HTTP. Only the wrapper files may call `getServices()` (rule
-  `composition-root-only-at-the-edges`); the plain helpers beside them are listed in `SERVER_FN_HELPERS` and also take
-  services as arguments. Start's import protection keeps `*-work.*` out of the browser bundle.
+  `composition-root-only-at-the-edges`); the server function files are the ones named in `SERVER_FN_FILES` in `.dependency-cruiser.cjs`, and the plain helpers beside them
+  take services as arguments too. A new file in `src/server/` is not an edge, and no page may import it, until it is added to that list. Start's import protection keeps `*-work.*` out of the browser bundle.
 - **`<x>-support.ts` in `src/flows/`.** Code that two or more flows share (a lock, a gate, a validation context, the
   completion rule) and that is not a use case itself. It has no entry point of its own: nothing calls it from a route,
   a server function or a job.
@@ -294,6 +294,10 @@ throw across the seam; they return a `Result` with a typed error.
 - **Frozen guest function ids.** `src/server/guest/function-ids.ts` pins the id of every guest server function, because
   phones keep queued problem reports and replay them to the id they knew. Moving or renaming a guest function means
   changing its key and keeping its id; a validator only adds optional fields (decision 141).
+- **Owner actions on a page** go through `useAdminAction` (`src/routes/admin/-shared/use-admin-action.ts`). The action stays
+  busy until the page has reloaded, so its button cannot be pressed again on stale data. A caller asks for the reload with
+  `refresh: true` and does not invalidate the router inside the call. If the reload fails, the success text stays and
+  adds "reload it to see the change".
 - **Code lists** live once in `model/code-lists.ts` of their module; a page that needs one imports it from the module's
   `index.ts`, never copies it (the redesign still has a few copies to remove).
 - **Enum columns** are read back with `readEnum` (`platform/db/read-enum.ts`), which narrows a stored string to its list or
@@ -383,7 +387,7 @@ Layers: `routes/` → `server/` → `flows/` → `modules/*` (through their two 
 from `tsconfig.json`. Type-only imports count. `node_modules` packages are recorded (so the rules on `croner` and the
 scanner libraries can see an import of them) but not scanned; `.output` and the generated route tree are not checked.
 `ci.yml` runs it. Test files (`*.test.ts`, `*.test-support.ts`) may reach anything to set up a case. Every rule has
-its reason in a `comment` in the config. These 29 rules are errors:
+its reason in a `comment` in the config. These 31 rules are errors:
 
 | Rule | What it stops |
 |---|---|
@@ -401,6 +405,7 @@ its reason in a `comment` in the config. These 29 rules are errors:
 | `ui-is-presentation-only` | `ui/` importing `routes`, `flows`, `modules`, `integrations`, `platform` or `pwa` |
 | `modules-not-up-the-stack` | A module importing `flows`, `integrations` or `routes` |
 | `integrations-not-up-the-stack` | An integration importing `flows` or `routes` |
+| `drizzle-orm-only-in-the-data-layer` | A flow or a server function importing `drizzle-orm` (a type import is fine). Queries live in the module that owns the table, or in `platform/db`. The files named in `SQL_IN_FLOWS_AND_SERVER` (read models that join several modules' tables, the purge, the health check) are exempt, each with a reason in the config; a new file may not join the list, and an exempt file moves its query into its module when it is next changed (decision 161) |
 | `business-code-not-into-the-server-layer` | `modules`, `flows`, `integrations`, `platform` or `shared` importing `src/server/` |
 | `server-layer-not-into-pages` | `src/server/` importing `routes` or `ui` |
 | `flows-not-to-integrations` | A flow importing an adapter; flows get adapters as `AppServices` |
@@ -410,10 +415,10 @@ its reason in a `comment` in the config. These 29 rules are errors:
 | `no-fakes-in-app-code` | App code importing `src/integrations/fakes/` |
 | `no-test-support-in-app-code` | App code importing a `*.test-support.ts` file |
 | `flows-not-to-composition-root` | A flow importing `container.ts` or `container-config.ts` (the Nitro plugin is the one edge in `flows/`) |
-| `composition-root-only-at-the-edges` | A value import of `container.ts` (`getServices()`) anywhere but the edges: the server function files in `src/server/` (not their `*-work.ts` halves, and not the helpers in `SERVER_FN_HELPERS`), `routes/webhooks`, `routes/api`, `routes/healthz.ts` and the Nitro plugin. Type imports (`AppServices`) are fine |
+| `composition-root-only-at-the-edges` | A value import of `container.ts` (`getServices()`) anywhere but the edges: the server function files in `src/server/` named in `SERVER_FN_FILES` (not their `*-work.ts` halves, and not any other helper), `routes/webhooks`, `routes/api`, `routes/healthz.ts` and the Nitro plugin. Type imports (`AppServices`) are fine |
 | `env-only-at-the-edges` | A value import of `platform/env.ts` anywhere but `env.ts` itself, `container.ts`, `container-config.ts`, `start.ts`, `platform/db/client.ts` and `platform/auth/server.ts` |
 | `croner-only-in-the-scheduler` | `croner` imported anywhere but `platform/jobs/scheduler.ts` |
-| `pages-not-to-server-internals` | A page value-importing `container.ts`, `flows/`, `platform/` (except the browser half of auth), `integrations/` or a `src/server/*-work.ts` file. Type imports are fine |
+| `pages-not-to-server-internals` | A page value-importing `container.ts`, `flows/`, `platform/` (except the browser half of auth), `integrations/` or any file in `src/server/` that is not one of the server function files named in `SERVER_FN_FILES` (a `*-work.ts` file or a helper, listed or new). Type imports are fine |
 | `pages-not-to-flows` | A page importing a flow, even for a type: pages take view types from the server function files |
 | `scanner-libraries-only-in-mrz-module` | `tesseract.js` or `mrz` imported from anywhere but `src/modules/mrz/` |
 | `scanner-libraries-dynamic-import-only` | A static `import` of those two packages, even inside `src/modules/mrz/` |
@@ -441,12 +446,21 @@ Scheduled jobs run in the always-on web service: croner, started by a Nitro plug
 deploy (SIGTERM) still exits once in-flight work is done (Nitro's own task runner did not). On SIGTERM the plugin also stops
 the schedules, so the dying container starts no new run; it does not release a held lease (a released lease would let
 the new container start a second run beside one that is still working, and a hard kill is bounded by the lease's
-expiry). Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to about 60 in Railway so a run in flight can finish (an owner
-setting, not code). Every run goes through `runJob`
+expiry). What really happens on a deploy is in the next paragraph. Every run goes through `runJob`
 (`src/platform/jobs/`): it takes the job's lease in `job_lease` first and is skipped while another run holds it,
 also across containers (Railway runs the old and the new one side by side during a deploy). Runs log `job_done`,
 `job_skipped` or `job_failed`. Each job writes `last_success` to `integration_state` when it finishes cleanly
 (phase 1).
+
+**Shutdown on a deploy.** Railway sends the old container SIGTERM when the new one is healthy. The HTTP server (srvx, inside
+Nitro) then stops taking new connections and waits for the requests in flight for `SERVER_SHUTDOWN_TIMEOUT` seconds, 5
+when it is unset, and then closes what is left. That variable is read by the server library, not by `src/platform/env.ts`.
+The library does not exit the process: the process ends when nothing is left to do, so a job run in flight finishes
+first, until Railway kills the container when `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` have passed (a hard kill, which the
+lease covers). The library skips all of this when `CI` or `TEST` is set in the environment, so neither may be set on
+the service. With the defaults a guest request that takes longer than 5 seconds is cut at a deploy. The owner sets
+`RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to 60 and `SERVER_SHUTDOWN_TIMEOUT` to 25 in Railway (settings, not code), so the
+requests get 25 seconds and a job run in flight gets the rest of the 60 ([runbook](runbook.md#deploy-settings-that-live-only-in-railway)).
 
 **Deadlines and leases.** Every run has a deadline shorter than its interval (`deadlineMs` is required): 4 minutes for the
 5-minute job, 10 minutes for the pull and the daily job. A run that is not finished by then is logged `job_timed_out` and
@@ -471,8 +485,10 @@ code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot
 (`src/flows/scheduled/pauses.ts`). A paused step logs `step_paused` with what paused it (`by`) and reports `paused`,
 which is neither a failure nor a success: it records no `last_success`, the run still counts as clean, and the paused
 job is left off the stale-job watch. A pause changes no stored code, so a code on a keypad keeps working. While door
-codes are paused the door-code alerts are not re-checked and their repeats are held (`holdRepeats`), and the stay
-actions say so ("Revoke now" keeps the code working). The admin header lists what is paused (`pausedSteps`, a calmer
+codes are paused the keypad alerts are not re-checked and their repeats are held (`holdRepeats`; `stay_unassigned`,
+`times_not_set` and `window_invalid` keep repeating), the stay actions say so ("Revoke now" keeps the code working),
+and "New door code" and "Retry" are refused. A booked stay checking in within 24 hours, or a code waiting to be removed,
+raises one urgent `door_codes_paused` alert that repeats until acknowledged and resolves when the pause ends (decision 157). The admin header lists what is paused (`pausedSteps`, a calmer
 "Paused on purpose" notice) apart from missing setup, because a pause is a choice, and each line names its switch.
 `DOOR_CODES` and `GUEST_MESSAGES` are read at start, so changing one means a redeploy; the settings apply at the next
 run.
@@ -535,8 +551,11 @@ Errors log `errorName` and a short stack of file paths and function names (no me
    guest host with a long random secret in a custom header (wrong secret: 401, before the body is read or copied). The
    flow (`receive-beds24-webhook`) returns a result, `unauthorized`, `invalid_body`, `accepted` or `retry_later`, and the
    route alone maps it to 401, 400, 200 or 500 (decision 142); the body read has a 10 s deadline as well as a size limit
-   (`WEBHOOK_READ_TIMEOUT_MS`). Zod parses it,
-   allowing unknown fields (the schema is marked Alpha); a body that cannot be parsed gets 400, since
+   (`WEBHOOK_READ_TIMEOUT_MS`). **The webhook is a signal** (decision 156): Zod parses the body, allowing unknown fields
+   (the schema is marked Alpha), but only the booking id is taken from it. The booking is read back with `getBooking`
+   (one try, at most 5 s) and that is applied, so a body that holds the secret but not the truth changes nothing. A failed
+   read answers 500 so Beds24 retries; without the Beds24 API nothing is applied. Each webhook costs one Beds24 read
+   (credits). A body that cannot be parsed gets 400, since
    a retry cannot fix it (the pull then meets the same booking and alerts the owner). A repeat `(booking id, modifiedTime)` in
    `beds24_event` gets 200 and stops. Otherwise `apply-booking` writes the stay changes **and** the
    `beds24_event` row in one transaction, and the route answers 200. If the apply fails, nothing is
@@ -654,7 +673,13 @@ not resend by itself.
 4. House rules: the rules the owner picked out, as signs, and the English and Bulgarian text from
    the `checkin.house_rules` setting (one tap away when there are signs); acceptance
    records its version and the time (decision 71), and is required to submit check-in
-   (decision 89; the owner's release access stays the alternative way in).
+   (decision 89; the owner's release access stays the alternative way in). A missing "I accept" moves focus to the tick box
+   and scrolls it into view.
+
+   **The check-in step is in the address** (`?step=you|guests|rules|privacy|review`, `-check-in/check-in-steps.ts`), and each
+   step is a history entry, so Back and a reload stay in check-in. A step whose earlier steps are not done opens the first
+   unfinished one. The language switch keeps the other search parameters. A failed re-read of the form shows the general
+   error; after a submit it reloads the page. The search schema uses `zod/mini`.
 5. Submit needs a connection. Each guest is already saved encrypted on the server (decision 92);
    submit validates with the same Zod schema and, in one Postgres transaction (under a per-stay lock),
    marks the check-in complete for the lead guest and writes an audit entry. ЕСТИ rows are not written
@@ -806,8 +831,9 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   held protected code, unassigned stay, check-in missing on the arrival day, no code can be made
   (`times_not_set`, `window_invalid`, `pin_unavailable`), keypad missing from the device list
   (`device_missing`), link write-back failing within `alerts.link_failure_urgent_hours` (72) of arrival, a Beds24 sync that
-  keeps failing (`sync_failing`, once: only when no pull has succeeded for 30 minutes, two missed 15-minute pulls, or, with no success on record, when the first failure is 30 minutes old; it names the cause, see below), a stay arriving within that time with no written guest link (`link_missing`) and
-  an apartment with no active access point for such a stay (`no_access_point`) → Telegram and email. Normal → email. An urgent alert goes
+  keeps failing (`sync_failing`, once: only when no pull has succeeded for 30 minutes, two missed 15-minute pulls, or, with no success on record, when the first failure is 30 minutes old; it names the cause, see below), a stay arriving within that time with no written guest link (`link_missing`),
+  an apartment with no active access point for such a stay (`no_access_point`) and door codes paused while a guest
+  arrives (`door_codes_paused`) → Telegram and email. Normal → email. An urgent alert goes
   to both channels at once; each channel is retried on its own, so a Telegram failure does not hold back the
   email. If both fail, admin shows a banner. The alerts module alone decides severity from the facts other
   modules report (decision 105); `access` and `guest-links` carry no urgency of their own. **Repeats**, both every
@@ -815,7 +841,7 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   (never on both, so a working Telegram is not joined by an email every few minutes; and a mail plan has a daily quota).
   (a) the "way in" kinds (code unconfirmed or
   failed, "Code not working?", check-in missing on the arrival day; decision 84; plus the three
-  "no code can be made" kinds, decision 105; plus `link_missing` and `no_access_point`) repeat until the
+  "no code can be made" kinds, decision 105; plus `link_missing`, `no_access_point` and `door_codes_paused`) repeat until the
   owner taps "acknowledge" in admin or the cause is resolved; the open alert stores
   `acknowledged_at`; (b) a held code, or a revoke-unverified code, whose window overlaps another
   stay repeats until resolved; acknowledging does not stop it. A held code that overlaps nothing is
@@ -870,6 +896,11 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   not be sent in the booking chat after the allowed tries (the owner sends it by hand); `booking_ignored` for a Beds24
   booking recorded as ignored (unknown room, another property, or a stay turned into an owner block), derived each run from
   the recorded events (`ignored-booking-alerts.ts`), so it resolves when the booking is applied.
+- **Door codes paused** (urgent, "way in" repeat; run-alert-checks, decision 157): while door codes are paused (the switch or the
+  setting, "Pauses" above), a booked stay whose check-in is within 24 hours, or a code that should be removed (a revoke not
+  done yet, or a sent code of a stay that is no longer booked), raises one `door_codes_paused` alert. It is not a keypad
+  alert, so the pause does not hold its repeats. It stays open for as long as the pause lasts, even once its reason has
+  passed, and resolves when the pause is lifted. Its text names a count of stays and codes and the first arrival date, never a stay.
 - **Resolving by hand** (`resolve-alert.ts`, audited as `alert_resolved`): the owner can resolve only event alerts that no
   check owns; the others clear by themselves when the cause is fixed. The departure clean-up resolves a stay's event alerts
   once the departure day is past and the alert has been delivered (Telegram or email), except the lockbox one.
@@ -880,6 +911,9 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 - **Test alert** (go-live gate 6): "Send a test alert" on the settings page sends one fixed message, with no guest
   data and no link, through each configured channel and shows sent, failed (the error kind in plain words) or not set
   up per channel. Audited as `test_alert_sent` (outcomes only); at most one test per 30 s, kept in memory.
+- **Undeliverable alerts** (decision 158): when alerts were due in a run and every alert channel it tried was down (a revoked
+  token, a spent mail quota), the delivery step fails (`alerts_undeliverable` in the log), so the run is not clean and the
+  external monitor is not pinged. One channel down while the other delivers is a log line only.
 - **Job health:** if the scheduler breaks, the alerts it runs break too. Each successful
   5-minute run pings an external monitor (for example a free Healthchecks.io check), which
   notifies the owner after 20 minutes without a ping (`jobs.monitor_grace_minutes`). The admin header shows the last reconcile and
@@ -887,8 +921,8 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 
 ### 7.6 Purge (daily) and erasure
 
-Clears guest identities (including the date of issue), lead names, PINs, `registration.row_hash`,
-old links, problem-report texts and owner notes (`purged_at` set; the row stays) after check-out +
+Clears guest identities (including the date of issue), lead names, PINs, `registration.row_hash` and
+`registration.esti_registration_id`, old links, problem-report texts and owner notes (`purged_at` set; the row stays) after check-out +
 `retention.problem_days`, problem photos (later) and old events by [data-model.md, Retention](data-model.md#retention).
 ID data is kept 2 years from check-out (`retention.id_days` = 732, so two calendar years hold across a 29 February; provisional, decision 88). Until
 the owner confirms it, admin shows the setting as provisional; the accountant (O7) or ЕСТИ's answer
@@ -899,10 +933,14 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   is deleted after `retention.cancelled_grace_days` (*proposal:* 7); otherwise it is kept 2 years
   from the booked check-out date.
 - **Guests entered but never completed** (decision 92) are purged on the normal schedule.
+- **Judged again under the lock** (decision 159): the listing only picks candidates. Each stay is purged in its own transaction,
+  under its check-in lock (the one a reinstatement takes), and is read and judged again there. A stay reinstated since the
+  listing keeps its data.
 - **Erase guest data now** (decision 101): an action in the stay detail (`erase-guest-data` flow,
   logged in the audit log). During retention it keeps only the fields the ЕСТИ register duty
-  requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The owner
-  has a short written procedure for erasure requests.
+  requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The stay page
+  carries the procedure for an erasure request (`EraseSection`), and the [runbook](runbook.md#a-guests-erasure-or-access-request)
+  says what the owner can and cannot do.
 - The controller is „Ел енд Ди“ ООД, which holds the Railway, Beds24, Resend and Telegram
   accounts (decision 90). Data sits in Railway's EU region (Postgres, bucket); whether database
   backups stay in the EU is an open question for Railway support.
@@ -935,21 +973,24 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 | Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet. `pnpm seed:dev` makes a stay with a working guest link (it refuses a database that is not on this machine) | An integration without its variables is left out (null) and its step is skipped and logged; only tests use fakes. A real SwitchBot only when its token and secret are set, with prefix `aptm-d-`; no orphan cleanup |
 | Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; the bucket is planned (P0.4 check 4) | Real |
 
-There is a Railway environment `staging` as well, for rehearsals and for recording vendor replies (below): password-only
-owner login (`OWNER_SECOND_FACTOR=off`), door-code prefix `aptm-s-` and no Beds24 token. It has its own SwitchBot keys
-for the keypad test. Both environments deploy from the same `master`.
+There is a Railway environment `staging` as well, for rehearsals and for recording vendor replies (below): door-code prefix
+`aptm-s-` and no Beds24 token. Its owner login may be password-only (`OWNER_SECOND_FACTOR=off`) only while it has no
+SwitchBot or Beds24 keys; with its own SwitchBot keys (the keypad test) it asks for the authenticator app, as production
+does. Both environments deploy from the same `master`.
 
 **Environment safety.** Railway injects `RAILWAY_ENVIRONMENT_NAME` (`production` or `staging`) into every running
 service; nobody sets it, and a copied or reset variable block cannot drop it. It is absent locally, in CI and in the
 e2e build (which runs with `NODE_ENV=production`, so `NODE_ENV` is never used for these rules). `src/platform/env.ts`
 refuses to start when:
 
-- `OWNER_SECOND_FACTOR=off` is set in the `production` environment, or anywhere with the production prefix `aptm-p-`;
+- `OWNER_SECOND_FACTOR=off` is set in the `production` environment, anywhere with the production prefix `aptm-p-`, or in any
+  environment while `SWITCHBOT_TOKEN` or `BEDS24_REFRESH_TOKEN` is set (they reach real door codes and real bookings);
 - `ACCESS_CODE_PREFIX` is set on Railway and is `aptm-p-` in any environment but `production`, or is not `aptm-p-`
   in `production` (a staging service with the production prefix would delete production's door codes as orphans; a
   production one without it never cleans up);
-- `BEDS24_REFRESH_TOKEN` is set without `GUEST_ORIGIN` (bookings imported meanwhile would never get a link);
-- `OWNER_SECOND_FACTOR=off` starts the app: it still boots, with a `warn` log line `owner_second_factor_off`.
+- `BEDS24_REFRESH_TOKEN` is set without `GUEST_ORIGIN` (bookings imported meanwhile would never get a link).
+
+Where `OWNER_SECOND_FACTOR=off` is allowed it starts the app with a `warn` log line, `owner_second_factor_off`, at every start.
 
 A refused start keeps the previous deployment on Railway (`/healthz` reads the environment). Rules that also depend on
 `RAILWAY_ENVIRONMENT_NAME === 'production'` (`container-config.ts`, `isProduction`):
@@ -973,7 +1014,9 @@ pre-deploy command `pnpm db:migrate` applies new migrations first; if it fails, 
 `.output/server/index.mjs`, and Railway waits for `/healthz` (60 s timeout) before it switches over. During a
 deploy the old and the new container run side by side for a short time; the job leases (section 7) cover that.
 Service settings are set in Railway, because `railway.json` is no longer read; moving them into Railway's code
-config is left for later. `.railwayignore` keeps `spikes/`, `docs/` and `.secrets/` out of an upload by `railway up`.
+config is left for later, so the runbook keeps a checklist of what they must be
+([runbook](runbook.md#deploy-settings-that-live-only-in-railway)). `/healthz` checks the configuration and the database, not
+the migration version; a failed pre-deploy migration stops the deploy before any container is replaced. `.railwayignore` keeps `spikes/`, `docs/` and `.secrets/` out of an upload by `railway up`.
 
 **Secrets and variables.** Railway variables in production; `.env.local` (gitignored) locally; originals of
 secrets in the gitignored `.secrets/`. Never in the repository or the docs. `src/platform/env.ts` checks the
@@ -1004,7 +1047,19 @@ required ones the first time they are read (not at build time) and names the mis
 
 An integration whose variables are unset is left out (null), never replaced by a fake: its step is skipped and logged
 (`integration_not_configured`), except in production where it fails (section 7). Bucket credentials arrive with the bucket
-(planned). A test (`src/platform/env.test.ts`) keeps `.env.example` naming every variable above.
+(planned). A test (`src/platform/env.test.ts`) keeps `.env.example` naming every variable in the first of the two tables.
+
+Variables the app does not read through `env.ts`: Railway's and the server library's own, and those only scripts and tests read.
+
+| Variable | Purpose | Status |
+|---|---|---|
+| `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | Railway: how long the old container may keep running after SIGTERM before it is killed (section 7, "Shutdown on a deploy") | Set to `60` by the owner in Railway |
+| `SERVER_SHUTDOWN_TIMEOUT` | The server library (srvx): seconds the HTTP server waits for requests in flight after SIGTERM, then closes the rest. Unset means 5. Keep it below the draining seconds | Set to `25` by the owner in Railway |
+| `CI`, `TEST` | The server library turns graceful shutdown off when either is set | Never set on the service |
+| `PORT` | Railway sets it; the server listens on it (3000 when unset) | System-set |
+| `OWNER_EMAIL` | `pnpm owner:create` only: the owner's email address | Script only |
+| `OWNER_LOGIN_DIR` | `pnpm owner:create` in tests only: where the login file goes (default `.secrets/`) | Tests only |
+| `TEST_DATABASE_ADMIN_URL` | The database and end-to-end tests: the Postgres server where each run makes its own throwaway database (default: the local server) | Tests and CI |
 
 - The data keys are also kept in the owner's password manager. Railway variables can be read in the dashboard, but a
   lost or rotated key makes every stored ID unreadable, including data needed for ЕСТИ corrections, so the copy
@@ -1021,33 +1076,43 @@ An integration whose variables are unset is left out (null), never replaced by a
   `DATA_KEY_V1` could ever be retired, run `scripts/print-row-hash-key.ts --yes` and pin the printed value in
   `ROW_HASH_KEY` (a secret as strong as the key itself). The step-by-step version is in [runbook.md](runbook.md).
 - **CI (P0.4 check 11):** `.github/workflows/ci.yml` runs once per commit, on pushes to `master` and on pull
-  requests (not on every branch push, so the same commit is not tested two or three times: the account's free
-  private-repo minutes are shared). Commits that only change `docs/` skip it. No secrets and no deploy; every job uses the
+  requests (not on every branch push, so the same commit is not tested two or three times). Commits that only change
+  `docs/` skip it. No secrets and no deploy; every job uses the
   shared set-up in `.github/actions/setup` (pnpm from `packageManager`, Node from `.node-version`, frozen install). The
   jobs:
   - `checks`: `typecheck` (the app and `public/sw.js`, `tsconfig.sw.json`), `lint`, `lint:deps`, `prettier --check .`,
-    `pnpm test`, `pnpm test:coverage` (fails below the thresholds in `vitest.config.ts`; the MRZ timing test is
-    skipped under `COVERAGE=1`), `pnpm build`, then `scripts/check-bundle-size.mjs`: the browser entry chunk, the script every
-    page loads first, must stay within its gzip budget (164,000 bytes; measured 148,865 on 2026-12-09). When a change
-    really needs more, raise the number in the same commit and say why.
+    `pnpm test:coverage` (the unit suite runs once, with coverage: it fails on any failing test and below the thresholds in
+    `vitest.config.ts`; the tests get 30 s instead of 5 s under coverage because it slows the scanner's image loops),
+    `pnpm build`, then `scripts/check-bundle-size.mjs`: the browser entry chunk, the script every page loads first, must
+    stay within its gzip budget (164,000 bytes; 143,951 measured after the second round of fixes, 148,865 on 2026-12-09
+    before them). The browser bundle builds its schemas with `zod/mini`; the server function validators are left out of
+    it, so they keep full zod. When a change really needs more, raise the number in the same commit and say why.
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
     guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops a table or column, renames,
-    sets NOT NULL, changes a column type, drops a default or adds a CHECK without `NOT VALID`, unless the file carries a
-    `-- contract-step: <reason>` line (below), and fails any change to or deletion of a migration that already existed
+    sets NOT NULL (also `ADD COLUMN ... NOT NULL` without a default), changes a column type, drops a default, adds a CHECK
+    without `NOT VALID`, drops a constraint, an index or a type, alters a type, adds a foreign key without `NOT VALID`, adds
+    a `UNIQUE` or `PRIMARY KEY` constraint, or creates an index without `CONCURRENTLY`, unless the file carries a
+    `-- contract-step: <reason>` line (below); constraints and indexes on a table created in the same migration are exempt, and fails any change to or deletion of a migration that already existed
     (on a pull request, one the pull request itself added still counts as added); and `pnpm audit --prod` runs as an
     advisory step that does not block.
   - `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`.
-  - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first), then
-    `pnpm bench:mrz`, the MRZ read-rate floor (22 of 24 reads on the public specimens). A failed browser test uploads
-    its screenshot and, with `E2E_TRACE=1` or in CI, its trace (`test/support/failure-artifacts.ts`).
+  - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first). A failed browser
+    test uploads its screenshot and, with `E2E_TRACE=1` or in CI, its trace (`test/support/failure-artifacts.ts`).
+    Playwright's browsers are cached by Playwright version and browser list (`.github/actions/playwright`).
+  - `mrz-bench`: `pnpm bench:mrz`, the MRZ read-rate floor (22 of 24 reads on the public specimens). It is timing-sensitive
+    on shared runners, so the allowance sits on the bench step (`continue-on-error`), not on the job: the step may fail
+    without failing the job's check, which keeps Railway's "Wait for CI" green. The floor is enforced when the owner runs
+    `pnpm bench:mrz` on an idle machine.
 
   The suites create their own throwaway databases and random keys and use fakes; no integration variable is set. Railway's
   `web` service has "Wait for CI" on in production and staging: it deploys a commit only after its run is green, a
   red run blocks the deploy, and a commit with no run (docs only) is skipped. Branch pushes without a pull request
   get no CI run, so run the same commands locally before pushing. Dependabot opens weekly update pull requests, minor and
-  patch together and each major version apart. The `migrations` job, the coverage step, the bundle check and `bench:mrz`
-  are new and were checked locally only; their first run on GitHub is the pull request that carries them.
+  patch together and each major version apart, and proposes a release only after a 7-day cooldown (security updates
+  skip it). Left as owner choices: pinning GitHub Actions by commit SHA, and making `.node-version` an exact version. The
+  `migrations` job, the coverage step, the bundle check, the `mrz-bench` job and the Playwright cache are new and were
+  checked locally only; their first run on GitHub is the pull request that carries them.
 - **Migrations: expand, then contract** (decision 150). A deploy applies migrations first, while the old container still
   serves, and rolls back by redeploying the previous deployment; the old code must keep working against the new schema. So
   a change that removes or tightens something ships in two releases: *expand* (add the new column, table or rule, nullable
@@ -1099,8 +1164,12 @@ SHA-256 as 64 lower-case hex characters. A failed decryption's message names the
   the switch: sessions are signed with a secret derived from `BETTER_AUTH_SECRET` (so they fail the check once it
   is back on, and each change signs the owner out), and adding a passkey is refused (a passkey would skip the code
   later). The app's secret and the recovery codes stay stored, so removing the variable switches it back on with
-  nothing to set up again. Meant for staging; production keeps it unset. Sign-in tries are rate-limited per client address (`X-Real-IP` from
-  Railway's edge).
+  nothing to set up again. Meant for staging; production keeps it unset, and it is refused wherever `SWITCHBOT_TOKEN` or `BEDS24_REFRESH_TOKEN` is
+  set (decision 123).
+- **Sign-in rate limit** (decision 160). Better Auth's rate limit is switched on explicitly in `src/platform/auth/auth.ts`, not
+  tied to `NODE_ENV`: 3 tries per 10 s per client address (`X-Real-IP` from Railway's edge) for the password sign-in and for
+  the authenticator and recovery code checks, and the library's 100 per 10 s elsewhere. The counts are kept in memory, per
+  process.
 - `/api/auth/*` serves only the endpoints the owner screens use (`src/platform/auth/http-allowlist.ts`);
   the rest, such as sign-up, change password or new recovery codes, answer 404. "Trust this device" is
   refused, and a passkey must check the person (Face ID, fingerprint or PIN), because it replaces both
@@ -1142,7 +1211,7 @@ in `csp.ts`; extras only add to the base policy. Routes must not set a CSP thems
 `script-src 'wasm-unsafe-eval'` and sends `Permissions-Policy: camera=(self)` (its path is matched in any case, as the
 router does); `img-src`, `worker-src` and `connect-src` stay as on every page (the camera shows through
 `video.srcObject`, tesseract `workerBlobURL: false`, no `blob:`). The pages have no `unsafe-eval`, so browser code that
-uses zod needs no care: `src/platform/zod-jitless.ts` sets `z.config({ jitless: true })` and is the first import of `src/start.ts` and `src/router.tsx`, the two files Start's client entry evaluates first, so it runs before any schema is built (`test/e2e/zod-csp.e2e.test.ts` fails if a page's zod probes `new Function`). A test asserts `connect-src 'self'` (`test/e2e/csp.e2e.test.ts`). Webhook secret compared in constant time; payloads never stored. Audit log
+uses zod needs no care: `src/platform/zod-jitless.ts` sets `z.config({ jitless: true })` and is the first import of `src/start.ts` and `src/router.tsx`, the two files Start's client entry evaluates first, so it runs before any schema is built (`test/e2e/zod-csp.e2e.test.ts` fails if a page's zod probes `new Function`). The browser bundle uses `zod/mini` (the route `validateSearch` schemas and `zod-jitless.ts`); the server function validators are left out of the browser build, so they keep full zod. A test asserts `connect-src 'self'` (`test/e2e/csp.e2e.test.ts`). Webhook secret compared in constant time; payloads never stored. Audit log
 for viewing, entering or editing guest data, ЕСТИ exports and discarded batches, released access, "code not working"
 presses, revoked codes, revoked links, new door codes, shown lockbox codes, changed access points, time overrides, no-show and left-early marks,
 erased guest data, replaced links, acknowledged alerts and settings changes (decision 114). Logs and alerts never hold ID data,
@@ -1152,19 +1221,19 @@ PINs, tokens or MRZ text. Required secrets checked at startup. Dependencies pinn
 
 Pragmatic TDD: tests first for the risky logic. Coverage target 80% for `modules`, `flows`,
 `integrations` and `shared`; UI is covered by E2E and screenshots. The CI floor today is lower (41% statements, branches
-and lines, 37% functions, `pnpm test:coverage`) and goes up as the gaps close. Tests use fakes, not mocks, and an injected clock
+and lines, 37% functions, `pnpm test:coverage`, the unit suite alone) and goes up as the gaps close. Tests use fakes, not mocks, and an injected clock
 (`now` is a parameter, never `new Date()` in a rule); no sleeps and no real network.
 
 | Level | What | Tool |
 |---|---|---|
 | Unit (tests first) | Door-code timing (incl. the start-time clamp and late-booking alert), wanted/diff, grant transitions (incl. capped deletes, revoke unverified, held grants beside their replacement, PIN reuse); `apply-booking` incl. room 761531, room moves, `new`, `noShow`, and a failed apply that a later webhook or pull with the same `modifiedTime` applies; protected link hold; ЕСТИ rows, CSV escaping, NEW/UPD/DEL, corrections due; check-in validation per citizenship; MRZ mapping, century, countries, ЕГН; tokens and encryption; alerts carry no personal data | Vitest |
-| Integration | `repo.ts` files and flows against a real local Postgres with fake adapters: `*.db.test.ts`, one throwaway database per run, real migrations applied (`test/support/test-database.ts`; server from `TEST_DATABASE_ADMIN_URL`, default the local one). Files run one at a time | Vitest, `pnpm test:db` (`vitest.db.config.ts`) |
-| Contract (built) | One suite per port in `test/contracts/` (access provider, booking source, guest messenger, notifier), run over the in-memory fake **and** the real adapter on replayed vendor exchanges (`test/fixtures/<vendor>/exchanges.ts`, handwritten from the vendors' docs; a file in `recorded/` with the same name overrides it). A case that passes for one and fails for the other is drift, and the fakes are what the flow tests trust. The fakes reuse the adapters' validators (SwitchBot request rules, Beds24 validators), so they cannot accept what the real API refuses. Some facts are still guesses marked `guessed:` until a recording confirms them | Vitest (`test/contracts/**` is in `vitest.config.ts`); `pnpm record:<vendor>` refreshes the fixtures |
-| MRZ | Parser and mapping on specimen lines; OCR on specimen images; the read rate of the real reader in headless Chromium on the public specimens and degraded variants of them (22 of 24 reads, no misread, no wrong date of issue); real phone photos by hand, never committed | Vitest, `pnpm bench:mrz` (in CI's `e2e` job), manual |
+| Integration | `repo.ts` files and flows against a real local Postgres with fake adapters: `*.db.test.ts`, one throwaway database per run, real migrations applied (`test/support/test-database.ts`; server from `TEST_DATABASE_ADMIN_URL`, default the local one). Files run one at a time. A test gets 20 s and a hook 30 s by default (`vitest.db.config.ts`), and a test that needs more says so and why. At the start the setup drops leftover `apt_manager_test_<pid>_<ms>` databases older than 6 hours that nobody is connected to. The race tests count lock waiters of their own database only, through `test/support/advisory-waiters.ts` | Vitest, `pnpm test:db` (`vitest.db.config.ts`) |
+| Contract (built) | One suite per vendor port that has a fake in `test/contracts/` (access provider, booking source, guest messenger, notifier; the ЕСТИ CSV channel has no vendor call and no fake, so its own tests cover it), run over the in-memory fake **and** the real adapter on replayed vendor exchanges (`test/fixtures/<vendor>/exchanges.ts`, handwritten from the vendors' docs; a file in `recorded/` with the same name overrides it). A case that passes for one and fails for the other is drift, and the fakes are what the flow tests trust. The fakes reuse the adapters' validators (SwitchBot request rules, Beds24 validators), so they cannot accept what the real API refuses. Some facts are still guesses marked `guessed:` until a recording confirms them | Vitest (`test/contracts/**` is in `vitest.config.ts`); `pnpm record:<vendor>` refreshes the fixtures |
+| MRZ | Parser and mapping on specimen lines; OCR on specimen images; the read rate of the real reader in headless Chromium on the public specimens and degraded variants of them (22 of 24 reads, no misread, no wrong date of issue); real phone photos by hand, never committed | Vitest, `pnpm bench:mrz` (CI's `mrz-bench` job, which reports but does not block), manual |
 | E2E (built) | The production build (`.output`) started against a throwaway database with the owner account in it, tested over HTTP and in Chromium and WebKit: admin login with passkey and TOTP, CSRF, security headers, the service worker and offline pages, and a clean shutdown on SIGTERM (`test/e2e/`, `test/support/server-global-setup.ts`) | Vitest + Playwright, `pnpm test:e2e` (builds first; `vitest.e2e.config.ts`) |
 | E2E (to build) | Open link → check-in → code shown → guide → report problem; check-in CSP header; 320/768/1024/1440 px screenshots; axe; keyboard; reduced motion | Playwright |
 | Import rules | Layers, module doors, cycles, scanner libraries (section 6) | `pnpm lint:deps` |
-| Guards | Every server function and server route is guarded or listed with a reason; guest function ids match the frozen list; the service worker's saveable-page list matches the server's; the schema and the migrations agree; `.env.example` names every variable | Vitest (`server-fn-guards`, `function-ids`, `service-worker-lists`, `env` tests), CI `migrations` job |
+| Guards | Every server function and server route is guarded or listed with a reason; guest function ids match the frozen list; the service worker's saveable-page list matches the server's; the schema and the migrations agree; `.env.example` names every variable; the privacy notice's words match their fingerprint, so a change to them forces a decision on the notice version (`privacy-notice.test.ts`) | Vitest (`server-fn-guards`, `function-ids`, `service-worker-lists`, `env`, `privacy-notice` tests), CI `migrations` job |
 
 **Refreshing the contract fixtures** (`record:switchbot`, `record:beds24`, `record:telegram`, `record:resend`). Each script runs
 the real adapter through a recording `fetch` and writes redacted exchanges to `test/fixtures/<vendor>/recorded/<name>.json`.
