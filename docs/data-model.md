@@ -1,7 +1,7 @@
 # Data model
 
 Status: v1 design, 2026-11-22, revised after the doc review the same day and again on 2026-12-07
-(decisions 77–102) and on 2026-12-08 (phase 1.1, decisions 103–119). Storage is Railway Postgres in the EU region through Drizzle (decision 78);
+(decisions 77–102), on 2026-12-08 (phase 1.1, decisions 103–119) and on 2026-12-09 (database constraints, the key ring and the state-key registry, decisions 132–151). Storage is Railway Postgres in the EU region through Drizzle (decision 78);
 photos and videos are in a Railway bucket. Column lists show what matters, not every column; exact
 types are settled in each module's `schema.ts`. How the data moves: [architecture.md](architecture.md).
 
@@ -14,10 +14,12 @@ types are settled in each module's `schema.ts`. How the data moves: [architectur
 - **Times** are `timestamptz` (stored in UTC), named `*_at`. **Calendar days** (arrival,
   departure, birth date) are `date`, named `*_on`. Local time is Europe/Sofia.
 - **Bilingual text** is JSON `{ "en": "…", "bg": "…" }`, validated with Zod on read and write.
-- **`*_enc` columns** hold app-encrypted values (`v1.<iv>.<ciphertext>`, AES-256-GCM, bound to
-  table, column and row id). See [What is encrypted](#what-is-encrypted).
-- **Enums** are `text` with a CHECK constraint. Booleans are `boolean`.
-- Every table has `created_at` and `updated_at` except `audit_log`, `beds24_event` and `job_lease` (they are
+- **`*_enc` columns** hold app-encrypted values (`v<n>.<iv>.<ciphertext>`, AES-256-GCM, bound to
+  table, column and row id; `<n>` names the key in the key ring). See [What is encrypted](#what-is-encrypted).
+- **Enums** are `text` with a CHECK constraint, generated from the module's `as const` list in `model/code-lists.ts`; code
+  reads a stored value back with `readEnum`. Booleans are `boolean`.
+- Every table has `created_at` and `updated_at` (the schema stamps `updated_at` on every update; a write never sets it by
+  hand) except `audit_log`, `beds24_event` and `job_lease` (they are
   written once or only renewed, and carry their own times). No `organization_id` anywhere:
   one owner. Apartments are rows, so more units need no schema change.
 
@@ -88,9 +90,9 @@ defaults; the other docs name the key.
 | Table | Key columns | Notes |
 |---|---|---|
 | `stay` | beds24_booking_id (unique), beds24_master_id, beds24_room_id, apartment_id, status (pending, confirmed, cancelled), beds24_status, beds24_sub_status, channel (airbnb, booking, vrbo, direct, other), ota_reference, arrival_on, departure_on, check_in_at, check_out_at, times_overridden, num_adult, num_child, lead_name_enc, esti_price_override, no_show_at, no_show_by (beds24, owner), left_early_on, fallback_shown_at, beds24_modified_at, beds24_link_item_id, cancelled_at, last_synced_at, purged_at | One row per Beds24 booking; a group booking gives one stay per booking. `apartment_id` is empty while the booking sits in virtual room 761531. `beds24_room_id` keeps the raw room for audit. Check-in/out times come from settings unless the owner overrides them. `fallback_shown_at` puts "change the lockbox code" on the owner's list after check-out. `no_show_by` says who marked the no-show, so a later "clear" from Beds24 removes only its own mark. The **stay short id** (in key names, alerts and the audit log) is the Beds24 booking id in base 36 (`stayShortId`); it is derived, not a column (decision 104) |
-| `guest_link` | stay_id, token_hash (unique), url_enc, expires_at, revoked_at, revoke_reason (rotated, cancelled), revoke_held, written_at, write_attempts, last_write_error (fixed kind), first_opened_at, last_opened_at | At most one row per stay without `revoked_at` (partial unique index). `last_write_error` holds one of `network`, `unauthorized`, `rejected`, `rate_limited`, `unknown`, never the vendor's text (decision 113). `expires_at` is the later of the end of the check-out day plus `links.grace_days` and the stay's check-out time (decision 106). `url_enc` holds the link only until it is written to Beds24, then it is cleared; "resend" reads the link back from the Beds24 info item. `revoke_held` = 1 keeps a cancelled stay's link working while its code is protected |
+| `guest_link` | stay_id, token_hash (unique), url_enc, expires_at, revoked_at, revoke_reason (rotated, cancelled), revoke_held, written_at, write_attempts, last_write_error (fixed kind), first_opened_at, last_opened_at | At most one row per stay without `revoked_at` (partial unique index). `last_write_error` holds one of `network`, `unauthorized`, `rejected`, `rate_limited`, `unknown`, never the vendor's text (decision 113). `expires_at` is the later of the end of the check-out day plus `links.grace_days` and the stay's check-out time (decision 106). `url_enc` holds the link only until it is written to Beds24, then it is cleared; "resend" reads the link back from the Beds24 info item. `revoke_held` = 1 keeps a cancelled stay's link working while its code is protected. `first_opened_at` never moves once set; `last_opened_at` is written at most once a minute per link (an open less than a minute after the recorded one writes nothing; decision 145) |
 | `beds24_event` | booking_id, modified_at, source (webhook, pull), received_at, outcome (applied, stale, ignored), note | Written in the same transaction as the apply it records. A failed apply writes no row: the webhook answers 500 so Beds24 retries, and the pull can still apply the change. Unique on (booking_id, modified_at), so the webhook and the pull never apply the same change twice. The payload is not stored. The highest `modified_at` seen for a booking, ignored events included, is the line below which a message counts as stale (decision 112) |
-| `integration_state` | key (PK), value, value_enc, expires_at | Beds24 access token (encrypted) and expiry, pull cursor, credits left; `last_success` per scheduled job; `pull.first_failure_at` (when the current run of failed Beds24 pulls began, used only while no pull has ever succeeded, to time `sync_failing`); SwitchBot calls today, last success and last error |
+| `integration_state` | key (PK), value, value_enc, expires_at | Beds24 access token (encrypted) and expiry, pull cursor, credits left; `last_success` per scheduled job; `pull.first_failure_at` (when the current run of failed Beds24 pulls began, used only while no pull has ever succeeded, to time `sync_failing`); SwitchBot calls today, last success and last error. **Every key is listed once in `src/platform/state/keys.ts`** (the registry): the store takes a `StateKey`, so a typo does not compile, and it checks each key again at run time. A `*` stands for an id. The keys today: `beds24.access_token`, `beds24.credits`, `beds24.pull_cursor`, `pull.first_failure_at`, `switchbot.calls`, `access.daily_cleanup_at`, `access.chat.*` and `access.dup.*` (by grant id), `job.*.last_success` (by job name). A new key goes into the registry first, with its owner and value shape |
 
 `channel` comes from `apiSourceId` (19 Booking.com; 46 and 10 Airbnb; 30 and 40 Vrbo; 0 direct).
 `ota_reference` is `apiReference`, the OTA booking number shown in admin. `beds24_sub_status`
@@ -151,7 +153,7 @@ show rules in [architecture.md, section 7.3](architecture.md#73-door-codes-and-t
 | Table | Key columns | Notes |
 |---|---|---|
 | `problem_report` | stay_id, apartment_id, client_id (unique), category, message, media_id, status (open, resolved), resolved_at, owner_note, purged_at | `client_id` comes from the phone's offline outbox, so a replay does not create a second report |
-| `alert` | kind, severity (urgent, normal), dedupe_key, subject_type (stay, problem_report, apartment, integration, job, room, booking), subject_id, title, body, telegram_sent_at, email_sent_at, delivery_error, resolved_at, last_sent_at, acknowledged_at, repeats | Partial unique index on `dedupe_key` while unresolved: one open alert per problem. `title` and `body` hold no personal data (stay short id, apartment, dates, category, admin link). `last_sent_at` drives repeats. `repeats` has two modes, both every `alerts.repeat_minutes` on Telegram (by email, at most every 30 minutes, when Telegram is not configured): 1 = the "way in" kinds (code unconfirmed or failed, "Code not working?", check-in missing on the arrival day, the three "no code can be made" kinds, `link_missing`, `no_access_point`) repeat until `acknowledged_at` is set by the owner's "acknowledge" or the alert is resolved (decision 84); 2 = a held code or a `revoke_unverified` code whose window overlaps another stay repeats until it is resolved; acknowledging does not stop it |
+| `alert` | kind, severity (urgent, normal), dedupe_key, subject_type (stay, problem_report, apartment, integration, job, room, booking), subject_id, title, body, telegram_sent_at, email_sent_at, delivery_error, resolved_at, last_sent_at, acknowledged_at, repeats | Partial unique index on `dedupe_key` while unresolved: one open alert per problem. Subject ids of `sync_failing` (subject type `integration`): `beds24:<source>` with source `webhook`, `pull` or `token`; `beds24:<source>:unauthorized` for a refused Beds24 token (its own alert, so its "renew the token" text is never hidden behind another cause); `switchbot:credentials` (SwitchBot refuses the token); `data_key:lead_names` (stays hold a name that cannot be decrypted). The cause is not stored: it is part of the alert's body, taken from a closed `reason` list (`unauthorized`, `rate_limited`, `network`, `invalid_response`, `rejected`, `unknown`, `apply_conflict`, `unreadable_booking`), never the vendor's text. No new kind was needed, so no migration. `title` and `body` hold no personal data (stay short id, apartment, dates, category, admin link). `last_sent_at` drives repeats. `repeats` has two modes, both every `alerts.repeat_minutes` on Telegram (by email, at most every 30 minutes, when Telegram is not configured): 1 = the "way in" kinds (code unconfirmed or failed, "Code not working?", check-in missing on the arrival day, the three "no code can be made" kinds, `link_missing`, `no_access_point`) repeat until `acknowledged_at` is set by the owner's "acknowledge" or the alert is resolved (decision 84); 2 = a held code or a `revoke_unverified` code whose window overlaps another stay repeats until it is resolved; acknowledging does not stop it |
 | `audit_log` | at, actor (owner, guest, system), action, subject_type, subject_id, details (JSON) | Append-only, no `updated_at`: a database trigger refuses UPDATE with error code 23001 (`restrict_violation`), also for the app's own user; DELETE stays allowed for the purge. `details` never holds ID data, PINs, tokens or free text: each action has a fixed shape, row ids must look like UUIDs and short ids like base-36 numbers (decision 111). Actions include `guest_data_erased` ("Erase guest data now", decision 101) and `door_code_renewed` ("New door code", decision 98); phase 1.1 adds the ones in decision 114, and the final admin review adds `alert_resolved`, `esti_registration_id_set`, `lockbox_code_revealed`, `code_message_viewed` and `test_alert_sent` (the outcome per channel only). Problem reports add `problem_report_viewed` (no details: the owner opened a report's text) and `problem_resolved` (category and whether a note was written, never the note), subject type `problem_report`. The subject type is one of stay, guest, guest_link, access_grant, access_point, apartment, esti_batch, registration, alert, setting or integration (an outside service by fixed name, used by `test_alert_sent`); every action has exactly one subject type (`src/modules/audit/model/actions.ts`). There is no CHECK on `action`, so a new action needs no migration |
 | `job_lease` | name (PK), holder, expires_at | Taken with one conditional write, so two runs of the same job never overlap |
 
@@ -268,7 +270,7 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 | Column | Holds |
 |---|---|
 | `guest.identity_enc` | Names, birth date, sex, citizenship, ЕГН, document type, number, country and date of issue |
-| `stay.lead_name_enc` | Lead guest name from Beds24. A value that cannot be decrypted reads as no name (log `stay_lead_name_unreadable`, flag `leadNameUnreadable` on the read model) instead of failing every listing; an update from Beds24 without a name leaves the stored value as it is |
+| `stay.lead_name_enc` | Lead guest name from Beds24. A value that cannot be decrypted reads as no name (log `stay_lead_name_unreadable`, flag `leadNameUnreadable` on the read model) instead of failing every listing; callers that never show the name read the stay with `decryptName: false` and do not decrypt it at all; an update from Beds24 without a name leaves the stored value as it is |
 | `access_grant.pin_enc` | Door PIN |
 | `access_point.static_code_enc` | Lockbox code |
 | `guest_link.url_enc` | Full guest link, only until written to Beds24 |
@@ -277,8 +279,8 @@ Apartment guides switch with the room. Shared guides (building, entrance, area) 
 
 Readable on purpose: statuses, dates, counts, `citizenship_group`, `is_minor`, apartment and
 channel. The link token exists only as a SHA-256 hash. Whether Railway encrypts the database volume and
-bucket objects at rest is not stated in our notes (open question 15); the app-level encryption does not depend on it. The key `DATA_KEY_V1` is a Railway variable in production, with the local copy in `.secrets/` and a copy in the owner's
-password manager: without it, no encrypted value can be read.
+bucket objects at rest is not stated in our notes (open question 15); the app-level encryption does not depend on it. The data keys (`DATA_KEY_V1`, and `DATA_KEY_V2`…`V9` after a rotation) are Railway variables in production, with a copy in the owner's
+password manager: without the key a value names, it cannot be read. A value is re-encrypted with `DATA_KEY_CURRENT` only when its row is written again; there is no re-encryption script yet, so an old key stays set until the values that name it are gone (architecture, section 8).
 
 **Never stored:** document photos, raw MRZ text, document expiry dates (used on the phone only, decision 77), guest email or phone,
 Beds24 webhook payloads (only the P0.2 diagnostic summary above), ЕСТИ CSV files, plain link tokens.
@@ -319,6 +321,38 @@ backup.
 - Partial unique indexes enforce "one active link", "one live grant per stay and access point"
   (live = planned, creating or confirmed, and not held) and "one open alert per key". Foreign keys
   are declared and enforced by Postgres.
+
+### The 0010 constraints
+
+Migration `0010_database_constraints` makes the database refuse rows the code never writes. Production and staging already
+hold rows, so the CHECKs are added **`NOT VALID`**: they apply to every new and changed row and cannot fail the deploy on an
+old one. The two unique rules cannot be `NOT VALID`; a duplicate would stop the deploy safely.
+
+| Rule | Table | What it says |
+|---|---|---|
+| `guest_one_lead_per_check_in_uq` (unique index) | `guest` | One lead guest per check-in, among present guests: unique on `check_in_id` where `is_lead` and `purged_at` is null. A purged guest row (its identity cleared) does not count |
+| `guest_check_in_position_uq` (unique) | `guest` | `(check_in_id, position)` is unique, so two guests never share a place in the list |
+| `stay_dates_check` | `stay` | `arrival_on <= departure_on` |
+| `access_grant_window_check` | `access_grant` | `ends_at >= starts_at`. An empty window is allowed on purpose: an old row with one would otherwise become impossible to update. The reconciler itself sends nothing to the keypad when the start, rounded up to the next full minute, is not before the end |
+| `check_in_completed_at_check` | `check_in` | `completed_at` is set when `status` is `completed` |
+| `guest_link_revoked_reason_check` | `guest_link` | `revoked_at` and `revoke_reason` are both set or both empty |
+| `registration_void_has_reason_check` | `registration` | A `void` row has a `void_reason` |
+| `registration_reported_has_batch_check` | `registration` | An `exported` or `submitted` row has a `batch_id` |
+
+There is **no** rule on a guest's own arrival and departure dates. A draft guest is saved with partial dates, and a rule
+there made drafts fail to save. Each rule asks only what the app has always written.
+
+**The old-row caveat.** A `NOT VALID` CHECK is not applied to rows that were already there, but a row that breaks it
+**cannot be updated at all**, not even in a column the rule does not name. That would stop the nightly purge, "Erase guest
+data now" and the reopening of a check-in on that row for good. So `scripts/check-constraints.sql` (read-only, no personal
+data selected) is a **required pre-deploy step**: run it against production and staging, for example
+`psql "$DATABASE_URL" -f scripts/check-constraints.sql`, and fix every row it lists before the deploy that carries the
+migration. No rows back means every rule holds for the old data too. Afterwards `ALTER TABLE <table> VALIDATE CONSTRAINT <rule>`
+checks the old rows and, once it passes, makes the rule an ordinary one; it does not block writes. (It is a follow-up, not part of the
+migration.) `stay_dates_check` is not loosened: a Beds24 booking whose departure is before its arrival would fail to apply
+(SQLSTATE 23514), so the webhook answers 500 and the pull counts a failing run.
+
+A database test (`scripts/check-constraints.db.test.ts`) runs the script against a real Postgres: clean data lists nothing, and each rule lists a row that breaks it.
 
 ## Open questions
 
