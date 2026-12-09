@@ -44,8 +44,9 @@ live once in `model/code-lists.ts`. Settings has a single `index.ts` for now (it
   `src/integrations/<vendor>/` with an `index.ts` factory; a fake in `src/integrations/fakes/`; add the port to the contract
   suites in `test/contracts/` so the fake and the real adapter are held to the same cases; build it in `src/container.ts`.
 - **A migration:** change `schema.ts`, run `pnpm db:generate`, commit the SQL. Never edit an existing migration. Expand, then
-  contract: add the new thing first; a migration that drops, renames or sets NOT NULL needs `-- contract-step: <reason>`
-  (CI checks). A new CHECK on a table with rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on
+  contract: add the new thing first; a migration that drops, renames, sets NOT NULL, changes a column type, drops a
+  default or adds a CHECK without `NOT VALID` needs `-- contract-step: <reason>` (CI checks; a re-created code-list CHECK
+  that only adds values says so in that line). A new CHECK on a table with rows is `NOT VALID`, and `scripts/check-constraints.sql` must be run on
   production and staging before the deploy.
 - **A server function:** in `src/server/admin/` with `.middleware([adminAuth])`, or `src/server/guest/` opening the guest
   link first (`openLinkForRequest`). Anywhere else it must be in `PUBLIC_SERVER_FNS` (`test/support/server-fn-scan.ts`) with a

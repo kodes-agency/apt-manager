@@ -1022,8 +1022,10 @@ An integration whose variables are unset is left out (null), never replaced by a
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
     guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops a table or column, renames,
-    or sets NOT NULL, unless the file carries a `-- contract-step: <reason>` line (below); and `pnpm audit --prod` runs as
-    an advisory step that does not block.
+    sets NOT NULL, changes a column type, drops a default or adds a CHECK without `NOT VALID`, unless the file carries a
+    `-- contract-step: <reason>` line (below), and fails any change to or deletion of a migration that already existed
+    (on a pull request, one the pull request itself added still counts as added); and `pnpm audit --prod` runs as an
+    advisory step that does not block.
   - `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`.
   - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first), then
     `pnpm bench:mrz`, the MRZ read-rate floor (22 of 24 reads on the public specimens). A failed browser test uploads
