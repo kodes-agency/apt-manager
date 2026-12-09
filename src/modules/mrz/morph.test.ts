@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   binarize,
   blackhat,
@@ -242,31 +242,28 @@ describe('clipRange', () => {
     expect([...data]).toEqual([5, 1, 4, 2, 3])
   })
 
-  // Coverage instrumentation slows the hand-written loop far more than the built-in sort, so the comparison means
-  // nothing there (`pnpm test:coverage` sets COVERAGE); the plain `pnpm test` run still checks it.
-  test.skipIf(process.env.COVERAGE !== undefined)(
-    'takes a 2.4 M-pixel plane in linear time (well under the sort it replaces)',
-    () => {
-      const random = seeded(11)
-      const data = Float32Array.from(
-        { length: 2_400_000 },
-        () => random() * 255,
-      )
-      const timeMs = (work: () => void): number => {
-        const started = performance.now()
-        work()
-        return performance.now() - started
-      }
-      // The two take turns, and each keeps its fastest of five runs. A full parallel `pnpm test` loads the machine in
-      // waves, so timing one after the other let a wave land on only one of them. The histogram is about 5 times
-      // faster on an idle machine; a return to sorting would make the ratio about 1, which 2 still catches.
-      const rounds = [0, 1, 2, 3, 4].map(() => ({
-        histogram: timeMs(() => clipRange(data, 0.02)),
-        sort: timeMs(() => sortedClip(data, 0.02)),
-      }))
-      const histogramMs = Math.min(...rounds.map((round) => round.histogram))
-      const sortMs = Math.min(...rounds.map((round) => round.sort))
-      expect(histogramMs).toBeLessThan(sortMs / 2)
-    },
-  )
+  // The point of clipRange is to replace sorting the whole plane, which took most of a frame on a phone. A wall-clock
+  // comparison flaked whenever a parallel test run loaded the machine, so this pins the design instead: the values
+  // match the sorted reference (above) and no sort of any kind runs.
+  test('never sorts the plane', () => {
+    const random = seeded(11)
+    const data = Float32Array.from({ length: 100_000 }, () => random() * 255)
+    const typedSort = vi.spyOn(
+      Object.getPrototypeOf(Float32Array.prototype),
+      'sort',
+    )
+    const typedToSorted = vi.spyOn(
+      Object.getPrototypeOf(Float32Array.prototype),
+      'toSorted',
+    )
+    const arraySort = vi.spyOn(Array.prototype, 'sort')
+    try {
+      clipRange(data, 0.02)
+      expect(typedSort).not.toHaveBeenCalled()
+      expect(typedToSorted).not.toHaveBeenCalled()
+      expect(arraySort).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
 })
