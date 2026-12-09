@@ -65,14 +65,22 @@ const config = defineConfig({
         behavior: 'error',
         client: {
           // Server-only code that a page must never load: the server work behind each server function, the
-          // composition root, the flows and the database layer. Pages reach them only through server functions
-          // (the compiler keeps handler bodies on the server) and `import type`. The first entry is Start's default.
+          // composition root, the flows, the database layer, the environment, the server half of auth, the crypto
+          // helpers, the job runner and the integrations. Pages reach them only through server functions (the
+          // compiler keeps handler bodies on the server) and `import type`. This also catches a page that reaches
+          // them through a module index, which the import rules only check one step deep. The first entry is
+          // Start's default.
           files: [
             '**/*.server.*',
             'src/**/*-work.*',
             'src/container.*',
             'src/flows/**',
             'src/platform/db/**',
+            'src/platform/env.*',
+            'src/platform/auth/server.*',
+            'src/platform/crypto/**',
+            'src/platform/jobs/**',
+            'src/integrations/**',
           ],
         },
       },
