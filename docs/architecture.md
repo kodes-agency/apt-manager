@@ -163,8 +163,8 @@ apt-manager/
 │   │                             index.ts, index.server.ts, model/ (pure rules, with `model/code-lists.ts`: the `as const`
 │   │                             status and kind lists that `schema.ts` imports for its CHECKs), schema.ts and repo.ts in access, alerts, audit,
 │   │                             check-in, guest-links, guides, problems, registration and stays (stays also has
-│   │                             repo-writes.ts). Settings has one `index.ts` for now (its pages are being
-│   │                             redesigned); mrz has an `index.ts` only (browser code). Media has a schema only
+│   │                             repo-writes.ts), and settings (no model/ split of its repo).
+│   │                             mrz has an `index.ts` only (browser code). Media has a schema only
 │   │   ├── stays/                Stays from Beds24 bookings, room mapping, stay phase; BookingSource port
 │   │   ├── guest-links/          Token create, replace, resolve, expire, hold
 │   │   ├── check-in/             Form schema, required fields per citizenship group, house-rules
@@ -209,9 +209,11 @@ apt-manager/
 │   │   └── jobs/                 (built) Scheduler (croner, the only place it is imported), runJob with its deadline and the Postgres job lease, so overlapping runs skip
 │   ├── shared/                   (built) Pure helpers, no imports from the rest of src: `result.ts` (Result), `ids.ts`
 │   │                             (row id patterns, stay short id), `sofia-time.ts`, `age.ts`, `countries.ts`, `egn.ts`,
-│   │                             `esti-limits.ts` (ЕСТИ field limits, formula-start check)
+│   │                             `esti-limits.ts` (ЕСТИ field limits, formula-start check), `locale.ts` (the guest
+│   │                             language), `cadence.ts` (job cadence words both pages and flows use)
 │   ├── ui/                       (built) Design system: tokens, fonts, components, the EN/BG message helper
-│   │                             (i18n.ts: one typed catalogue per page, pickLocale), Sofia date formatting. Presentation
+│   │                             (i18n.ts: one typed catalogue per page; pickLocale lives in src/shared/locale.ts so the
+│   │                             server picks the same language), Sofia date formatting. Presentation
 │   │                             only: imports no routes, flows, modules or platform. Gallery at /admin/ui
 │   └── pwa/                      (built) saveForOffline (registers the worker, saves the page); the problem-report
 │                                 outbox (`problem-outbox.ts` rules, `problem-outbox-idb.ts` IndexedDB store). Planned: manifest
@@ -261,10 +263,9 @@ images do.
 | `server.ts`, `components/` | Not used (decision 122): server functions live in `src/server/guest` and `src/server/admin`, and page components in the route folders (`-check-in/`, `-stay/`, `-ops/`) and `src/ui` |
 | `*.test.ts` | Tests next to the code |
 
-The settings module still has one `index.ts` that holds both kinds of export, because its pages are being redesigned; it
-splits into the two doors when they land. A few other pure doors (alerts, audit, check-in, guest-links, stays) still
-re-export some server names from their own `index.server.ts` for files that cannot change yet; each block is marked in
-its `index.ts` and listed in `DOORS_WITH_SERVER_NAMES` in `.dependency-cruiser.cjs`, and goes when those files move.
+Two pure doors reach `node:crypto` on purpose and so are for server code and tests only: registration (the row hash
+is an HMAC) and guest-links (issuing a link draws and hashes its token). They are listed in `DOORS_ALLOWED_A_BUILTIN`
+in `.dependency-cruiser.cjs`, and pages may not import them, just as pages may not import an `index.server.ts`.
 
 Flows receive adapters as arguments from `container.ts`, so tests pass fakes. Adapters never
 throw across the seam; they return a `Result` with a typed error.
@@ -390,12 +391,11 @@ its reason in a `comment` in the config. These 29 rules are errors:
 | `modules-only-through-their-doors` | Code outside `src/modules/<x>/` importing anything in it except its two doors, `index.ts` and `index.server.ts` |
 | `modules-not-into-other-modules-internals` | A module reaching into another module's files; it goes through that module's doors |
 | `module-schema-only-to-foreign-schema` | The one agreed exception: a module's `schema.ts` may import another module's `schema.ts` (foreign keys), and nothing else of it |
-| `pure-module-files-not-to-server-code` | A pure module file importing server code: a `schema.ts`, a `repo.ts` or `repo-writes.ts`, a `*.server.ts` file, one of the server helpers beside them (`apartments.ts`, `ignored-bookings.ts`, `point-admin.ts`, `pin-random.ts`), `platform/db`, Drizzle or `pg`. Pure means every module file except those server files: `index.ts`, `model/`, the port files the doors re-export (`provider.ts`, `guest-messenger.ts`, `notifier.ts`, `channel.ts`, `booking-source.ts`) and the mrz files. Settings is not checked yet; the modules in `DOORS_WITH_SERVER_NAMES` have the one exception in the next row |
+| `pure-module-files-not-to-server-code` | A pure module file importing server code: a `schema.ts`, a `repo.ts` or `repo-writes.ts`, a `*.server.ts` file, one of the server helpers beside them (`apartments.ts`, `ignored-bookings.ts`, `point-admin.ts`, `pin-random.ts`), `platform/db`, Drizzle or `pg`. Pure means every module file except those server files: `index.ts`, `model/`, the port files the doors re-export (`provider.ts`, `guest-messenger.ts`, `notifier.ts`, `channel.ts`, `booking-source.ts`) and the mrz files |
 | `pure-module-files-not-to-node-builtins` | A pure module file importing a Node built-in (`node:crypto`, `node:fs`, …). In the browser build Vite stubs a built-in with only a warning, so the page would break when it runs. The registration row hash (an HMAC) is the one listed exception; the registration door is for server code and tests. `pure-door-stays-pure` counts built-ins as server code too |
-| `listed-pure-doors-take-only-their-own-server-names` | A listed pure door (alerts, audit, check-in, guest-links, stays) taking anything server-side except names from its own `index.server.ts` |
-| `pure-door-stays-pure` | A pure `index.ts` that reaches server code through any chain of imports (checked all the way down; settings and the modules in `DOORS_WITH_SERVER_NAMES` and `DOORS_THAT_REACH_THEM` are left out until their blocks go) |
-| `pure-doors-take-only-types-from-listed-doors` | A module in `DOORS_THAT_TAKE_THEIR_TYPES` (access) taking a value, not a type, from a door that still carries server names. Access is left out of `pure-door-stays-pure` only because the transitive check counts its type imports |
-| `pages-not-to-module-server-doors` | A page (`routes/`, `ui/`, `pwa/`) importing a module's `index.server.ts` (Start's import protection refuses it in the browser build anyway) |
+| `pure-door-stays-pure` | A pure `index.ts` of any module that reaches server code (a schema, a repo, a `*.server.ts` file, the database client or Drizzle) through any chain of imports |
+| `pure-door-loads-no-node-builtins` | The same check, all the way down, for Node built-ins. The doors in `DOORS_ALLOWED_A_BUILTIN` (registration, guest-links) are the exceptions; they are for server code and tests |
+| `pages-not-to-module-server-doors` | A page (`routes/`, `ui/`, `pwa/`) importing a module's `index.server.ts` (Start's import protection refuses it in the browser build anyway), or one of the doors in `DOORS_ALLOWED_A_BUILTIN` |
 | `platform-is-below-the-business-code` | `platform/` importing `modules`, `flows`, `routes` or `integrations` |
 | `shared-imports-nothing-from-src-outside-shared` | `shared/` importing anything in `src/` outside `shared/` (pure helpers) |
 | `ui-is-presentation-only` | `ui/` importing `routes`, `flows`, `modules`, `integrations`, `platform` or `pwa` |
@@ -414,7 +414,7 @@ its reason in a `comment` in the config. These 29 rules are errors:
 | `env-only-at-the-edges` | A value import of `platform/env.ts` anywhere but `env.ts` itself, `container.ts`, `container-config.ts`, `start.ts`, `platform/db/client.ts` and `platform/auth/server.ts` |
 | `croner-only-in-the-scheduler` | `croner` imported anywhere but `platform/jobs/scheduler.ts` |
 | `pages-not-to-server-internals` | A page value-importing `container.ts`, `flows/`, `platform/` (except the browser half of auth), `integrations/` or a `src/server/*-work.ts` file. Type imports are fine |
-| `pages-not-to-flows` | A page importing a flow, even for a type: pages take view types from the server function files. Three guest page files that predate the rule are listed in the config and go when those pages are next changed |
+| `pages-not-to-flows` | A page importing a flow, even for a type: pages take view types from the server function files |
 | `scanner-libraries-only-in-mrz-module` | `tesseract.js` or `mrz` imported from anywhere but `src/modules/mrz/` |
 | `scanner-libraries-dynamic-import-only` | A static `import` of those two packages, even inside `src/modules/mrz/` |
 
