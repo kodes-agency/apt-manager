@@ -32,6 +32,7 @@ function reconcileResult(
     offlineDevices: [],
     refusedForeignNames: 0,
     keyListRead: true,
+    switchBotCalled: true,
     diffConflict: false,
     counts: { ...NO_CALLS, creates: 1 },
     answeredDeviceIds: [KEYPAD],
@@ -51,6 +52,7 @@ function dailyResult(
     batteries: [{ deviceId: KEYPAD, level: 80 }],
     lowBatteries: [],
     providerError: null,
+    switchBotCalled: true,
     ...overrides,
   }
 }

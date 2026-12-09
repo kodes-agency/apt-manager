@@ -144,6 +144,24 @@ describe('the daily job', () => {
     expect(await lastSuccess('purge-expired')).toBe(NOW.toISOString())
   })
 
+  test('a second run the same day makes no SwitchBot call and leaves the "token refused" alert open', async () => {
+    const t = testServices(NOW)
+    await dailyJob(t.services)
+    const callsAfterFirst = t.provider.calls.length
+    await raiseDirect(
+      { kind: 'sync_failing', source: 'switchbot', reason: 'unauthorized' },
+      NOW,
+    )
+
+    // The keypad check already ran this Sofia day and no arrival needs a battery reading: nothing is called.
+    await dailyJob(t.services)
+
+    expect(t.provider.calls).toHaveLength(callsAfterFirst)
+    expect((await openRows()).map((r) => r.dedupeKey)).toContain(
+      'sync_failing:switchbot:credentials',
+    )
+  })
+
   test('without SwitchBot the access checks are skipped and logged; the run still counts', async () => {
     const t = testServices(NOW, { access: null })
     let result: Awaited<ReturnType<typeof dailyJob>> | undefined

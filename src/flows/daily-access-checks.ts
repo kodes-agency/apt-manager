@@ -75,6 +75,8 @@ export interface DailyAccessChecksResult {
   readonly batteries: readonly BatteryReading[]
   readonly lowBatteries: readonly BatteryReading[]
   readonly providerError: ProviderErrorKind | null
+  /** Whether this run called SwitchBot at all (false when the keypad check already ran today and no arrival is near). */
+  readonly switchBotCalled: boolean
 }
 
 const cleanupSchema = z.object({ at: z.iso.datetime() })
@@ -85,6 +87,7 @@ interface KeypadOutcome {
   readonly deletes: number
   readonly failures: number
   readonly providerError: ProviderErrorKind | null
+  readonly called: boolean
 }
 
 async function deleteOnce(
@@ -92,7 +95,7 @@ async function deleteOnce(
   codes: ReadonlyMap<DeviceId, readonly ProviderCode[]>,
   lastCleanupAt: Date | null,
   now: Date,
-): Promise<Omit<KeypadOutcome, 'signals' | 'checked'>> {
+): Promise<Omit<KeypadOutcome, 'signals' | 'checked' | 'called'>> {
   if (!deps.cleanupEnabled)
     return { deletes: 0, failures: 0, providerError: null }
   const grants = await loadReconcilerGrants(deps.db, deps.cipher, { now })
@@ -103,7 +106,7 @@ async function deleteOnce(
     now,
     lastCleanupAt,
   })
-  const start: Omit<KeypadOutcome, 'signals' | 'checked'> = {
+  const start: Omit<KeypadOutcome, 'signals' | 'checked' | 'called'> = {
     deletes: 0,
     failures: 0,
     providerError: null,
@@ -136,12 +139,18 @@ async function keypadStep(
   const lastCleanupAt = stored === null ? null : new Date(stored.at)
   const skipped = { signals: [], checked: false, deletes: 0, failures: 0 }
   if (!isCleanupDue(lastCleanupAt, now))
-    return { ...skipped, providerError: null }
+    return { ...skipped, providerError: null, called: false }
   const listed = await deps.provider.listCodes()
-  if (!listed.ok) return { ...skipped, providerError: listed.error.kind }
+  if (!listed.ok)
+    return { ...skipped, providerError: listed.error.kind, called: true }
   const deleted = await deleteOnce(deps, listed.value, lastCleanupAt, now)
   await writeStateValue(deps.db, ACCESS_CLEANUP_KEY, { at: now.toISOString() })
-  return { signals: keypadSignals(listed.value), checked: true, ...deleted }
+  return {
+    signals: keypadSignals(listed.value),
+    checked: true,
+    called: true,
+    ...deleted,
+  }
 }
 
 /** Keypads of apartments (and shared doors) with a booked arrival from today to BATTERY_LOOKAHEAD_DAYS ahead. */
@@ -178,6 +187,7 @@ async function batteryStep(
 ): Promise<{
   readonly readings: readonly BatteryReading[]
   readonly providerError: ProviderErrorKind | null
+  readonly called: boolean
 }> {
   const devices = await devicesWithArrivals(deps, now)
   let readings: readonly BatteryReading[] = []
@@ -191,7 +201,7 @@ async function batteryStep(
     providerError = result.error.kind
     if (STOP_KINDS.has(providerError)) break
   }
-  return { readings, providerError }
+  return { readings, providerError, called: devices.length > 0 }
 }
 
 export async function runDailyAccessChecks(
@@ -202,7 +212,7 @@ export async function runDailyAccessChecks(
   const keypad = await keypadStep(deps, now)
   const battery =
     keypad.providerError !== null && STOP_KINDS.has(keypad.providerError)
-      ? { readings: [], providerError: null }
+      ? { readings: [], providerError: null, called: false }
       : await batteryStep(deps, now)
   const lowBatteries = battery.readings.filter(
     (r) => r.level !== null && r.level <= deps.batteryLowPercent,
@@ -231,5 +241,6 @@ export async function runDailyAccessChecks(
     batteries: battery.readings,
     lowBatteries,
     providerError: keypad.providerError ?? battery.providerError,
+    switchBotCalled: keypad.called || battery.called,
   }
 }

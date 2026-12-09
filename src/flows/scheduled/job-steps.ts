@@ -133,14 +133,22 @@ const SWITCHBOT_ANSWERED: ReadonlySet<ProviderErrorKind> = new Set([
   'rate_limited',
 ])
 
+/** What a door-code run says about SwitchBot: whether it called it at all, and the failure that stopped it. */
+export interface SwitchBotHeard {
+  readonly switchBotCalled: boolean
+  readonly providerError: ProviderErrorKind | null
+}
+
 /**
  * The SwitchBot credentials alert after a door-code run: raised (urgent, "renew the token") when SwitchBot refused
- * them, resolved once SwitchBot answers again, left as it is when SwitchBot was not heard at all.
+ * them, resolved once SwitchBot answers again, left as it is when SwitchBot was not heard at all: a run that made no
+ * call (most 5-minute runs have no keypad work), or one whose calls got no answer (network, unknown).
  */
 export async function reportSwitchBotCredentials(
-  providerError: ProviderErrorKind | null,
+  { switchBotCalled, providerError }: SwitchBotHeard,
   raise: RaiseAlertsDeps,
 ): Promise<void> {
+  if (!switchBotCalled) return
   if (providerError === 'unauthorized') {
     await raiseAlertsFrom(
       'switchbot_credentials',

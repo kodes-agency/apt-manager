@@ -124,6 +124,8 @@ export interface ReconcileAccessResult {
   readonly refusedForeignNames: number
   /** Whether the key list was read (false: skipped because nothing needed it, or it failed). */
   readonly keyListRead: boolean
+  /** Whether this run called SwitchBot at all (false when no grant needed the key list). */
+  readonly switchBotCalled: boolean
   /** The diff could not be applied (a concurrent owner action); the keypad step ran on fresh rows. */
   readonly diffConflict: boolean
   readonly counts: ReconcileCounts
@@ -238,6 +240,7 @@ interface KeypadOutcome {
   readonly offlineDevices: readonly OfflineDevice[]
   readonly refusedForeignNames: number
   readonly keyListRead: boolean
+  readonly switchBotCalled: boolean
   readonly transitions: number
   readonly creates: number
   readonly createFailures: number
@@ -254,6 +257,7 @@ const NO_KEYPAD_WORK: KeypadOutcome = {
   offlineDevices: [],
   refusedForeignNames: 0,
   keyListRead: false,
+  switchBotCalled: false,
   transitions: 0,
   creates: 0,
   createFailures: 0,
@@ -570,7 +574,13 @@ async function keypadStep(
 ): Promise<KeypadOutcome> {
   if (!needsKeyList(grants)) return NO_KEYPAD_WORK
   const listed = await deps.provider.listCodes()
-  if (!listed.ok) return { ...NO_KEYPAD_WORK, providerError: listed.error.kind }
+  if (!listed.ok) {
+    return {
+      ...NO_KEYPAD_WORK,
+      providerError: listed.error.kind,
+      switchBotCalled: true,
+    }
+  }
   logUnreadablePins(grants)
   return reconcileListed(deps, grants, listed.value, now)
 }
@@ -640,6 +650,7 @@ async function reconcileListed(
     offlineDevices: called.offline,
     refusedForeignNames: called.refusals,
     keyListRead: true,
+    switchBotCalled: true,
     transitions: moved.done,
     creates: called.creates,
     createFailures: called.createFailures,
@@ -726,6 +737,7 @@ export async function reconcileAccess(
     offlineDevices: keypad.offlineDevices,
     refusedForeignNames: keypad.refusedForeignNames,
     keyListRead: keypad.keyListRead,
+    switchBotCalled: keypad.switchBotCalled,
     diffConflict: diff.conflict,
     counts,
     answeredDeviceIds: keypad.answeredDeviceIds,

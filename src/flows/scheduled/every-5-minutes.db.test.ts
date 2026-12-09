@@ -162,6 +162,22 @@ describe('the 5-minute job', () => {
     expect(await switchbotAlert()).toBeUndefined()
   })
 
+  test('a run that makes no SwitchBot call leaves the "token refused" alert open (it heard nothing)', async () => {
+    // No stay needs a code, so the reconciler has no keypad work and calls nothing.
+    await raiseDirect(
+      { kind: 'sync_failing', source: 'switchbot', reason: 'unauthorized' },
+      NOW,
+    )
+    const t = testServices(NOW)
+
+    await every5Minutes(t.services)
+
+    expect(t.provider.calls).toEqual([])
+    expect((await openRows()).map((r) => r.dedupeKey)).toContain(
+      'sync_failing:switchbot:credentials',
+    )
+  })
+
   test('a job that never succeeded since the process started is judged from the start time (job_stale)', async () => {
     await bookedStayWithKeypad()
     const provider = createFakeAccessProvider({
