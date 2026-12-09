@@ -1,7 +1,8 @@
 // The stays repo against a real Postgres: an unreadable lead name, the read model, the owner's writes, the fallback
 // mark and the purges.
-import { eq, inArray, sql } from 'drizzle-orm'
-import { afterAll, afterEach, describe, expect, test } from 'vitest'
+import { eq, sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { now } from './model/apply.fixtures'
 import { getStayRecord, listStaysInWindow } from './repo'
 import {
@@ -16,22 +17,19 @@ import {
   setLinkItemId,
   setTimeOverride,
 } from './repo-writes'
-import { beds24Event, stay } from './schema'
+import { stay } from './schema'
 import {
   db,
   cipher,
   FIRST_BOOKING,
-  BOOKINGS,
   later,
   applySnapshot,
   createStay,
   eventsOf,
 } from './repo.test-support'
 
-afterEach(async () => {
-  await db.delete(stay).where(inArray(stay.beds24BookingId, BOOKINGS))
-  await db.delete(beds24Event).where(inArray(beds24Event.bookingId, BOOKINGS))
-})
+// Every table emptied first: the window reads see the whole stay table, so rows another file left behind would count.
+beforeEach(() => resetDatabase(db))
 
 afterAll(async () => {
   await db.$client.end()

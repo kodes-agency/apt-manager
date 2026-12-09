@@ -15,6 +15,8 @@ import { isRowDueForExport, rowDueForExportSql } from './esti-due-rule'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 

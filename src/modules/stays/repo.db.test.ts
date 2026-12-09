@@ -1,20 +1,20 @@
 // The stays repo against a real Postgres: loading what decideApply needs, persisting a decision together with its
 // beds24_event row, and the race guards. The read model, the owner's writes and the purges are in
 // repo-owner.db.test.ts.
-import { eq, inArray, sql } from 'drizzle-orm'
-import { afterAll, afterEach, describe, expect, test } from 'vitest'
+import { eq, sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { SNAPSHOT, applied, now } from './model/apply.fixtures'
 import type { BookingSnapshot } from './booking-source'
 import { getStayRecord, loadApplyBasis } from './repo'
 import { persistApply, purgeStayPersonalData } from './repo-writes'
-import { beds24Event, stay } from './schema'
+import { stay } from './schema'
 import {
   db,
   cipher,
   A10_ID,
   A11_ID,
   FIRST_BOOKING,
-  BOOKINGS,
   snapshot,
   later,
   decide,
@@ -24,10 +24,8 @@ import {
   ids,
 } from './repo.test-support'
 
-afterEach(async () => {
-  await db.delete(stay).where(inArray(stay.beds24BookingId, BOOKINGS))
-  await db.delete(beds24Event).where(inArray(beds24Event.bookingId, BOOKINGS))
-})
+// Every table emptied first, so rows that another file left behind never count.
+beforeEach(() => resetDatabase(db))
 
 afterAll(async () => {
   await db.$client.end()

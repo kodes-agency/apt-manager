@@ -35,6 +35,8 @@ import { lockRegistrations } from './plan-registrations'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 

@@ -42,6 +42,8 @@ import type { EstiExport, ExportEstiDeps } from './export-esti'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 
