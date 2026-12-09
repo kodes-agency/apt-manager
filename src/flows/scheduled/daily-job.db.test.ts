@@ -164,6 +164,19 @@ describe('the daily job', () => {
     expect(await lastSuccess('daily-checks')).toBeNull()
   })
 
+  test('paused door codes: the keypad checks make no call and report paused; the run still counts', async () => {
+    const t = testServices(NOW, { doorCodesEnabled: false, isProduction: true })
+
+    const result = await dailyJob(t.services)
+
+    expect(result.steps).toEqual({
+      dailyAccessChecks: 'paused',
+      purgeExpired: 'ok',
+    })
+    expect(t.provider.calls).toEqual([])
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
+  })
+
   test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls (C2)', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()

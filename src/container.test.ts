@@ -22,6 +22,8 @@ const CONFIG: ContainerConfig = {
   healthcheckUrl: null,
   isProduction: false,
   environmentName: 'local',
+  doorCodesEnabled: true,
+  guestMessagesEnabled: true,
 }
 
 // Never connected: building the services makes no query.

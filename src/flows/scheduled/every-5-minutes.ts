@@ -3,7 +3,9 @@
 // the chat → write guest links back to Beds24 → time and job-health alert checks → deliver alerts. Each step records
 // its own `last_success`; only a run with no failed step records `every-5-minutes` and pings the external monitor.
 // Settings are read once per run. A step whose integration has no env vars is skipped and logged (in production it
-// fails instead); the two steps that write to Beds24 are skipped wherever writes are off (everywhere but production).
+// fails instead, as does a run with no monitor URL or no alert channel); the two steps that write to Beds24 are
+// skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on
+// purpose (DOOR_CODES=off, GUEST_MESSAGES=off): those steps report "paused" and the run still counts.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -28,6 +30,7 @@ import {
   beds24WritesOff,
   isCleanProviderOutcome,
   notConfigured,
+  paused,
   raiseDepsOf,
   runStep,
   watchedJobs,
@@ -54,6 +57,8 @@ export interface Every5MinutesResult {
     readonly runAlertChecks: StepStatus
     readonly deliverAlerts: StepStatus
   }
+  /** No step failed and, in production, the monitor is set up: the run recorded its success. */
+  readonly clean: boolean
   /** The external monitor answered the ping (only tried after a clean run). */
   readonly pinged: boolean
 }
@@ -64,6 +69,8 @@ async function reconcileStep({
   raise,
 }: Run): Promise<StepStatus> {
   const { access } = services
+  if (!services.doorCodesEnabled)
+    return paused(JOB, 'reconcile-access', 'door_codes')
   if (access === null)
     return notConfigured(services, JOB, 'reconcile-access', 'switchbot')
   const { provider, callCount } = access.openRun()
@@ -103,6 +110,8 @@ async function codeMessagesStep({
   raise,
 }: Run): Promise<StepStatus> {
   const { guestMessenger } = services
+  if (!services.guestMessagesEnabled)
+    return paused(JOB, 'send-code-messages', 'guest_messages')
   if (guestMessenger === null)
     return notConfigured(services, JOB, 'send-code-messages', 'beds24')
   if (writesOff(services)) return beds24WritesOff(JOB, 'send-code-messages')
@@ -161,6 +170,7 @@ async function alertChecksStep({
   return 'ok'
 }
 
+/** Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. */
 async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
   await deliverAlerts({
     db: services.db,
@@ -169,20 +179,38 @@ async function deliverStep({ services, settings }: Run): Promise<StepStatus> {
     adminOrigin: services.adminOrigin,
     notifiers: services.notifiers,
   })
+  const { telegram, email } = services.notifiers
+  if (services.isProduction && telegram === undefined && email === undefined)
+    return notConfigured(services, JOB, 'deliver-alerts', 'alert_channel')
   return 'ok'
 }
 
-/** Records the clean run, then pings the monitor; a failed ping is a log line only (never the URL: it holds the check id). */
-async function finishCleanRun(services: AppServices): Promise<boolean> {
-  await recordJobSuccess(services.db, 'every-5-minutes', services.now())
+interface Finish {
+  readonly clean: boolean
+  readonly pinged: boolean
+}
+
+/**
+ * Records the clean run, then pings the monitor; a failed ping is a log line only (never the URL: it holds the check
+ * id). In production a run with no monitor set up is not clean: nobody would hear that this server stopped.
+ */
+async function finishCleanRun(services: AppServices): Promise<Finish> {
   if (services.pingHealthcheck === null) {
-    notConfigured(services, JOB, 'healthcheck-ping', 'healthcheck')
-    return false
+    const status = notConfigured(
+      services,
+      JOB,
+      'healthcheck-ping',
+      'healthcheck',
+    )
+    if (status === 'failed') return { clean: false, pinged: false }
+    await recordJobSuccess(services.db, 'every-5-minutes', services.now())
+    return { clean: true, pinged: false }
   }
+  await recordJobSuccess(services.db, 'every-5-minutes', services.now())
   const pinged = await services.pingHealthcheck()
   if (!pinged.ok)
     logInfo('healthcheck_ping_failed', { kind: pinged.error.kind })
-  return pinged.ok
+  return { clean: true, pinged: pinged.ok }
 }
 
 /** The steps a guest action may start at once (src/flows/scheduled/run-now.ts). */
@@ -228,9 +256,11 @@ export async function every5Minutes(
     runAlertChecks: await step('run-alert-checks', alertChecksStep),
     deliverAlerts: await step('deliver-alerts', deliverStep),
   }
-  const clean = allClean(Object.values(steps))
   logInfo('job_steps', { job: JOB, ...steps })
-  return { steps, pinged: clean ? await finishCleanRun(services) : false }
+  const finish = allClean(Object.values(steps))
+    ? await finishCleanRun(services)
+    : { clean: false, pinged: false }
+  return { steps, ...finish }
 }
 
 /** A run with failed steps is reported as a failed job (the step lines above say which). */
@@ -244,11 +274,12 @@ export function runEvery5Minutes(services: AppServices): Promise<JobOutcome> {
   return runJob(
     JOB,
     async () => {
-      const { steps } = await every5Minutes(services)
+      const { steps, clean } = await every5Minutes(services)
       const failed = Object.entries(steps).flatMap(([name, status]) =>
         status === 'failed' ? [name] : [],
       )
       if (failed.length > 0) throw new StepsFailed(failed)
+      if (!clean) throw new StepsFailed(['healthcheck-ping'])
     },
     {
       lease: createJobLease(services.db),

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { parseEnv } from './env'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { ENV_KEYS, parseEnv } from './env'
 
 const VALID = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -62,6 +64,27 @@ describe('parseEnv', () => {
       parseEnv({ ...VALID, BETTER_AUTH_URL: 'http://localhost:3000' })
         .BETTER_AUTH_URL,
     ).toBe('http://localhost:3000')
+  })
+
+  test('takes the auth URL over https only, except on this machine', () => {
+    for (const bad of [
+      'http://admin.example.com',
+      'http://web-production-c6c3c1bf.up.railway.app',
+    ]) {
+      expect(() => parseEnv({ ...VALID, BETTER_AUTH_URL: bad })).toThrow(
+        /BETTER_AUTH_URL: invalid/,
+      )
+    }
+    for (const good of [
+      'https://web-production-c6c3c1bf.up.railway.app',
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://[::1]:3000',
+    ]) {
+      expect(
+        parseEnv({ ...VALID, BETTER_AUTH_URL: good }).BETTER_AUTH_URL,
+      ).toBe(good)
+    }
   })
 
   test('refuses a database address on the internet without TLS', () => {
@@ -351,5 +374,38 @@ describe('getEnv: warning while the second factor is off', () => {
 
   test('logs nothing when the second factor is on', async () => {
     expect(await bootWith({})).not.toContain('owner_second_factor_off')
+  })
+})
+
+describe('parseEnv: deliberate pauses', () => {
+  test('takes on or off for door codes and guest messages, nothing else', () => {
+    const env = parseEnv({ ...VALID, DOOR_CODES: 'off', GUEST_MESSAGES: 'on' })
+    expect([env.DOOR_CODES, env.GUEST_MESSAGES]).toEqual(['off', 'on'])
+    for (const variable of ['DOOR_CODES', 'GUEST_MESSAGES']) {
+      expect(() => parseEnv({ ...VALID, [variable]: 'paused' })).toThrow(
+        new RegExp(`${variable}: invalid`),
+      )
+    }
+  })
+})
+
+describe('.env.example', () => {
+  const example = readFileSync(
+    fileURLToPath(new URL('../../.env.example', import.meta.url)),
+    'utf8',
+  )
+  /** Set by Railway or refused outright: named in a comment, never given a line of their own. */
+  const NEVER_SET_BY_HAND = new Set([
+    'RAILWAY_ENVIRONMENT_NAME',
+    'BETTER_AUTH_SECRETS',
+  ])
+
+  test('has a line for every variable the app reads, so a fresh copy names them all', () => {
+    const missing = ENV_KEYS.filter((key) =>
+      NEVER_SET_BY_HAND.has(key)
+        ? !example.includes(key)
+        : !new RegExp(`^${key}=`, 'm').test(example),
+    )
+    expect(missing).toEqual([])
   })
 })

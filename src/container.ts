@@ -1,7 +1,8 @@
 // The composition root (server only: imported by the Nitro schedule plugin and the webhook route's server handler).
 // Builds the adapters from env once per process, on first use, and hands them out typed as their ports. An
 // integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
-// and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`). Which ones
+// and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`, as does a
+// missing monitor URL or alert channel). Which ones
 // are on, and whether Beds24 may be written to, is decided by container-config.ts (pure, unit-tested).
 import type { BookingSource } from '#/modules/stays'
 import {
@@ -169,6 +170,8 @@ export function buildServices(
         ? null
         : () => pingHealthcheck({ url: healthcheckUrl }),
     isProduction: config.isProduction,
+    doorCodesEnabled: config.doorCodesEnabled,
+    guestMessagesEnabled: config.guestMessagesEnabled,
     // Without a Beds24 token there is no adapter to write with, so this only matters when there is one.
     beds24WritesEnabled: beds24?.writesEnabled ?? config.isProduction,
   }

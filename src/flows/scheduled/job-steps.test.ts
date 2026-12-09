@@ -1,14 +1,17 @@
-// The required-integration rule of the scheduled jobs (pure): in production a missing Beds24 or SwitchBot fails the
-// step and keeps the job on the stale-job watch; everywhere else the step is skipped as before.
+// The required-integration rule of the scheduled jobs (pure): in production a missing Beds24, SwitchBot, monitor or
+// alert channel fails the step and keeps the job on the stale-job watch; everywhere else the step is skipped as
+// before. A deliberate pause is its own status and drops its job from the watch.
 import { describe, expect, test, vi } from 'vitest'
 import * as log from '#/platform/log'
-import { notConfigured, watchedJobs } from './job-steps'
+import { allClean, notConfigured, paused, watchedJobs } from './job-steps'
 import type { JobWatchServices } from './job-steps'
 
 const NOT_PRODUCTION: JobWatchServices = {
   access: null,
   bookingSource: null,
   beds24WritesEnabled: true,
+  isProduction: false,
+  doorCodesEnabled: true,
 }
 const PRODUCTION: JobWatchServices = { ...NOT_PRODUCTION, isProduction: true }
 const CONFIGURED: JobWatchServices = {
@@ -24,6 +27,8 @@ const CONFIGURED: JobWatchServices = {
     throw new Error('not used')
   },
   beds24WritesEnabled: true,
+  isProduction: false,
+  doorCodesEnabled: true,
 }
 
 describe('notConfigured', () => {
@@ -40,7 +45,7 @@ describe('notConfigured', () => {
     info.mockRestore()
   })
 
-  test.each(['beds24', 'switchbot'] as const)(
+  test.each(['beds24', 'switchbot', 'healthcheck', 'alert_channel'] as const)(
     'is failed in production when %s is missing, with its own log event',
     (integration) => {
       const error = vi.spyOn(log, 'logErrorFields').mockReturnValue()
@@ -109,12 +114,30 @@ describe('notConfigured', () => {
     })
   })
 
-  test('the healthcheck is never a required integration of a step', () => {
+  test('the monitor and the alert channel are skipped outside production', () => {
     vi.spyOn(log, 'logInfo').mockReturnValue()
-    expect(notConfigured(PRODUCTION, 'job', 'ping', 'healthcheck')).toBe(
+    expect(notConfigured(NOT_PRODUCTION, 'job', 'ping', 'healthcheck')).toBe(
       'skipped',
     )
+    expect(
+      notConfigured(NOT_PRODUCTION, 'job', 'deliver', 'alert_channel'),
+    ).toBe('skipped')
     vi.restoreAllMocks()
+  })
+})
+
+describe('paused', () => {
+  test('reports paused, says so in the log, and does not make the run unclean', () => {
+    const info = vi.spyOn(log, 'logInfo').mockReturnValue()
+    const status = paused('every-5-minutes', 'reconcile-access', 'door_codes')
+    expect(status).toBe('paused')
+    expect(info).toHaveBeenCalledWith('step_paused', {
+      job: 'every-5-minutes',
+      step: 'reconcile-access',
+      pause: 'door_codes',
+    })
+    expect(allClean(['ok', status, 'skipped'])).toBe(true)
+    info.mockRestore()
   })
 })
 
@@ -155,5 +178,13 @@ describe('watchedJobs', () => {
     expect(
       watchedJobs({ ...CONFIGURED, beds24WritesEnabled: false }),
     ).toContain('pull-bookings')
+  })
+
+  test('paused door codes drop the door-code job from the watch, even in production', () => {
+    for (const services of [CONFIGURED, PRODUCTION]) {
+      expect(
+        watchedJobs({ ...services, doorCodesEnabled: false }),
+      ).not.toContain('reconcile-access')
+    }
   })
 })

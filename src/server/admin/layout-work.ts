@@ -1,10 +1,11 @@
 // What the admin header shows on every page: the open urgent alerts, each watched job's last success (stale ones
-// marked, by the rule of run-alert-checks), and whether any alert channel is configured at all. Plain functions;
-// layout.ts wraps them in the server function.
+// marked, by the rule of run-alert-checks), whether any alert channel is configured at all, the production setup
+// that is missing and the automations paused on purpose. Plain functions; layout.ts wraps them in the server function.
 import { z } from 'zod'
 import { readStateEntry } from '#/flows/integration-state'
 import { jobLastSuccessKey, staleMinutes } from '#/flows/run-alert-checks'
 import { watchedJobs } from '#/flows/scheduled/job-steps'
+import type { Pause } from '#/flows/scheduled/job-steps'
 import type { AppServices } from '#/flows/services'
 import { countOpenUrgentAlerts, countUndeliveredAlerts } from '#/modules/alerts'
 import type { JobName } from '#/modules/alerts'
@@ -44,6 +45,20 @@ export interface JobHealthItem {
 export type MissingSetupItem =
   'beds24' | 'link_cutover' | 'switchbot' | 'alert_channel' | 'healthcheck'
 
+/** An automation switched off on purpose (an env switch), with the words the header shows for it. */
+export interface PausedStepItem {
+  readonly pause: Pause
+  readonly words: string
+}
+
+/** Worded as a deliberate pause, not a fault, with the switch that ends it. Built here so the page only shows them. */
+export const PAUSE_WORDS: Readonly<Record<Pause, string>> = {
+  door_codes:
+    'Door codes are paused on purpose (DOOR_CODES=off): no code is made, changed or deleted on the keypads, and the daily keypad checks do not run. Remove the variable in Railway to resume.',
+  guest_messages:
+    'Door-code messages in the booking chat are paused on purpose (GUEST_MESSAGES=off): guests get their code on the guest page only. Remove the variable in Railway to resume.',
+}
+
 export interface AdminLayoutView {
   readonly urgentAlerts: number
   /** Problem reports not resolved yet (the "Problems" navigation badge). */
@@ -56,6 +71,18 @@ export interface AdminLayoutView {
   readonly hasAlertChannel: boolean
   /** Production only: the setup that is missing (a lost or never-set variable). Empty anywhere else. */
   readonly missingSetup: readonly MissingSetupItem[]
+  /** The automations paused on purpose, in any environment (a pause is a choice, not missing setup). */
+  readonly pausedSteps: readonly PausedStepItem[]
+}
+
+function pausedStepsOf(services: AppServices): readonly PausedStepItem[] {
+  const pauses: ReadonlyArray<readonly [Pause, boolean]> = [
+    ['door_codes', !services.doorCodesEnabled],
+    ['guest_messages', !services.guestMessagesEnabled],
+  ]
+  return pauses.flatMap(([pause, isPaused]) =>
+    isPaused ? [{ pause, words: PAUSE_WORDS[pause] }] : [],
+  )
 }
 
 /**
@@ -66,7 +93,7 @@ export interface AdminLayoutView {
 async function missingSetupOf(
   services: AppServices,
 ): Promise<readonly MissingSetupItem[]> {
-  if (services.isProduction !== true) return []
+  if (!services.isProduction) return []
   const { notifiers } = services
   const cutoverEmpty =
     services.bookingSource !== null &&
@@ -161,5 +188,6 @@ export async function loadAdminLayout(
       services.notifiers.telegram !== undefined ||
       services.notifiers.email !== undefined,
     missingSetup,
+    pausedSteps: pausedStepsOf(services),
   }
 }

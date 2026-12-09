@@ -57,6 +57,10 @@ export interface ContainerConfig {
   readonly isProduction: boolean
   /** `RAILWAY_ENVIRONMENT_NAME`, or 'local' when it is not set; for the start-up log line. */
   readonly environmentName: string
+  /** False when `DOOR_CODES=off`: door codes are paused on purpose (no SwitchBot call from the jobs). */
+  readonly doorCodesEnabled: boolean
+  /** False when `GUEST_MESSAGES=off`: door-code messages in the booking chat are paused on purpose. */
+  readonly guestMessagesEnabled: boolean
 }
 
 function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
@@ -102,10 +106,15 @@ export function containerConfig(env: Env): ContainerConfig {
     healthcheckUrl: env.HEALTHCHECK_PING_URL ?? null,
     isProduction,
     environmentName: env.RAILWAY_ENVIRONMENT_NAME ?? LOCAL_ENVIRONMENT_NAME,
+    doorCodesEnabled: env.DOOR_CODES !== 'off',
+    guestMessagesEnabled: env.GUEST_MESSAGES !== 'off',
   }
 }
 
-/** The integrations a production start cannot do without and does not have (names only). */
+/**
+ * What a production start cannot do without and does not have (names only): Beds24, SwitchBot, the external monitor
+ * (nobody would hear that the server stopped) and at least one alert channel (alerts would reach nobody).
+ */
 export function missingRequiredIntegrations(
   config: ContainerConfig,
 ): readonly string[] {
@@ -113,6 +122,10 @@ export function missingRequiredIntegrations(
   return [
     ...(config.beds24 === null ? ['beds24'] : []),
     ...(config.switchbot === null ? ['switchbot'] : []),
+    ...(config.healthcheckUrl === null ? ['healthcheck'] : []),
+    ...(config.telegram === null && config.email === null
+      ? ['alert_channel']
+      : []),
   ]
 }
 
@@ -132,5 +145,7 @@ export function integrationSwitches(
     email: config.email !== null,
     healthcheck: config.healthcheckUrl !== null,
     guestOrigin: config.guestOrigin !== null,
+    doorCodes: config.doorCodesEnabled,
+    guestMessages: config.guestMessagesEnabled,
   }
 }

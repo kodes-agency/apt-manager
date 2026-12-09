@@ -122,6 +122,9 @@ export function testServices(
     pingHealthcheck: () =>
       pingHealthcheck({ url: PING_URL, fetchImpl: ping.fetchImpl }),
     beds24WritesEnabled: true,
+    isProduction: false,
+    doorCodesEnabled: true,
+    guestMessagesEnabled: true,
     ...over,
   }
   return { services, provider, source, messenger, telegram, email, ping }

@@ -46,6 +46,16 @@ function isEncryptedOrPrivate(value: string): boolean {
   }
 }
 
+/**
+ * The admin origin: https, except on this machine (`pnpm dev`, http://localhost:3000), because the session cookie
+ * and passkeys depend on it and plain http elsewhere would send the cookie in the clear.
+ */
+function isAuthOrigin(value: string): boolean {
+  if (!isBareOrigin(value)) return false
+  const url = new URL(value)
+  return url.protocol === 'https:' || LOCAL_HOSTS.has(url.hostname)
+}
+
 const MIN_TOKEN_LENGTH = 20
 const MIN_SWITCHBOT_SECRET_LENGTH = 16
 // '<bot id>:<35 characters>' as BotFather issues it.
@@ -87,7 +97,10 @@ const envSchema = z.object({
   // its host name, so a new domain means registering the passkey again.
   BETTER_AUTH_URL: z
     .string()
-    .refine(isBareOrigin, 'must be an http(s) origin without a path'),
+    .refine(
+      isAuthOrigin,
+      'must be an https origin without a path (http only for localhost)',
+    ),
   // The AES-256-GCM key for the *_enc columns (openssl rand -hex 32). Losing it makes every stored ID unreadable.
   DATA_KEY_V1: z.string().regex(DATA_KEY_HEX, 'must be 64 hex characters'),
 
@@ -118,6 +131,12 @@ const envSchema = z.object({
   // 'off' lets the owner's password alone open the admin, for testing only (staging). Unset or 'on' asks for the
   // authenticator app or a recovery code after the password. Only these two values, so a typo cannot switch it off.
   OWNER_SECOND_FACTOR: z.enum(['on', 'off']).optional(),
+  // Deliberate pauses, for keypad work or a guest-message problem: 'off' stops that automation and its step reports
+  // "paused" (not a failure, not a stale job); unset or 'on' runs it. Only these two values, so a typo cannot pause.
+  // DOOR_CODES: the reconciler and the daily keypad checks make no SwitchBot call. GUEST_MESSAGES: no door code is
+  // sent in the booking chat (that needs Beds24 writes too, which only production has).
+  DOOR_CODES: z.enum(['on', 'off']).optional(),
+  GUEST_MESSAGES: z.enum(['on', 'off']).optional(),
   // Read only to refuse it (see checkedEnvSchema): Better Auth reads it on its own and then ignores the secret the app
   // passes, BETTER_AUTH_SECRET (and the derived one while OWNER_SECOND_FACTOR=off).
   BETTER_AUTH_SECRETS: z.string().optional(),
@@ -218,6 +237,11 @@ const checkedEnvSchema = envSchema.superRefine((env, context) => {
 
 type EnvKey = keyof z.infer<typeof envSchema>
 export type Env = Readonly<z.infer<typeof envSchema>>
+
+/** Every variable the app reads (a test keeps .env.example naming them all). */
+export const ENV_KEYS: readonly EnvKey[] = Object.keys(
+  envSchema.shape,
+) as EnvKey[]
 
 /** The variables with a value: an empty one counts as unset, so clearing it in Railway switches it off. */
 function withoutEmpty(
