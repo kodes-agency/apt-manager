@@ -367,6 +367,71 @@ type TieMode = 'refuse' | 'apply'
 const TIE = { kind: 'tie' } as const
 type AttemptOutcome = ApplyBookingOutcome | typeof TIE
 
+type Basis = Awaited<ReturnType<typeof lockedBasis>>
+
+/** What the booking means for the stay, from the locked basis. */
+async function decideFor(
+  tx: AppDb,
+  deps: ApplyBookingDeps,
+  snapshot: BookingSnapshot,
+  basis: Basis,
+  tie: TieMode,
+  now: Date,
+): Promise<ApplyDecision> {
+  const { settings } = deps
+  const guestLinkWrittenAt =
+    basis.existing === null
+      ? null
+      : await lastLinkWriteAt(tx, basis.existing.id)
+  return decideApply(
+    basis.existing,
+    snapshot,
+    {
+      propertyId: settings.propertyId,
+      rooms: settings.rooms,
+      stayTimes: settings.stayTimes,
+      now,
+      guestLinkWrittenAt,
+      // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included.
+      freshRead: tie === 'apply',
+      existingPurged: basis.existingPurged,
+    },
+    basis.highestSeenModifiedAt,
+  )
+}
+
+/** The work after a create or update is recorded: reopen a reinstated stay, bring the link and the alerts along. */
+async function followUpOf(
+  tx: AppDb,
+  deps: ApplyBookingDeps,
+  decision: ApplyDecision & { readonly kind: 'create' | 'update' },
+  basis: Basis,
+  now: Date,
+): Promise<ApplyBookingOutcome> {
+  const changes = decision.changes.map((c) => c.type)
+  if (changes.includes('reinstated')) {
+    await reopenPurgedStay(tx, decision.stay.id)
+  }
+  const nearShownChanges = await nearShownChangesOf(
+    tx,
+    deps,
+    basis.existing,
+    changes,
+    now,
+  )
+  const steps = await linkSteps(tx, deps, decision.stay, now)
+  await raiseNearChangeAlerts(tx, deps, decision.stay.id, nearShownChanges, now)
+  return {
+    kind: 'applied',
+    stayId: decision.stay.id,
+    created: decision.kind === 'create',
+    changes,
+    ...steps,
+    waitingForApartment: isWaitingForApartment(decision.stay),
+    nearShownChanges,
+  }
+}
+
 async function attempt(
   snapshot: BookingSnapshot,
   source: Beds24EventSource,
@@ -374,7 +439,6 @@ async function attempt(
   tie: TieMode,
 ): Promise<AttemptOutcome> {
   const now = deps.now()
-  const { settings } = deps
   return deps.db.transaction(async (tx): Promise<AttemptOutcome> => {
     const basis = await lockedBasis(
       tx,
@@ -382,25 +446,7 @@ async function attempt(
       snapshot.bookingId,
       deps.lockWaitMs,
     )
-    const guestLinkWrittenAt =
-      basis.existing === null
-        ? null
-        : await lastLinkWriteAt(tx, basis.existing.id)
-    const decision = decideApply(
-      basis.existing,
-      snapshot,
-      {
-        propertyId: settings.propertyId,
-        rooms: settings.rooms,
-        stayTimes: settings.stayTimes,
-        now,
-        guestLinkWrittenAt,
-        // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included.
-        freshRead: tie === 'apply',
-        existingPurged: basis.existingPurged,
-      },
-      basis.highestSeenModifiedAt,
-    )
+    const decision = await decideFor(tx, deps, snapshot, basis, tie, now)
     // The booking read back is older than what is recorded since: nothing to record.
     if (tie === 'apply' && decision.kind === 'stale') return { kind: 'stale' }
     await lockCheckInForReinstatement(tx, decision)
@@ -422,34 +468,7 @@ async function attempt(
     if (decision.kind !== 'create' && decision.kind !== 'update') {
       return skippedOutcome(decision, snapshot)
     }
-    const changes = decision.changes.map((c) => c.type)
-    if (changes.includes('reinstated')) {
-      await reopenPurgedStay(tx, decision.stay.id)
-    }
-    const nearShownChanges = await nearShownChangesOf(
-      tx,
-      deps,
-      basis.existing,
-      changes,
-      now,
-    )
-    const steps = await linkSteps(tx, deps, decision.stay, now)
-    await raiseNearChangeAlerts(
-      tx,
-      deps,
-      decision.stay.id,
-      nearShownChanges,
-      now,
-    )
-    return {
-      kind: 'applied',
-      stayId: decision.stay.id,
-      created: decision.kind === 'create',
-      changes,
-      ...steps,
-      waitingForApartment: isWaitingForApartment(decision.stay),
-      nearShownChanges,
-    }
+    return followUpOf(tx, deps, decision, basis, now)
   })
 }
 

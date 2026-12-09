@@ -3,49 +3,19 @@
 // time only: the day stays the booked one, since ЕСТИ is sent the booked day. "Did not arrive" and "Mark left early"
 // ask first in the in-page danger dialog and say what follows.
 import { useState } from 'react'
-import type { SubmitEvent } from 'react'
-import {
-  clearLeftEarlyFn,
-  clearNoShowFn,
-  clearTimeOverrideFn,
-  markLeftEarlyFn,
-  markNoShowFn,
-  setTimeOverrideFn,
-} from '#/server/admin/stay-actions'
+import { markLeftEarlyFn, markNoShowFn } from '#/server/admin/stay-actions'
 import type { StayDetail } from '#/server/admin/stays-work'
-import { sofiaTimeOf } from '#/shared/sofia-time'
-import {
-  Button,
-  Card,
-  Cluster,
-  DateField,
-  Dialog,
-  Stack,
-  Text,
-  TextField,
-  formatDay,
-} from '#/ui'
+import { Button, Card, Dialog, Stack } from '#/ui'
 import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
+import { LeftEarlyForm, NoShowRow, TimesForm } from './ArrivalForms'
+import type { TimeDefaults } from './ArrivalForms'
 import { noShowWords } from './door-code-words'
 import { useDoorCodesPaused } from './use-door-codes-paused'
 
-/** The override side's Sofia time as the form shows it, or empty when the side keeps the usual time. */
-function timeOf(iso: string | null, overridden: boolean): string {
-  return !overridden || iso === null ? '' : sofiaTimeOf(new Date(iso))
-}
-
-const textOf = (form: FormData, name: string): string | null => {
-  const value = form.get(name)
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-}
-
 export interface ArrivalSectionProps {
   readonly detail: StayDetail
-  readonly defaults: {
-    readonly checkInTime: string | null
-    readonly checkOutTime: string | null
-  }
+  readonly defaults: TimeDefaults
 }
 
 export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
@@ -66,163 +36,25 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
       markLeftEarlyFn({ data: { stayId, day: leftOn } }),
     )
   }
-  const checkInTime = timeOf(stay.checkInAt, stay.overridden.checkIn)
-  const checkOutTime = timeOf(stay.checkOutAt, stay.overridden.checkOut)
-
-  const saveTimes = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const inTime = textOf(form, 'checkInTime')
-    const outTime = textOf(form, 'checkOutTime')
-    await action.run('times', () =>
-      setTimeOverrideFn({
-        data: {
-          stayId,
-          checkInDay: inTime === null ? null : stay.arrivalOn,
-          checkInTime: inTime,
-          checkOutDay: outTime === null ? null : stay.departureOn,
-          checkOutTime: outTime,
-        },
-      }),
-    )
-  }
 
   return (
     <Card as="section" tone="sheet" title="Arrival and times" titleLevel={2}>
       <Stack gap="md">
-        <Cluster gap="sm">
-          {can.markNoShow ? (
-            <Button
-              variant="secondary"
-              isLoading={action.busy === 'no-show'}
-              onClick={() => setAsking('no-show')}
-            >
-              Did not arrive
-            </Button>
-          ) : null}
-          {can.clearNoShow ? (
-            <Button
-              variant="quiet"
-              isLoading={action.busy === 'no-show-undo'}
-              onClick={() =>
-                action.run('no-show-undo', () =>
-                  clearNoShowFn({ data: { stayId } }),
-                )
-              }
-            >
-              Undo “did not arrive”
-            </Button>
-          ) : null}
-          {stay.noShow?.by === 'beds24' ? (
-            <Text size="sm" tone="soft">
-              Beds24 marked this stay as a no-show; clear it there.
-            </Text>
-          ) : null}
-        </Cluster>
-
+        <NoShowRow
+          detail={detail}
+          action={action}
+          onAsk={() => setAsking('no-show')}
+        />
         {can.markLeftEarly || can.clearLeftEarly ? (
-          <form
-            className="stay-inline-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setAsking('left-early')
-            }}
-          >
-            <DateField
-              label="Left early on"
-              hint="The last night stays the night before this day."
-              name="leftEarlyOn"
-              min={stay.arrivalOn}
-              max={stay.departureOn}
-              value={leftOn}
-              onChange={(event) => setLeftOn(event.currentTarget.value)}
-              required
-            />
-            <Cluster gap="sm">
-              <Button
-                type="submit"
-                variant="secondary"
-                isLoading={action.busy === 'left-early'}
-              >
-                Mark left early
-              </Button>
-              {can.clearLeftEarly ? (
-                <Button
-                  variant="quiet"
-                  isLoading={action.busy === 'left-early-undo'}
-                  onClick={() =>
-                    action.run('left-early-undo', () =>
-                      clearLeftEarlyFn({ data: { stayId } }),
-                    )
-                  }
-                >
-                  Undo “left early”
-                </Button>
-              ) : null}
-            </Cluster>
-          </form>
+          <LeftEarlyForm
+            detail={detail}
+            action={action}
+            leftOn={leftOn}
+            onLeftOnChange={setLeftOn}
+            onAsk={() => setAsking('left-early')}
+          />
         ) : null}
-
-        <form
-          className="stay-times"
-          onSubmit={saveTimes}
-          aria-labelledby="times-heading"
-        >
-          <p id="times-heading" className="stay-times__title">
-            Early check-in or late check-out
-          </p>
-          <Text size="sm" tone="soft">
-            Only when you agreed it in the chat. Leave a side empty to keep the
-            usual time
-            {defaults.checkInTime && defaults.checkOutTime
-              ? ` (check-in ${defaults.checkInTime}, check-out ${defaults.checkOutTime})`
-              : ''}
-            . The days stay as booked; only the time moves. The door code is
-            recreated for the new times.
-          </Text>
-          <fieldset className="stay-times__side">
-            <legend>Check-in on {formatDay(stay.arrivalOn, 'en')}</legend>
-            <TextField
-              label="Time"
-              name="checkInTime"
-              type="time"
-              width="short"
-              defaultValue={checkInTime}
-            />
-          </fieldset>
-          <fieldset className="stay-times__side">
-            <legend>Check-out on {formatDay(stay.departureOn, 'en')}</legend>
-            <TextField
-              label="Time"
-              name="checkOutTime"
-              type="time"
-              width="short"
-              defaultValue={checkOutTime}
-            />
-          </fieldset>
-          <Cluster gap="sm">
-            <Button
-              type="submit"
-              variant="secondary"
-              isLoading={action.busy === 'times'}
-            >
-              Save the times
-            </Button>
-            {can.clearTimeOverride ? (
-              <Button
-                variant="quiet"
-                isLoading={action.busy === 'times-clear'}
-                onClick={() =>
-                  action.run('times-clear', () =>
-                    clearTimeOverrideFn({ data: { stayId } }),
-                  )
-                }
-              >
-                Back to the usual times
-              </Button>
-            ) : null}
-          </Cluster>
-        </form>
+        <TimesForm detail={detail} action={action} defaults={defaults} />
         <ActionAnswer line={action.line} />
       </Stack>
       <Dialog

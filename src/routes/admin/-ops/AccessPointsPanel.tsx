@@ -17,13 +17,13 @@ import {
   StatusPill,
   Text,
 } from '#/ui'
+import { AccessPointForm } from './AccessPointForm'
 import {
-  AccessPointForm,
   KIND_LABELS,
   METHOD_LABELS,
   ROLE_LABELS,
   SHOW_FROM_LABELS,
-} from './AccessPointForm'
+} from './access-point-labels'
 import { ActionStatus } from '../-shared/ActionStatus'
 import { useAdminAction } from '../-shared/use-admin-action'
 
