@@ -9,6 +9,7 @@ import {
   SHORT_CALL_BUDGET,
   createBeds24BookingSource,
   createBeds24GuestMessenger,
+  createBeds24WebhookRecorder,
   createPostgresTokenStore,
   parseBeds24Webhook,
 } from '#/integrations/beds24'
@@ -35,6 +36,7 @@ import {
 } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { getDb } from '#/platform/db/client'
+import { beds24WebhookEvents } from '#/platform/db/schema'
 import { getEnv } from '#/platform/env'
 import { logErrorFields, logInfo } from '#/platform/log'
 import {
@@ -137,6 +139,15 @@ export function buildServices(
     webhookParser: {
       parseWebhook: (request) => parseBeds24Webhook(request, webhookSecret),
     },
+    // Phase 0 (P0.2): remove with the recorder, its table and the overview counter once P0.2 is confirmed.
+    webhookRecorder: createBeds24WebhookRecorder({
+      secret: webhookSecret,
+      save: async (summary) => {
+        await db
+          .insert(beds24WebhookEvents)
+          .values({ ...summary, fieldNames: [...summary.fieldNames] })
+      },
+    }),
     bookingSource:
       beds24 === null
         ? null

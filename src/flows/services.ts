@@ -31,6 +31,15 @@ export interface AccessServices {
   readonly cleanupEnabled: boolean
 }
 
+/**
+ * Phase 0 (P0.2): records a summary of each authenticated webhook (`beds24_webhook_event`) until P0.2 has confirmed
+ * the body shape. Copies the request only once its secret is accepted; `record` never throws.
+ */
+export interface WebhookRecorder {
+  readonly copyIfAuthorized: (request: Request) => Request | null
+  readonly record: (copy: Request) => Promise<void>
+}
+
 /** The external monitor ping; a failure is a log line only. */
 export type HealthcheckPing = () => Promise<
   Result<void, { readonly kind: string }>
@@ -46,6 +55,8 @@ export interface AppServices {
   readonly guestOrigin: string | null
   /** Checks the webhook secret and parses the body; needs only `BEDS24_WEBHOOK_SECRET`, so it is always there. */
   readonly webhookParser: Pick<BookingSource, 'parseWebhook'>
+  /** The phase-0 webhook recorder; left out, nothing is recorded. Removed with its table after P0.2. */
+  readonly webhookRecorder?: WebhookRecorder | null
   /** The Beds24 API for one property (`beds24.property_id`, read per run); null without `BEDS24_REFRESH_TOKEN`. */
   readonly bookingSource: ((propertyId: number) => BookingSource) | null
   /**

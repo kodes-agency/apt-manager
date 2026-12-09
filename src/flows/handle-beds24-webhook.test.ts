@@ -1,8 +1,9 @@
-// The webhook's answers for every apply outcome, with apply-booking replaced (the DB test covers the real one).
+// The webhook's results for every apply outcome (the route maps them to HTTP), with apply-booking replaced (the DB test covers the real one).
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
 import type { ApplyBookingDeps, ApplyBookingOutcome } from './apply-booking'
 import { handleBeds24Webhook } from './handle-beds24-webhook'
+import type { Beds24WebhookResult } from './handle-beds24-webhook'
 
 const applyBooking = vi.hoisted(() => vi.fn())
 vi.mock('./apply-booking', () => ({ applyBooking }))
@@ -44,10 +45,10 @@ beforeEach(() => {
   applyBooking.mockReset()
 })
 
-describe('handleBeds24Webhook answers', () => {
-  test.each<[ApplyBookingOutcome, number]>([
-    [{ kind: 'already_recorded' }, 200],
-    [{ kind: 'stale' }, 200],
+describe('handleBeds24Webhook results', () => {
+  test.each<[ApplyBookingOutcome, Beds24WebhookResult['kind']]>([
+    [{ kind: 'already_recorded' }, 'accepted'],
+    [{ kind: 'stale' }, 'accepted'],
     [
       {
         kind: 'ignored',
@@ -55,13 +56,13 @@ describe('handleBeds24Webhook answers', () => {
         alertOwner: true,
         bookingId: 42,
       },
-      200,
+      'accepted',
     ],
-    [{ kind: 'conflict', reason: 'lost_race' }, 500],
-  ])('%o → %i', async (outcome, status) => {
+    [{ kind: 'conflict', reason: 'lost_race' }, 'retry_later'],
+  ])('%o → %s', async (outcome, kind) => {
     applyBooking.mockResolvedValue(outcome)
-    const response = await send()
-    expect(response.status).toBe(status)
+    const result = await send()
+    expect(result).toEqual({ kind })
     expect(applyBooking).toHaveBeenCalledWith(
       expect.objectContaining({ bookingId: 42 }),
       'webhook',
@@ -102,12 +103,12 @@ describe('handleBeds24Webhook answers', () => {
     expect(seen).toEqual([761494])
   })
 
-  test('an onApplied that fails still answers 200: the apply is already recorded', async () => {
+  test('an onApplied that fails is still accepted: the apply is already recorded', async () => {
     applyBooking.mockResolvedValueOnce({ kind: 'stale' })
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
-    const response = await send(() => Promise.reject(new Error('alerts down')))
+    const result = await send(() => Promise.reject(new Error('alerts down')))
     stderr.mockRestore()
-    expect(response.status).toBe(200)
+    expect(result).toEqual({ kind: 'accepted' })
   })
 
   test('settings given as a loader are read only once the secret and body are accepted', async () => {
@@ -126,14 +127,14 @@ describe('handleBeds24Webhook answers', () => {
       source.webhookRequest(42, 'wrong'),
       deps,
     )
-    expect(refused.status).toBe(401)
+    expect(refused).toEqual({ kind: 'unauthorized' })
     expect(loadSettings).not.toHaveBeenCalled()
 
     const accepted = await handleBeds24Webhook(
       source.webhookRequest(42, SECRET),
       deps,
     )
-    expect(accepted.status).toBe(200)
+    expect(accepted).toEqual({ kind: 'accepted' })
     expect(loadSettings).toHaveBeenCalledTimes(1)
     expect(applyBooking).toHaveBeenCalledWith(
       expect.anything(),
@@ -142,13 +143,13 @@ describe('handleBeds24Webhook answers', () => {
     )
   })
 
-  test('settings that cannot be read answer 500, so Beds24 retries', async () => {
+  test('settings that cannot be read ask Beds24 to retry', async () => {
     const source = createFakeBookingSource({
       bookings: [booking],
       webhookSecret: SECRET,
     })
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
-    const response = await handleBeds24Webhook(
+    const result = await handleBeds24Webhook(
       source.webhookRequest(42, SECRET),
       {
         ...applyDeps,
@@ -157,16 +158,15 @@ describe('handleBeds24Webhook answers', () => {
       },
     )
     stderr.mockRestore()
-    expect(response.status).toBe(500)
+    expect(result).toEqual({ kind: 'retry_later' })
     expect(applyBooking).not.toHaveBeenCalled()
   })
 
-  test('a thrown apply answers 500 with no details', async () => {
+  test('a thrown apply asks Beds24 to retry, with no details', async () => {
     applyBooking.mockRejectedValue(new Error('secret detail'))
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
-    const response = await send()
+    const result = await send()
     stderr.mockRestore()
-    expect(response.status).toBe(500)
-    expect(await response.text()).toBe('error')
+    expect(result).toEqual({ kind: 'retry_later' })
   })
 })

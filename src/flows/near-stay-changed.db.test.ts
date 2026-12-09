@@ -9,6 +9,7 @@ import { newId } from '#/shared/ids'
 import { A10_ID, db } from './access-flows.test-support'
 import { alertRows, openRows } from './alert-flows.test-support'
 import { receiveBeds24Webhook } from './receive-beds24-webhook'
+import type { Beds24WebhookResult } from './receive-beds24-webhook'
 import { resolveDepartedStayEventAlerts } from './resolve-alert'
 import { pullJob } from './scheduled/pull-job'
 import {
@@ -156,7 +157,7 @@ describe('near_stay_changed', () => {
       t.services,
     )
 
-    expect(response.status).toBe(200)
+    expect(response).toEqual({ kind: 'accepted' })
     expect(await nearAlerts()).toEqual([
       ['urgent', `near_stay_changed:${stayId}:room_moved`],
     ])
@@ -217,7 +218,7 @@ describe('near_stay_changed is raised in the apply transaction (review WR-1)', (
     t.source.seed(moved)
     const broken = await breakNearAlertInsert()
 
-    let first: Response
+    let first: Beds24WebhookResult
     try {
       first = await receiveBeds24Webhook(
         t.source.webhookRequest(moved.bookingId, WEBHOOK_SECRET),
@@ -227,13 +228,13 @@ describe('near_stay_changed is raised in the apply transaction (review WR-1)', (
       await broken.heal()
     }
 
-    expect(first.status).toBe(500)
+    expect(first).toEqual({ kind: 'retry_later' })
     expect(await departureOf(stayId)).toBe('2027-01-12')
     const again = await receiveBeds24Webhook(
       t.source.webhookRequest(moved.bookingId, WEBHOOK_SECRET),
       t.services,
     )
-    expect(again.status).toBe(200)
+    expect(again).toEqual({ kind: 'accepted' })
     expect(await departureOf(stayId)).toBe('2027-01-13')
     expect(await nearAlerts()).toEqual([
       ['urgent', `near_stay_changed:${stayId}:dates_changed`],

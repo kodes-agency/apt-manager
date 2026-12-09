@@ -1,7 +1,8 @@
 // The Beds24 booking webhook, phase 1 (architecture 7.1 step 1): the port checks the secret and parses the body, then
-// apply-booking records it. Answers carry no details: 401 for a wrong secret, 400 for a body that is not a booking,
-// 200 once the message is applied, already recorded, stale or ignored, and 500 when the apply (or the settings read
-// before it) failed so Beds24 retries (decision 65).
+// apply-booking records it. The result says what happened, not how to answer it: the route maps it to HTTP (401, 400,
+// 200, and 500 so that Beds24 retries, decision 65), so the flow can also run from a queue or a retry worker.
+// `accepted` covers a message applied, already recorded, stale or ignored; `retry_later` an apply (or the settings
+// read before it) that failed or lost a race.
 import type { BookingSnapshot, BookingSource } from '#/modules/stays'
 import { logError, logInfo } from '#/platform/log'
 import { applyBooking } from './apply-booking'
@@ -21,8 +22,8 @@ export interface HandleWebhookDeps extends Omit<ApplyBookingDeps, 'settings'> {
     ApplyBookingSettings | (() => Promise<ApplyBookingSettings>)
   /**
    * Called with the outcome (and the snapshot) of a message that was applied, recorded, stale or ignored, e.g. to
-   * raise the "unassigned" or "unknown room" alert. A failure here is logged; the answer stays 200 because the apply
-   * is already recorded.
+   * raise the "unassigned" or "unknown room" alert. A failure here is logged; the result stays `accepted` because the
+   * apply is already recorded.
    */
   readonly onApplied?: (
     outcome: ApplyBookingOutcome,
@@ -30,8 +31,18 @@ export interface HandleWebhookDeps extends Omit<ApplyBookingDeps, 'settings'> {
   ) => void | Promise<void>
 }
 
-const answer = (status: number, body: string): Response =>
-  new Response(body, { status, headers: { 'content-type': 'text/plain' } })
+export type Beds24WebhookResult = {
+  readonly kind: 'unauthorized' | 'invalid_body' | 'accepted' | 'retry_later'
+}
+
+const UNAUTHORIZED: Beds24WebhookResult = Object.freeze({
+  kind: 'unauthorized',
+})
+const INVALID_BODY: Beds24WebhookResult = Object.freeze({
+  kind: 'invalid_body',
+})
+const ACCEPTED: Beds24WebhookResult = Object.freeze({ kind: 'accepted' })
+const RETRY_LATER: Beds24WebhookResult = Object.freeze({ kind: 'retry_later' })
 
 async function settingsOf(
   deps: HandleWebhookDeps,
@@ -56,13 +67,11 @@ async function afterApply(
 export async function handleBeds24Webhook(
   request: Request,
   deps: HandleWebhookDeps,
-): Promise<Response> {
+): Promise<Beds24WebhookResult> {
   const parsed = await deps.source.parseWebhook(request)
   if (!parsed.ok) {
     logInfo('beds24_webhook_refused', { kind: parsed.error.kind })
-    return parsed.error.kind === 'unauthorized'
-      ? answer(401, 'unauthorized')
-      : answer(400, 'invalid')
+    return parsed.error.kind === 'unauthorized' ? UNAUTHORIZED : INVALID_BODY
   }
   const snapshot = parsed.value
   let outcome: ApplyBookingOutcome
@@ -72,9 +81,9 @@ export async function handleBeds24Webhook(
   } catch (error) {
     // Nothing was recorded (one transaction), so the retry or the next pull applies the message.
     logError('beds24_webhook_failed', error, { bookingId: snapshot.bookingId })
-    return answer(500, 'error')
+    return RETRY_LATER
   }
-  if (outcome.kind === 'conflict') return answer(500, 'error')
+  if (outcome.kind === 'conflict') return RETRY_LATER
   await afterApply(deps, outcome, snapshot)
-  return answer(200, 'ok')
+  return ACCEPTED
 }

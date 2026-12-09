@@ -9,10 +9,7 @@ import type {
   SourceError,
   WebhookError,
 } from '#/modules/stays'
-import {
-  WEBHOOK_SECRET_HEADER,
-  isAuthorized,
-} from '#/integrations/beds24/webhook'
+import { WEBHOOK_SECRET_HEADER } from '#/integrations/beds24'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 
@@ -139,7 +136,9 @@ async function parseFakeWebhook(
     state.webhookFailures = state.webhookFailures.slice(1)
     return err(scripted)
   }
-  if (!isAuthorized(request.headers.get(WEBHOOK_SECRET_HEADER), secret)) {
+  // A plain compare: the real adapter's constant-time check is tested with the adapter. An empty secret never matches.
+  const provided = request.headers.get(WEBHOOK_SECRET_HEADER)
+  if (!provided || !secret || provided !== secret) {
     return err({ kind: 'unauthorized', detail: 'Fake: wrong secret' })
   }
   const id = await bookingIdIn(request)
