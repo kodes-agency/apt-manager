@@ -38,7 +38,7 @@ const messages = defineCatalogue({
     fonts: 'Fonts',
     others: 'Other parts',
     othersText:
-      'React and React DOM, TanStack Router and Start, and Zod, each under the MIT License.',
+      'These parts make up the pages themselves (what the browser loads first on every page), each under the MIT License.',
     fullText: 'Full licence text',
   },
   bg: {
@@ -53,7 +53,7 @@ const messages = defineCatalogue({
     fonts: 'Шрифтове',
     others: 'Други части',
     othersText:
-      'React и React DOM, TanStack Router и Start и Zod, всяка под лиценза MIT.',
+      'Тези части изграждат самите страници (какво зарежда браузърът първо на всяка страница), всяка под лиценза MIT.',
     fullText: 'Пълен текст на лиценза',
   },
 })
@@ -254,6 +254,76 @@ const FONTS: readonly Notice[] = [
   },
 ]
 
+// What the pages' main script (the entry chunk of the production build) contains from node_modules, besides the fonts
+// above. The versions are the installed ones; the notice texts are the packages' own LICENSE files. The TanStack
+// packages of one family share one text. uuid is used by the server only and is not in the browser build.
+const PAGE_PARTS: readonly Notice[] = [
+  {
+    name: 'React',
+    version: '19.3.1',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.',
+    href: '/notices/react.txt',
+  },
+  {
+    name: 'React DOM',
+    version: '19.3.1',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.',
+    href: '/notices/react-dom.txt',
+  },
+  {
+    name: 'scheduler and use-sync-external-store',
+    version: '0.28.0 and 1.7.0',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.',
+    href: '/notices/scheduler.txt',
+  },
+  {
+    name: 'TanStack Router',
+    version: '@tanstack/react-router 1.171.0, with router-core and history',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) 2021-present Tanner Linsley',
+    href: '/notices/tanstack-router.txt',
+  },
+  {
+    name: 'TanStack Start',
+    version: '@tanstack/react-start 1.170.1, with its client packages',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) 2021-present Tanner Linsley',
+    href: '/notices/tanstack-start.txt',
+  },
+  {
+    name: 'TanStack Store',
+    version: '@tanstack/store 0.11.3 and @tanstack/react-store 0.11.4',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) 2021 Tanner Linsley',
+    href: '/notices/tanstack-store.txt',
+  },
+  {
+    name: 'Zod',
+    version: '4.6.7',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) 2025 Colin McDonnell',
+    href: '/notices/zod.txt',
+  },
+  {
+    name: 'seroval and seroval-plugins',
+    version: '1.8.6 and 1.8.1',
+    licence: 'MIT License',
+    copyright: 'Copyright (c) 2025 Alexis Munsayac',
+    href: '/notices/seroval.txt',
+  },
+  {
+    name: 'cookie-es',
+    version: '3.1.1',
+    licence: 'MIT License',
+    copyright:
+      'Copyright (c) Pooya Parsa; cookie parsing based on cookie, Copyright (c) 2012-2014 Roman Shtylman, 2015 Douglas Christopher Wilson',
+    href: '/notices/cookie-es.txt',
+  },
+]
+
 export const Route = createFileRoute('/licences')({
   validateSearch: (search: Record<string, unknown>): LicencesSearch =>
     isLocale(search.lang) ? { lang: search.lang } : {},
@@ -382,11 +452,18 @@ function Licences() {
           </Stack>
         </section>
         <section aria-labelledby="licences-others">
-          <Stack gap="sm">
+          <Stack gap="md">
             <Heading level={2} size="md" id="licences-others">
               {t('others')}
             </Heading>
             <Text>{t('othersText')}</Text>
+            {PAGE_PARTS.map((notice) => (
+              <NoticeCard
+                key={notice.name}
+                notice={notice}
+                fullText={t('fullText')}
+              />
+            ))}
           </Stack>
         </section>
       </Stack>

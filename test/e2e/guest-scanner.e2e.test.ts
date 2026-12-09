@@ -597,6 +597,11 @@ describe('the OCR files', () => {
       'zlib',
       'regenerator-runtime',
       'Cormorant Garamond',
+      'React',
+      'React DOM',
+      'TanStack Router',
+      'TanStack Start',
+      'Zod',
     ])
       await shows(
         page.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }),
@@ -607,7 +612,7 @@ describe('the OCR files', () => {
       .evaluateAll((links) =>
         links.map((link) => link.getAttribute('href') ?? ''),
       )
-    expect(hrefs.length).toBeGreaterThanOrEqual(20)
+    expect(hrefs.length).toBeGreaterThanOrEqual(29)
     for (const href of hrefs) {
       const response = await fetch(`${server.url}${href}`)
       expect([href, response.status]).toEqual([href, 200])
