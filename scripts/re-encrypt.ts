@@ -19,6 +19,7 @@ import {
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import { createPool } from '#/platform/db/client'
+import { scriptDatabaseUrl } from '#/platform/env'
 
 const CONFIRM_FLAG = '--yes'
 
@@ -43,12 +44,7 @@ async function main(): Promise<void> {
     )
   }
   config({ path: ['.env.local', '.env'], quiet: true })
-  const url = z
-    .string()
-    .regex(/^postgres(ql)?:\/\//)
-    .parse(process.env.DATABASE_URL, {
-      error: () => 'Set DATABASE_URL to the postgres:// URL of the database',
-    })
+  const url = scriptDatabaseUrl(process.env.DATABASE_URL)
   const dataKeyV1 = z.string().parse(process.env.DATA_KEY_V1, {
     error: () => 'Set DATA_KEY_V1 and every other key that still has values',
   })

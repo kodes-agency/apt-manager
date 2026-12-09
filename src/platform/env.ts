@@ -80,14 +80,30 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
+const databaseUrlSchema = z
+  .string()
+  .regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL')
+  .refine(
+    isEncryptedOrPrivate,
+    'must be local, Railway-private, or set an encrypting sslmode',
+  )
+
+/**
+ * DATABASE_URL for an owner script, checked by the app's rule. The scripts run from a laptop over the internet, where a
+ * URL without an sslmode would send the password and the data in the clear. The error names the rule, never the value.
+ */
+export function scriptDatabaseUrl(value: string | undefined): string {
+  const parsed = databaseUrlSchema.safeParse(value)
+  if (!parsed.success) {
+    throw new Error(
+      'Set DATABASE_URL to the postgres:// URL of the database: local, Railway-private, or with ?sslmode=no-verify (or another encrypting sslmode)',
+    )
+  }
+  return parsed.data
+}
+
 const envSchema = z.object({
-  DATABASE_URL: z
-    .string()
-    .regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL')
-    .refine(
-      isEncryptedOrPrivate,
-      'must be local, Railway-private, or set an encrypting sslmode',
-    ),
+  DATABASE_URL: databaseUrlSchema,
   BEDS24_WEBHOOK_SECRET: z
     .string()
     .min(MIN_SECRET_LENGTH, `must be at least ${MIN_SECRET_LENGTH} characters`),

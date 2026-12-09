@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { ENV_KEYS, parseEnv } from './env'
+import { ENV_KEYS, parseEnv, scriptDatabaseUrl } from './env'
 
 const VALID = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -141,6 +141,30 @@ describe('parseEnv', () => {
       'postgres://u:p@db.example.com:5432/db?sslmode=verify-full',
     ]) {
       expect(parseEnv({ ...VALID, DATABASE_URL: url }).DATABASE_URL).toBe(url)
+    }
+  })
+})
+
+describe('scriptDatabaseUrl', () => {
+  test('refuses what the app refuses, naming the rule and never the value', () => {
+    for (const url of [
+      undefined,
+      'mysql://u:made-up-password@localhost/db',
+      'postgres://u:made-up-password@shuttle.proxy.rlwy.net:12345/railway',
+      'postgres://u:made-up-password@db.example.com:5432/db?sslmode=prefer',
+    ]) {
+      expect(() => scriptDatabaseUrl(url)).toThrow(/sslmode=no-verify/)
+      expect(() => scriptDatabaseUrl(url)).not.toThrow(/made-up-password/)
+    }
+  })
+
+  test('accepts a local, Railway-private or encrypted URL as it is', () => {
+    for (const url of [
+      'postgres://u:p@localhost:5432/db',
+      'postgres://u:p@postgres.railway.internal:5432/railway',
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify',
+    ]) {
+      expect(scriptDatabaseUrl(url)).toBe(url)
     }
   })
 })

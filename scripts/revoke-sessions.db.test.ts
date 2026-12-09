@@ -13,12 +13,19 @@ const db = drizzle(inject('databaseUrl'), { schema: authSchema })
 const OWNER_ID = 'owner-for-revoke-test'
 const TOKEN = `secret-session-token-${randomUUID()}`
 
-async function revokeScript(args: readonly string[]) {
+/** A database on the internet without an sslmode: never reached, the script refuses it first. */
+const PLAIN_PUBLIC_URL =
+  'postgres://owner:made-up-password@db.example.test:5432/app'
+
+async function revokeScript(
+  args: readonly string[],
+  databaseUrl = inject('databaseUrl'),
+) {
   return run('pnpm', ['exec', 'tsx', 'scripts/revoke-sessions.ts', ...args], {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      DATABASE_URL: inject('databaseUrl'),
+      DATABASE_URL: databaseUrl,
     },
   }).then(
     (output) => ({ code: 0, ...output }),
@@ -53,6 +60,14 @@ describe('scripts/revoke-sessions.ts', () => {
     const result = await revokeScript([])
     expect(result.code).toBe(1)
     expect(result.stderr).toMatch(/--yes/)
+    expect(await sessionCount()).toBe(2)
+  })
+
+  test('refuses a database on the internet without TLS, before connecting', async () => {
+    const result = await revokeScript(['--yes'], PLAIN_PUBLIC_URL)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toMatch(/sslmode/)
+    expect(result.stdout + result.stderr).not.toContain('made-up-password')
     expect(await sessionCount()).toBe(2)
   })
 

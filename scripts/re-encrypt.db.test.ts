@@ -31,12 +31,19 @@ const OLD_TEXT = 'Old plain text about the boiler'
 const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 let reportId = ''
 
-async function reEncryptScript(args: readonly string[]) {
+/** A database on the internet without an sslmode: never reached, the script refuses it first. */
+const PLAIN_PUBLIC_URL =
+  'postgres://owner:made-up-password@db.example.test:5432/app'
+
+async function reEncryptScript(
+  args: readonly string[],
+  databaseUrl = inject('databaseUrl'),
+) {
   return run('pnpm', ['exec', 'tsx', 'scripts/re-encrypt.ts', ...args], {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      DATABASE_URL: inject('databaseUrl'),
+      DATABASE_URL: databaseUrl,
       DATA_KEY_V1: V1_HEX,
       DATA_KEY_V2: V2_HEX,
       DATA_KEY_CURRENT: 'v2',
@@ -85,6 +92,15 @@ describe('scripts/re-encrypt.ts', () => {
     const result = await reEncryptScript([])
     expect(result.code).toBe(1)
     expect(result.stderr).toMatch(/--yes/)
+    expect(await storedValues()).toEqual(before)
+  })
+
+  test('refuses a database on the internet without TLS, before connecting, and changes nothing', async () => {
+    const before = await storedValues()
+    const result = await reEncryptScript(['--yes'], PLAIN_PUBLIC_URL)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toMatch(/sslmode/)
+    expect(result.stdout + result.stderr).not.toContain('made-up-password')
     expect(await storedValues()).toEqual(before)
   })
 
