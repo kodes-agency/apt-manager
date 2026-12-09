@@ -2,6 +2,8 @@
 // source (no build) and fails when a function is added without one: admin functions need the admin auth middleware,
 // guest functions must open the guest link first, and the few public ones are listed with a reason in
 // test/support/server-fn-scan.ts. The e2e twin (test/e2e/server-fn-guards-all.e2e.test.ts) calls them over HTTP.
+import { readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 import {
   PUBLIC_SERVER_FNS,
@@ -164,5 +166,44 @@ describe('the check catches a missing guard', () => {
     const problems = findGuardProblems({ functions: [], strayUses: [] })
     expect(problems).toHaveLength(PUBLIC_SERVER_FNS.length)
     expect(problems.join('\n')).toContain('lists getOwnerStatus')
+  })
+})
+
+describe('the container rule names the server function files and only those', () => {
+  // The dependency rule that lets only the edges call getServices() lists server function files by a path pattern.
+  // A helper in the same folder must not match it (it would be free to fetch the container itself), and a new
+  // server function file must (or its own getServices() call would be flagged for no reason).
+  const config = createRequire(import.meta.url)(
+    '../../.dependency-cruiser.cjs',
+  ) as {
+    forbidden: Array<{ name: string; from: { pathNot?: string[] } }>
+  }
+  const rule = config.forbidden.find(
+    (r) => r.name === 'composition-root-only-at-the-edges',
+  )
+  const serverFnPattern = new RegExp(
+    rule?.from.pathNot?.find((p) => p.includes('src/server')) ?? '$^',
+  )
+  const scan = scanServerFns(ROOT)
+  const withFunctions = new Set(scan.functions.map((fn) => fn.file))
+
+  const sourceFiles = ['admin', 'guest'].flatMap((area) =>
+    readdirSync(new URL(`../../src/server/${area}/`, import.meta.url))
+      .filter((name) => name.endsWith('.ts') && !/\.test\.ts$/.test(name))
+      .filter((name) => !name.endsWith('-work.ts'))
+      .map((name) => `src/server/${area}/${name}`),
+  )
+
+  test('a file with a server function matches, and a helper does not', () => {
+    const wrong = sourceFiles.filter(
+      (file) => serverFnPattern.test(file) !== withFunctions.has(file),
+    )
+    expect(wrong).toEqual([])
+  })
+
+  test('work files never match', () => {
+    expect(serverFnPattern.test('src/server/guest/problems-work.ts')).toBe(
+      false,
+    )
   })
 })
