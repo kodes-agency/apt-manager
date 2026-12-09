@@ -1,6 +1,6 @@
 // The check-in card as the page holds it: plain strings per field, which fields the citizenship group asks, and what
 // is sent to the server. Pure (no React), so it is unit-tested. The server still validates everything again.
-import { ageOn } from '#/shared/age'
+import { isMinorOn } from '#/modules/check-in'
 import { isCalendarDay } from '#/shared/sofia-time'
 import type { CheckInFormView, CountryView } from '#/server/guest/check-in'
 
@@ -28,7 +28,6 @@ export type Rules = CheckInFormView['rules']
 /** How a field shows on the card once the group is known. */
 export type FieldAsk = 'required' | 'optional' | 'recommended' | 'hidden'
 
-const ADULT_AGE = 18
 const DOCUMENT_FIELDS = [
   'documentType',
   'documentNumber',
@@ -69,13 +68,13 @@ export function groupOfCountry(
   return countries.find((country) => country.code === code)?.group ?? null
 }
 
-/** Under 18 on the arrival day; false while the birth date is missing or not a real day. */
+/** Under age on the arrival day (the module's rule); false while the birth date is missing or not a real day. */
 export function isMinorOnArrival(
   birthDate: string,
   arrivalOn: string,
 ): boolean {
   if (!isCalendarDay(birthDate) || !isCalendarDay(arrivalOn)) return false
-  return ageOn(birthDate, arrivalOn) < ADULT_AGE
+  return isMinorOn(birthDate, arrivalOn)
 }
 
 /** The guest's own arrival day if they gave a valid one, else the stay's. */

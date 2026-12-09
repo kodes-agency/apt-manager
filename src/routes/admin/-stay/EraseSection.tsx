@@ -5,14 +5,14 @@ import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { eraseGuestDataFn } from '#/server/admin/stay-actions'
 import { Button, Card, Cluster, Dialog, Stack, TextField } from '#/ui'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
-import { useStayAction } from './use-stay-action'
 
-/** Must match ERASE_CONFIRMATION in stay-actions-work.ts (the server checks it again). */
+/** Must match ERASE_CONFIRMATION in src/server/admin/stay-guest-work.ts (the server checks it again). */
 const CONFIRM_WORD = 'ERASE'
 
 export function EraseSection({ stayId }: { readonly stayId: string }) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const [isOpen, setIsOpen] = useState(false)
   const [typed, setTyped] = useState('')
 
@@ -66,7 +66,7 @@ export function EraseSection({ stayId }: { readonly stayId: string }) {
             Erase guest data now
           </Button>
         </Cluster>
-        <ActionAnswer answer={action.answer} />
+        <ActionAnswer line={action.line} />
       </Stack>
       <Dialog
         isOpen={isOpen}

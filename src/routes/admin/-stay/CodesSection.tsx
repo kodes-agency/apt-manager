@@ -2,7 +2,7 @@
 // sees now. Actions: "Revoke now" for a held code and "New door code" (both confirmed in a dialog first), "Retry"
 // for a failed code, the ready chat message with the working codes (fetched on request: it holds the PIN), and
 // "Code sent by hand" while the automatic chat send has given up. Without SwitchBot set up, "New door code", "Retry"
-// and "Revoke now" are not offered (the server would refuse them) and a short note says why (final review ADM-13).
+// and "Revoke now" are not offered (the server would refuse them) and a short note says why.
 import { useState } from 'react'
 import {
   markCodeSentByHandFn,
@@ -10,13 +10,15 @@ import {
   retryCodeFn,
   revokeNowFn,
 } from '#/server/admin/stay-actions'
-import type { ActionResult } from '#/server/admin/stay-actions-work'
+import type { ActionResult } from '#/server/admin/action-result'
 import { getStayCodeMessage } from '#/server/admin/stays'
 import type { GrantView, StayDetail } from '#/server/admin/stays-work'
 import { Button, Card, Cluster, Dialog, Text, formatSofiaDateTime } from '#/ui'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
+import { newCodeWords, revokeCodeWords } from './door-code-words'
 import { ReadyMessage } from './ReadyMessage'
-import { useStayAction } from './use-stay-action'
+import { useDoorCodesPaused } from './use-door-codes-paused'
 
 const GRANT_WORDS: Readonly<Record<GrantView['status'], string>> = {
   planned: 'Planned',
@@ -121,7 +123,8 @@ export function CodesSection({
   readonly detail: StayDetail
   readonly accessConfigured: boolean
 }) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
+  const isPaused = useDoorCodesPaused()
   const [revoking, setRevoking] = useState<GrantView | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [message, setMessage] = useState<Message | null>(null)
@@ -228,8 +231,8 @@ export function CodesSection({
           </Button>
         ) : null}
       </Cluster>
-      <ActionAnswer answer={action.answer} />
-      {message && action.answer?.action === 'message' ? (
+      <ActionAnswer line={action.line} />
+      {message && action.lastAction === 'message' ? (
         <ReadyMessage
           title="Door code message for the platform chat"
           messages={message}
@@ -240,7 +243,7 @@ export function CodesSection({
         onClose={() => setRevoking(null)}
         tone="danger"
         title="Revoke this code now?"
-        description="The code is removed from the keypad on the next five-minute run and is not made again. A guest who still relies on it can no longer open the door. If no other held code is left, the held guest link stops working too."
+        description={revokeCodeWords(isPaused)}
         actions={
           <>
             <Button variant="quiet" onClick={() => setRevoking(null)}>
@@ -257,7 +260,7 @@ export function CodesSection({
         onClose={() => setIsNewOpen(false)}
         tone="danger"
         title="Make a new door code?"
-        description="The current code is removed, even one the guest has seen, and a new code is made and sent in the platform chat once the keypad confirms it. Use it when the code or the guest link may have leaked."
+        description={newCodeWords(isPaused)}
         actions={
           <>
             <Button variant="quiet" onClick={() => setIsNewOpen(false)}>

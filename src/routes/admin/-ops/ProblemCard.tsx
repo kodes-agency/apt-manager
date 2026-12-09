@@ -18,7 +18,8 @@ import {
   formatSofiaDateTime,
 } from '#/ui'
 import { stayDates } from '../-stay/status-words'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const CATEGORY_WORDS: Readonly<Record<AdminProblemItem['category'], string>> = {
   door_access: 'Door or access',
@@ -86,7 +87,7 @@ export function ProblemCard({
 }
 
 function ProblemText({ problem }: { readonly problem: AdminProblemItem }) {
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [text, setText] = useState<ProblemTextAnswer | null>(null)
   if (problem.textPurged && text === null) {
     return (
@@ -131,14 +132,14 @@ function ProblemText({ problem }: { readonly problem: AdminProblemItem }) {
           Read the message
         </Button>
       </div>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </Stack>
   )
 }
 
 function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [isOpen, setIsOpen] = useState(false)
   const [note, setNote] = useState('')
   const noteId = `note-${problem.id}`
@@ -171,7 +172,7 @@ function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
             Resolve…
           </Button>
         </div>
-        <ActionStatus result={result} />
+        <ActionStatus line={line} />
       </Stack>
     )
   }
@@ -205,7 +206,7 @@ function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
           Cancel
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </Stack>
   )
 }

@@ -1,4 +1,4 @@
-// The admin's answers when a server function call throws (final review ADM-9 and ADM-12): the "Sign in again" link,
+// The admin's answers when a server function call throws: the "Sign in again" link,
 // and the error and pending components every admin route uses. Plain words from failure.ts; the raw error is never
 // shown (it can hold a database message).
 import { useRouter } from '@tanstack/react-router'

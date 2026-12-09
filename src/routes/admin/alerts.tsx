@@ -1,7 +1,7 @@
 // Alerts: what is open now (urgent first, then newest), and what was resolved in the last 30 days. "Acknowledge"
 // stops the repeats of a way-in alert on Telegram (decision 84); it does not resolve anything. "Resolve" closes an
 // event alert (a guest's "Code not working?", a code change, a problem report) that no check would ever close; the
-// others clear by themselves once their cause is fixed (final admin review ADM-1).
+// others clear by themselves once their cause is fixed.
 import { createFileRoute } from '@tanstack/react-router'
 import { getAlertsView } from '#/server/admin/alerts'
 import { EmptyState, Heading, Lede, Stack } from '#/ui'

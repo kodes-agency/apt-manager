@@ -2,16 +2,13 @@
 // when guests see it, draft or published, and its block count. "New guide" makes a draft and opens its editor.
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { GUIDE_CATEGORIES } from '#/modules/guides'
 import { getGuidesList } from '#/server/admin/guides'
 import type { GuideListItem } from '#/server/admin/guides-work'
 import { Button, Card, EmptyState, Heading, Lede, Stack } from '#/ui'
 import { GuideMetaForm } from './-guides/GuideMetaForm'
 import { GuideStatusPill } from './-guides/GuideStatusPill'
-import {
-  CATEGORY_NAMES,
-  CATEGORY_ORDER,
-  VISIBILITY_NAMES,
-} from './-guides/labels'
+import { CATEGORY_NAMES, VISIBILITY_NAMES } from './-guides/labels'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
 export const Route = createFileRoute('/admin/guides/')({
@@ -67,7 +64,7 @@ function GuidesPage() {
   const view = Route.useLoaderData()
   const navigate = useNavigate()
   const [isAdding, setIsAdding] = useState(false)
-  const groups = CATEGORY_ORDER.map((category) => ({
+  const groups = GUIDE_CATEGORIES.map((category) => ({
     category,
     guides: view.guides
       .filter((guide) => guide.category === category)

@@ -1,6 +1,6 @@
 // Arrival and times: "Did not arrive" and "Left early" with their undo, and the check-in / check-out override for an
 // early check-in or late check-out the owner agreed in the chat (decision 100), with its clear. "Did not arrive" and
-// "Mark left early" ask first in the in-page danger dialog and say what follows (final admin review ADM-10).
+// "Mark left early" ask first in the in-page danger dialog and say what follows.
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import {
@@ -23,8 +23,10 @@ import {
   Text,
   TextField,
 } from '#/ui'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
-import { useStayAction } from './use-stay-action'
+import { noShowWords } from './door-code-words'
+import { useDoorCodesPaused } from './use-door-codes-paused'
 
 /** The override side as the form shows it: its Sofia day and time, or empty when the side keeps the usual time. */
 function sideOf(
@@ -50,7 +52,8 @@ export interface ArrivalSectionProps {
 }
 
 export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
+  const isPaused = useDoorCodesPaused()
   const { stay, can } = detail
   const stayId = stay.id
   const [leftOn, setLeftOn] = useState(stay.leftEarlyOn ?? '')
@@ -230,14 +233,14 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
             ) : null}
           </Cluster>
         </form>
-        <ActionAnswer answer={action.answer} />
+        <ActionAnswer line={action.line} />
       </Stack>
       <Dialog
         isOpen={asking === 'no-show'}
         onClose={() => setAsking(null)}
         tone="danger"
         title="Mark as did not arrive?"
-        description="The door code is removed from the keypad on the next five-minute run, and guests already reported to ЕСТИ get a removal. Check that this is the right stay. You can undo it, but the code comes back only on a later run."
+        description={noShowWords(isPaused)}
         actions={
           <>
             <Button variant="quiet" onClick={() => setAsking(null)}>

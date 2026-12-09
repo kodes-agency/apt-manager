@@ -12,7 +12,8 @@ import {
   buttonClassName,
   formatSofiaDateTime,
 } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 function whenLine(alert: AlertItem): string {
   const raised = formatSofiaDateTime(new Date(alert.createdAt), 'en')
@@ -33,7 +34,7 @@ export function AlertCard({
 }) {
   const Title = `h${titleLevel}` as const
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [pressed, setPressed] = useState<'acknowledge' | 'resolve' | null>(null)
   const resolve = () => {
     setPressed('resolve')
@@ -116,7 +117,7 @@ export function AlertCard({
           </a>
         )}
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </li>
   )
 }

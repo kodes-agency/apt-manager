@@ -488,7 +488,7 @@ describe('the whole path in English', () => {
     await v.context.close()
   })
 
-  test('another guest who opens the link later reads the privacy notice before the first field (GR-1)', async () => {
+  test('another guest who opens the link later reads the privacy notice before the first field', async () => {
     const { token } = await stayWithLink({ numAdult: 2 })
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)
     const { page } = v
@@ -624,7 +624,7 @@ describe('a minor', () => {
     await chooseSex(page, 'Male')
     await toDocument(page)
     await shows(page.getByText(/Not needed for a guest under 18/))
-    // A type chosen and cleared again takes the suggested issuing country with it (GR-4).
+    // A type chosen and cleared again takes the suggested issuing country with it.
     await labelled(page, 'Document type').selectOption('PAS')
     await hasValue(labelled(page, 'Issuing country'), 'DE')
     await labelled(page, 'Document type').selectOption('')

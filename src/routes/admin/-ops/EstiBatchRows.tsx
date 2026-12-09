@@ -6,7 +6,9 @@ import type { SubmitEvent } from 'react'
 import { setEstiIdFn } from '#/server/admin/esti'
 import type { BatchItem, BatchRowItem } from '#/server/admin/esti-work'
 import { Button, TextField } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
+import { ESTI_ID_REFUSALS } from './esti-refusals'
 
 const ACTION_WORDS: Readonly<Record<BatchRowItem['action'], string>> = {
   NEW: 'new entry',
@@ -14,16 +16,9 @@ const ACTION_WORDS: Readonly<Record<BatchRowItem['action'], string>> = {
   DEL: 'removal',
 }
 
-const REFUSALS: Readonly<Record<string, string>> = {
-  invalid:
-    'Use the id as ЕСТИ shows it: letters, digits and . _ / - only, starting with a letter or digit.',
-  not_found: 'This row no longer exists.',
-  not_reported: 'This row was put back to waiting, so it has no ЕСТИ id.',
-}
-
 function RowIdForm({ row }: { readonly row: BatchRowItem }) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const name = row.guestName ?? 'a guest whose data is erased'
   const save = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -38,7 +33,7 @@ function RowIdForm({ row }: { readonly row: BatchRowItem }) {
       if (!outcome.ok)
         return {
           tone: 'danger',
-          text: REFUSALS[outcome.reason] ?? 'Nothing was saved.',
+          text: ESTI_ID_REFUSALS[outcome.reason],
         }
       await router.invalidate()
       return { tone: 'success', text: 'ЕСТИ id saved.' }
@@ -67,7 +62,7 @@ function RowIdForm({ row }: { readonly row: BatchRowItem }) {
           Save id
         </Button>
       </form>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </li>
   )
 }

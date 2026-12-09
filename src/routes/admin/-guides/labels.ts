@@ -13,13 +13,6 @@ export const CATEGORY_NAMES: Readonly<Record<GuideCategory, string>> = {
   apartment: 'Apartment notes',
 }
 
-export const CATEGORY_ORDER: readonly GuideCategory[] = [
-  'building',
-  'entrance',
-  'area',
-  'apartment',
-]
-
 export const VISIBILITY_NAMES: Readonly<Record<GuideVisibility, string>> = {
   before_check_in: 'Before check-in',
   after_check_in: 'After check-in',

@@ -1,6 +1,6 @@
 // The way to reach the host on the access page when no door code shows (before check-in, or while the code is being
 // prepared): the night contact as a call link, and the booking chat. Decision 80 kept the number off the page until a
-// code was shown; a guest stuck outside check-in on the arrival day still needs a person (readiness review L9-01).
+// code was shown; a guest stuck outside check-in on the arrival day still needs a person.
 import { Card, LinkButton, Stack, useT } from '#/ui'
 import { accessMessages } from './access-messages'
 import { dialable } from './phone'

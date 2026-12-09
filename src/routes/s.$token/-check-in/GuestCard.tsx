@@ -18,6 +18,7 @@ import {
   useLocale,
   useT,
 } from '#/ui'
+import { DOCUMENT_TYPES, SEXES } from '#/modules/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import {
   askOf,
@@ -56,8 +57,6 @@ export interface GuestCardProps {
   readonly onUnavailable: () => void
 }
 
-const SEX_OPTIONS = ['M', 'F'] as const
-const DOCUMENT_TYPES = ['ICA', 'PAS', 'DRL'] as const
 const PROBLEM_TEXT = {
   lead_exists: 'errLeadExists',
   too_many_guests: 'errTooMany',
@@ -128,7 +127,7 @@ export function GuestCard({
     // A document is usually from the country of citizenship: suggest it once a document type is chosen, never
     // overwrite what was chosen. Not earlier: a filled issuing country starts a document, and a child with no
     // document would then be asked for its type and number. For the same reason a type cleared again takes the
-    // suggested country with it, unless the guest changed it (GR-4).
+    // suggested country with it, unless the guest changed it.
     if (field === 'documentCountry') suggestedCountry.current = null
     const suggests =
       field === 'documentType' &&
@@ -370,7 +369,7 @@ export function GuestCard({
                   layout="row"
                   value={values.sex}
                   onChange={(value) => change('sex', value)}
-                  options={SEX_OPTIONS.map((value) => ({
+                  options={SEXES.map((value) => ({
                     value,
                     label: value === 'M' ? t('male') : t('female'),
                   }))}

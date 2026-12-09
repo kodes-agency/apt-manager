@@ -1,4 +1,4 @@
-// What went wrong when an admin server function call threw (final review ADM-9). A refusal is not a throw: the
+// What went wrong when an admin server function call threw. A refusal is not a throw: the
 // server answers it as `{ ok: false, message }`. A throw is one of three things, each with its own plain words:
 // - session: adminAuth refused (OwnerAccessError, 401 or 403): the owner signs in again;
 // - offline: the request never reached the server (fetch failed, or the browser knows it is offline);
@@ -55,7 +55,7 @@ export interface FailureContext {
 }
 
 /** Only a browser that says `onLine === false` is offline. Node 22 (the server render) has a global navigator with
- * no onLine; reading that as offline made the server-rendered error page say "could not be reached" (ADM-12). */
+ * no onLine; reading that as offline made the server-rendered error page say "could not be reached". */
 function browserContext(): FailureContext {
   const onLine: unknown =
     typeof navigator === 'undefined' ? undefined : navigator.onLine

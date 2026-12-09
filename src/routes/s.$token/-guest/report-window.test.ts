@@ -21,7 +21,7 @@ describe('isReportOpenAt', () => {
   })
 })
 
-describe('a phone clock that runs late (GR-5)', () => {
+describe('a phone clock that runs late', () => {
   const TEN_MINUTES = 10 * 60_000
   const serverAtLoad = ms('2027-01-10T12:55:00Z')
   const phoneAtLoad = serverAtLoad - TEN_MINUTES

@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest'
+import { REQUIRED_FIELDS, validateGuest } from '#/modules/check-in'
+import type { FieldError } from '#/modules/check-in'
 import {
   askOf,
   cardWith,
@@ -73,6 +75,55 @@ describe('askOf', () => {
     expect(askOf(rules, 'eea_ch', 'documentNumber', started)).toBe('required')
     expect(askOf(rules, 'eea_ch', 'documentIssuedOn', started)).toBe('optional')
   })
+})
+
+// The card marks a field "required" by its own copy of the minor-document rule (askOf). This holds the copy to the
+// module's rules: for every group, age and document state, a blank field is marked required exactly when
+// validateGuest refuses it as missing.
+describe('askOf against the check-in module', () => {
+  const REPRESENTATIVES = { bg: 'BG', eea_ch: 'DE', oecd: 'GB', other: 'UA' }
+  const TODAY = '2027-01-10'
+  const DOCUMENT = {
+    documentType: 'PAS',
+    documentNumber: 'X1234567',
+    documentCountry: 'DE',
+    documentIssuedOn: '2020-01-01',
+  }
+  const isMissing = (errors: readonly FieldError[], field: string) =>
+    errors.some((e) => e.field === field && e.code === 'required')
+
+  test.each(Object.entries(REPRESENTATIVES))(
+    'agrees for %s citizens',
+    (group, citizenship) => {
+      const groupKey = group as keyof typeof REPRESENTATIVES
+      for (const isMinor of [false, true]) {
+        for (const started of [false, true]) {
+          for (const field of Object.keys(fields) as (keyof typeof fields)[]) {
+            const given: Record<string, string> = {
+              citizenship,
+              firstName: 'Ivan',
+              lastName: 'Petrov',
+              birthDate: isMinor ? '2020-01-01' : '1990-01-01',
+              sex: 'M',
+              ...(started ? DOCUMENT : {}),
+            }
+            delete given[field]
+            const { errors } = validateGuest(given, {
+              arrivalOn: TODAY,
+              today: TODAY,
+            })
+            expect(
+              askOf(REQUIRED_FIELDS, groupKey, field, {
+                isMinor,
+                documentStarted: started,
+              }) === 'required',
+              `${group} minor=${isMinor} started=${started} ${field}`,
+            ).toBe(isMissing(errors, field))
+          }
+        }
+      }
+    },
+  )
 })
 
 describe('isMinorOnArrival', () => {

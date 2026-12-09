@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { releaseAccessFn } from '#/server/admin/stay-actions'
-import type { ActionResult } from '#/server/admin/stay-actions-work'
+import type { ActionResult } from '#/server/admin/action-result'
 import { viewStayRegister } from '#/server/admin/stays'
 import type {
   GuestView,
@@ -30,8 +30,8 @@ import type { Column } from '#/ui'
 import { ActionAnswer } from './ActionAnswer'
 import { GuestForm } from './GuestForm'
 import { CHECK_IN_WORDS } from './status-words'
-import { useStayAction } from './use-stay-action'
-import type { StayAction } from './use-stay-action'
+import { useAdminAction } from '../-shared/use-admin-action'
+import type { AdminAction } from '../-shared/use-admin-action'
 
 const GROUPS: Readonly<Record<string, string>> = {
   bg: 'Bulgarian',
@@ -203,7 +203,7 @@ function CheckInFacts({ detail }: { readonly detail: StayDetail }) {
 interface ReleaseAccessProps {
   readonly stayId: string
   /** The section's action: its answer is shown by the section, which stays on screen once the button is gone. */
-  readonly action: StayAction
+  readonly action: AdminAction
 }
 
 function ReleaseAccess({ stayId, action }: ReleaseAccessProps) {
@@ -259,7 +259,7 @@ function ReleaseAccess({ stayId, action }: ReleaseAccessProps) {
 }
 
 export function GuestsSection({ detail }: { readonly detail: StayDetail }) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const [register, setRegister] = useState<readonly RegisterGuest[] | null>(
     null,
   )
@@ -336,7 +336,7 @@ export function GuestsSection({ detail }: { readonly detail: StayDetail }) {
             </Button>
           ) : null}
         </Cluster>
-        <ActionAnswer answer={action.answer} />
+        <ActionAnswer line={action.line} />
         {saved ? (
           <Notice tone="success" announce="polite">
             Guest saved.

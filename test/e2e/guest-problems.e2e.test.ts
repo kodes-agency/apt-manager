@@ -2,7 +2,7 @@
 // sees "The host has been told"; the owner sees it on /admin/problems, reads the message (audited) and resolves it,
 // which closes its alert too; a report sent without a connection is saved on the phone and sent exactly once when the
 // phone is back online. Each page at 320 and 1440 px: no CSP violation, no console error, no sideways scroll, axe
-// WCAG 2.2 AA. Made-up text only. Screenshots go to UI_SCREENS_DIR/wave-8-problems when UI_SCREENS_DIR is set.
+// WCAG 2.2 AA. Made-up text only. Screenshots go to UI_SCREENS_DIR/guest-problems when UI_SCREENS_DIR is set.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -26,7 +26,7 @@ const server = inject('server')
 const WIDTHS = [320, 1440] as const
 const HEIGHT = 900
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
-  ? join(process.env.UI_SCREENS_DIR, 'wave-8-problems')
+  ? join(process.env.UI_SCREENS_DIR, 'guest-problems')
   : undefined
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const REPORT_TEXT = 'The radiator in the bedroom stays cold since this morning.'

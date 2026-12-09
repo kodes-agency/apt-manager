@@ -1,9 +1,10 @@
 // The guides on the guest home page: a contents page of the welcome book, grouped by category in reading order, each
 // title in the guest's language (English when the Bulgarian one is empty). Shows nothing when no guide is open yet.
+import { GUIDE_CATEGORIES } from '#/modules/guides'
 import type { GuestGuideLink } from '#/server/guest/guides'
 import { Card, Icon, Stack, useLocale, useT } from '#/ui'
 import type { Locale } from '#/ui'
-import { CATEGORY_LABELS, CATEGORY_ORDER } from './categories'
+import { CATEGORY_LABELS } from './categories'
 import { guideMessages } from './guide-messages'
 import { GuideLink } from './GuideLink'
 import { localText } from './local-text'
@@ -25,7 +26,7 @@ export function GuideShelf({
   const t = useT(guideMessages)
   const locale = useLocale()
   if (guides.length === 0) return null
-  const groups = CATEGORY_ORDER.map((category) => ({
+  const groups = GUIDE_CATEGORIES.map((category) => ({
     category,
     guides: guides.filter((guide) => guide.category === category),
   })).filter((group) => group.guides.length > 0)

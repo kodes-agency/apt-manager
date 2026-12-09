@@ -3,8 +3,9 @@
 // Prefilled only from the audited register, so ID values reach this form only after a logged view.
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
+import { DOCUMENT_TYPES, IDENTITY_FIELDS } from '#/modules/check-in'
+import type { DocumentType, IdentityField } from '#/modules/check-in'
 import { editGuestFn, enterGuestFn } from '#/server/admin/stay-actions'
-import type { ActionResult } from '#/server/admin/stay-actions-work'
 import type { RegisterGuest } from '#/server/admin/stays-work'
 import { COUNTRY_CODES, USER_ASSIGNED_CODES } from '#/shared/countries'
 import {
@@ -18,23 +19,9 @@ import {
   TextField,
 } from '#/ui'
 import type { SelectOption } from '#/ui'
+import { isSuccess } from '../-shared/action-line'
 import { ActionAnswer } from './ActionAnswer'
-import { useStayAction } from './use-stay-action'
-
-const IDENTITY_FIELDS = [
-  'firstName',
-  'middleName',
-  'lastName',
-  'birthDate',
-  'sex',
-  'citizenship',
-  'egn',
-  'documentType',
-  'documentNumber',
-  'documentCountry',
-  'documentIssuedOn',
-] as const
-type IdentityField = (typeof IDENTITY_FIELDS)[number]
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const NAMES = new Intl.DisplayNames(['en'], { type: 'region' })
 const COUNTRY_OPTIONS: readonly SelectOption[] = [
@@ -47,11 +34,15 @@ const COUNTRY_OPTIONS: readonly SelectOption[] = [
   }))
   .sort((a, b) => a.label.localeCompare(b.label, 'en'))
 
-const DOCUMENT_OPTIONS: readonly SelectOption[] = [
-  { value: 'ICA', label: 'ID card' },
-  { value: 'PAS', label: 'Passport' },
-  { value: 'DRL', label: 'Driving licence' },
-]
+// The words of the module's document types; a new type fails to compile here until it has its words.
+const DOCUMENT_NAMES: Readonly<Record<DocumentType, string>> = {
+  ICA: 'ID card',
+  PAS: 'Passport',
+  DRL: 'Driving licence',
+}
+const DOCUMENT_OPTIONS: readonly SelectOption[] = DOCUMENT_TYPES.map(
+  (value) => ({ value, label: DOCUMENT_NAMES[value] }),
+)
 
 export interface GuestFormProps {
   readonly stayId: string
@@ -70,7 +61,7 @@ export function GuestForm({
   onDone,
   onCancel,
 }: GuestFormProps) {
-  const action = useStayAction()
+  const action = useAdminAction({ refresh: true })
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const identity = guest?.identity ?? null
   const valueOf = (field: IdentityField): string => {
@@ -94,30 +85,26 @@ export function GuestForm({
       arrivalOn: text('arrivalOn') || null,
       departureOn: text('departureOn') || null,
     }
-    const result: ActionResult = await action.run(
-      guest ? 'edit' : 'enter',
-      () =>
-        guest
-          ? editGuestFn({
-              data: { stayId, guestId: guest.id, identity: card, ...own },
-            })
-          : enterGuestFn({
-              data: {
-                stayId,
-                isLead: form.get('isLead') === 'on',
-                identity: card,
-                ...own,
-              },
-            }),
+    const line = await action.run(guest ? 'edit' : 'enter', () =>
+      guest
+        ? editGuestFn({
+            data: { stayId, guestId: guest.id, identity: card, ...own },
+          })
+        : enterGuestFn({
+            data: {
+              stayId,
+              isLead: form.get('isLead') === 'on',
+              identity: card,
+              ...own,
+            },
+          }),
     )
     setErrors(
-      !result.ok && result.fieldErrors
-        ? Object.fromEntries(
-            result.fieldErrors.map((e) => [e.field, e.message]),
-          )
+      line.fieldErrors
+        ? Object.fromEntries(line.fieldErrors.map((e) => [e.field, e.message]))
         : {},
     )
-    if (result.ok) onDone()
+    if (isSuccess(line)) onDone()
   }
 
   return (
@@ -244,7 +231,7 @@ export function GuestForm({
             defaultChecked={suggestLead}
           />
         )}
-        <ActionAnswer answer={action.answer} />
+        <ActionAnswer line={action.line} />
         <Cluster gap="sm">
           <Button
             type="submit"
