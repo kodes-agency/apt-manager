@@ -6,25 +6,51 @@
 // in this process goes on: the scheduler skips every mark while a run is pending, and one promise that never settles
 // (a half-open connection, a hung vendor call) would otherwise stop that schedule until a restart. The lease is NOT
 // released then: the late run may still be working, and a released lease would let the next run start beside it.
-// The next runs are skipped until the late run settles and releases its own lease, or the lease expires. The lease
-// outlasts the deadline by as long again plus a minute (`leaseSecondsFor`), so a late run that is slow but still
-// working has that long to finish before a next run can start beside it. It is not renewed: a run that never settles
-// (a hung promise) must not hold the job for ever, and every vendor call and statement has its own time limit.
+// The next runs are skipped until the late run settles and releases its own lease, or the lease expires. How long the
+// lease lasts is a trade-off per job (`leaseSecondsFor`): it should cover the next tick, so a late run that is still
+// working is not overlapped, yet a run that was killed must not block so many ticks that job health raises a false
+// `job_stale`. It is not renewed: a run that never settles (a hung promise) must not hold the job for ever, and every
+// vendor call and statement has its own time limit.
 import { randomUUID } from 'node:crypto'
 import { runWithLogContext } from '#/platform/log'
 import type { LogFields } from '#/platform/log'
 
-/**
- * The shortest lease: longer than any run should take; a run that dies holds the lease this long at most (longer
- * when the job's deadline asks for it, see `leaseSecondsFor`).
- */
+/** The lease of one step run outside the schedule (src/flows/scheduled/run-now.ts); it takes seconds. */
 export const LEASE_SECONDS = 10 * 60
-const LATE_RUN_SLACK_SECONDS = 60
+/** A late run gets at least this long past its deadline, and a lease that must free a tick ends this long before it. */
+const MARGIN_SECONDS = 60
 
-/** Twice the deadline plus a minute, never under LEASE_SECONDS: a run past its deadline has as long again to end. */
-export function leaseSecondsFor(deadlineMs: number): number {
-  const twice = Math.ceil((2 * deadlineMs) / 1000) + LATE_RUN_SLACK_SECONDS
-  return Math.max(LEASE_SECONDS, twice)
+export interface JobTimes {
+  /** How long a run may take before it is reported failed. Shorter than the job's interval. */
+  readonly deadlineMs: number
+  /** How often the job is scheduled. */
+  readonly intervalMs: number
+  /** How long after the job's last success job health raises `job_stale` (the interval plus the monitor grace). */
+  readonly staleAfterMs: number
+}
+
+/**
+ * How long a run holds its job's lease. Two aims, for a run that starts on its tick:
+ *   - a run that is killed (it never releases) blocks at most the next tick and never causes a false `job_stale`;
+ *   - a run still working past its deadline is not overlapped by the next run.
+ * The second needs the lease to cover the next tick, so a killed run then blocks it, and the success after it comes
+ * three intervals (and a run) after the last one. When that still fits before `job_stale`, the lease lasts an interval
+ * and a half: it covers the next tick and ends half an interval before the one after, whatever the clock jitter.
+ * When it does not fit, no false alarm wins: the lease ends a minute before the next tick, so a killed run blocks
+ * nothing, and a late run has until then to finish (never less than a minute past its deadline, never more than as
+ * long again as its deadline); a run still working at the next tick is overlapped by it.
+ */
+export function leaseSecondsFor(times: JobTimes): number {
+  const deadline = Math.ceil(times.deadlineMs / 1000)
+  const interval = Math.floor(times.intervalMs / 1000)
+  const mayBlockNextTick =
+    3 * times.intervalMs + times.deadlineMs <= times.staleAfterMs
+  if (mayBlockNextTick)
+    return Math.max(deadline + MARGIN_SECONDS, Math.ceil(interval * 1.5))
+  return Math.max(
+    deadline + MARGIN_SECONDS,
+    Math.min(2 * deadline + MARGIN_SECONDS, interval - MARGIN_SECONDS),
+  )
 }
 
 export interface JobLease {
@@ -45,12 +71,10 @@ export interface DeadlineTimer {
   readonly clear: () => void
 }
 
-export interface JobDeps {
+export interface JobDeps extends JobTimes {
   readonly lease: JobLease
   readonly log: JobLog
   readonly newHolder?: () => string
-  /** How long a run may take before it is reported failed. Shorter than the job's interval. */
-  readonly deadlineMs: number
   /** Starts the deadline; tests pass one they end by hand. Default: a timer that does not keep the process alive. */
   readonly startDeadline?: (ms: number) => DeadlineTimer
 }
@@ -167,11 +191,7 @@ export function runJob(
     const fields = { job: name }
     let isTaken: boolean
     try {
-      isTaken = await deps.lease.take(
-        name,
-        holder,
-        leaseSecondsFor(deps.deadlineMs),
-      )
+      isTaken = await deps.lease.take(name, holder, leaseSecondsFor(deps))
     } catch (error: unknown) {
       deps.log.error('job_lease_failed', error, fields)
       return { status: 'failed' }

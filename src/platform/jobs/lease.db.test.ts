@@ -64,6 +64,8 @@ describe('job lease', () => {
       log: quietLog,
       newHolder: () => holder,
       deadlineMs: 60_000,
+      intervalMs: 5 * 60_000,
+      staleAfterMs: 25 * 60_000,
     })
     let finish = () => {}
     const slowWork = () =>

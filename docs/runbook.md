@@ -66,7 +66,7 @@ it does not re-encrypt old ones (no script for that exists yet). Old values stil
 
 ## A job is stuck: release its lease
 
-Normally a lease ends by itself: 10 minutes for the 5-minute job, 21 for the pull and the daily job. A late run that
+Normally a lease ends by itself: 7.5 minutes for the 5-minute job, 14 for the pull and 21 for the daily job. A late run that
 finally ends releases its own. Only force it when the logs show the run is gone (a crash, a hard kill) and waiting is not an
 option, because a released lease lets the next run start beside one that is still working.
 

@@ -18,6 +18,7 @@ import type { AppServices } from '../services'
 import { notConfigured, raiseDepsOf } from './job-steps'
 import type { StepStatus } from './job-steps'
 import { pullFailureIsLasting } from './pull-failures'
+import { scheduledJobTimes } from './job-times'
 
 export const PULL_BOOKINGS = 'pull-bookings'
 /** A pull still going after this is failed (its lease kept, see `leaseSecondsFor`): shorter than the 15-minute interval. */
@@ -102,7 +103,7 @@ export function runPullJob(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
-      deadlineMs: PULL_DEADLINE_MS,
+      ...scheduledJobTimes(PULL_BOOKINGS, PULL_DEADLINE_MS),
     },
   )
 }

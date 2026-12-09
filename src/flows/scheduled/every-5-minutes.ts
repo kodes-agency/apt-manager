@@ -38,6 +38,7 @@ import {
   writesOff,
 } from './job-steps'
 import type { StepStatus } from './job-steps'
+import { scheduledJobTimes } from './job-times'
 
 export const EVERY_5_MINUTES = 'every-5-minutes'
 const JOB = EVERY_5_MINUTES
@@ -290,7 +291,7 @@ export function runEvery5Minutes(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
-      deadlineMs: EVERY_5_MINUTES_DEADLINE_MS,
+      ...scheduledJobTimes(JOB, EVERY_5_MINUTES_DEADLINE_MS),
     },
   )
 }

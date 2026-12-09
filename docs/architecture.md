@@ -452,8 +452,14 @@ also across containers (Railway runs the old and the new one side by side during
 5-minute job, 10 minutes for the pull and the daily job. A run that is not finished by then is logged `job_timed_out` and
 reported failed, so the schedule in this process goes on (the scheduler skips every mark while a run is pending, and one
 promise that never settles would otherwise stop it until a restart). The lease is **not** released then, because the late
-run may still be working. Its length is twice the deadline plus a minute, never under 10 minutes (`leaseSecondsFor`): 10
-minutes for the 5-minute job, 21 for the other two. It is never renewed, so a run that never settles cannot hold a job
+run may still be working. Its length (`leaseSecondsFor`) weighs two aims: a run that was killed should block at most
+the next tick and never cause a false `job_stale`, and a run still working past its deadline should not be overlapped
+by the next run. Covering the next tick serves the second, but then a killed run makes the next success come three
+intervals after the last one. So a job whose `job_stale` threshold (interval plus the default 20-minute grace) can wait
+for that gets an interval and a half: 7.5 minutes for the 5-minute job. The others get a lease that ends a minute before
+the next tick, between the deadline plus a minute and twice the deadline plus a minute: 14 minutes for the 15-minute
+pull (a pull still working at the next tick is overlapped by it, which is safe: each booking is applied under its
+stay lock, and the slower pull can only move the cursor back to its own start) and 21 for the daily job. It is never renewed, so a run that never settles cannot hold a job
 for ever. When a late run does settle, it logs `job_late_settled` and releases its own lease (a compare on the holder),
 and the next run can start. The lease holder id is also the **run id**: it is on every log line of that run (`runId`),
 and the lease-taking code reads the database clock, so two containers agree.
