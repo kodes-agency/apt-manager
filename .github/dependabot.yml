@@ -8,6 +8,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A release must be a week old before it is proposed, so a hijacked or yanked version is usually caught first.
+    # Security updates ignore the delay.
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         patterns: ['*']
@@ -20,6 +24,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A release must be a week old before it is proposed, so a hijacked or yanked version is usually caught first.
+    # Security updates ignore the delay.
+    cooldown:
+      default-days: 7
     groups:
       github-actions-minor-and-patch:
         patterns: ['*']
