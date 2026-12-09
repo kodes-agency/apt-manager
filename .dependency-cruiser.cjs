@@ -393,13 +393,7 @@ module.exports = {
         'import protection (vite.config.ts) refuses the same files in the client build.',
       from: {
         path: '^src/(routes|ui|pwa)/',
-        pathNot: [
-          ...SERVER_ROUTES,
-          // Holds a server function (the owner session check), so its server imports stay on the server. Belongs
-          // in src/server/admin/; moved when the admin pages are next changed.
-          '^src/routes/admin/-owner-status\\.ts$',
-          ...TEST_FILES,
-        ],
+        pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
       to: {
         path: '^src/(container\\.ts$|flows/|platform/|integrations/|server/.*-work\\.ts$)',
