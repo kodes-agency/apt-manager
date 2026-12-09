@@ -208,7 +208,7 @@ const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
 /**
  * Kinds the reconciler owns that are about the stay or the settings, not the keypad (no room, no stay times, a window
  * that cannot be built). The owner fixes them in Beds24 or the settings whether or not door codes are paused, so their
- * repeats go on during a pause.
+ * repeats go on during a pause, and the stay judgement (`judgeStaysOnly`) still raises and resolves them then.
  */
 const NOT_KEYPAD_KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>([
   'stay_unassigned',
@@ -221,6 +221,9 @@ const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set(
     (kind) => !NOT_KEYPAD_KINDS.has(kind),
   ),
 )
+/** The reconciler's kinds that need the keypad: a pause leaves their open alerts as they are. */
+export const RECONCILE_KEYPAD_KINDS: readonly AlertKind[] =
+  SOURCE_KINDS.reconcile_access.filter((kind) => !NOT_KEYPAD_KINDS.has(kind))
 const DOOR_CODE_KEYS: ReadonlySet<string> = new Set(
   KEYED_SOURCES.switchbot_credentials,
 )

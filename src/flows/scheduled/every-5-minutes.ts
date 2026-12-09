@@ -8,7 +8,7 @@
 // steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
 // DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
 // report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
-// raises the pause reminder.
+// raises the pause reminder. A paused reconcile still judges the stay and settings alerts, with no SwitchBot call.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -22,9 +22,13 @@ import { deliverAlerts } from '../deliver-alerts'
 import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
-import { isDoorCodeAlert, raiseAlertsFrom } from '../raise-alerts'
+import {
+  RECONCILE_KEYPAD_KINDS,
+  isDoorCodeAlert,
+  raiseAlertsFrom,
+} from '../raise-alerts'
 import type { RaiseAlertsDeps } from '../raise-alerts'
-import { reconcileAccess } from '../reconcile-access'
+import { judgeStaysOnly, reconcileAccess } from '../reconcile-access'
 import { recordJobSuccess, runAlertChecks } from '../run-alert-checks'
 import { sendCodeMessages } from '../send-code-message'
 import type { AppServices } from '../services'
@@ -84,15 +88,36 @@ export interface Every5MinutesResult {
   readonly pinged: boolean
 }
 
-async function reconcileStep({
+/**
+ * While door codes are paused, the stay and settings alerts (no room, no stay times, a window that cannot be built) are
+ * still judged, with no keypad call: the owner fixes those in Beds24 or the settings, so they resolve during the pause.
+ * The keypad kinds are left as they are. Only where SwitchBot is set up, as for a run that is not paused.
+ */
+async function judgeStaysWhilePaused({
   services,
   settings,
-  pauses,
   raise,
-}: Run): Promise<StepStatus> {
+}: Run): Promise<void> {
+  if (services.access === null) return
+  const signals = await judgeStaysOnly({
+    db: services.db,
+    cipher: services.cipher,
+    now: services.now,
+    settings: settings.access,
+    stayTimes: settings.stayTimes,
+  })
+  await raiseAlertsFrom('reconcile_access', signals, raise, {
+    uncheckedKinds: RECONCILE_KEYPAD_KINDS,
+  })
+}
+
+async function reconcileStep(run: Run): Promise<StepStatus> {
+  const { services, settings, pauses, raise } = run
   const { access } = services
-  if (isPaused(pauses, 'door_codes'))
+  if (isPaused(pauses, 'door_codes')) {
+    await judgeStaysWhilePaused(run)
     return paused(JOB, 'reconcile-access', 'door_codes', pauses.door_codes)
+  }
   if (access === null)
     return notConfigured(services, JOB, 'reconcile-access', 'switchbot')
   const { provider, callCount } = access.openRun()

@@ -485,8 +485,9 @@ code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot
 (`src/flows/scheduled/pauses.ts`). A paused step logs `step_paused` with what paused it (`by`) and reports `paused`,
 which is neither a failure nor a success: it records no `last_success`, the run still counts as clean, and the paused
 job is left off the stale-job watch. A pause changes no stored code, so a code on a keypad keeps working. While door
-codes are paused the keypad alerts are not re-checked and their repeats are held (`holdRepeats`; `stay_unassigned`,
-`times_not_set` and `window_invalid` keep repeating), the stay actions say so ("Revoke now" keeps the code working),
+codes are paused the keypad alerts are not re-checked and their repeats are held (`holdRepeats`). `stay_unassigned`,
+`times_not_set` and `window_invalid` keep repeating, and the paused reconcile step still judges them from the stays and
+settings alone, with no SwitchBot call (`judgeStaysOnly`), so they resolve once the owner fixes them; the stay actions say so ("Revoke now" keeps the code working),
 and "New door code" and "Retry" are refused. A booked stay checking in within 24 hours, or a code waiting to be removed,
 raises one urgent `door_codes_paused` alert that repeats until acknowledged and resolves when the pause ends (decision 157). The admin header lists what is paused (`pausedSteps`, a calmer
 "Paused on purpose" notice) apart from missing setup, because a pause is a choice, and each line names its switch.

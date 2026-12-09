@@ -26,6 +26,7 @@ import { every5Minutes, runEvery5Minutes } from './every-5-minutes'
 import {
   KEYPAD_A10,
   PING_URL,
+  clearStayTimes,
   lastSuccess,
   putSetting,
   putStayTimes,
@@ -507,24 +508,54 @@ describe('the 5-minute job', () => {
     expect(sentCount(doorCode.id)).toBe(2)
   })
 
-  test('paused door codes do not hold the repeats of alerts that are not about the keypad (times not set, window invalid)', async () => {
-    const timesNotSet = await raiseDirect({ kind: 'times_not_set' }, NOW)
-    const windowInvalid = await raiseDirect(
-      { kind: 'window_invalid', stay: fakeStayRef() },
+  test('paused door codes still judge the stay and settings alerts with no keypad call: they repeat while they hold and resolve once fixed', async () => {
+    await clearStayTimes()
+    await bookedStayWithKeypad()
+    const unplaced = await insertStay({ apartmentId: null })
+    const doorCode = await raiseDirect(
+      { kind: 'code_unconfirmed', stay: fakeStayRef() },
       NOW,
     )
-    const { services: first, telegram } = testServices(NOW)
+    const { services: first, telegram, provider } = testServices(NOW)
     const paused = (now: Date) =>
-      testServices(now, { doorCodesEnabled: false, notifiers: first.notifiers })
-        .services
-    const sentCount = (id: string) =>
-      telegram.sent.filter((m) => m.idempotencyKey?.startsWith(`${id}:`)).length
+      testServices(
+        now,
+        { doorCodesEnabled: false, notifiers: first.notifiers },
+        provider,
+      ).services
+    const open = async () => (await openRows()).map((r) => r.kind).sort()
+    const sentOf = (kind: string) =>
+      telegram.sent.filter((m) => m.idempotencyKey?.startsWith(kind)).length
 
-    await every5Minutes(paused(NOW))
+    const raised = await every5Minutes(paused(NOW))
     await every5Minutes(paused(minutesAfter(NOW, 10)))
 
-    expect(sentCount(timesNotSet.id)).toBe(2)
-    expect(sentCount(windowInvalid.id)).toBe(2)
+    expect(raised.steps.reconcileAccess).toBe('paused')
+    expect(await open()).toEqual(
+      expect.arrayContaining([
+        'code_unconfirmed',
+        'stay_unassigned',
+        'times_not_set',
+      ]),
+    )
+    const timesAlert = (await openRows()).find(
+      (r) => r.kind === 'times_not_set',
+    )
+    expect(sentOf(`${timesAlert?.id}:`)).toBe(2)
+
+    // The owner sets the times in Settings and the unplaced booking is cancelled in Beds24, both during the pause.
+    await putStayTimes()
+    await updateStay(unplaced.id, { status: 'cancelled' })
+    await every5Minutes(paused(minutesAfter(NOW, 15)))
+
+    const still = await open()
+    expect(still).not.toContain('times_not_set')
+    expect(still).not.toContain('stay_unassigned')
+    expect(still).toContain('code_unconfirmed')
+    expect(
+      (await openRows()).find((r) => r.kind === 'code_unconfirmed')?.id,
+    ).toBe(doorCode.id)
+    expect(provider.calls).toEqual([])
   })
 
   test('paused door codes with a guest arriving within a day: the pause reminder is raised, repeats while paused, and resolves when unpaused', async () => {

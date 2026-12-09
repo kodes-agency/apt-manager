@@ -128,6 +128,21 @@ function stateSignals(
   ]
 }
 
+/**
+ * The stay-level signals alone (no room, no stay times, a window that cannot be built). They need no access point and
+ * no keypad, so they can be judged while door codes are paused.
+ */
+export function staySignals(
+  stays: readonly AccessStay[],
+  settings: AccessSettings,
+  now: Date,
+): readonly AccessSignal[] {
+  return stateSignals(
+    stays.map((stay) => assessStay(stay, settings, now)),
+    now,
+  )
+}
+
 /** Every grant the stays want, with whether it is due now, plus stay-level signals. */
 export function desiredGrants(input: DesiredInput): DesiredResult {
   const assessments = input.stays.map((stay) =>
