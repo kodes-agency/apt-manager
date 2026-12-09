@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LEASE_SECONDS, runJob } from './run-job'
-import type { DeadlineTimer, JobDeps, JobLease } from './run-job'
+import { leaseSecondsFor, runJob } from './run-job'
+import type { DeadlineTimer, JobDeps, JobLease, JobTimes } from './run-job'
 
 interface LogLine {
   readonly level: 'info' | 'error'
@@ -65,7 +65,25 @@ function manualDeadline() {
   }
 }
 
-const DEADLINE_MS = 4 * 60_000
+const MINUTE = 60_000
+const DEADLINE_MS = 4 * MINUTE
+
+/** The three scheduled jobs as src/flows/scheduled/job-times.ts sets them up, with the default 20-minute grace. */
+const EVERY_5: JobTimes = {
+  deadlineMs: DEADLINE_MS,
+  intervalMs: 5 * MINUTE,
+  staleAfterMs: 25 * MINUTE,
+}
+const PULL: JobTimes = {
+  deadlineMs: 10 * MINUTE,
+  intervalMs: 15 * MINUTE,
+  staleAfterMs: 35 * MINUTE,
+}
+const DAILY: JobTimes = {
+  deadlineMs: 10 * MINUTE,
+  intervalMs: 24 * 60 * MINUTE,
+  staleAfterMs: (24 * 60 + 20) * MINUTE,
+}
 
 function setUp(lease: JobLease = inMemoryLease(), deadline = manualDeadline()) {
   const lines: LogLine[] = []
@@ -77,7 +95,7 @@ function setUp(lease: JobLease = inMemoryLease(), deadline = manualDeadline()) {
         lines.push({ level: 'error', event, fields }),
     },
     newHolder: () => 'this-run',
-    deadlineMs: DEADLINE_MS,
+    ...EVERY_5,
     startDeadline: deadline.start,
   }
   return { deps, lines, deadline }
@@ -220,40 +238,47 @@ describe('runJob', () => {
     ])
   })
 
-  test.each([4 * 60_000, 10 * 60_000, 30 * 60_000])(
-    'a late run keeps the lease well past its deadline (%i ms), so the next mark cannot overlap it',
-    async (deadlineMs) => {
-      const clock = expiringLease()
-      const late = setUp(clock.lease)
-      const running = runJob(
-        'pull-bookings',
-        () => new Promise<void>(() => {}),
-        {
-          ...late.deps,
-          deadlineMs,
-        },
-      )
-      await settle()
-      late.deadline.expire()
-      expect(await running).toEqual({ status: 'failed' })
+  /** A run of `times` that starts at 0 and never settles (killed, or alive past its deadline), then a run per tick. */
+  async function ticksAfterAStuckRun(
+    times: JobTimes,
+    ticks: number,
+  ): Promise<string[]> {
+    const clock = expiringLease()
+    const stuck = setUp(clock.lease)
+    const running = runJob('a-job', () => new Promise<void>(() => {}), {
+      ...stuck.deps,
+      ...times,
+    })
+    await settle()
+    stuck.deadline.expire()
+    expect(await running).toEqual({ status: 'failed' })
+    const outcomes: string[] = []
+    for (let tick = 1; tick <= ticks; tick += 1) {
+      // Real marks come a little after the minute; the stuck run took its lease a little after its own.
+      clock.advance(tick === 1 ? times.intervalMs + 2_000 : times.intervalMs)
+      const next = await runJob('a-job', async () => {}, {
+        ...setUp(clock.lease).deps,
+        ...times,
+        newHolder: () => `tick-${tick}`,
+      })
+      outcomes.push(next.status)
+    }
+    return outcomes
+  }
 
-      // The next mark comes after the deadline and after as long again: the late run may still be working.
-      clock.advance(2 * deadlineMs)
-      let ran = false
-      const next = await runJob(
-        'pull-bookings',
-        async () => {
-          ran = true
-        },
-        { ...setUp(clock.lease).deps, newHolder: () => 'next-run' },
-      )
+  test('the 5-minute job: a stuck run holds the next tick (a late run is not overlapped) and frees the one after', async () => {
+    expect(await ticksAfterAStuckRun(EVERY_5, 2)).toEqual(['skipped', 'done'])
+  })
 
-      expect(next).toEqual({ status: 'skipped' })
-      expect(ran).toBe(false)
-    },
-  )
+  test('the pull: a stuck run frees the next tick, so a killed pull raises no false job_stale', async () => {
+    expect(await ticksAfterAStuckRun(PULL, 1)).toEqual(['done'])
+  })
 
-  test('a run that dies holds the lease for at least the usual lease time, and no longer than needed', async () => {
+  test('the daily job: a stuck run frees the next day', async () => {
+    expect(await ticksAfterAStuckRun(DAILY, 1)).toEqual(['done'])
+  })
+
+  test('the lease is taken with the length the job times give', async () => {
     const ttls: number[] = []
     const lease = inMemoryLease()
     const recording: JobLease = {
@@ -266,10 +291,10 @@ describe('runJob', () => {
     await runJob('every-5-minutes', async () => {}, setUp(recording).deps)
     await runJob('pull-bookings', async () => {}, {
       ...setUp(recording).deps,
-      deadlineMs: 10 * 60_000,
+      ...PULL,
     })
 
-    expect(ttls).toEqual([LEASE_SECONDS, 2 * 10 * 60 + 60])
+    expect(ttls).toEqual([leaseSecondsFor(EVERY_5), leaseSecondsFor(PULL)])
   })
 
   test('a late run that settles releases only its own lease, never a newer holder', async () => {
@@ -362,4 +387,45 @@ describe('runJob run id', () => {
     >
     expect(line).toMatchObject({ event: 'inside', runId: 'this-run' })
   })
+})
+
+describe('leaseSecondsFor', () => {
+  test.each([
+    ['the 5-minute job', EVERY_5, 450],
+    ['the pull', PULL, 14 * 60],
+    ['the daily job', DAILY, 21 * 60],
+  ] as const)('%s: %i s', (_, times, seconds) => {
+    expect(leaseSecondsFor(times)).toBe(seconds)
+  })
+
+  // For any job: how many ticks a killed run blocks, and whether the success after them comes before job_stale.
+  test.each([
+    EVERY_5,
+    PULL,
+    DAILY,
+    {
+      deadlineMs: 2 * MINUTE,
+      intervalMs: 10 * MINUTE,
+      staleAfterMs: 30 * MINUTE,
+    },
+    {
+      deadlineMs: 20 * MINUTE,
+      intervalMs: 60 * MINUTE,
+      staleAfterMs: 80 * MINUTE,
+    },
+  ])(
+    'a killed run blocks at most one tick, and only when job_stale can wait for it (%o)',
+    (times) => {
+      const leaseMs = leaseSecondsFor(times) * 1000
+      const blocked = Math.floor(leaseMs / times.intervalMs)
+      expect(blocked).toBeLessThanOrEqual(1)
+      // Blocking a tick only when the next success still comes in time; else a late run still gets a minute.
+      if (blocked === 1)
+        expect(3 * times.intervalMs + times.deadlineMs).toBeLessThanOrEqual(
+          times.staleAfterMs,
+        )
+      else expect(leaseMs).toBeGreaterThanOrEqual(times.deadlineMs + MINUTE)
+      expect(leaseMs % times.intervalMs).not.toBe(0)
+    },
+  )
 })

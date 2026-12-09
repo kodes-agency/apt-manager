@@ -9,3 +9,7 @@ decrypted. Listed PINs: key 3 `48213597`, key 5 `90817263`.
 The contract suites (`test/contracts`) replay these replies as exchanges (`exchanges.ts`). Run
 `pnpm record:switchbot` against the staging account to replace them with redacted recordings in `recorded/`; a
 recording of the same name takes over from the handwritten stand-in.
+
+A recorded `devices-list` has its passwords and `iv` redacted, so it lists no PIN. The decryption therefore keeps its own
+case in `test/contracts/access-provider.contract.test.ts`, on `ENCRYPTED_KEY_LIST` (`exchanges.ts`): the handwritten key
+list above, which no recording replaces.

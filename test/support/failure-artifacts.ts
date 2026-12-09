@@ -6,7 +6,8 @@
 // A context belongs to the test that was running when it was made, and only that test's failure saves it: tests close
 // their contexts at the end of the body, so a failed test leaves its own open, and a later failure must not save
 // those under its name. A context made outside any test (a `beforeAll`) is shared, and every failure in its file
-// saves it.
+// saves it. Saving a trace stops its recording, so a shared context starts a fresh one straight after: the next
+// failure in the file gets a trace of what happened since the last one.
 //
 // Traces are recorded only in CI, or locally with E2E_TRACE=1: recording them (DOM snapshots and a screencast) slows
 // every test, and a trace is thrown away when a passing test closes its context. Screenshots cost nothing until a test
@@ -25,14 +26,17 @@ const RECORD_TRACES =
 const openContexts = new Map<BrowserContext, string | undefined>()
 let runningTestId: string | undefined
 
-async function track(context: BrowserContext): Promise<void> {
-  openContexts.set(context, runningTestId)
-  context.once('close', () => openContexts.delete(context))
-  if (!RECORD_TRACES) return
-  // Tracing is a debugging aid: if it cannot start, the test still runs.
+/** Tracing is a debugging aid: if it cannot start, the test still runs. */
+async function startTracing(context: BrowserContext): Promise<void> {
   await context.tracing
     .start({ screenshots: true, snapshots: true })
     .catch(() => undefined)
+}
+
+async function track(context: BrowserContext): Promise<void> {
+  openContexts.set(context, runningTestId)
+  context.once('close', () => openContexts.delete(context))
+  if (RECORD_TRACES) await startTracing(context)
 }
 
 function watch(browser: Browser): Browser {
@@ -76,10 +80,13 @@ async function saveArtifacts(prefix: string, testId: string): Promise<void> {
         })
         .catch(() => undefined)
     }
-    if (RECORD_TRACES)
+    if (RECORD_TRACES) {
       await context.tracing
         .stop({ path: join(ARTIFACT_DIR, `${name}-trace.zip`) })
         .catch(() => undefined)
+      // A shared context serves the file's later tests: keep recording for their failures.
+      if (owner === undefined) await startTracing(context)
+    }
     // Handled: a later failure must not save this test's context again (a shared one stays, its tests still use it).
     if (owner !== undefined) openContexts.delete(context)
   }

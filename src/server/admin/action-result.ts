@@ -32,6 +32,13 @@ export const BUSY_MESSAGE = 'This stay is busy, try again in a moment.'
 export const NOT_FOUND_MESSAGE =
   'This stay no longer exists. Go back to the list.'
 
+/**
+ * While door codes are paused (DOOR_CODES=off) the 5-minute run makes no keypad call, so an owner action that changes
+ * a stay's codes waits for the switch. Every answer that would promise "the next run" says this instead.
+ */
+export const DOOR_CODES_PAUSED =
+  'Door codes are paused (DOOR_CODES=off), so nothing changes on the keypad until they are switched back on.'
+
 /** The errors more than one flow returns, with the words they share. */
 const COMMON_ERRORS = {
   busy: BUSY_MESSAGE,

@@ -1,5 +1,8 @@
 // The pure door of the guest-links module: the link rules (issue, expiry, replace, cancel, write-back) and the fixed
-// lists. No I/O and safe in the browser: no Drizzle, no repo. The queries are behind index.server.ts.
+// lists. These rules do no I/O and import no Drizzle and no repo; the queries are behind index.server.ts. Not yet
+// safe in the browser, though: the transitional line at the bottom re-exports insertLink for e2e tests that cannot
+// change yet, and the rules take linkExpiresAt from the stays door, which has a block of its own. Loading this door
+// loads both repos until those go.
 export { GUEST_LINK_REVOKE_REASONS } from './model/code-lists'
 export { parseGuestOrigin } from './model/guest-url'
 export { issueLink } from './model/issue-link'

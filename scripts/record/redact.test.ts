@@ -2,6 +2,11 @@ import { describe, expect, test } from 'vitest'
 import type { Exchange } from '../../test/support/exchange'
 import { REDACTED, findLeaks, redactExchange } from './redact'
 import type { RedactionPlan } from './redact'
+import {
+  SWITCHBOT_DEVICE_FIELDS,
+  SWITCHBOT_KEY_FIELDS,
+  switchBotPseudonyms,
+} from './switchbot-fields'
 
 const exchange = (
   request: Partial<Exchange['request']>,
@@ -106,6 +111,93 @@ describe('redactExchange', () => {
           ],
         },
       ],
+    })
+    expect(findLeaks(safe, plan)).toEqual([])
+  })
+
+  test('with a device allowlist, keeps only the device and key fields the adapter reads, infrared remotes too', () => {
+    const plan: RedactionPlan = {
+      secrets: [],
+      ownCodePrefix: 'aptm-s-',
+      pseudonyms: new Map([
+        ['REALDEVICE01', 'C1A2B3C4D5E6'],
+        ['REALHUB00001', 'E0F1A2B3C4D5'],
+        ['REALREMOTE01', 'CAFE00000001'],
+      ]),
+      deviceFields: SWITCHBOT_DEVICE_FIELDS,
+      keyFields: SWITCHBOT_KEY_FIELDS,
+    }
+    const safe = redactExchange(
+      exchange(
+        { path: '/v1.1/devices' },
+        {
+          status: 200,
+          body: {
+            statusCode: 100,
+            body: {
+              deviceList: [
+                {
+                  deviceId: 'REALDEVICE01',
+                  deviceName: "Mum's flat keypad",
+                  deviceType: 'Keypad Touch',
+                  hubDeviceId: 'REALHUB00001',
+                  group: true,
+                  groupName: 'Maria flat',
+                  enableCloudService: true,
+                  keyList: [
+                    {
+                      id: 3,
+                      name: 'aptm-s-ab12-1',
+                      type: 'timeLimit',
+                      password: 'p',
+                      iv: 'i',
+                      status: 'normal',
+                      createTime: 1765180800000,
+                    },
+                  ],
+                },
+              ],
+              infraredRemoteList: [
+                {
+                  deviceId: 'REALREMOTE01',
+                  remoteName: "Maria's room AC",
+                  deviceName: "Maria's room AC",
+                  remoteType: 'Air Conditioner',
+                  hubDeviceId: 'REALHUB00001',
+                },
+              ],
+            },
+            message: 'success',
+          },
+        },
+      ),
+      plan,
+    )
+
+    expect(safe.response.body).toEqual({
+      statusCode: 100,
+      body: {
+        deviceList: [
+          {
+            deviceId: 'C1A2B3C4D5E6',
+            deviceType: 'Keypad Touch',
+            hubDeviceId: 'E0F1A2B3C4D5',
+            keyList: [
+              {
+                id: 3,
+                name: 'aptm-s-ab12-1',
+                password: REDACTED,
+                iv: REDACTED,
+                status: 'normal',
+              },
+            ],
+          },
+        ],
+        infraredRemoteList: [
+          { deviceId: 'CAFE00000001', hubDeviceId: 'E0F1A2B3C4D5' },
+        ],
+      },
+      message: 'success',
     })
     expect(findLeaks(safe, plan)).toEqual([])
   })
@@ -231,5 +323,44 @@ describe('findLeaks', () => {
         secrets: ['abc'],
       }),
     ).toEqual([])
+  })
+})
+
+describe('switchBotPseudonyms', () => {
+  test('replaces every device, lock, hub and remote id, the first keypad and its lock and hub with the fixture ids', () => {
+    const body = {
+      deviceList: [
+        {
+          deviceId: 'KEYPAD000001',
+          hubDeviceId: 'HUB000000001',
+          lockDeviceId: 'LOCK00000001',
+        },
+        {
+          deviceId: 'KEYPAD000002',
+          hubDeviceId: 'HUB000000001',
+          lockDeviceId: 'LOCK00000002',
+        },
+        { deviceId: 'HUB000000001', hubDeviceId: '000000000000' },
+      ],
+      infraredRemoteList: [
+        { deviceId: 'REMOTE000001', hubDeviceId: 'HUB000000002' },
+      ],
+    }
+
+    const map = switchBotPseudonyms(body, 'KEYPAD000001')
+
+    expect(Object.fromEntries(map)).toEqual({
+      KEYPAD000001: 'C1A2B3C4D5E6',
+      LOCK00000001: 'D0A1B2C3D4E5',
+      HUB000000001: 'E0F1A2B3C4D5',
+      KEYPAD000002: 'CAFE00000001',
+      LOCK00000002: 'CAFE00000002',
+      REMOTE000001: 'CAFE00000003',
+      HUB000000002: 'CAFE00000004',
+    })
+  })
+
+  test('reads nothing from a body it does not know', () => {
+    expect(switchBotPseudonyms(null, 'KEYPAD000001').size).toBe(1)
   })
 })

@@ -252,7 +252,7 @@ images do.
 
 | Path | Holds |
 |---|---|
-| `index.ts` | The pure door: types, code lists, rules and the port interfaces. Safe to load in the browser. It imports no `schema.ts`, `repo.ts`, `*.server.ts`, database client or Drizzle (rules `pure-module-files-not-to-server-code` and `pure-door-stays-pure`) |
+| `index.ts` | The pure door: types, code lists, rules and the port interfaces. Safe to load in the browser. It imports no `schema.ts`, `repo.ts`, `*.server.ts`, database client, Drizzle or Node built-in (rules `pure-module-files-not-to-node-builtins`, `pure-module-files-not-to-server-code` and `pure-door-stays-pure`) |
 | `index.server.ts` | The server door: the repo functions and anything else that touches the database. Start's import protection refuses a `*.server.*` file in the browser build |
 | `model/` | Types and pure rules: `grant-state.ts`, `timing.ts`, `pin.ts`, `desired.ts`, `diff.ts`. No I/O; the time is passed in. Other modules keep theirs here too (`stays/model/apply.ts`, `check-in/model/required-fields.ts`). `model/code-lists.ts` holds the module's `as const` lists (statuses, kinds, reasons) and their types, once; `schema.ts` imports them for its CHECK constraints (decision 140) |
 | `provider.ts` | The `AccessProvider` interface (the external seam) |
@@ -390,9 +390,11 @@ its reason in a `comment` in the config. These 29 rules are errors:
 | `modules-only-through-their-doors` | Code outside `src/modules/<x>/` importing anything in it except its two doors, `index.ts` and `index.server.ts` |
 | `modules-not-into-other-modules-internals` | A module reaching into another module's files; it goes through that module's doors |
 | `module-schema-only-to-foreign-schema` | The one agreed exception: a module's `schema.ts` may import another module's `schema.ts` (foreign keys), and nothing else of it |
-| `pure-module-files-not-to-server-code` | A module's `index.ts` or a `model/` file importing a `schema.ts`, a `repo.ts` or `repo-writes.ts`, a `*.server.ts` file, `platform/db`, Drizzle or `pg`. Settings is not checked yet; the modules in `DOORS_WITH_SERVER_NAMES` have the one exception in the next row |
+| `pure-module-files-not-to-server-code` | A pure module file importing server code: a `schema.ts`, a `repo.ts` or `repo-writes.ts`, a `*.server.ts` file, one of the server helpers beside them (`apartments.ts`, `ignored-bookings.ts`, `point-admin.ts`, `pin-random.ts`), `platform/db`, Drizzle or `pg`. Pure means every module file except those server files: `index.ts`, `model/`, the port files the doors re-export (`provider.ts`, `guest-messenger.ts`, `notifier.ts`, `channel.ts`, `booking-source.ts`) and the mrz files. Settings is not checked yet; the modules in `DOORS_WITH_SERVER_NAMES` have the one exception in the next row |
+| `pure-module-files-not-to-node-builtins` | A pure module file importing a Node built-in (`node:crypto`, `node:fs`, …). In the browser build Vite stubs a built-in with only a warning, so the page would break when it runs. The registration row hash (an HMAC) is the one listed exception; the registration door is for server code and tests. `pure-door-stays-pure` counts built-ins as server code too |
 | `listed-pure-doors-take-only-their-own-server-names` | A listed pure door (alerts, audit, check-in, guest-links, stays) taking anything server-side except names from its own `index.server.ts` |
 | `pure-door-stays-pure` | A pure `index.ts` that reaches server code through any chain of imports (checked all the way down; settings and the modules in `DOORS_WITH_SERVER_NAMES` and `DOORS_THAT_REACH_THEM` are left out until their blocks go) |
+| `pure-doors-take-only-types-from-listed-doors` | A module in `DOORS_THAT_TAKE_THEIR_TYPES` (access) taking a value, not a type, from a door that still carries server names. Access is left out of `pure-door-stays-pure` only because the transitive check counts its type imports |
 | `pages-not-to-module-server-doors` | A page (`routes/`, `ui/`, `pwa/`) importing a module's `index.server.ts` (Start's import protection refuses it in the browser build anyway) |
 | `platform-is-below-the-business-code` | `platform/` importing `modules`, `flows`, `routes` or `integrations` |
 | `shared-imports-nothing-from-src-outside-shared` | `shared/` importing anything in `src/` outside `shared/` (pure helpers) |
@@ -450,8 +452,14 @@ also across containers (Railway runs the old and the new one side by side during
 5-minute job, 10 minutes for the pull and the daily job. A run that is not finished by then is logged `job_timed_out` and
 reported failed, so the schedule in this process goes on (the scheduler skips every mark while a run is pending, and one
 promise that never settles would otherwise stop it until a restart). The lease is **not** released then, because the late
-run may still be working. Its length is twice the deadline plus a minute, never under 10 minutes (`leaseSecondsFor`): 10
-minutes for the 5-minute job, 21 for the other two. It is never renewed, so a run that never settles cannot hold a job
+run may still be working. Its length (`leaseSecondsFor`) weighs two aims: a run that was killed should block at most
+the next tick and never cause a false `job_stale`, and a run still working past its deadline should not be overlapped
+by the next run. Covering the next tick serves the second, but then a killed run makes the next success come three
+intervals after the last one. So a job whose `job_stale` threshold (interval plus the default 20-minute grace) can wait
+for that gets an interval and a half: 7.5 minutes for the 5-minute job. The others get a lease that ends a minute before
+the next tick, between the deadline plus a minute and twice the deadline plus a minute: 14 minutes for the 15-minute
+pull (a pull still working at the next tick is overlapped by it, which is safe: each booking is applied under its
+stay lock, and the slower pull can only move the cursor back to its own start) and 21 for the daily job. It is never renewed, so a run that never settles cannot hold a job
 for ever. When a late run does settle, it logs `job_late_settled` and releases its own lease (a compare on the holder),
 and the next run can start. The lease holder id is also the **run id**: it is on every log line of that run (`runId`),
 and the lease-taking code reads the database clock, so two containers agree.
@@ -1020,8 +1028,10 @@ An integration whose variables are unset is left out (null), never replaced by a
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
     guard** (`scripts/check-migrations.mjs`) fails a migration added by the change that drops a table or column, renames,
-    or sets NOT NULL, unless the file carries a `-- contract-step: <reason>` line (below); and `pnpm audit --prod` runs as
-    an advisory step that does not block.
+    sets NOT NULL, changes a column type, drops a default or adds a CHECK without `NOT VALID`, unless the file carries a
+    `-- contract-step: <reason>` line (below), and fails any change to or deletion of a migration that already existed
+    (on a pull request, one the pull request itself added still counts as added); and `pnpm audit --prod` runs as an
+    advisory step that does not block.
   - `db`: a Postgres 18 service (the version Railway runs), then `pnpm test:db`.
   - `e2e`: the same service, Chromium and WebKit from Playwright, `pnpm test:e2e` (it builds first), then
     `pnpm bench:mrz`, the MRZ read-rate floor (22 of 24 reads on the public specimens). A failed browser test uploads
@@ -1152,13 +1162,16 @@ and lines, 37% functions, `pnpm test:coverage`) and goes up as the gaps close. T
 | Guards | Every server function and server route is guarded or listed with a reason; guest function ids match the frozen list; the service worker's saveable-page list matches the server's; the schema and the migrations agree; `.env.example` names every variable | Vitest (`server-fn-guards`, `function-ids`, `service-worker-lists`, `env` tests), CI `migrations` job |
 
 **Refreshing the contract fixtures** (`record:switchbot`, `record:beds24`, `record:telegram`, `record:resend`). Each script runs
-the real adapter through a recording `fetch` against the **staging** credentials and writes redacted exchanges to
-`test/fixtures/<vendor>/recorded/<name>.json`. Run it as `railway run --environment staging pnpm record:<vendor>`. It
-refuses to run when `RAILWAY_ENVIRONMENT_NAME` is `production` or unset, when the code prefix is the production one, or
-when a needed variable is missing (`scripts/record/guard.ts`). Reads only by default; `record:switchbot --with-writes`
-creates and deletes one test code on the first keypad, `record:beds24 --send-message-to-booking <id>` sends one real chat
-message to a booking of the owner's own, and `record:telegram` and `record:resend` send short test messages to the staging
-chat and inbox. `--dry-run` makes the calls and checks but writes nothing. Credentials, chat and booking ids, names and
+the real adapter through a recording `fetch` and writes redacted exchanges to `test/fixtures/<vendor>/recorded/<name>.json`.
+SwitchBot, Telegram and Resend use the **staging** credentials: run them as
+`railway run --environment staging pnpm record:<vendor>`. They refuse to run when `RAILWAY_ENVIRONMENT_NAME` is
+`production` or unset, when the code prefix is the production one, or when a needed variable is missing
+(`scripts/record/guard.ts`). Beds24 has one account, the live one, and staging has no Beds24 token, so `record:beds24`
+always reads the **live** account: it refuses to start without `--live-account` and labels its files `live-account`. It is
+read-only by default and never sends a real message; `--probe-message-refusal` adds one message to a booking id that does
+not exist, to record the refusal. `record:switchbot --with-writes` creates and deletes one test code on the first keypad
+(valid for 15 minutes, and deleted on the way out even when a step fails; a warning names it if that delete fails too),
+and `record:telegram` and `record:resend` send short test messages to the staging chat and inbox. `--dry-run` makes the calls and checks but writes nothing. Credentials, chat and booking ids, names and
 tokens are redacted, and a leak check refuses to write anything if one value survives. After a run, `pnpm test`
 (`recordings.contract.test.ts` checks every file has the name of an exchange the suites use) and the contract suites show
 whether the real replies still match what the fakes do; commit the new files.

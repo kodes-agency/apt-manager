@@ -64,6 +64,19 @@ describe('check-migrations', () => {
     ['DROP COLUMN', 'ALTER TABLE a DROP COLUMN c;'],
     ['RENAME', 'ALTER TABLE a RENAME COLUMN c TO d;'],
     ['SET NOT NULL', 'ALTER TABLE a ALTER COLUMN c SET NOT NULL;'],
+    [
+      'ADD CONSTRAINT CHECK without NOT VALID',
+      'ALTER TABLE "a" ADD CONSTRAINT "a_c_check" CHECK ("a"."c" > 0);',
+    ],
+    [
+      'ALTER COLUMN TYPE',
+      'ALTER TABLE "a" ALTER COLUMN "c" SET DATA TYPE integer;',
+    ],
+    [
+      'ALTER COLUMN TYPE',
+      'ALTER TABLE a ALTER COLUMN c TYPE bigint USING c::bigint;',
+    ],
+    ['DROP DEFAULT', 'ALTER TABLE "a" ALTER COLUMN "c" DROP DEFAULT;'],
   ])('fails for %s without a marker', (label, sql) => {
     commit({ '0001_bad.sql': `${sql}\n` })
 
@@ -83,13 +96,34 @@ describe('check-migrations', () => {
     expect(run().code).toBe(1)
   })
 
-  test('passes when the migration carries a contract-step marker with a reason', () => {
+  test.each([
+    'ALTER TABLE a DROP COLUMN c;',
+    'ALTER TABLE a ADD CONSTRAINT x CHECK (c > 0);',
+    'ALTER TABLE a ALTER COLUMN c SET DATA TYPE integer;',
+    'ALTER TABLE a ALTER COLUMN c DROP DEFAULT;',
+  ])(
+    'passes %s when the migration carries a contract-step marker with a reason',
+    (sql) => {
+      commit({
+        '0001_ok.sql': `-- contract-step: safe since the release of 2026-12-01\n${sql}\n`,
+      })
+
+      expect(run().code).toBe(0)
+    },
+  )
+
+  test('a CHECK added NOT VALID needs no marker, each statement on its own', () => {
     commit({
       '0001_ok.sql':
-        '-- contract-step: column unused since the release of 2026-12-01\nALTER TABLE a DROP COLUMN c;\n',
+        'ALTER TABLE a ADD CONSTRAINT x CHECK (c > 0) NOT VALID;--> statement-breakpoint\nALTER TABLE b ADD CONSTRAINT y CHECK (d > 0) not valid;\n',
     })
-
     expect(run().code).toBe(0)
+
+    commit({
+      '0002_bad.sql':
+        'ALTER TABLE a ADD CONSTRAINT x2 CHECK (c > 0) NOT VALID;\nALTER TABLE b ADD CONSTRAINT y2 CHECK (d > 0);\n',
+    })
+    expect(run().code).toBe(1)
   })
 
   test('a marker without a reason does not count', () => {
@@ -101,7 +135,7 @@ describe('check-migrations', () => {
   test('words in comments and string literals are not statements', () => {
     commit({
       '0001_ok.sql':
-        "-- we will drop column later\nALTER TABLE a ADD CONSTRAINT x CHECK (note <> 'rename me');\n",
+        "-- we will drop column later\nALTER TABLE a ADD CONSTRAINT x CHECK (note <> 'rename me; drop default') NOT VALID;\n",
     })
 
     expect(run().code).toBe(0)
@@ -124,11 +158,44 @@ describe('check-migrations', () => {
     expect(run([], { BEFORE_SHA: before }).code).toBe(1)
   })
 
-  test('falls back to the previous commit when the previous tip is unknown', () => {
+  test('falls back to the previous commit when the previous tip is unknown and there is no origin/master', () => {
     commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
 
     const unknown = '0000000000000000000000000000000000000000'
     expect(run([], { BEFORE_SHA: unknown }).code).toBe(1)
+  })
+
+  test.each([
+    ['zero', '0000000000000000000000000000000000000000'],
+    ['missing', '1234567890123456789012345678901234567890'],
+    ['not given', ''],
+  ])(
+    'with the previous tip %s, compares with the merge base of origin/master, not only the last commit',
+    (_, before) => {
+      git('update-ref', 'refs/remotes/origin/master', 'HEAD')
+      git('checkout', '-q', '-b', 'feature')
+      commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
+      commit({ '0002_add.sql': 'ALTER TABLE a ADD COLUMN c text;\n' })
+
+      const result = run([], { BEFORE_SHA: before })
+
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain('0001_bad.sql')
+    },
+  )
+
+  test('after a force-push, compares with the previous tip itself, so a rewritten commit is checked', () => {
+    const start = git('rev-parse', 'HEAD')
+    commit({ '0001_add.sql': 'ALTER TABLE a ADD COLUMN c text;\n' })
+    const before = git('rev-parse', 'HEAD')
+    git('reset', '-q', '--hard', start)
+    commit({ '0001_bad.sql': 'DROP TABLE a;\n' })
+    commit({ '0002_add.sql': 'ALTER TABLE a ADD COLUMN d text;\n' })
+
+    const result = run([], { BEFORE_SHA: before })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('0001_bad.sql')
   })
 
   test('on a pull request compares with the merge base of the target branch', () => {
@@ -146,9 +213,45 @@ describe('check-migrations', () => {
     expect(result.stderr).toContain('0001_bad.sql')
   })
 
-  test('a changed old migration is not an added one', () => {
-    commit({ '0000_old.sql': 'ALTER TABLE a DROP COLUMN b; -- edited\n' })
+  test('a changed old migration fails, even with a marker', () => {
+    commit({
+      '0000_old.sql':
+        '-- contract-step: tidy-up\nALTER TABLE a DROP COLUMN b; -- edited\n',
+    })
 
-    expect(run().code).toBe(0)
+    const result = run()
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('0000_old.sql')
+    expect(result.stderr).toContain('changed')
+  })
+
+  test('a deleted old migration fails', () => {
+    git('rm', '-q', 'drizzle/0000_old.sql')
+    git('commit', '-q', '-m', 'remove')
+
+    const result = run()
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('0000_old.sql')
+  })
+
+  test('a migration new to the pull request that a later commit amends counts as added, with its final text', () => {
+    git('update-ref', 'refs/remotes/origin/master', 'HEAD')
+    git('checkout', '-q', '-b', 'feature')
+    commit({ '0001_new.sql': 'ALTER TABLE a ADD COLUMN c text;\n' })
+    commit({
+      '0001_new.sql':
+        "ALTER TABLE a ADD COLUMN c text;\nALTER TABLE a ADD CONSTRAINT x CHECK (c <> '') NOT VALID;\n",
+    })
+    const pr = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'master' }
+
+    expect(run([], pr).code).toBe(0)
+
+    commit({
+      '0001_new.sql':
+        "ALTER TABLE a ADD COLUMN c text;\nALTER TABLE a ADD CONSTRAINT x CHECK (c <> '');\n",
+    })
+    expect(run([], pr).code).toBe(1)
   })
 })

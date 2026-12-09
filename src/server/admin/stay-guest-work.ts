@@ -6,7 +6,7 @@ import type { AdminGuestError } from '#/flows/admin-guests'
 import { eraseGuestData } from '#/flows/erase-guest-data'
 import { readRetentionSettings } from '#/flows/flow-settings'
 import type { AppServices } from '#/flows/services'
-import type { FieldError } from '#/modules/check-in'
+import type { FieldError, FieldErrorCode } from '#/modules/check-in'
 import { getSetting } from '#/modules/settings'
 import { done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
@@ -37,28 +37,30 @@ const FIELD_LABELS: Readonly<Record<FieldError['field'], string>> = {
   identity: 'Guest',
 }
 
-const FIELD_ERROR_WORDS: Readonly<Record<string, string>> = {
-  required: 'is required',
+// Keyed by the check-in rules' error codes, so a new code fails to compile here until it has its words.
+const FIELD_ERROR_WORDS: Readonly<Record<FieldErrorCode, string>> = {
   invalid: 'is not valid',
+  required: 'is required',
+  not_allowed: 'is not asked for this guest; leave it empty',
   date_invalid: 'is not a real date',
-  arrival_before_stay: 'is before the stay',
-  departure_after_stay: 'is after the stay',
-  departure_not_after_arrival: 'must be after the arrival day',
-  birth_date_in_future: 'is in the future',
-  country_invalid: 'is not a known country',
-  document_number_invalid: 'may hold only letters A–Z and digits',
-  document_number_too_long: 'is too long (20 characters at most)',
-  document_type_invalid: 'is not a known document type',
-  egn_birth_date_mismatch: 'does not match the date of birth',
-  egn_checksum_mismatch: 'is not a valid ЕГН (check digit)',
-  egn_invalid: 'must be 10 digits',
-  egn_sex_mismatch: 'does not match the sex',
-  issued_before_birth: 'is before the date of birth',
-  issued_on_in_future: 'is in the future',
+  name_too_long: 'is too long',
   name_not_cyrillic: 'must be in Cyrillic for a Bulgarian citizen',
   name_not_latin: 'must be in Latin letters as printed',
-  name_too_long: 'is too long',
-  name_has_diacritics: 'must be written without accents',
+  sex_invalid: 'is not one of the choices',
+  country_invalid: 'is not a known country',
+  egn_invalid: 'must be 10 digits',
+  document_type_invalid: 'is not a known document type',
+  document_number_invalid: 'may hold only letters A–Z and digits',
+  document_number_too_long: 'is too long (20 characters at most)',
+  birth_date_in_future: 'is in the future',
+  issued_on_in_future: 'is in the future',
+  issued_before_birth: 'is before the date of birth',
+  arrival_before_stay: 'is before the stay',
+  arrival_after_stay: 'is after the stay',
+  departure_before_stay: 'is before the stay',
+  departure_after_stay: 'is after the stay',
+  departure_not_after_arrival: 'must be after the arrival day',
+  entry_method_invalid: 'was entered in a way the form does not know',
 }
 
 /** "Date of issue is required": the field's label and the rule, never the value. */
@@ -67,8 +69,10 @@ export function fieldErrorWords(error: FieldError): {
   readonly message: string
 } {
   const label = FIELD_LABELS[error.field]
-  const words = FIELD_ERROR_WORDS[error.code] ?? `is not valid (${error.code})`
-  return { field: error.field, message: `${label} ${words}.` }
+  return {
+    field: error.field,
+    message: `${label} ${FIELD_ERROR_WORDS[error.code]}.`,
+  }
 }
 
 function guestRefusal(error: AdminGuestError): ActionResult {

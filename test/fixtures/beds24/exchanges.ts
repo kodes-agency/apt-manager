@@ -1,6 +1,7 @@
 // The Beds24 API V2 exchanges the contract suites replay, built from the handwritten bodies in this folder (bookings,
-// info items, auth). Each name is replaced by a recording once `pnpm record:beds24` has run against the staging
-// account (test/fixtures/beds24/recorded/<name>.json, see test/support/exchange.ts). The request shapes below are what
+// info items, auth). Each name is replaced by a recording once `pnpm record:beds24 --live-account` has run (Beds24 has
+// one account, the live one; test/fixtures/beds24/recorded/<name>.json, see test/support/exchange.ts). `message-sent`
+// is never recorded: the recorder sends no real message. The request shapes below are what
 // the adapters send today, including the guessed message body (send-guest-message.ts); a recording of the same name is
 // what confirms or corrects them.
 import { exchangeLibrary } from '../../support/exchange'

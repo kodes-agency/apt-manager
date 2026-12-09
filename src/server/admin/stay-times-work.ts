@@ -15,7 +15,7 @@ import {
 import type { StayOwnerActionDeps } from '#/flows/stay-owner-actions'
 import { getSetting } from '#/modules/settings'
 import { isCalendarDay, isWallTime, sofiaWallTime } from '#/shared/sofia-time'
-import { done, refused, wordsFor } from './action-result'
+import { DOOR_CODES_PAUSED, done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
 
 async function ownerActionDeps(
@@ -34,7 +34,12 @@ async function ownerActionDeps(
   }
 }
 
-const AFTER_STAY_CHANGE = ` Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}.`
+/** What follows a change to the stay's dates: while door codes are paused, only the ЕСТИ rows do. */
+function afterStayChange(services: AppServices): string {
+  return services.doorCodesEnabled
+    ? ` Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}.`
+    : ` ЕСТИ rows follow on the next ${FREQUENT_RUN}. ${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that brings the door codes in line.`
+}
 
 export async function markNoShowAction(
   services: AppServices,
@@ -42,7 +47,7 @@ export async function markNoShowAction(
 ): Promise<ActionResult> {
   const result = await markStayNoShow(stayId, await ownerActionDeps(services))
   return result.ok
-    ? done(`Marked as did not arrive.${AFTER_STAY_CHANGE}`)
+    ? done(`Marked as did not arrive.${afterStayChange(services)}`)
     : refused(wordsFor(result.error))
 }
 
@@ -52,7 +57,7 @@ export async function clearNoShowAction(
 ): Promise<ActionResult> {
   const result = await clearStayNoShow(stayId, await ownerActionDeps(services))
   return result.ok
-    ? done(`"Did not arrive" is undone.${AFTER_STAY_CHANGE}`)
+    ? done(`"Did not arrive" is undone.${afterStayChange(services)}`)
     : refused(
         wordsFor(result.error, {
           not_owner_mark:
@@ -72,7 +77,7 @@ export async function markLeftEarlyAction(
     await ownerActionDeps(services),
   )
   return result.ok
-    ? done(`Marked as left early.${AFTER_STAY_CHANGE}`)
+    ? done(`Marked as left early.${afterStayChange(services)}`)
     : refused(
         wordsFor(result.error, {
           invalid_day:
@@ -90,7 +95,7 @@ export async function clearLeftEarlyAction(
     await ownerActionDeps(services),
   )
   return result.ok
-    ? done(`"Left early" is undone.${AFTER_STAY_CHANGE}`)
+    ? done(`"Left early" is undone.${afterStayChange(services)}`)
     : refused(wordsFor(result.error))
 }
 
@@ -129,7 +134,9 @@ export async function setTimeOverrideAction(
   )
   return result.ok
     ? done(
-        `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`,
+        services.doorCodesEnabled
+          ? `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`
+          : `The new times are saved. ${DOOR_CODES_PAUSED} The first ${FREQUENT_RUN} after that recreates the door code for them.`,
       )
     : refused(
         wordsFor(result.error, {
@@ -149,7 +156,7 @@ export async function clearTimeOverrideAction(
   )
   return result.ok
     ? done(
-        `Back to the usual check-in and check-out times.${AFTER_STAY_CHANGE}`,
+        `Back to the usual check-in and check-out times.${afterStayChange(services)}`,
       )
     : refused(wordsFor(result.error))
 }

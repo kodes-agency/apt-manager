@@ -3,9 +3,11 @@
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import { createSwitchBotProvider } from '#/integrations/switchbot'
 import type { ProviderErrorKind } from '#/modules/access'
+import { describe, expect, test } from 'vitest'
 import { createReplay } from '../support/replay-fetch'
 import type { Reply, Route } from '../support/replay-fetch'
 import {
+  ENCRYPTED_KEY_LIST,
   KEYPAD,
   switchBotExchanges as exchanges,
 } from '../fixtures/switchbot/exchanges'
@@ -129,3 +131,34 @@ const fakeHarness: AccessProviderHarness = {
 
 accessProviderContract('fake keypad', fakeHarness)
 accessProviderContract('SwitchBot adapter on replayed replies', realHarness)
+
+// The contract above allows a null PIN, because a recorded key list has its passwords redacted and lists none. This
+// case keeps the adapter's real decryption under test whatever is recorded: it always replays the handwritten key
+// list, encrypted with the fixture secret, which no recording replaces.
+describe('SwitchBot adapter: PIN decryption', () => {
+  test('decrypts the PIN of each of our codes, and lists none for a code under another key', async () => {
+    const { provider, replay } = switchBotAdapter(
+      [
+        {
+          method: 'GET',
+          path: '/v1.1/devices',
+          replies: [ENCRYPTED_KEY_LIST],
+        },
+      ],
+      OWN_CODE_PREFIX,
+    )
+
+    const listed = await provider.listCodes()
+
+    expect(listed.ok).toBe(true)
+    if (!listed.ok) return
+    const pins = (listed.value.get(KEYPAD) ?? []).map((c) => [c.name, c.pin])
+    expect(pins).toEqual([
+      ['aptm-d-abc-1', '48213597'],
+      ['Cleaner', null],
+      ['aptm-d-xyz-2', '90817263'],
+    ])
+    expect(ENCRYPTED_KEY_LIST.meta.source).toBe('handwritten')
+    expect(replay.problems()).toEqual([])
+  })
+})

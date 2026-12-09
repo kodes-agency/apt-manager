@@ -24,6 +24,7 @@ import {
   runStep,
 } from './job-steps'
 import type { StepStatus } from './job-steps'
+import { scheduledJobTimes } from './job-times'
 
 export const DAILY_CHECKS = 'daily-checks'
 const JOB = DAILY_CHECKS
@@ -111,7 +112,7 @@ export function runDailyJob(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
-      deadlineMs: DAILY_DEADLINE_MS,
+      ...scheduledJobTimes(JOB, DAILY_DEADLINE_MS),
     },
   )
 }

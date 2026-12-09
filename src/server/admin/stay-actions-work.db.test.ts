@@ -28,6 +28,7 @@ import {
   minutesAfter,
   onlyGrant,
   reconcileDepsAt,
+  setGrantStatus,
   updateStay,
 } from '#/flows/access-flows.test-support'
 import { reconcileAccess } from '#/flows/reconcile-access'
@@ -42,7 +43,12 @@ import {
 } from '#/flows/scheduled/jobs.test-support'
 import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import { BUSY_MESSAGE } from './action-result'
-import { newDoorCodeAction, revokeNowAction } from './stay-access-work'
+import {
+  newDoorCodeAction,
+  releaseAccessAction,
+  retryCodeAction,
+  revokeNowAction,
+} from './stay-access-work'
 import { resolveStayAlertAction } from './stay-alert-work'
 import {
   ERASE_CONFIRMATION,
@@ -50,7 +56,12 @@ import {
   eraseGuestDataAction,
 } from './stay-guest-work'
 import { replaceLinkAction, resendLinkAction } from './stay-link-work'
-import { markNoShowAction } from './stay-times-work'
+import {
+  clearTimeOverrideAction,
+  markLeftEarlyAction,
+  markNoShowAction,
+  setTimeOverrideAction,
+} from './stay-times-work'
 
 /** After the beds24 support's NOW (2027-01-03), before the stays it books. */
 const NOW = new Date('2027-01-03T12:00:00Z')
@@ -240,6 +251,96 @@ describe('revoke now', () => {
     expect(result.message).toMatch(/until door codes are switched back on/)
     expect(result.message).not.toMatch(new RegExp(`next ${FREQUENT_RUN}`))
     expect(result.message).not.toMatch(/no working code/)
+  })
+})
+
+describe('with door codes paused, no answer promises a keypad change on the next run', () => {
+  const at = minutesAfter(DAY_BEFORE, 30)
+  const paused = () => testServices(at, { doorCodesEnabled: false }).services
+  const NEXT_RUN = new RegExp(`next ${FREQUENT_RUN}`)
+
+  /** A paused answer names the pause and says the keypad catches up on the first run after it ends. */
+  function expectPausedWording(message: string): void {
+    expect(message).toMatch(/Door codes are paused \(DOOR_CODES=off\)/)
+    expect(message).toMatch(new RegExp(`first ${FREQUENT_RUN} after that`))
+  }
+
+  test('release', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    const result = await releaseAccessAction(paused(), stay.id, null)
+    expect(result.ok).toBe(true)
+    expectPausedWording(result.message)
+    expect(result.message).not.toMatch(NEXT_RUN)
+  })
+
+  test('new code, still saying the code goes in the platform chat once confirmed', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    await confirmCodes(createFakeAccessProvider({ keypads: { 'dev-a10': [] } }))
+    const result = await newDoorCodeAction(paused(), stay.id)
+    expect(result.ok).toBe(true)
+    expectPausedWording(result.message)
+    expect(result.message).not.toMatch(NEXT_RUN)
+    expect(result.message).toContain(
+      'Once it is confirmed it is sent in the platform chat.',
+    )
+  })
+
+  test('retry', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    const provider = createFakeAccessProvider({ keypads: { 'dev-a10': [] } })
+    provider.dropNextCreate()
+    await reconcileAccess(reconcileDepsAt(provider, DAY_BEFORE))
+    const grant = await onlyGrant(stay.id)
+    await setGrantStatus(grant.id, 'failed')
+    const result = await retryCodeAction(paused(), stay.id, grant.id)
+    expect(result.ok).toBe(true)
+    expectPausedWording(result.message)
+    expect(result.message).not.toMatch(NEXT_RUN)
+  })
+
+  test('did not arrive and left early: ЕСТИ rows still follow, door codes wait', async () => {
+    const noShow = await insertStay()
+    const leftEarly = await insertStay()
+    const results = [
+      await markNoShowAction(paused(), noShow.id),
+      await markLeftEarlyAction(paused(), leftEarly.id, '2027-01-11'),
+    ]
+    for (const result of results) {
+      expect(result.ok).toBe(true)
+      expectPausedWording(result.message)
+      expect(result.message).toContain(
+        `ЕСТИ rows follow on the next ${FREQUENT_RUN}`,
+      )
+      expect(result.message).not.toMatch(/Door codes and ЕСТИ rows follow/)
+    }
+  })
+
+  test('saved and cleared times', async () => {
+    const stay = await insertStay()
+    const saved = await setTimeOverrideAction(paused(), stay.id, {
+      checkInDay: '2027-01-10',
+      checkInTime: '18:00',
+      checkOutDay: null,
+      checkOutTime: null,
+    })
+    const cleared = await clearTimeOverrideAction(paused(), stay.id)
+    expect(saved.ok).toBe(true)
+    expectPausedWording(saved.message)
+    expect(saved.message).not.toMatch(NEXT_RUN)
+    expect(cleared.ok).toBe(true)
+    expectPausedWording(cleared.message)
+    expect(cleared.message).not.toMatch(/Door codes and ЕСТИ rows follow/)
+  })
+
+  test('with door codes on, the same marks still promise the next run', async () => {
+    const stay = await insertStay()
+    const result = await markNoShowAction(testServices(at).services, stay.id)
+    expect(result.message).toContain(
+      `Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}`,
+    )
   })
 })
 

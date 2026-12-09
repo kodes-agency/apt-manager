@@ -5,7 +5,7 @@
 // is what confirms or corrects them.
 import { readFileSync } from 'node:fs'
 import { exchangeLibrary } from '../../support/exchange'
-import type { HandwrittenExchange } from '../../support/exchange'
+import type { Exchange, HandwrittenExchange } from '../../support/exchange'
 
 export const KEYPAD = 'C1A2B3C4D5E6'
 export const LOCK = 'D0A1B2C3D4E5'
@@ -103,3 +103,13 @@ export const switchBotExchanges = exchangeLibrary<SwitchBotExchangeName>(
   'switchbot',
   handwritten,
 )
+
+/**
+ * The handwritten key list, its own-code passwords encrypted with the fixture secret (README.md): the one exchange
+ * that proves the adapter decrypts our PINs. It stays outside the library on purpose. A recording of `devices-list`
+ * replaces the stand-in there, and its passwords are redacted, so it lists no PIN; this copy is never replaced.
+ */
+export const ENCRYPTED_KEY_LIST: Exchange = {
+  meta: { source: 'handwritten', recordedAt: null },
+  ...handwritten['devices-list'],
+}
