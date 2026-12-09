@@ -1,0 +1,19 @@
+# Weekly update pull requests, grouped so a week's updates arrive as one pull request per ecosystem. Dependencies are
+# pinned to exact versions in package.json, so each update is a deliberate change that CI checks before it merges.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-dependencies:
+        patterns: ['*']
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']
