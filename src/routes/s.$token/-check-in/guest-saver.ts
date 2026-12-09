@@ -16,6 +16,8 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'failed'
 /** Why the card cannot go on, besides field problems. */
 export type CardProblem =
   | 'unavailable'
+  /** The stay was being written elsewhere: nothing saved, the card keeps its values, the next try sends them. */
+  | 'busy'
   | 'lead_exists'
   | 'too_many_guests'
   | 'guest_not_found'
@@ -81,6 +83,8 @@ export function problemOf(outcome: GuestOutcome): CardProblem | null {
   switch (outcome.kind) {
     case 'unavailable':
       return 'unavailable'
+    case 'busy':
+      return 'busy'
     case 'refused':
       return outcome.reason === 'lead_exists' ||
         outcome.reason === 'too_many_guests' ||

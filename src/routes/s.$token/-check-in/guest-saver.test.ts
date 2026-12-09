@@ -284,6 +284,20 @@ describe('what a save leaves on the screen', () => {
     })
   })
 
+  test('a busy stay shows "failed" with "busy", and the same card is sent again on the next try', async () => {
+    const { saver, log } = makeSaver([{ kind: 'busy' }, okOutcome()])
+    await saver.saveDraft(card('Ana'))
+    expect(lastState(log)).toEqual({
+      ...SAVER_START,
+      status: 'failed',
+      problem: 'busy',
+    })
+    await saver.saveDraft(card('Ana'))
+    expect(log.saves).toHaveLength(2)
+    expect(log.saves[1]?.identity).toEqual(log.saves[0]?.identity)
+    expect(lastState(log)?.status).toBe('saved')
+  })
+
   test('a draft that failed can be sent again, with the guest id unchanged', async () => {
     const { saver, log } = makeSaver([
       okOutcome('guest-2'),
@@ -410,6 +424,15 @@ describe('"Save guest"', () => {
     })
   })
 
+  test('answers "problem" when the stay is busy, shows "busy" and can be tried again', async () => {
+    const { saver, log } = makeSaver([], [{ kind: 'busy' }, okOutcome()], {
+      guestId: 'guest-1',
+    })
+    expect(await saver.confirm(cardWith({}))).toBe('problem')
+    expect(lastState(log)?.problem).toBe('busy')
+    expect(await saver.confirm(cardWith({}))).toBe('confirmed')
+  })
+
   test('answers "problem" when the confirm call threw, and can be tried again', async () => {
     const { saver, log } = makeSaver(
       [okOutcome()],
@@ -487,6 +510,10 @@ describe('the problem a refusal names', () => {
       expect(problemOf({ kind: 'refused', reason })).toBe('other')
     },
   )
+
+  test('a busy stay is "busy", not a refusal', () => {
+    expect(problemOf({ kind: 'busy' })).toBe('busy')
+  })
 
   test('an unavailable server is "unavailable"', () => {
     expect(problemOf({ kind: 'unavailable' })).toBe('unavailable')

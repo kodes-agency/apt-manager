@@ -28,7 +28,7 @@ interface RulesStepProps {
   readonly onNext: () => void
 }
 
-type Problem = 'changed' | 'missing' | 'other' | null
+type Problem = 'changed' | 'missing' | 'busy' | 'other' | null
 
 export function RulesStep({
   token,
@@ -57,6 +57,8 @@ export function RulesStep({
         data: { token, version: rules.version },
       })
       if (outcome.kind === 'unavailable') return onUnavailable()
+      // Nothing was recorded; the tick stays, so the guest only presses again.
+      if (outcome.kind === 'busy') return setProblem('busy')
       if (outcome.kind === 'refused') {
         await refresh()
         setIsTicked(false)
@@ -107,6 +109,9 @@ export function RulesStep({
           )}
           {problem === 'changed' ? (
             <Notice tone="warning">{t('rulesChanged')}</Notice>
+          ) : null}
+          {problem === 'busy' ? (
+            <Notice tone="info">{t('busyTryAgain')}</Notice>
           ) : null}
           {problem === 'other' ? (
             <Notice tone="danger">{t('generalError')}</Notice>

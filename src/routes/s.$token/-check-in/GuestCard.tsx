@@ -59,6 +59,7 @@ export interface GuestCardProps {
 }
 
 const PROBLEM_TEXT = {
+  busy: 'busyTryAgain',
   lead_exists: 'errLeadExists',
   too_many_guests: 'errTooMany',
   guest_not_found: 'errGuestGone',
@@ -532,7 +533,10 @@ export function GuestCard({
           ) : null}
         </div>
         {problem === null || problem === 'unavailable' ? null : (
-          <Notice tone="danger">{t(PROBLEM_TEXT[problem])}</Notice>
+          // Busy is no mistake of the guest's: a calm note, and the card keeps what was typed for the next try.
+          <Notice tone={problem === 'busy' ? 'info' : 'danger'}>
+            {t(PROBLEM_TEXT[problem])}
+          </Notice>
         )}
         <Text size="sm" tone="soft" className="check-in-save-status">
           <span role="status">

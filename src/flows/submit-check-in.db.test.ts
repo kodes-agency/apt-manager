@@ -10,6 +10,7 @@ import {
   DE_CHILD,
   NOW,
   UNKNOWN_ID,
+  SHORT_LOCK_WAIT_MS,
   XK_ADULT,
   auditRows,
   captureLogs,
@@ -17,6 +18,7 @@ import {
   cipher,
   db,
   guestRows,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
   rawRows,
@@ -265,6 +267,45 @@ describe('a full check-in', () => {
       Array(5).fill('stay_not_found'),
     ])
     expect(await rawRows(sql`select id from guest`)).toEqual([])
+  })
+})
+
+describe('a stay whose check-in is being written elsewhere', () => {
+  test('every writing step answers busy once the lock wait runs out, and writes nothing', async () => {
+    const stayId = await insertStay()
+    const draftId = valueOf(
+      await saveGuestDraft(
+        { stayId, isLead: true, entryMethod: 'typed', identity: BG_LEAD },
+        deps,
+      ),
+    ).guest.id
+    const shortWait = { ...deps, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    const lock = await holdCheckInLock(stayId)
+    try {
+      const busy = { ok: false, error: { kind: 'busy' } }
+      expect(
+        await saveGuestDraft(
+          { stayId, entryMethod: 'typed', identity: DE_ADULT },
+          shortWait,
+        ),
+      ).toEqual(busy)
+      expect(
+        await confirmCheckInGuest(
+          { stayId, guestId: draftId, identity: BG_LEAD },
+          shortWait,
+        ),
+      ).toEqual(busy)
+      expect(
+        await acceptCheckInHouseRules({ stayId, version: 3 }, shortWait),
+      ).toEqual(busy)
+      expect(await submitCheckIn({ stayId }, shortWait)).toEqual(busy)
+    } finally {
+      await lock.release()
+    }
+    const rows = await guestRows(stayId)
+    expect(rows.map((row) => row.status)).toEqual(['draft'])
+    expect((await checkInRow(stayId))?.house_rules_version).toBeNull()
+    expect(await auditRows()).toEqual([])
   })
 })
 

@@ -60,6 +60,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Could not save the draft. Check your connection. What you typed is still on this page.',
     generalError: 'Something went wrong. Please try again.',
+    busyTryAgain:
+      'Busy right now. Nothing you typed is lost; please try again in a moment.',
     errLeadExists:
       'Your own details were already started, maybe on another phone. Reload the page to continue.',
     errTooMany: 'This booking cannot take more guests.',
@@ -293,6 +295,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Черновата не можа да се запази. Проверете връзката. Написаното остава на страницата.',
     generalError: 'Нещо се обърка. Опитайте отново.',
+    busyTryAgain:
+      'В момента сме заети. Нищо от въведеното не се губи; опитайте отново след малко.',
     errLeadExists:
       'Вашите данни вече са започнати, може би на друг телефон. Презаредете страницата, за да продължите.',
     errTooMany: 'Резервацията не може да поеме повече гости.',

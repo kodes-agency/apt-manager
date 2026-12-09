@@ -13,6 +13,7 @@ describe('what a draft save came to', () => {
   test('a draft the server could not take is "problem"', () => {
     expect(sendResultOf({ kind: 'unavailable' })).toBe('problem')
     expect(sendResultOf({ kind: 'refused' })).toBe('problem')
+    expect(sendResultOf({ kind: 'busy' })).toBe('problem')
   })
 
   test('a saved draft is "saved"', () => {

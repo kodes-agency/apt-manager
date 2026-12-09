@@ -39,6 +39,7 @@ export function ReviewStep({
   const [isBusy, setIsBusy] = useState(false)
   const [blockers, setBlockers] = useState<readonly Blocker[]>([])
   const [hasFailed, setHasFailed] = useState(false)
+  const [wasBusy, setWasBusy] = useState(false)
   const { guests, counts } = form.checkIn
   const lead = guests.find(
     (guest) => guest.isLead && guest.status === 'confirmed',
@@ -61,10 +62,12 @@ export function ReviewStep({
   async function submit() {
     setIsBusy(true)
     setHasFailed(false)
+    setWasBusy(false)
     setBlockers([])
     try {
       const outcome = await submitCheckInForm({ data: { token } })
       if (outcome.kind === 'unavailable') return onUnavailable()
+      if (outcome.kind === 'busy') return setWasBusy(true)
       if (outcome.kind === 'refused') {
         setBlockers(outcome.blockers ?? [])
         return setHasFailed(outcome.reason !== 'blocked')
@@ -136,6 +139,7 @@ export function ReviewStep({
           ))}
         </Notice>
       ) : null}
+      {wasBusy ? <Notice tone="info">{t('busyTryAgain')}</Notice> : null}
       {hasFailed ? <Notice tone="danger">{t('generalError')}</Notice> : null}
       <Cluster gap="sm" className="check-in-actions">
         <Button variant="quiet" onClick={onBack}>

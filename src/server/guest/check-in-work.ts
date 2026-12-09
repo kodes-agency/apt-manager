@@ -75,6 +75,8 @@ export interface CheckInFormView {
 }
 
 export type Unavailable = { readonly kind: 'unavailable' }
+/** Another write of this stay held its lock past the wait: nothing was saved; the page says "try again in a moment". */
+export type Busy = { readonly kind: 'busy' }
 export type Invalid = {
   readonly kind: 'invalid'
   readonly issues: readonly FieldError[]
@@ -105,6 +107,7 @@ export type GuestOutcome =
       readonly warnings: readonly FieldWarning[]
     }
   | Unavailable
+  | Busy
   | Invalid
   | Refused
 
@@ -120,9 +123,12 @@ export type DraftOutcome =
   | Refused
 
 export type SimpleOutcome = { readonly kind: 'ok' } | Unavailable | Refused
+/** Accepting the house rules takes the stay's check-in lock, so it may also be busy. */
+export type RulesOutcome = SimpleOutcome | Busy
 export type SubmitOutcome =
   | { readonly kind: 'ok'; readonly newlyCompleted: boolean }
   | Unavailable
+  | Busy
   | Refused
 
 const COUNTRIES: readonly CountryView[] = [
@@ -131,6 +137,7 @@ const COUNTRIES: readonly CountryView[] = [
 ].map((code) => ({ code, group: citizenshipGroupOf(code) }))
 
 const UNAVAILABLE: Unavailable = { kind: 'unavailable' }
+const BUSY: Busy = { kind: 'busy' }
 
 export async function houseRulesOf(
   services: Pick<AppServices, 'db'>,
@@ -154,6 +161,7 @@ function depsOf(
     cipher: services.cipher,
     now: services.now,
     currentHouseRulesVersion: houseRules?.version ?? null,
+    lockWaitMs: services.lockWaitMs,
   }
 }
 
@@ -170,6 +178,11 @@ function gateOrRefused(kind: string): Unavailable | Refused {
     default:
       return UNAVAILABLE
   }
+}
+
+/** A writing step's refusal: busy (its own answer), or as gateOrRefused. */
+function writeRefusal(kind: string): Unavailable | Busy | Refused {
+  return kind === 'busy' ? BUSY : gateOrRefused(kind)
 }
 
 /** Opens the form: the check-in is created on the first visit, in the page language. */
@@ -241,7 +254,7 @@ export async function saveGuestCard(
   if (result.ok) return { kind: 'ok', ...result.value }
   return result.error.kind === 'invalid'
     ? { kind: 'invalid', issues: result.error.issues }
-    : gateOrRefused(result.error.kind)
+    : writeRefusal(result.error.kind)
 }
 
 /** "Save guest": the draft becomes confirmed when the rules pass. */
@@ -263,7 +276,7 @@ export async function confirmGuestCard(
     }
   return result.error.kind === 'invalid'
     ? { kind: 'invalid', issues: result.error.issues }
-    : gateOrRefused(result.error.kind)
+    : writeRefusal(result.error.kind)
 }
 
 /** The guest accepts the house rules the page showed (`version`). */
@@ -271,13 +284,13 @@ export async function acceptRules(
   services: AppServices,
   stayId: string,
   version: number,
-): Promise<SimpleOutcome> {
+): Promise<RulesOutcome> {
   const houseRules = await houseRulesOf(services)
   const result = await acceptCheckInHouseRules(
     { stayId, version },
     depsOf(services, houseRules),
   )
-  return result.ok ? { kind: 'ok' } : gateOrRefused(result.error.kind)
+  return result.ok ? { kind: 'ok' } : writeRefusal(result.error.kind)
 }
 
 /** The lead guest confirms the other guests were told about the privacy notice. */
@@ -307,6 +320,7 @@ export async function submitForm(
       startLater(() => reconcileAfterCheckIn(services, stayId, startLater))
     return { kind: 'ok', newlyCompleted: result.value.newlyCompleted }
   }
+  if (result.error.kind === 'busy') return BUSY
   return result.error.kind === 'blocked'
     ? {
         kind: 'refused',
