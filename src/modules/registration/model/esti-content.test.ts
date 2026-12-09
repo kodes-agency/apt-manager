@@ -96,6 +96,14 @@ describe('buildEstiContent for a foreign guest', () => {
     ).toBe('XK')
   })
 
+  test('a document with no date of issue printed writes the same row: the date is no ЕСТИ column', () => {
+    const { documentIssuedOn: _none, ...undated } = DE_IDENTITY
+    const identity = { ...undated, issueDateNotPrinted: 'yes' as const }
+    expect(content({ guest: guest('g2', identity) })).toEqual(
+      content({ guest: guest('g2', DE_IDENTITY) }),
+    )
+  })
+
   test('rejects a missing document for an adult', () => {
     const identity = {
       ...DE_IDENTITY,

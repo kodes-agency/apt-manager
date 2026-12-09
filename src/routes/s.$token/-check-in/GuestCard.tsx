@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   Button,
+  CheckboxField,
   Cluster,
   DateField,
   Notice,
@@ -175,6 +176,21 @@ export function GuestCard({
     setScans((count) => count + 1)
     setView('review')
   }
+  /**
+   * "No date of issue printed": the date it stands for is emptied, never filled with a made-up one. Saved at once,
+   * because a tapped checkbox is not focused on every phone, so leaving it may never fire.
+   */
+  function markIssueDateNotPrinted(isNotPrinted: boolean) {
+    const current = valuesRef.current
+    const next = {
+      ...current,
+      issueDateNotPrinted: isNotPrinted ? 'yes' : '',
+      documentIssuedOn: isNotPrinted ? '' : current.documentIssuedOn,
+    }
+    update(next)
+    setTouched((previous) => new Set(previous).add('documentIssuedOn'))
+    void saver.saveDraft(next)
+  }
   function leave(name: string) {
     setTouched((previous) => new Set(previous).add(name))
     void saver.saveDraft(valuesRef.current)
@@ -242,6 +258,7 @@ export function GuestCard({
         ? t('hintCyrillic')
         : t('hintLatin')
   const problem = saver.state.problem
+  const isIssueDateNotPrinted = values.issueDateNotPrinted === 'yes'
   const aboutTitle = isLead ? t('partAbout') : t('partAboutOther')
   const title =
     view === 'review'
@@ -442,13 +459,28 @@ export function GuestCard({
                 optionalHint('documentIssuedOn'),
               )}
               label={t('documentIssuedOn')}
-              required={requiredOf('documentIssuedOn')}
+              required={
+                requiredOf('documentIssuedOn') && !isIssueDateNotPrinted
+              }
+              disabled={isIssueDateNotPrinted}
               max={form.today}
               value={values.documentIssuedOn}
               onChange={(event) =>
                 change('documentIssuedOn', event.target.value)
               }
             />
+            {/* Some ID cards print no date of issue; only where the date is asked as required. */}
+            {requiredOf('documentIssuedOn') || isIssueDateNotPrinted ? (
+              <CheckboxField
+                id={inputId('issueDateNotPrinted')}
+                name="issueDateNotPrinted"
+                label={t('issueDateNotPrinted')}
+                checked={isIssueDateNotPrinted}
+                onChange={(event) =>
+                  markIssueDateNotPrinted(event.target.checked)
+                }
+              />
+            ) : null}
             {isLead ? null : (
               <Stack gap="md">
                 <Text tone="soft">{t('ownDatesHint')}</Text>

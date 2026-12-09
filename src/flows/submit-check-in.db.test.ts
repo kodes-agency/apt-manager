@@ -586,6 +586,29 @@ describe('validation', () => {
     ])
   })
 
+  test('a document with no date of issue printed on it is confirmed, and no date is stored', async () => {
+    const stayId = await insertStay()
+    const { documentIssuedOn: _none, ...undated } = DE_ADULT
+    const identity = { ...undated, issueDateNotPrinted: 'yes' }
+    const draft = valueOf(
+      await saveGuestDraft(
+        { stayId, isLead: true, entryMethod: 'typed', identity },
+        deps,
+      ),
+    )
+
+    valueOf(
+      await confirmCheckInGuest(
+        { stayId, guestId: draft.guest.id, identity },
+        deps,
+      ),
+    )
+
+    const stored = (await listGuests(db, cipher, stayId))[0]?.identity
+    expect(stored).toMatchObject({ issueDateNotPrinted: 'yes' })
+    expect(stored?.documentIssuedOn).toBeUndefined()
+  })
+
   test('Kosovo (XK) is accepted in group other, without a date of issue', async () => {
     const stayId = await insertStay()
     await addLead(stayId)
