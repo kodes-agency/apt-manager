@@ -51,6 +51,17 @@ const SERVER_CODE = [
   '^src/platform/db/',
   '(^|/)node_modules/(drizzle-orm|pg|pg-[^/]+)/',
 ]
+// Node's built-in modules (node:crypto, node:fs, ...) exist only on the server. In the browser build Vite replaces
+// them with an empty stub and only warns, so a page that loads one breaks when it runs, not when it builds. Bare
+// names (`crypto`) and `node:` names both count; dependency-cruiser reports either as the bare name.
+const NODE_BUILTINS = `^(node:)?(${require('node:module')
+  .builtinModules.map((name) => name.replace(/^node:/, ''))
+  .join('|')})$`
+// The one pure file that uses a built-in on purpose: the registration row hash is an HMAC from node:crypto. The
+// registration door says so in its header and is for server code and tests only; no page imports it.
+const PURE_FILES_ALLOWED_A_BUILTIN =
+  '^src/modules/registration/model/row-hash\\.ts$'
+
 // Pure doors that still re-export a few server names, because files that cannot change yet (the e2e tests and
 // pages the redesign is rewriting, and the settings repo) import them from index.ts. Each block is marked in its
 // index.ts. When those files import from index.server.ts, delete the block and the module's entry here.
@@ -147,6 +158,20 @@ module.exports = {
       to: { path: SERVER_CODE },
     },
     {
+      name: 'pure-module-files-not-to-node-builtins',
+      severity: 'error',
+      comment:
+        'A pure module file may load in the browser, where Node built-ins (node:crypto, node:fs, ...) do not exist: ' +
+        'Vite stubs them with a warning and the page breaks when it runs. Server-only work that needs one goes in ' +
+        'a server helper beside the repo (access/pin-random.ts draws PINs with node:crypto). The registration row ' +
+        'hash is the one listed exception (PURE_FILES_ALLOWED_A_BUILTIN).',
+      from: {
+        path: PURE_MODULE_FILES,
+        pathNot: [PURE_FILES_ALLOWED_A_BUILTIN, ...TEST_FILES],
+      },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
       name: 'listed-pure-doors-take-only-their-own-server-names',
       severity: 'error',
       comment:
@@ -165,14 +190,15 @@ module.exports = {
       severity: 'error',
       comment:
         'Proves the pure door is pure all the way down: nothing it imports, directly or through other files and ' +
-        'modules, is a schema, a repo, a *.server.ts file, the database client or Drizzle. Modules in ' +
+        'modules, is a schema, a repo, a *.server.ts file, the database client, Drizzle or a Node built-in. ' +
+        'Modules in ' +
         'DOORS_WITH_SERVER_NAMES and DOORS_THAT_REACH_THEM are left out until their blocks go; those in ' +
         'DOORS_THAT_TAKE_THEIR_TYPES are checked by the rule below instead.',
       from: {
         path: '^src/modules/[^/]+/index\\.ts$',
         pathNot: `^src/modules/(settings|${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM, ...DOORS_THAT_TAKE_THEIR_TYPES].join('|')})/`,
       },
-      to: { path: SERVER_CODE, reachable: true },
+      to: { path: [...SERVER_CODE, NODE_BUILTINS], reachable: true },
     },
     {
       name: 'pure-doors-take-only-types-from-listed-doors',
