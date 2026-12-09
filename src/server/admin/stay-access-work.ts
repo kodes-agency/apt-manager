@@ -1,6 +1,7 @@
 // The owner's actions on a stay's access: release it before check-in, order a new door code, remove a held code now,
-// retry a failed one, and note that the code was sent in the chat by hand. Each calls one flow and answers an
-// ActionResult; stay-actions.ts wraps each one in a POST admin server function. Nothing here holds or logs a PIN.
+// retry a failed one (these two not while door codes are paused), and note that the code was sent in the chat by hand.
+// Each calls one flow and answers an ActionResult; stay-actions.ts wraps each one in a POST admin server function.
+// Nothing here holds or logs a PIN.
 import { readJobSettings, readPauses } from '#/flows/flow-settings'
 import { markCodeSentByHand } from '#/flows/mark-code-sent-by-hand'
 import { newDoorCode } from '#/flows/new-door-code'
@@ -49,11 +50,28 @@ export async function releaseAccessAction(
 const SWITCHBOT_OFF =
   'SwitchBot is not connected, so door codes cannot be changed.'
 
+/**
+ * A new or retried code waits for the pause to end, and meanwhile the guest page shows "preparing" instead of the
+ * code that still works on the keypad. So while door codes are paused both are refused, as without SwitchBot.
+ */
+async function refusedWhileDoorCodesPaused(
+  services: AppServices,
+): Promise<ActionResult | null> {
+  const pauses = await readPauses(services)
+  return isPaused(pauses, 'door_codes')
+    ? refused(
+        `Door codes are paused (${pausedBy('door_codes', pauses.door_codes)}). Resume them first.`,
+      )
+    : null
+}
+
 export async function newDoorCodeAction(
   services: AppServices,
   stayId: string,
 ): Promise<ActionResult> {
   if (services.access === null) return refused(SWITCHBOT_OFF)
+  const paused = await refusedWhileDoorCodesPaused(services)
+  if (paused !== null) return paused
   const job = await readJobSettings(services.db)
   const result = await newDoorCode(
     { stayId },
@@ -80,11 +98,8 @@ export async function newDoorCodeAction(
           'The current code cannot be replaced right now. Reload the page.',
       }),
     )
-  const paused = doorCodesPausedNote(await readPauses(services))
   return done(
-    paused === null
-      ? `A new code is on its way: the ${FREQUENT_RUN} puts it on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`
-      : `${paused} The first ${FREQUENT_RUN} after that puts the new code on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`,
+    `A new code is on its way: the ${FREQUENT_RUN} puts it on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`,
   )
 }
 
@@ -132,6 +147,8 @@ export async function retryCodeAction(
   stayId: string,
   grantId: string,
 ): Promise<ActionResult> {
+  const paused = await refusedWhileDoorCodesPaused(services)
+  if (paused !== null) return paused
   const job = await readJobSettings(services.db)
   const result = await retryDoorCode(
     { stayId, grantId },
@@ -151,11 +168,8 @@ export async function retryCodeAction(
           'That door already has a working code for this stay.',
       }),
     )
-  const paused = doorCodesPausedNote(await readPauses(services))
   return done(
-    paused === null
-      ? `The code is sent to the keypad again on the next ${FREQUENT_RUN}.`
-      : `${paused} The code is sent to the keypad again on the first ${FREQUENT_RUN} after that.`,
+    `The code is sent to the keypad again on the next ${FREQUENT_RUN}.`,
   )
 }
 

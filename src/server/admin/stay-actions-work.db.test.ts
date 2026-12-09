@@ -276,20 +276,22 @@ describe('with door codes paused, no answer promises a keypad change on the next
     expect(result.message).not.toMatch(NEXT_RUN)
   })
 
-  test('new code, still saying the code goes in the platform chat once confirmed', async () => {
+  // A new code would hide the guest's working one behind "preparing" until the pause ends, so both are refused.
+  test('new code is refused, and the working code stays as it is', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(createFakeAccessProvider({ keypads: { 'dev-a10': [] } }))
+    const before = await onlyGrant(stay.id)
     const result = await newDoorCodeAction(paused(), stay.id)
-    expect(result.ok).toBe(true)
-    expectPausedWording(result.message)
-    expect(result.message).not.toMatch(NEXT_RUN)
-    expect(result.message).toContain(
-      'Once it is confirmed it is sent in the platform chat.',
-    )
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'Door codes are paused (DOOR_CODES=off in Railway). Resume them first.',
+    })
+    expect(await onlyGrant(stay.id)).toEqual(before)
   })
 
-  test('retry', async () => {
+  test('retry is refused, and the failed code stays failed', async () => {
     await insertPoint()
     const stay = await insertStay()
     const provider = createFakeAccessProvider({ keypads: { 'dev-a10': [] } })
@@ -298,9 +300,31 @@ describe('with door codes paused, no answer promises a keypad change on the next
     const grant = await onlyGrant(stay.id)
     await setGrantStatus(grant.id, 'failed')
     const result = await retryCodeAction(paused(), stay.id, grant.id)
-    expect(result.ok).toBe(true)
-    expectPausedWording(result.message)
-    expect(result.message).not.toMatch(NEXT_RUN)
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'Door codes are paused (DOOR_CODES=off in Railway). Resume them first.',
+    })
+    expect((await onlyGrant(stay.id)).status).toBe('failed')
+  })
+
+  test("new code and retry are refused under the owner's pause setting too", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    await insertPoint()
+    const stay = await insertStay()
+    await confirmCodes(createFakeAccessProvider({ keypads: { 'dev-a10': [] } }))
+    const grant = await onlyGrant(stay.id)
+    const results = [
+      await newDoorCodeAction(testServices(at).services, stay.id),
+      await retryCodeAction(testServices(at).services, stay.id, grant.id),
+    ]
+    for (const result of results) {
+      expect(result).toEqual({
+        ok: false,
+        message:
+          'Door codes are paused ("Pause door codes" in Settings). Resume them first.',
+      })
+    }
   })
 
   test('did not arrive and left early: ЕСТИ rows still follow, door codes wait', async () => {
