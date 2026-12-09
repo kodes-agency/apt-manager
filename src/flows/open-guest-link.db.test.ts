@@ -74,7 +74,7 @@ function open(
   now = NOW,
   clientKey: string | null = CLIENT,
 ) {
-  return openGuestLink({ db, now: () => now, limiter }, { token, clientKey })
+  return openGuestLink({ token, clientKey }, { db, now: () => now, limiter })
 }
 
 beforeEach(resetTables)

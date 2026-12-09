@@ -39,7 +39,7 @@ export function openLinkForRequest(
   token: string,
 ): Promise<OpenGuestLinkOutcome> {
   return openGuestLink(
-    { db: services.db, now: services.now, limiter: guestLinkLimiter() },
     { token, clientKey: clientAddress() },
+    { db: services.db, now: services.now, limiter: guestLinkLimiter() },
   )
 }

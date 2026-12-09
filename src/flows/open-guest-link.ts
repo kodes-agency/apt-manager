@@ -51,8 +51,8 @@ export type OpenGuestLinkOutcome =
   | { readonly kind: 'rate_limited' }
 
 export async function openGuestLink(
-  deps: OpenGuestLinkDeps,
   input: OpenGuestLinkInput,
+  deps: OpenGuestLinkDeps,
 ): Promise<OpenGuestLinkOutcome> {
   const now = deps.now()
   const clientKey = input.clientKey ?? NO_ADDRESS_KEY
