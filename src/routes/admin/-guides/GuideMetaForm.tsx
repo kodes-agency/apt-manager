@@ -8,7 +8,8 @@ import { saveGuideFn } from '#/server/admin/guides'
 import type { ApartmentOption } from '#/server/admin/access-points-work'
 import type { GuideEditorView } from '#/server/admin/guides-work'
 import { Button, Cluster, SelectField, TextField } from '#/ui'
-import { ActionStatus, useAction } from '../-ops/use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 import {
   CATEGORY_NAMES,
   VISIBILITY_HINTS,
@@ -38,7 +39,7 @@ function orderOf(typed: string): number {
 
 export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const { isBusy, line, run, clear } = useAdminAction()
   const [issues, setIssues] = useState<Readonly<Record<string, string>>>({})
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -155,7 +156,7 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
           </Button>
         ) : null}
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </form>
   )
 }

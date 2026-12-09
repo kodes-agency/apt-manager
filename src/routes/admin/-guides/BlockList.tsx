@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { deleteBlockFn, moveBlockFn } from '#/server/admin/guides'
 import type { EditorBlock } from '#/server/admin/guides-work'
 import { Button, Card, Cluster, Dialog, EmptyState, Stack, Text } from '#/ui'
-import { ActionStatus, useAction } from '../-ops/use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { BlockForm } from './BlockForm'
 import { blockSummary } from './block-form'
 import { BLOCK_TYPE_NAMES, EDITABLE_TYPES } from './labels'
@@ -30,7 +31,7 @@ function typeName(type: string): string {
 
 export function BlockList({ guideId, blocks }: Props) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const [deleting, setDeleting] = useState<EditorBlock | null>(null)
   const [focus, setFocus] = useState<Focus | null>(null)
@@ -177,7 +178,7 @@ export function BlockList({ guideId, blocks }: Props) {
           })}
         </ol>
       )}
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
       {editing === 'new' ? (
         <Card as="section" title="New block" titleLevel={3}>
           <BlockForm
