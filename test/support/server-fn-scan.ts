@@ -20,8 +20,15 @@ export interface ServerFnInfo {
   readonly hasMiddlewareBeforeHandler: boolean
   /** Whether the file imports `adminAuth` from the real module, not a look-alike of its own. */
   readonly importsAdminAuth: boolean
+  /** Whether the file imports `openLinkForRequest` from its real module, not a look-alike of its own. */
+  readonly importsGuestGuard: boolean
   /** Whether the handler (or a same-file function it calls) calls `openLinkForRequest`. */
   readonly handlerOpensGuestLink: boolean
+  /**
+   * What the handler calls before it reaches `openLinkForRequest` (other than reading the services or a header);
+   * empty when the guard comes first. Callbacks and other functions defined along the way do not count.
+   */
+  readonly workBeforeGuestGuard: readonly string[]
 }
 
 export interface ScanResult {
@@ -33,6 +40,11 @@ export interface ScanResult {
 export type ServerFnCategory = 'admin' | 'guest' | 'public'
 
 const ADMIN_AUTH_MODULE = '#/platform/auth/admin-auth'
+/** The ways the real guest guard module is imported: from a sibling file or by its full path. */
+const GUEST_GUARD_MODULES = ['./open-link', '#/server/guest/open-link']
+const START_FN_FACTORY = 'createServerFn'
+/** Calls a guest handler may make before the guard: they read the request and change nothing. */
+const SETUP_CALLS = new Set(['getServices', 'getRequestHeader'])
 
 /** The guard the guest functions must reach (src/server/guest/open-link.ts). */
 export const GUEST_GUARD = 'openLinkForRequest'
@@ -69,23 +81,46 @@ function walk(dir: string, found: string[]): string[] {
   return found
 }
 
-function rootOfChain(expression: ts.Expression): ts.Expression {
+/** The names `createServerFn` is bound to in a file: its own name and any alias (`import { createServerFn as x }`). */
+function factoryNames(sourceFile: ts.SourceFile): Set<string> {
+  const names = new Set<string>([START_FN_FACTORY])
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) continue
+    for (const element of bindings.elements) {
+      if ((element.propertyName ?? element.name).text === START_FN_FACTORY)
+        names.add(element.name.text)
+    }
+  }
+  return names
+}
+
+/** `createServerFn(..)`, `alias(..)` or `Namespace.createServerFn(..)`: the first call of a chain. */
+function isFactoryCall(node: ts.Node, names: ReadonlySet<string>): boolean {
+  if (!ts.isCallExpression(node)) return false
+  const callee = node.expression
+  if (ts.isIdentifier(callee)) return names.has(callee.text)
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === START_FN_FACTORY
+  )
+}
+
+/** The first call of a chain: the factory call when there is one, else whatever the chain starts from. */
+function rootOfChain(
+  expression: ts.Expression,
+  names: ReadonlySet<string>,
+): ts.Expression {
   let current = expression
   while (
     ts.isCallExpression(current) &&
-    ts.isPropertyAccessExpression(current.expression)
+    ts.isPropertyAccessExpression(current.expression) &&
+    !isFactoryCall(current, names)
   ) {
     current = current.expression.expression
   }
   return current
-}
-
-function isCreateServerFnCall(node: ts.Node): node is ts.CallExpression {
-  return (
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === 'createServerFn'
-  )
 }
 
 /** The calls of a chain from the first to the last: `createServerFn(..)`, `.middleware(..)`, `.handler(..)`. */
@@ -130,20 +165,84 @@ function middlewareNames(call: ts.CallExpression): string[] {
   )
 }
 
-/** The names a node calls, as plain identifiers (`openLinkForRequest(...)`, `withStay(...)`). */
-function calledNames(node: ts.Node): Set<string> {
-  const names = new Set<string>()
+function isFunctionBoundary(node: ts.Node): boolean {
+  return (
+    ts.isArrowFunction(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isFunctionDeclaration(node) ||
+    ts.isMethodDeclaration(node)
+  )
+}
+
+/** The calls in a node that run when the node runs, in source order. A function defined along the way is skipped. */
+function immediateCalls(node: ts.Node): ts.CallExpression[] {
+  const calls: ts.CallExpression[] = []
   const visit = (child: ts.Node): void => {
-    if (ts.isCallExpression(child) && ts.isIdentifier(child.expression))
-      names.add(child.expression.text)
+    if (isFunctionBoundary(child)) return
+    if (ts.isCallExpression(child)) calls.push(child)
     ts.forEachChild(child, visit)
   }
   visit(node)
-  return names
+  return calls.sort((x, y) => x.getStart() - y.getStart())
 }
 
-/** Top-level functions of a file (declarations and arrow-function constants) that reach the guest guard. */
-function guardedHelpers(sourceFile: ts.SourceFile): Set<string> {
+/** The name a call uses: `openLinkForRequest`, or `services.db.insert` for a method call. */
+function calleeText(call: ts.CallExpression): string {
+  return call.expression.getText()
+}
+
+/**
+ * What a function body calls before it reaches a guard call, other than the harmless reads in SETUP_CALLS. The guard
+ * is the first call to a name in `guarded`; a body that never calls one has nothing "before" it.
+ */
+function workBeforeGuard(
+  body: ts.Node,
+  guarded: ReadonlySet<string>,
+): string[] {
+  const statements = ts.isBlock(body) ? [...body.statements] : [body]
+  for (const statement of statements) {
+    const calls = immediateCalls(statement)
+    const guard = calls.find(
+      (call) =>
+        ts.isIdentifier(call.expression) && guarded.has(call.expression.text),
+    )
+    // No guard yet: anything this statement calls is counted when a later statement reaches the guard.
+    if (guard === undefined) continue
+    const before = calls.filter(
+      (call) =>
+        call !== guard &&
+        // Calls that run first: earlier in the statement, or an argument of the guard call itself.
+        (call.getEnd() <= guard.getStart() ||
+          (call.getStart() >= guard.getStart() &&
+            call.getEnd() <= guard.getEnd())),
+    )
+    return [
+      ...statements
+        .slice(0, statements.indexOf(statement))
+        .flatMap((earlier) => immediateCalls(earlier).map(calleeText)),
+      ...before.map(calleeText),
+    ].filter((name) => !SETUP_CALLS.has(name))
+  }
+  return []
+}
+
+/** Whether a function body calls a name in `guarded` (outside any function defined inside it). */
+function callsGuard(body: ts.Node, guarded: ReadonlySet<string>): boolean {
+  return immediateCalls(body).some(
+    (call) =>
+      ts.isIdentifier(call.expression) && guarded.has(call.expression.text),
+  )
+}
+
+/**
+ * Top-level functions of a file (declarations and arrow-function constants) that open the guest link first. The
+ * guard itself counts only when the file imports it from its real module; a helper counts only when its own body
+ * calls a guarded name before doing other work.
+ */
+function guardedHelpers(
+  sourceFile: ts.SourceFile,
+  importsGuard: boolean,
+): Set<string> {
   const bodies = new Map<string, ts.Node>()
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && statement.body)
@@ -160,19 +259,42 @@ function guardedHelpers(sourceFile: ts.SourceFile): Set<string> {
       }
     }
   }
-  const guarded = new Set<string>([GUEST_GUARD])
+  const guarded = new Set<string>(importsGuard ? [GUEST_GUARD] : [])
   let grew = true
   while (grew) {
     grew = false
     for (const [name, body] of bodies) {
-      if (guarded.has(name)) continue
-      if ([...calledNames(body)].some((called) => guarded.has(called))) {
+      if (guarded.has(name) || name === GUEST_GUARD) continue
+      if (
+        callsGuard(body, guarded) &&
+        workBeforeGuard(body, guarded).length === 0
+      ) {
         guarded.add(name)
         grew = true
       }
     }
   }
   return guarded
+}
+
+function importsNamed(
+  sourceFile: ts.SourceFile,
+  modules: readonly string[],
+  name: string,
+): boolean {
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      modules.includes(statement.moduleSpecifier.text) &&
+      statement.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(statement.importClause.namedBindings) &&
+      statement.importClause.namedBindings.elements.some(
+        (element) =>
+          element.name.text === name &&
+          (element.propertyName ?? element.name).text === name,
+      ),
+  )
 }
 
 /** Reads one file's text. `file` is the path shown in results (from the repository root). */
@@ -184,19 +306,17 @@ export function scanSource(file: string, text: string): ScanResult {
     true,
     file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
-  const guarded = guardedHelpers(sourceFile)
-  const importsAdminAuth = sourceFile.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text === ADMIN_AUTH_MODULE &&
-      statement.importClause?.namedBindings !== undefined &&
-      ts.isNamedImports(statement.importClause.namedBindings) &&
-      statement.importClause.namedBindings.elements.some(
-        (element) =>
-          element.name.text === ADMIN_GUARD &&
-          (element.propertyName ?? element.name).text === ADMIN_GUARD,
-      ),
+  const names = factoryNames(sourceFile)
+  const importsGuestGuard = importsNamed(
+    sourceFile,
+    GUEST_GUARD_MODULES,
+    GUEST_GUARD,
+  )
+  const guarded = guardedHelpers(sourceFile, importsGuestGuard)
+  const importsAdminAuth = importsNamed(
+    sourceFile,
+    [ADMIN_AUTH_MODULE],
+    ADMIN_GUARD,
   )
   const functions: ServerFnInfo[] = []
   const accepted = new Set<ts.Node>()
@@ -210,13 +330,18 @@ export function scanSource(file: string, text: string): ScanResult {
     for (const declaration of statement.declarationList.declarations) {
       const init = declaration.initializer
       if (!ts.isIdentifier(declaration.name) || !init) continue
-      const root = rootOfChain(init)
-      if (!isCreateServerFnCall(root)) continue
+      const root = rootOfChain(init, names)
+      if (!ts.isCallExpression(root) || !isFactoryCall(root, names)) continue
       accepted.add(root)
       const steps = chainSteps(init)
       const middlewareIndex = steps.findIndex((s) => s.name === 'middleware')
       const handlerIndex = steps.findIndex((s) => s.name === 'handler')
       const handler = steps.at(handlerIndex)?.call.arguments.at(0)
+      const handlerBody =
+        handler !== undefined &&
+        (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
+          ? handler.body
+          : undefined
       const middlewareStep = steps.at(middlewareIndex)
       functions.push({
         name: declaration.name.text,
@@ -228,21 +353,45 @@ export function scanSource(file: string, text: string): ScanResult {
           handlerIndex !== -1 &&
           middlewareIndex < handlerIndex,
         importsAdminAuth,
+        importsGuestGuard,
         handlerOpensGuestLink:
-          handler !== undefined &&
-          [...calledNames(handler)].some((called) => guarded.has(called)),
+          handlerBody !== undefined && callsGuard(handlerBody, guarded),
+        workBeforeGuestGuard:
+          handlerBody === undefined
+            ? []
+            : workBeforeGuard(handlerBody, guarded),
       })
     }
   }
 
+  // Every other mention of the factory is a use this scan cannot follow: a call inside another function, or the
+  // factory itself passed around (`const make = createServerFn`).
   const strayUses: string[] = []
+  const isAcceptedCallee = (node: ts.Node): boolean =>
+    ts.isCallExpression(node.parent) &&
+    node.parent.expression === node &&
+    accepted.has(node.parent)
+  const report = (node: ts.Node): void => {
+    const { line } = sourceFile.getLineAndCharacterOfPosition(
+      node.getStart(sourceFile),
+    )
+    strayUses.push(`${file}:${line + 1}`)
+  }
   const visit = (node: ts.Node): void => {
-    if (isCreateServerFnCall(node) && !accepted.has(node)) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.getStart(sourceFile),
-      )
-      strayUses.push(`${file}:${line + 1}`)
+    if (ts.isImportDeclaration(node)) return
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === START_FN_FACTORY
+    ) {
+      if (!isAcceptedCallee(node)) report(node)
+      ts.forEachChild(node.expression, visit)
+      return
     }
+    const isReference =
+      ts.isIdentifier(node) &&
+      names.has(node.text) &&
+      !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)
+    if (isReference && !isAcceptedCallee(node)) report(node)
     ts.forEachChild(node, visit)
   }
   visit(sourceFile)
@@ -301,10 +450,20 @@ export function findGuardProblems(scan: ScanResult): string[] {
           `${fn.file}: admin function ${fn.name} lacks .middleware([${ADMIN_GUARD}]) before .handler(...), with ${ADMIN_GUARD} imported from ${ADMIN_AUTH_MODULE}`,
         )
     }
-    if (category === 'guest' && !fn.handlerOpensGuestLink)
-      problems.push(
-        `${fn.file}: guest function ${fn.name} does not reach ${GUEST_GUARD}`,
-      )
+    if (category === 'guest') {
+      if (!fn.importsGuestGuard)
+        problems.push(
+          `${fn.file}: guest function ${fn.name} does not import ${GUEST_GUARD} from ./open-link (a look-alike of the same name does not count)`,
+        )
+      else if (!fn.handlerOpensGuestLink)
+        problems.push(
+          `${fn.file}: guest function ${fn.name} does not reach ${GUEST_GUARD}`,
+        )
+      else if (fn.workBeforeGuestGuard.length > 0)
+        problems.push(
+          `${fn.file}: guest function ${fn.name} does work before ${GUEST_GUARD} (${fn.workBeforeGuestGuard.join(', ')}); the guard must come first`,
+        )
+    }
   }
   for (const entry of PUBLIC_SERVER_FNS) {
     const found = scan.functions.some(

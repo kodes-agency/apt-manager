@@ -40,6 +40,9 @@ describe('server functions in the source', () => {
 describe('the check catches a missing guard', () => {
   const check = (file: string, text: string, scan?: Partial<ScanResult>) =>
     findGuardProblems({ ...scanSource(file, text), ...scan })
+  // The problems of this one file: the stale-entry reports about the public list are not about it.
+  const own = (file: string, text: string) =>
+    check(file, text).filter((p) => !p.startsWith('PUBLIC_SERVER_FNS'))
 
   const ADMIN_IMPORT = `
     import { createServerFn } from '@tanstack/react-start'
@@ -132,6 +135,107 @@ describe('the check catches a missing guard', () => {
     )
   })
 
+  test('a guest guard that is not the real one does not count', () => {
+    const text = `
+      import { createServerFn } from '@tanstack/react-start'
+      import { guestTokenInput } from './open-link'
+      async function openLinkForRequest() { return { kind: 'ok' } }
+      export const fake = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(({ data }) => openLinkForRequest(data.token))`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'guest function fake does not import openLinkForRequest from ./open-link',
+    )
+  })
+
+  test('a guard imported from another module does not count', () => {
+    const text = `
+      import { createServerFn } from '@tanstack/react-start'
+      import { openLinkForRequest } from '#/somewhere/else'
+      export const elsewhere = createServerFn({ method: 'GET' })
+        .handler(({ data }) => openLinkForRequest(data.token))`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'elsewhere does not import openLinkForRequest',
+    )
+  })
+
+  test('a guard renamed on import does not count', () => {
+    const text = `
+      import { createServerFn } from '@tanstack/react-start'
+      import { openLinkForRequest as open } from './open-link'
+      export const renamed = createServerFn({ method: 'GET' })
+        .handler(({ data }) => open(data.token))`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'renamed does not import openLinkForRequest',
+    )
+  })
+
+  test('the real guard imported by its full path counts', () => {
+    const text = `
+      import { createServerFn } from '@tanstack/react-start'
+      import { openLinkForRequest } from '#/server/guest/open-link'
+      export const full = createServerFn({ method: 'GET' })
+        .handler(({ data }) => openLinkForRequest(getServices(), data.token))`
+    expect(own('src/server/guest/things.ts', text)).toEqual([])
+  })
+
+  test('a guest function that does work before the guard is reported', () => {
+    const text = `${GUEST_IMPORT}
+      export const early = createServerFn({ method: 'POST' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) => {
+          await services.db.insert(reports).values(data)
+          const opened = await openLinkForRequest(getServices(), data.token)
+          return opened
+        })`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'guest function early does work before openLinkForRequest',
+    )
+  })
+
+  test('reading the services or a header before the guard is not work', () => {
+    const text = `${GUEST_IMPORT}
+      export const careful = createServerFn({ method: 'GET' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) => {
+          const language = getRequestHeader('accept-language')
+          const services = getServices()
+          const opened = await openLinkForRequest(services, data.token)
+          return { opened, language }
+        })`
+    expect(own('src/server/guest/things.ts', text)).toEqual([])
+  })
+
+  test('a helper that does work before the guard does not make its callers guarded', () => {
+    const text = `${GUEST_IMPORT}
+      async function withStay(token, run) {
+        await audit(token)
+        const opened = await openLinkForRequest(getServices(), token)
+        return run(opened)
+      }
+      export const viaHelper = createServerFn({ method: 'POST' })
+        .validator(guestTokenInput)
+        .handler(({ data }) => withStay(data.token, () => 1))`
+    expect(check('src/server/guest/things.ts', text).join('\n')).toContain(
+      'viaHelper does not reach openLinkForRequest',
+    )
+  })
+
+  test('work inside a callback handed to the guard helper is not work before it', () => {
+    const text = `${GUEST_IMPORT}
+      async function withStay(token, run) {
+        const opened = await openLinkForRequest(getServices(), token)
+        return run(opened)
+      }
+      export const fine = createServerFn({ method: 'POST' })
+        .validator(guestTokenInput)
+        .handler(async ({ data }) => {
+          const later = (id) => loadThings(id)
+          return withStay(data.token, later)
+        })`
+    expect(own('src/server/guest/things.ts', text)).toEqual([])
+  })
+
   test('a function outside the admin and guest folders is in no category', () => {
     const text = `${ADMIN_IMPORT}
       export const sneaky = createServerFn({ method: 'GET' })
@@ -160,6 +264,53 @@ describe('the check catches a missing guard', () => {
     expect(check('src/server/admin/factory.ts', text).join('\n')).toContain(
       'createServerFn is used outside',
     )
+  })
+
+  test('a createServerFn imported under another name is still found', () => {
+    const text = `
+      import { createServerFn as makeFn } from '@tanstack/react-start'
+      import { adminAuth } from '#/platform/auth/admin-auth'
+      export const renamed = makeFn({ method: 'GET' }).handler(() => 1)`
+    const scan = scanSource('src/server/admin/renamed.ts', text)
+    expect(scan.functions.map((fn) => fn.name)).toEqual(['renamed'])
+    expect(check('src/server/admin/renamed.ts', text).join('\n')).toContain(
+      'admin function renamed lacks',
+    )
+  })
+
+  test('a createServerFn reached through a namespace import is still found', () => {
+    const text = `
+      import * as Start from '@tanstack/react-start'
+      export const spaced = Start.createServerFn({ method: 'POST' }).handler(() => 1)`
+    const scan = scanSource('src/server/admin/spaced.ts', text)
+    expect(scan.functions.map((fn) => fn.name)).toEqual(['spaced'])
+    expect(scan.functions[0]?.method).toBe('POST')
+    expect(check('src/server/admin/spaced.ts', text).join('\n')).toContain(
+      'admin function spaced lacks',
+    )
+  })
+
+  test('an aliased or namespaced createServerFn inside a factory is reported', () => {
+    const aliased = `
+      import { createServerFn as makeFn } from '@tanstack/react-start'
+      export function factory() { return makeFn().handler(() => 1) }`
+    const spaced = `
+      import * as Start from '@tanstack/react-start'
+      export function factory() { return Start.createServerFn().handler(() => 1) }`
+    expect(scanSource('src/server/admin/a.ts', aliased).strayUses).toHaveLength(
+      1,
+    )
+    expect(scanSource('src/server/admin/b.ts', spaced).strayUses).toHaveLength(
+      1,
+    )
+  })
+
+  test('createServerFn handed around without being called is reported', () => {
+    const text = `
+      import { createServerFn } from '@tanstack/react-start'
+      export const make = createServerFn
+      export const hidden = make().handler(() => 1)`
+    expect(scanSource('src/server/admin/c.ts', text).strayUses).toHaveLength(1)
   })
 
   test('a stale public entry is reported', () => {
