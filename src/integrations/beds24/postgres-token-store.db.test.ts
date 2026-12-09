@@ -69,13 +69,14 @@ describe('createPostgresTokenStore', () => {
   test('a value moved to another key does not decrypt and reads as no token', async () => {
     await createPostgresTokenStore(db, cipher).set(TOKEN)
     const row = await rowOf(BEDS24_ACCESS_TOKEN_KEY)
+    // Any other registered key: the store reads only registered ones.
     await db.insert(integrationState).values({
-      key: 'other.key',
+      key: 'beds24.credits',
       valueEnc: row?.valueEnc,
       expiresAt: TOKEN.expiresAt,
     })
     expect(
-      await createPostgresTokenStore(db, cipher, 'other.key').get(),
+      await createPostgresTokenStore(db, cipher, 'beds24.credits').get(),
     ).toBeNull()
   })
 

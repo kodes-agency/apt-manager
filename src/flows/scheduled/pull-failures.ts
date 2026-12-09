@@ -5,7 +5,10 @@
 // failure (kept under `pull.first_failure_at`; once a success exists it is no longer read) is.
 import { z } from 'zod'
 import type { AppDb } from '#/platform/db/client'
-import { readStateEntry, writeStateValue } from '../integration-state'
+import {
+  readStateEntry,
+  writeStateValue,
+} from '#/platform/state/integration-state'
 import { jobLastSuccessKey } from '../run-alert-checks'
 
 /** Two missed 15-minute pulls. */

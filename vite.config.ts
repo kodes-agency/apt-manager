@@ -7,6 +7,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import { nitro } from 'nitro/vite'
 import { SECURITY_HEADERS } from './src/platform/security-headers'
+import { guestFunctionId } from './src/server/guest/function-ids'
 
 // Static files: the built files and whatever is in public/. Only these get SECURITY_HEADERS from Nitro's route
 // rules: on a successful answer h3 lets route rule headers override the ones the answer sets itself, so a rule on
@@ -37,7 +38,6 @@ const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
     nitro({
-      rollupConfig: { external: [/^@sentry\//] },
       // Gzip copies of the static files (built files and public/), served to browsers that accept them: the OCR
       // files are about 2.8 MB gzip instead of 5.3 MB.
       compressPublicAssets: { gzip: true },
@@ -56,7 +56,27 @@ const config = defineConfig({
       ],
     }),
 
-    tanstackStart(),
+    tanstackStart({
+      // Guest server functions keep their ids across moves and renames (src/server/guest/function-ids.ts): the
+      // offline problem outbox replays to the id it knew.
+      serverFns: { generateFunctionId: guestFunctionId },
+      importProtection: {
+        // A denied file in the browser build fails it, in dev too, rather than shipping a mock.
+        behavior: 'error',
+        client: {
+          // Server-only code that a page must never load: the server work behind each server function, the
+          // composition root, the flows and the database layer. Pages reach them only through server functions
+          // (the compiler keeps handler bodies on the server) and `import type`. The first entry is Start's default.
+          files: [
+            '**/*.server.*',
+            'src/**/*-work.*',
+            'src/container.*',
+            'src/flows/**',
+            'src/platform/db/**',
+          ],
+        },
+      },
+    }),
     viteReact(),
   ],
 })

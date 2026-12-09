@@ -5,44 +5,28 @@
 // 5-minute run.
 //
 // The phase-0 summary (`beds24_webhook_events`, field names and ids, no personal values) is still recorded for every
-// authenticated call through `recordSummary`, until P0.2 on the real account has confirmed the body shape: it is the
-// only record of a body the phase-1 parser refuses. Remove it (and the table and the overview counter) after P0.2.
+// authenticated call through `services.webhookRecorder`, until P0.2 on the real account has confirmed the body shape:
+// it is the only record of a body the phase-1 parser refuses. The recorder copies the request only once the secret is
+// accepted, so an unauthenticated body is never copied or read. Remove it (and the table and the overview counter)
+// after P0.2.
 import { raiseBeds24OwnerAlerts } from './beds24-owner-alerts'
 import { readSyncSettings } from './flow-settings'
 import type { SyncSettings } from './flow-settings'
 import { handleBeds24Webhook } from './handle-beds24-webhook'
+import type { Beds24WebhookResult } from './handle-beds24-webhook'
 import { ownerFactsOf } from './pull-bookings'
 import { raiseDepsOf } from './scheduled/job-steps'
-import type { AppServices } from './services'
+import type { AppServices, WebhookRecorder } from './services'
 import { logError } from '#/platform/log'
 
-export interface ReceiveWebhookOptions {
-  /** Phase 0 recorder; called with a copy of the request unless the secret was refused. Must not throw. */
-  readonly recordSummary?: (request: Request) => Promise<void>
-}
-
-const UNAUTHORIZED = 401
-
-async function recordCopy(
-  copy: Request | null,
-  status: number,
-  options: ReceiveWebhookOptions,
-): Promise<void> {
-  if (copy === null || options.recordSummary === undefined) return
-  if (status === UNAUTHORIZED) return
-  try {
-    await options.recordSummary(copy)
-  } catch (error) {
-    logError('beds24_webhook_summary_failed', error)
-  }
-}
+export type { Beds24WebhookResult }
 
 export async function receiveBeds24Webhook(
   request: Request,
   services: AppServices,
-  options: ReceiveWebhookOptions = {},
-): Promise<Response> {
-  const copy = options.recordSummary === undefined ? null : request.clone()
+): Promise<Beds24WebhookResult> {
+  const recorder = services.webhookRecorder ?? null
+  const copy = recorder?.copyIfAuthorized(request) ?? null
   let loaded: Promise<SyncSettings> | null = null
   const settings = () =>
     (loaded ??= readSyncSettings(
@@ -53,7 +37,7 @@ export async function receiveBeds24Webhook(
   // The tie read uses the short call budget (review D7): one try of at most 5 s, so the webhook answers before Beds24
   // gives up on it and retries (another tie, another read). The read holds no lock or transaction.
   const sources = services.linkWriter ?? services.bookingSource
-  const response = await handleBeds24Webhook(request, {
+  const result = await handleBeds24Webhook(request, {
     db: services.db,
     cipher: services.cipher,
     now: services.now,
@@ -79,6 +63,18 @@ export async function receiveBeds24Webhook(
       )
     },
   })
-  await recordCopy(copy, response.status, options)
-  return response
+  if (recorder !== null && copy !== null) await recordCopy(recorder, copy)
+  return result
+}
+
+/** The summary must never change the answer: the webhook is already handled. */
+async function recordCopy(
+  recorder: WebhookRecorder,
+  copy: Request,
+): Promise<void> {
+  try {
+    await recorder.record(copy)
+  } catch (error) {
+    logError('beds24_webhook_summary_failed', error)
+  }
 }

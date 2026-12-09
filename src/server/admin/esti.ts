@@ -12,8 +12,6 @@ import { setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
-import { rowHashKeyFromEnv } from '#/platform/crypto/derive-key'
-import { getEnv } from '#/platform/env'
 import { correctionDoneInput, setEstiIdInput } from './esti-inputs'
 import {
   correctionDoneForOwner,
@@ -28,10 +26,7 @@ const MAX_ID_LENGTH = 64
 const id = z.string().max(MAX_ID_LENGTH)
 
 function ownerDeps() {
-  return {
-    services: getServices(),
-    hashKey: rowHashKeyFromEnv(getEnv()),
-  }
+  return { services: getServices() }
 }
 
 // Plans on load (it writes registration rows), so the route is never preloaded on hover (`preload: false`).

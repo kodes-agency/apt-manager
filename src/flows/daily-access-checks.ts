@@ -27,8 +27,8 @@ import {
   ACCESS_CLEANUP_KEY,
   readStateValue,
   writeStateValue,
-} from './integration-state'
-import type { SwitchBotCalls } from './integration-state'
+} from '#/platform/state/integration-state'
+import type { SwitchBotCalls } from '#/platform/state/integration-state'
 import { saveRunCalls } from './switchbot-calls'
 
 /** Architecture 7.3: battery is read for doors with an arrival in the next 3 days. */

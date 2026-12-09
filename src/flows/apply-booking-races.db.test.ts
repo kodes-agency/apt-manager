@@ -173,8 +173,8 @@ describe('two messages inside one Beds24 second (B2)', () => {
       { ...applyDeps(NOW, {}, beds24), source: beds24 },
     )
 
-    expect(response.status).toBe(500)
-    expect(retry.status).toBe(200)
+    expect(response).toEqual({ kind: 'retry_later' })
+    expect(retry).toEqual({ kind: 'accepted' })
     expect(await stayOf(bookingId)).toMatchObject({ status: 'cancelled' })
   })
 

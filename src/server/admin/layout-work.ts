@@ -2,7 +2,7 @@
 // marked, by the rule of run-alert-checks), and whether any alert channel is configured at all. Plain functions;
 // layout.ts wraps them in the server function.
 import { z } from 'zod'
-import { readStateEntry } from '#/flows/integration-state'
+import { readStateEntry } from '#/platform/state/integration-state'
 import { jobLastSuccessKey, staleMinutes } from '#/flows/run-alert-checks'
 import { watchedJobs } from '#/flows/scheduled/job-steps'
 import type { AppServices } from '#/flows/services'

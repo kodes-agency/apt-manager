@@ -9,16 +9,17 @@ import {
   deleteStateValuesExcept,
   readStateValuesWithPrefix,
   writeStateValue,
-} from './integration-state'
+} from '#/platform/state/integration-state'
+import type { StateKey, StateKeyPrefix } from '#/platform/state/keys'
 
-export const COPY_DELETES_PREFIX = 'access.dup.'
+export const COPY_DELETES_PREFIX = 'access.dup.' satisfies StateKeyPrefix
 
 const storedSchema = z.object({
   attempts: z.number().int().min(0),
   lastAt: z.iso.datetime(),
 })
 
-const keyOf = (grantId: string): string => `${COPY_DELETES_PREFIX}${grantId}`
+const keyOf = (grantId: string): StateKey => `${COPY_DELETES_PREFIX}${grantId}`
 
 /** Every grant's copy deletes, by grant id. */
 export async function readCopyDeletes(

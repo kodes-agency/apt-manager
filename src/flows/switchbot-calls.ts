@@ -5,8 +5,8 @@
 import type { ProviderErrorKind } from '#/modules/access'
 import type { AppDb } from '#/platform/db/client'
 import { logError } from '#/platform/log'
-import { addSwitchBotCalls } from './integration-state'
-import type { SwitchBotCalls } from './integration-state'
+import { addSwitchBotCalls } from '#/platform/state/integration-state'
+import type { SwitchBotCalls } from '#/platform/state/integration-state'
 
 /** Assumption: stored calls at or above this share of the daily limit make an `unauthorized` stop a quota stop. */
 export const QUOTA_NEAR_SHARE = 0.9

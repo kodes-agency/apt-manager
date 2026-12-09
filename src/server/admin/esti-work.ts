@@ -2,7 +2,6 @@
 // submitted or discarded, the batch history and the corrections due. Plain functions for the server functions in
 // esti.ts. The file body holds the guests' personal data: it goes back to the caller once and is never logged or
 // stored; the page views carry counts, ids and dates only.
-import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import {
   discardEstiBatch,
   markCorrectionDone,
@@ -27,7 +26,6 @@ import {
 } from '#/modules/registration'
 import type {
   ChannelErrorKind,
-  HashKey,
   RegistrationAction,
   RegistrationBatchRecord,
   RegistrationRecord,
@@ -40,9 +38,8 @@ import { sofiaDateOf } from '#/shared/sofia-time'
 const HISTORY_LIMIT = 20
 
 export interface EstiOwnerDeps {
+  /** Carries the ЕСТИ channel and the row-hash key too, both built in the container. */
   readonly services: AppServices
-  /** `rowHashKeyFromEnv(env)`. */
-  readonly hashKey: HashKey
   /** How long the page waits for the registration lock (default 5 s); tests shorten it. */
   readonly lockWaitMs?: number
 }
@@ -119,7 +116,7 @@ async function planDepsOf(
   return {
     db: services.db,
     cipher: services.cipher,
-    hashKey: deps.hashKey,
+    hashKey: services.rowHashKey,
     now: services.now,
     stayTimes: {
       checkInTime: s['stay.check_in_time'],
@@ -303,7 +300,7 @@ export async function exportForOwner(
   const plan = await planDepsOf(deps)
   const result = await exportEsti(
     { apartmentId },
-    { ...plan, channel: createEstiCsvChannel() },
+    { ...plan, channel: deps.services.estiChannel },
   )
   if (result.ok) {
     const { value } = result

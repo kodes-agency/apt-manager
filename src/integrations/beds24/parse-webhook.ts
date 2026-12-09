@@ -46,7 +46,9 @@ async function readText(
       if (done) break
       total += value.byteLength
       if (total > MAX_WEBHOOK_BYTES) {
-        await reader.cancel().catch(() => undefined)
+        // Not awaited: on a copy (Request.clone tees the body) the cancel settles only once the other half is
+        // cancelled too, which may never happen, and waiting would hang the answer.
+        void reader.cancel().catch(() => undefined)
         return err(TOO_LARGE)
       }
       chunks.push(value)
@@ -57,7 +59,8 @@ async function readText(
   return ok(Buffer.concat(chunks).toString('utf8'))
 }
 
-async function readJson(
+/** The body as JSON, read up to MAX_WEBHOOK_BYTES (also used by the phase-0 recorder on its copy). */
+export async function readWebhookJson(
   request: Request,
 ): Promise<Result<unknown, WebhookError>> {
   const text = await readText(request)
@@ -76,7 +79,7 @@ export async function parseBeds24Webhook(
   if (!isAuthorized(request.headers.get(WEBHOOK_SECRET_HEADER), secret)) {
     return err(webhookError('unauthorized', 'Missing or wrong webhook secret'))
   }
-  const body = await readJson(request)
+  const body = await readWebhookJson(request)
   if (!body.ok) return body
   const envelope = envelopeSchema.safeParse(body.value)
   if (!envelope.success) return err(INVALID_BODY)

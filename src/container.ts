@@ -3,11 +3,13 @@
 // integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
 // and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`). Which ones
 // are on, and whether Beds24 may be written to, is decided by container-config.ts (pure, unit-tested).
+import type { HashKey } from '#/modules/registration'
 import type { BookingSource } from '#/modules/stays'
 import {
   SHORT_CALL_BUDGET,
   createBeds24BookingSource,
   createBeds24GuestMessenger,
+  createBeds24WebhookRecorder,
   createPostgresTokenStore,
   parseBeds24Webhook,
 } from '#/integrations/beds24'
@@ -16,6 +18,7 @@ import type {
   Beds24Credits,
   TokenStore,
 } from '#/integrations/beds24'
+import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { pingHealthcheck } from '#/integrations/healthcheck'
 import { createResendNotifier } from '#/integrations/resend'
 import {
@@ -23,14 +26,17 @@ import {
   createSwitchBotProvider,
 } from '#/integrations/switchbot'
 import { createTelegramNotifier } from '#/integrations/telegram'
-import { writeStateValue } from '#/flows/integration-state'
+import { writeStateValue } from '#/platform/state/integration-state'
+import type { StateKey } from '#/platform/state/keys'
 import type { AccessServices, AppServices } from '#/flows/services'
+import { rowHashKeyFromEnv } from '#/platform/crypto/derive-key'
 import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { getDb } from '#/platform/db/client'
+import { beds24WebhookEvents } from '#/platform/db/schema'
 import { getEnv } from '#/platform/env'
 import { logErrorFields, logInfo } from '#/platform/log'
 import {
@@ -41,7 +47,7 @@ import {
 import type { ContainerConfig, SwitchBotSetup } from './container-config'
 
 /** `{ remaining?, resetsInSeconds?, requestCost?, at }`: Beds24's credit headers of the last call (plain numbers). */
-export const BEDS24_CREDITS_KEY = 'beds24.credits'
+export const BEDS24_CREDITS_KEY = 'beds24.credits' satisfies StateKey
 
 function creditsRecorder(db: AppDb) {
   return (credits: Beds24Credits): Promise<void> => {
@@ -118,6 +124,7 @@ export function buildServices(
   config: ContainerConfig,
   db: AppDb,
   cipher: AppServices['cipher'],
+  rowHashKey: HashKey,
 ): AppServices {
   const tokenStore = createPostgresTokenStore(db, cipher)
   const onCredits = creditsRecorder(db)
@@ -132,6 +139,15 @@ export function buildServices(
     webhookParser: {
       parseWebhook: (request) => parseBeds24Webhook(request, webhookSecret),
     },
+    // Phase 0 (P0.2): remove with the recorder, its table and the overview counter once P0.2 is confirmed.
+    webhookRecorder: createBeds24WebhookRecorder({
+      secret: webhookSecret,
+      save: async (summary) => {
+        await db
+          .insert(beds24WebhookEvents)
+          .values({ ...summary, fieldNames: [...summary.fieldNames] })
+      },
+    }),
     bookingSource:
       beds24 === null
         ? null
@@ -168,6 +184,8 @@ export function buildServices(
       healthcheckUrl === null
         ? null
         : () => pingHealthcheck({ url: healthcheckUrl }),
+    estiChannel: createEstiCsvChannel(),
+    rowHashKey,
     isProduction: config.isProduction,
     // Without a Beds24 token there is no adapter to write with, so this only matters when there is one.
     beds24WritesEnabled: beds24?.writesEnabled ?? config.isProduction,
@@ -185,6 +203,7 @@ export function getServices(): AppServices {
     config,
     getDb(),
     createFieldCipher(keyRingFromEnv(env)),
+    rowHashKeyFromEnv(env),
   )
   logInfo('integrations_configured', integrationSwitches(config))
   for (const integration of missingRequiredIntegrations(config)) {

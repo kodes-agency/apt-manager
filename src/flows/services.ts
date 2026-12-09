@@ -3,6 +3,7 @@
 // A null adapter means "not configured": the step that needs it is skipped and logged (no fakes in production).
 import type { AccessProvider, GuestMessenger } from '#/modules/access'
 import type { Notifier } from '#/modules/alerts'
+import type { HashKey, RegistrationChannel } from '#/modules/registration'
 import type { BookingSource } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -30,6 +31,15 @@ export interface AccessServices {
   readonly cleanupEnabled: boolean
 }
 
+/**
+ * Phase 0 (P0.2): records a summary of each authenticated webhook (`beds24_webhook_event`) until P0.2 has confirmed
+ * the body shape. Copies the request only once its secret is accepted; `record` never throws.
+ */
+export interface WebhookRecorder {
+  readonly copyIfAuthorized: (request: Request) => Request | null
+  readonly record: (copy: Request) => Promise<void>
+}
+
 /** The external monitor ping; a failure is a log line only. */
 export type HealthcheckPing = () => Promise<
   Result<void, { readonly kind: string }>
@@ -45,6 +55,8 @@ export interface AppServices {
   readonly guestOrigin: string | null
   /** Checks the webhook secret and parses the body; needs only `BEDS24_WEBHOOK_SECRET`, so it is always there. */
   readonly webhookParser: Pick<BookingSource, 'parseWebhook'>
+  /** The phase-0 webhook recorder; left out, nothing is recorded. Removed with its table after P0.2. */
+  readonly webhookRecorder?: WebhookRecorder | null
   /** The Beds24 API for one property (`beds24.property_id`, read per run); null without `BEDS24_REFRESH_TOKEN`. */
   readonly bookingSource: ((propertyId: number) => BookingSource) | null
   /**
@@ -60,6 +72,13 @@ export interface AppServices {
     readonly email?: Notifier
   }
   readonly pingHealthcheck: HealthcheckPing | null
+  /** Writes the ЕСТИ upload file (the CSV channel); built in the container like every other adapter. */
+  readonly estiChannel: RegistrationChannel
+  /**
+   * The key of the ЕСТИ row hash (what was last sent for each row), derived from the data key in the container so
+   * no server function reads the secret itself.
+   */
+  readonly rowHashKey: HashKey
   /**
    * True in the production environment only (`RAILWAY_ENVIRONMENT_NAME`, see container-config.ts). There a missing
    * Beds24 or SwitchBot is a failed step, not a skipped one (job-steps.ts). Absent means false.

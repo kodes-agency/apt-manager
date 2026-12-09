@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { db } from './access-flows.test-support'
 import { openRows } from './alert-flows.test-support'
+import { WEBHOOK_SECRET_HEADER } from '#/integrations/beds24'
 import { receiveBeds24Webhook } from './receive-beds24-webhook'
 import {
   WEBHOOK_SECRET,
@@ -13,6 +14,7 @@ import {
   stayIdOfBooking,
   testServices,
 } from './scheduled/jobs.test-support'
+import type { AppServices } from './services'
 
 const NOW = new Date('2027-01-03T10:00:00Z')
 
@@ -35,38 +37,45 @@ function setUp(
 ) {
   const t = testServices(NOW, over)
   t.source.seed(booking)
-  const recordSummary = vi.fn(() => Promise.resolve())
-  const send = (secret = WEBHOOK_SECRET) =>
+  const record = vi.fn(() => Promise.resolve())
+  const services: AppServices = {
+    ...t.services,
+    webhookRecorder: {
+      copyIfAuthorized: (request) =>
+        request.headers.get(WEBHOOK_SECRET_HEADER) === WEBHOOK_SECRET
+          ? request.clone()
+          : null,
+      record,
+    },
+  }
+  const send = async (secret = WEBHOOK_SECRET) =>
     receiveBeds24Webhook(
       t.source.webhookRequest(booking.bookingId, secret),
-      t.services,
-      { recordSummary },
+      services,
     )
-  return { booking, send, recordSummary }
+  return { booking, send, record }
 }
 
 describe('receiveBeds24Webhook', () => {
-  test('a wrong secret answers 401, applies nothing and records no summary', async () => {
-    const { booking, send, recordSummary } = setUp()
-    const response = await send('wrong')
-    expect(response.status).toBe(401)
+  test('a wrong secret is unauthorized, applies nothing and records no summary', async () => {
+    const { booking, send, record } = setUp()
+    expect(await send('wrong')).toEqual({ kind: 'unauthorized' })
     expect(await stayIdOfBooking(booking.bookingId)).toBeNull()
-    expect(recordSummary).not.toHaveBeenCalled()
+    expect(record).not.toHaveBeenCalled()
   })
 
-  test('a booking is applied with a guest link and answered 200; the P0 summary is still recorded', async () => {
-    const { booking, send, recordSummary } = setUp()
-    const response = await send()
-    expect(response.status).toBe(200)
+  test('a booking is applied with a guest link and accepted; the P0 summary is still recorded', async () => {
+    const { booking, send, record } = setUp()
+    expect(await send()).toEqual({ kind: 'accepted' })
     const stayId = await stayIdOfBooking(booking.bookingId)
     expect(stayId).not.toBeNull()
     expect(await linkCount(String(stayId))).toBe(1)
-    expect(recordSummary).toHaveBeenCalledTimes(1)
+    expect(record).toHaveBeenCalledTimes(1)
   })
 
   test('a booking in the virtual room raises the urgent unassigned alert at once', async () => {
     const { send } = setUp({}, bookingSnapshot({ roomId: 761531 }))
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
     expect((await openRows()).map((r) => [r.kind, r.severity])).toEqual([
       ['stay_unassigned', 'urgent'],
     ])
@@ -74,7 +83,7 @@ describe('receiveBeds24Webhook', () => {
 
   test('a booking in an unknown room is ignored; its alert is derived on the alert-check run, not here', async () => {
     const { booking, send } = setUp({}, bookingSnapshot({ roomId: 4242 }))
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
     expect(await stayIdOfBooking(booking.bookingId)).toBeNull()
     expect(await openRows()).toEqual([])
   })
@@ -82,13 +91,13 @@ describe('receiveBeds24Webhook', () => {
   test('settings are read per request (a newly listed virtual room)', async () => {
     await putSetting('beds24.virtual_room_ids', [761531, 5555])
     const { send } = setUp({}, bookingSnapshot({ roomId: 5555 }))
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
     expect((await openRows()).map((r) => r.kind)).toEqual(['stay_unassigned'])
   })
 
   test('without GUEST_ORIGIN the stay is applied but no link is issued (never on the admin origin)', async () => {
     const { booking, send } = setUp({ guestOrigin: null })
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
     const stayId = await stayIdOfBooking(booking.bookingId)
     expect(stayId).not.toBeNull()
     expect(await linkCount(String(stayId))).toBe(0)
@@ -114,11 +123,11 @@ describe('receiveBeds24Webhook', () => {
         services,
       )
     t.source.seed(booking)
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
     // Another body inside the same Beds24 second.
     t.source.seed({ ...booking, numAdult: 3 })
 
-    expect((await send()).status).toBe(200)
+    expect(await send()).toEqual({ kind: 'accepted' })
 
     expect(linkWriterReads).toEqual([booking.bookingId])
     expect(

@@ -4,6 +4,28 @@
 
 const BROWSER_ONLY_PACKAGES = '(^|/node_modules/)(tesseract\\.js|mrz)(/|$)'
 
+// Tests and their helpers may reach anything (fakes, internals, the container) to set up a case. Nothing ships them:
+// the build follows imports from the routes and the Nitro plugin, and no app file imports a test file.
+const TEST_FILES = ['\\.test\\.tsx?$', '\\.test-support\\.tsx?$']
+
+// The edges of the app: the files the framework or the process calls first. Only they build or fetch the composition
+// root (src/container.ts); everything below takes its services as an argument, so tests hand in fakes.
+//   - the server function files in src/server/ (not their *-work.ts halves, which take services as arguments);
+//   - the server-only routes: the Beds24 webhook, the auth API and the health check;
+//   - the Nitro plugin that starts the scheduled jobs.
+const CONTAINER_EDGES = [
+  '^src/server/[^/]+/(?![^/]*-work\\.ts$)[^/]+\\.ts$',
+  '^src/routes/(webhooks|api)/',
+  '^src/routes/healthz\\.ts$',
+  '^src/flows/scheduled/nitro-plugin\\.ts$',
+]
+
+// Server-only routes: no page code, never in the browser bundle.
+const SERVER_ROUTES = [
+  '^src/routes/(webhooks|api)/',
+  '^src/routes/healthz\\.ts$',
+]
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -126,6 +148,184 @@ module.exports = {
       to: { path: '^src/(routes|ui)/' },
     },
 
+    // --- Integrations: reached through the container and their index.ts only -----------------------------
+    {
+      name: 'flows-not-to-integrations',
+      severity: 'error',
+      comment:
+        'Flows get their adapters as arguments (AppServices, built by src/container.ts), typed as the module ' +
+        'ports. A flow that imported an adapter could not run with a fake, and would tie a use case to a vendor.',
+      from: { path: '^src/flows/', pathNot: TEST_FILES },
+      to: { path: '^src/integrations/' },
+    },
+    {
+      name: 'server-not-to-integrations',
+      severity: 'error',
+      comment:
+        'Server functions call flows with the services from the container, never an adapter they build ' +
+        'themselves: one place decides which adapters exist and how they are configured (docs/architecture.md 4).',
+      from: { path: '^src/server/', pathNot: TEST_FILES },
+      to: { path: '^src/integrations/' },
+    },
+    {
+      name: 'integrations-only-through-index',
+      severity: 'error',
+      comment:
+        'Code outside src/integrations/<x>/ may import only src/integrations/<x>/index.ts, the adapter factories ' +
+        'and the few constants the container needs. The files behind it are free to change.',
+      from: { pathNot: ['^src/integrations/', ...TEST_FILES] },
+      to: {
+        path: '^src/integrations/[^/]+/',
+        pathNot: '^src/integrations/[^/]+/index\\.ts$',
+      },
+    },
+    {
+      name: 'integrations-not-into-other-integrations-internals',
+      severity: 'error',
+      comment:
+        'One adapter that needs another goes through its index.ts, same as everyone else; inside its own folder ' +
+        'it may import anything.',
+      from: { path: '^src/integrations/([^/]+)/', pathNot: TEST_FILES },
+      to: {
+        path: '^src/integrations/[^/]+/',
+        pathNot: [
+          '^src/integrations/$1/',
+          '^src/integrations/[^/]+/index\\.ts$',
+        ],
+      },
+    },
+    {
+      name: 'no-fakes-in-app-code',
+      severity: 'error',
+      comment:
+        'The fakes in src/integrations/fakes/ stand in for vendors in tests only. One import from app code would ' +
+        'ship a fake to production with nothing else failing.',
+      from: { pathNot: TEST_FILES },
+      to: { path: '^src/integrations/fakes/' },
+    },
+    {
+      name: 'no-test-support-in-app-code',
+      severity: 'error',
+      comment:
+        '*.test-support.ts files hold test databases, fixtures and fakes. App code that imported one would ship ' +
+        'test set-up to production.',
+      from: { pathNot: TEST_FILES },
+      to: { path: '\\.test-support\\.tsx?$' },
+    },
+
+    // --- Composition root, env and the scheduler at the edges only -------------------------------------------
+    {
+      name: 'flows-not-to-composition-root',
+      severity: 'error',
+      comment:
+        'Flows receive their services as an argument (docs/architecture.md 4). A flow that fetched them from ' +
+        'src/container.ts could not run with fakes and would build real adapters from env. The Nitro plugin is ' +
+        'the one edge in src/flows/: it hands the container to the schedules.',
+      from: {
+        path: '^src/flows/',
+        pathNot: ['^src/flows/scheduled/nitro-plugin\\.ts$', ...TEST_FILES],
+      },
+      to: { path: '^src/container(-config)?\\.ts$' },
+    },
+    {
+      name: 'composition-root-only-at-the-edges',
+      severity: 'error',
+      comment:
+        'Only the edges (server function files, server-only routes, the Nitro plugin) call getServices(). Below ' +
+        'them everything takes services as an argument, which is what lets every work file and flow be tested ' +
+        'with fakes. Type imports (AppServices) are fine anywhere.',
+      from: {
+        pathNot: [
+          '^src/container(-config)?\\.ts$',
+          ...CONTAINER_EDGES,
+          ...TEST_FILES,
+        ],
+      },
+      to: { path: '^src/container\\.ts$', dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'env-only-at-the-edges',
+      severity: 'error',
+      comment:
+        'Environment variables are read and checked in one place (platform/env.ts) and handed out by the few ' +
+        'files that build things from them: the container, the database client, the auth server and the ' +
+        'request middleware (start.ts). A secret read anywhere else escapes the container and cannot be replaced ' +
+        'in tests. Type imports (Env) are fine.',
+      from: {
+        pathNot: [
+          '^src/platform/env\\.ts$',
+          '^src/container(-config)?\\.ts$',
+          '^src/start\\.ts$',
+          '^src/platform/db/client\\.ts$',
+          '^src/platform/auth/server\\.ts$',
+          ...TEST_FILES,
+        ],
+      },
+      to: {
+        path: '^src/platform/env\\.ts$',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
+      name: 'croner-only-in-the-scheduler',
+      severity: 'error',
+      comment:
+        'Timers start in one place (platform/jobs/scheduler.ts, started by the Nitro plugin), behind a lease and a ' +
+        'shutdown stop. A cron started anywhere else would run in every process and in tests.',
+      from: { pathNot: ['^src/platform/jobs/scheduler\\.ts$', ...TEST_FILES] },
+      to: { path: '(^|/)node_modules/croner/' },
+    },
+
+    // --- Pages: server code only through server functions ----------------------------------------------------
+    {
+      name: 'pages-not-to-server-internals',
+      severity: 'error',
+      comment:
+        'Pages (routes/, ui/, pwa/) run in the browser. They call server functions (src/server/<area>/<x>.ts) and ' +
+        'nothing else on the server side: a value import of a *-work.ts file, the container, a flow, platform or ' +
+        'an adapter would pull the database client and env reads into the browser bundle. Type imports are ' +
+        'erased (verbatimModuleSyntax), so they are allowed. The browser half of auth is meant for pages. Start ' +
+        'import protection (vite.config.ts) refuses the same files in the client build.',
+      from: {
+        path: '^src/(routes|ui|pwa)/',
+        pathNot: [
+          ...SERVER_ROUTES,
+          // Holds a server function (the owner session check), so its server imports stay on the server. Belongs
+          // in src/server/admin/; moved when the admin pages are next changed.
+          '^src/routes/admin/-owner-status\\.ts$',
+          ...TEST_FILES,
+        ],
+      },
+      to: {
+        path: '^src/(container\\.ts$|flows/|platform/|integrations/|server/.*-work\\.ts$)',
+        pathNot: [
+          '^src/platform/auth/client\\.ts$',
+          '^src/platform/auth/owner-access\\.ts$',
+        ],
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
+      name: 'pages-not-to-flows',
+      severity: 'error',
+      comment:
+        'Pages take their view types from the server function files (src/server/<area>/), which re-export what a ' +
+        'page needs, so moving or renaming a flow never touches page code. The listed guest page files predate ' +
+        'the rule; they switch when the guest pages are next changed (GuestAccessItem is already re-exported ' +
+        'from src/server/guest/access.ts; the home view types still need a re-export in home.ts).',
+      from: {
+        path: '^src/(routes|ui|pwa)/',
+        pathNot: [
+          '^src/routes/s\\.\\$token/-guest/AccessPage\\.tsx$',
+          '^src/routes/s\\.\\$token/-guest/HomePage\\.tsx$',
+          '^src/routes/s\\.\\$token/-guest/preparing-refresh\\.ts$',
+          ...SERVER_ROUTES,
+          ...TEST_FILES,
+        ],
+      },
+      to: { path: '^src/flows/' },
+    },
+
     // --- Browser-only scanner code --------------------------------------------------------------------------
     {
       name: 'scanner-libraries-only-in-mrz-module',
@@ -141,9 +341,14 @@ module.exports = {
       severity: 'error',
       comment:
         'Inside src/modules/mrz/ the libraries must load with import() when the guest taps Scan, not with a ' +
-        'static import. A static import would put about 2.8 MB into the check-in page load.',
+        'static import. A static import would put about 2.8 MB into the check-in page load. A type query ' +
+        '(`typeof import(...)`) loads nothing, so it is allowed.',
       from: { path: '^src/modules/mrz/' },
-      to: { path: BROWSER_ONLY_PACKAGES, dynamic: false },
+      to: {
+        path: BROWSER_ONLY_PACKAGES,
+        dynamic: false,
+        dependencyTypesNot: ['type-import', 'type-only'],
+      },
     },
 
     // --- Hygiene (warnings) ---------------------------------------------------------------------------------
@@ -185,15 +390,11 @@ module.exports = {
   ],
 
   options: {
-    // Not scanned at all: dependencies, build output, throwaway spikes, the generated route tree.
+    // Packages are recorded (so the rules on croner and the scanner libraries can see an import of them) but not
+    // scanned. Not scanned or recorded at all: build output, throwaway spikes, the generated route tree.
     doNotFollow: { path: 'node_modules' },
     exclude: {
-      path: [
-        '(^|/)node_modules/',
-        '(^|/)\\.output/',
-        '(^|/)spikes/',
-        '(^|/)routeTree\\.gen\\.ts$',
-      ],
+      path: ['(^|/)\\.output/', '(^|/)spikes/', '(^|/)routeTree\\.gen\\.ts$'],
     },
     // Count `import type` too: a type-only cycle or layer breach is still a design problem.
     tsPreCompilationDeps: true,

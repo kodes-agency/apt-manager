@@ -43,7 +43,11 @@ import {
   isCalendarDay,
   sofiaDateOf,
 } from '#/shared/sofia-time'
-import { readStateEntry, writeStateValue } from './integration-state'
+import {
+  readStateEntry,
+  writeStateValue,
+} from '#/platform/state/integration-state'
+import type { StateKey } from '#/platform/state/keys'
 import { raiseIgnoredBookingAlerts } from './ignored-booking-alerts'
 import { raiseLockboxChangeAlerts } from './lockbox-change-alerts'
 import { raiseAlertsFrom } from './raise-alerts'
@@ -72,7 +76,7 @@ export const JOB_INTERVAL_MINUTES: Readonly<Record<JobName, number>> = {
 }
 
 /** The `integration_state` key under which a job's last clean finish is kept: `{ at: ISO instant }`. */
-export function jobLastSuccessKey(job: JobName): string {
+export function jobLastSuccessKey(job: JobName): StateKey {
   return `job.${job}.last_success`
 }
 

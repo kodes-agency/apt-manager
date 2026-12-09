@@ -8,7 +8,7 @@ import type { PullBookingsDeps } from './pull-bookings'
 const applyBooking = vi.hoisted(() => vi.fn())
 const writeStateValue = vi.hoisted(() => vi.fn())
 vi.mock('./apply-booking', () => ({ applyBooking }))
-vi.mock('./integration-state', () => ({
+vi.mock('#/platform/state/integration-state', () => ({
   readStateValue: vi.fn().mockResolvedValue(null),
   writeStateValue,
 }))

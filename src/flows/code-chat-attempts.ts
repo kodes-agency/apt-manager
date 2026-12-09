@@ -14,9 +14,10 @@ import {
   deleteStateValuesExcept,
   readStateValue,
   writeStateValue,
-} from './integration-state'
+} from '#/platform/state/integration-state'
+import type { StateKey, StateKeyPrefix } from '#/platform/state/keys'
 
-export const CHAT_STATE_PREFIX = 'access.chat.'
+export const CHAT_STATE_PREFIX = 'access.chat.' satisfies StateKeyPrefix
 /** Definite refusals before the step gives up on a grant. */
 export const MAX_CHAT_REFUSALS = 3
 /** Tries whose outcome is unknown before the step gives up on a grant. */
@@ -49,7 +50,7 @@ export type ChatAttempts = z.infer<typeof attemptsSchema>
 
 export type ChatReadiness = 'ready' | 'waiting' | 'gave_up' | 'sent_by_hand'
 
-const keyOf = (grantId: string): string => `${CHAT_STATE_PREFIX}${grantId}`
+const keyOf = (grantId: string): StateKey => `${CHAT_STATE_PREFIX}${grantId}`
 
 export function readChatAttempts(
   db: AppDb,

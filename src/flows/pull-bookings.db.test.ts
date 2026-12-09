@@ -19,7 +19,7 @@ import {
   stayOf,
 } from './beds24-flows.test-support'
 import { applyBooking } from './apply-booking'
-import { readStateValue } from './integration-state'
+import { readStateValue } from '#/platform/state/integration-state'
 import {
   FIRST_PULL_SINCE,
   PULL_CURSOR_KEY,

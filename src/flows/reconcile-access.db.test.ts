@@ -33,7 +33,10 @@ import {
   setGrantStatus,
   updateStay,
 } from './access-flows.test-support'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from './integration-state'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
 import { reconcileAlertInput } from './access-alert-facts'
 import { newDoorCodeFlow } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
