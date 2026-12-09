@@ -7,6 +7,7 @@
 import { codeWindow, guestAccessView } from '#/modules/access'
 import {
   listPointNamesByIds,
+  loadAccessPointContent,
   loadGuestAccessData,
 } from '#/modules/access/index.server'
 import type { Grant, GrantStatus } from '#/modules/access'
@@ -37,7 +38,7 @@ import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { toAccessStay } from './access-support'
 import { isRowDueForExport } from './esti-due-rule'
 import { maskedNameOf } from './masked-name'
-import { codeMessageText, kindOf } from './send-code-message'
+import { chatTitleOf, codeMessageText, kindOf } from './send-code-message'
 import type { ChatCode } from './send-code-message'
 import { stayAdminStatus } from './stay-admin-status'
 import type { StayAdminStatus, StayStatusFacts } from './stay-admin-status'
@@ -550,16 +551,19 @@ export async function loadCodeMessage(
       (g) => g.status === 'confirmed' && !g.revokeHeld && g.pin !== null,
     )
     if (working.length === 0) return null
-    const points = await listPointNamesByIds(
+    const contents = await loadAccessPointContent(
       tx,
+      deps.cipher,
       working.map((g) => g.accessPointId),
     )
-    const codes = working.map((g): ChatCode => ({
-      name: points.get(g.accessPointId)?.name ?? '',
-      kind: kindOf(data.accessPoints, g.accessPointId),
-      pin: g.pin ?? '',
-      window: { startsAt: g.startsAt, endsAt: g.endsAt },
-    }))
+    // Each language names the doors its own way (the Bulgarian title when one is saved).
+    const codesIn = (locale: CheckInLocale) =>
+      working.map((g): ChatCode => ({
+        name: chatTitleOf(contents.get(g.accessPointId), locale),
+        kind: kindOf(data.accessPoints, g.accessPointId),
+        pin: g.pin ?? '',
+        window: { startsAt: g.startsAt, endsAt: g.endsAt },
+      }))
     // The message holds the PIN: each view is audited, never the PIN itself.
     await recordAudit(tx, {
       actor: 'owner',
@@ -569,8 +573,8 @@ export async function loadCodeMessage(
       details: {},
     })
     return {
-      en: codeMessageText('en', codes),
-      bg: codeMessageText('bg', codes),
+      en: codeMessageText('en', codesIn('en')),
+      bg: codeMessageText('bg', codesIn('bg')),
     }
   })
 }

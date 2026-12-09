@@ -205,6 +205,22 @@ describe('door codes', () => {
     expect(message?.bg).toContain(grant.pin ?? 'no-pin')
   })
 
+  test("the owner's copy of the code message names the door in each language", async () => {
+    await insertPoint()
+    await db.execute(
+      sql`update access_point set label = ${JSON.stringify({ en: 'A10 door', bg: 'Врата A10' })}::jsonb`,
+    )
+    const stay = await insertStay()
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
+    const pin = (await onlyGrant(stay.id)).pin ?? 'no-pin'
+
+    const message = await loadCodeMessage(stay.id, deps)
+
+    expect(message?.en).toContain(`A10 door: ${pin}`)
+    expect(message?.bg).toContain(`Врата A10: ${pin}`)
+  })
+
   test('a code not yet checked in for is not shown to the guest; a failed one can be retried', async () => {
     await insertPoint()
     const stay = await insertStay()

@@ -9,7 +9,7 @@
 // step gives up and the stay is reported for the owner's `code_chat_failed` alert, until the owner marks the code as
 // sent by hand (mark-code-sent-by-hand.ts). A changed code is not sent (decision 67); the
 // reconciler's `codeChanges` tells the owner. Never logs the text or a PIN.
-import { chatDecision, codeWindow } from '#/modules/access'
+import { accessPointTitle, chatDecision, codeWindow } from '#/modules/access'
 import {
   listAccessPoints,
   loadAccessPointContent,
@@ -17,6 +17,7 @@ import {
   loadReconcilerGrants,
   markChatSent,
 } from '#/modules/access/index.server'
+import type { AccessPointContent } from '#/modules/access/index.server'
 import type {
   AccessPoint,
   AccessPointKind,
@@ -156,6 +157,14 @@ interface StayOutcome {
   readonly waiting: readonly string[]
 }
 
+/** The door's name in the guest's language (its Bulgarian title when one is saved); empty when the point is gone. */
+export function chatTitleOf(
+  content: Pick<AccessPointContent, 'name' | 'label'> | undefined,
+  locale: CheckInLocale,
+): string {
+  return content === undefined ? '' : accessPointTitle(content, locale)
+}
+
 async function composeText(
   deps: SendCodeMessageDeps,
   loaded: LoadedStay,
@@ -173,7 +182,7 @@ async function composeText(
       ? []
       : [
           {
-            name: contents.get(g.accessPointId)?.name ?? '',
+            name: chatTitleOf(contents.get(g.accessPointId), locale),
             kind: kindOf(points, g.accessPointId),
             pin: g.pin,
             window: { startsAt: g.startsAt, endsAt: g.endsAt },

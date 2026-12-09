@@ -205,6 +205,25 @@ describe('sendCodeMessages', () => {
     expect((await onlyGrant(stay.id)).chatSentAt).toBeNull()
   })
 
+  test("a guest who checked in in Bulgarian gets the door's Bulgarian name in the message", async () => {
+    await insertPoint()
+    await db.execute(
+      sql`update access_point set label = ${JSON.stringify({ en: 'A10 door', bg: 'Врата A10' })}::jsonb`,
+    )
+    const stay = await insertStay()
+    await confirmCodes(keypad())
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    await db.execute(
+      sql`update check_in set locale = 'bg' where stay_id = ${stay.id}`,
+    )
+    const messenger = createFakeGuestMessenger()
+    const grant = await onlyGrant(stay.id)
+
+    await sendCodeMessages(depsAt(messenger))
+
+    expect(messenger.sent[0]?.text).toContain(`Врата A10: ${String(grant.pin)}`)
+  })
+
   test('a code for dates the stay no longer has is not sent', async () => {
     await insertPoint()
     const stay = await insertStay()
