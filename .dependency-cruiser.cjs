@@ -15,6 +15,7 @@ const TEST_FILES = ['\\.test\\.tsx?$', '\\.test-support\\.tsx?$']
 //   - the server-only routes: the Beds24 webhook, the auth API and the health check;
 //   - the Nitro plugin that starts the scheduled jobs.
 const SERVER_FN_HELPERS = [
+  'action-result',
   'esti-inputs',
   'settings-fields',
   'function-ids',
