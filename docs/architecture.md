@@ -1093,8 +1093,8 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
     `pnpm test:coverage` (the unit suite runs once, with coverage: it fails on any failing test and below the thresholds in
     `vitest.config.ts`; the tests get 30 s instead of 5 s under coverage because it slows the scanner's image loops),
     `pnpm build`, then `scripts/check-bundle-size.mjs`: the browser entry chunk, the script every page loads first, must
-    stay within its gzip budget (164,000 bytes; 143,951 measured after the second round of fixes, 148,865 on 2026-12-09
-    before them). The browser bundle builds its schemas with `zod/mini`; the server function validators are left out of
+    stay within its gzip budget (164,000 bytes; 143,951 measured on 2026-12-09 after the browser schemas moved to
+    `zod/mini`, 148,865 before that). The browser bundle builds its schemas with `zod/mini`; the server function validators are left out of
     it, so they keep full zod. When a change really needs more, raise the number in the same commit and say why.
   - `migrations` (full git history): the **drift gate** runs `drizzle-kit generate` and fails when it writes a file, so a
     schema change cannot land without its migration; `drizzle-kit check` verifies the migration history; the **migration
