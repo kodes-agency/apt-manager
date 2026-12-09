@@ -627,7 +627,7 @@ describe('"Code not working?"', () => {
 
 describe('"Code not working?" follows the clock (GST-4)', () => {
   test('a page opened before check-in time offers the button once the clock passes it, without a reload', async () => {
-    // Tomorrow's check-in, so the server too is before it (a phone clock behind the server's is moved forward: GR-5).
+    // Tomorrow's check-in, so the server too is before it (a phone clock behind the server's is moved forward).
     const early = await seedStay({
       arrivalIn: 1,
       departureIn: 3,
@@ -661,7 +661,7 @@ describe('"Code not working?" follows the clock (GST-4)', () => {
     await visitor.context.close()
   })
 
-  test('a phone whose clock runs late still offers the button inside the window (GR-5)', async () => {
+  test('a phone whose clock runs late still offers the button inside the window', async () => {
     const late = await seedStay({
       arrivalIn: -1,
       departureIn: 2,

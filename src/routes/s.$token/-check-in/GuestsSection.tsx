@@ -31,7 +31,7 @@ export function GuestsSection({
 
   if (editing !== null) {
     const draft = shown.find((guest) => guest.id === editing.guestId)
-    // Another guest may open the shared link on their own phone: the notice comes before their ID fields too (GR-1).
+    // Another guest may open the shared link on their own phone: the notice comes before their ID fields too.
     return (
       <Stack gap="lg">
         <PrivacyNotice />
