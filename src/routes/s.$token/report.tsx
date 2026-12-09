@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { getGuestProblems } from '#/server/guest/problems'
 import type { GuestProblemsAnswer } from '#/server/guest/problems'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { guestPageHead } from './-guest/page-titles'
 import { ReportPage } from './-guest/ReportPage'
 
 const UNAVAILABLE: GuestProblemsAnswer = { kind: 'unavailable' }
@@ -13,6 +14,7 @@ export const Route = createFileRoute('/s/$token/report')({
     context.shell.kind === 'ok'
       ? getGuestProblems({ data: { token: params.token } })
       : UNAVAILABLE,
+  head: ({ match }) => guestPageHead('report', match.context.shell),
   component: GuestReportRoute,
 })
 

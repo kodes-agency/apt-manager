@@ -5,6 +5,7 @@ import type { GuestHomeAnswer } from '#/server/guest/home'
 import { Stack } from '#/ui'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
 import { HomePage } from './-guest/HomePage'
+import { guestPageHead } from './-guest/page-titles'
 import { ReportProblemLink } from './-guest/ReportProblemLink'
 import { GuideShelf } from '../-guides/GuideShelf'
 
@@ -15,6 +16,7 @@ export const Route = createFileRoute('/s/$token/')({
     context.shell.kind === 'ok'
       ? getGuestHome({ data: { token: params.token } })
       : UNAVAILABLE,
+  head: ({ match }) => guestPageHead('home', match.context.shell),
   component: GuestHomeRoute,
 })
 
