@@ -1,7 +1,7 @@
 // What the owner's confirm dialogs promise about the keypad. The frequent run changes the keypad, and it makes no
 // keypad call while door codes are paused on purpose (DOOR_CODES=off), so each dialog says when the change really
 // happens. The words match the ones the server's answers use (action-result.ts, stay-access-work.ts).
-import { DOOR_CODES_PAUSED } from '#/server/admin/action-result'
+import { DOOR_CODES_PAUSED } from '#/shared/door-codes-paused'
 import { FREQUENT_RUN } from '#/shared/cadence'
 import type { AdminLayoutView } from '#/server/admin/layout-work'
 

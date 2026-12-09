@@ -1,0 +1,23 @@
+# Playwright's browsers, cached on the Playwright version and the browser list, so a run downloads them only when the
+# version changes. The system libraries (apt) are installed on every run: they are not part of the cache.
+# Run the setup action first, because the version is read from the installed package.
+name: Install Playwright browsers
+description: Cache the browsers by Playwright version, then install what is missing
+
+inputs:
+  browsers:
+    description: Space-separated browser names, for example "chromium webkit"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: version
+      run: echo "playwright=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.playwright }}-${{ inputs.browsers }}
+    - run: pnpm exec playwright install --with-deps ${{ inputs.browsers }}
+      shell: bash

@@ -13,7 +13,7 @@ import {
   resetTables,
   updateStay,
 } from './access-flows.test-support'
-import { loadGuestHome } from './load-guest-home'
+import { loadGuestHomePage } from './load-guest-home'
 
 const ENTRANCE = { en: 'Ring 10', bg: 'Звънец 10' }
 const DAY_BEFORE_NOON = new Date('2027-01-09T10:00:00Z')
@@ -21,6 +21,14 @@ const ARRIVAL_MORNING = new Date('2027-01-10T06:00:00Z')
 const DURING = new Date('2027-01-11T10:00:00Z')
 
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
+
+/** What the guest page's server function builds its home from: the page loader, minus the stay it also returns. */
+async function loadHomeResult(
+  input: { readonly stayId: string; readonly held: boolean },
+  deps: ReturnType<typeof depsAt>,
+) {
+  return (await loadGuestHomePage(input, deps))?.result ?? null
+}
 
 beforeEach(resetTables)
 afterAll(async () => {
@@ -55,14 +63,14 @@ async function homeOf(
   now: Date,
   held = false,
 ): Promise<
-  Extract<Awaited<ReturnType<typeof loadGuestHome>>, { kind: 'home' }>
+  Extract<Awaited<ReturnType<typeof loadHomeResult>>, { kind: 'home' }>
 > {
-  const result = await loadGuestHome({ stayId, held }, depsAt(now))
+  const result = await loadHomeResult({ stayId, held }, depsAt(now))
   if (result?.kind !== 'home') throw new Error('expected the home page')
   return result
 }
 
-describe('loadGuestHome', () => {
+describe('loadGuestHomePage', () => {
   test('before arrival, not checked in: check in is next, directions show, no code does', async () => {
     await setUpPoints()
     const stay = await insertStay()
@@ -154,7 +162,7 @@ describe('loadGuestHome', () => {
 
   test('a held link shows only the notice', async () => {
     const stay = await insertStay()
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: stay.id, held: true },
       depsAt(DURING),
     )
@@ -164,7 +172,7 @@ describe('loadGuestHome', () => {
   test('a cancelled stay shows only the notice', async () => {
     const stay = await insertStay()
     await updateStay(stay.id, { status: 'cancelled' })
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: stay.id, held: false },
       depsAt(DURING),
     )
@@ -172,7 +180,7 @@ describe('loadGuestHome', () => {
   })
 
   test('an unknown stay gives null', async () => {
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: '019b0000-0000-7000-8000-00000000ffff', held: false },
       depsAt(DURING),
     )

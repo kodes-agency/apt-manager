@@ -31,7 +31,7 @@ import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import type { AppDb } from '#/platform/db/client'
-import { sofiaDateOf } from '#/shared/sofia-time'
+import { SOFIA_TIME_ZONE, sofiaDateOf } from '#/shared/sofia-time'
 
 /** A stay with no check-in time set is taken to arrive at this hour, Sofia time. */
 const DEFAULT_ARRIVAL_TIME = '15:00'
@@ -105,7 +105,7 @@ function arrivedStays(today: string): SQL {
   return sql`arrived as (
     select s.id, s.apartment_id, s.created_at, s.fallback_shown_at, s.arrival_on,
       to_char(s.arrival_on, 'YYYY-MM') as month,
-      coalesce(s.check_in_at, (s.arrival_on + ${DEFAULT_ARRIVAL_TIME}::time) at time zone 'Europe/Sofia') as arrival_at
+      coalesce(s.check_in_at, (s.arrival_on + ${DEFAULT_ARRIVAL_TIME}::time) at time zone ${SOFIA_TIME_ZONE}) as arrival_at
     from stay s
     where s.status = 'confirmed' and s.no_show_at is null and s.arrival_on < ${today}::date
   )`
@@ -244,7 +244,7 @@ function guestFigures(db: AppDb, today: string) {
     select a.month, count(*) as guests,
       count(*) filter (where exists (select 1 from registration r where r.guest_id = g.id and r.action = 'NEW'
         and r.status in ('exported', 'submitted')
-        and r.exported_at < ((a.arrival_on + 1)::timestamp at time zone 'Europe/Sofia'))) as on_time,
+        and r.exported_at < ((a.arrival_on + 1)::timestamp at time zone ${SOFIA_TIME_ZONE}))) as on_time,
       count(*) filter (where g.entry_method = 'scanned') as scanned,
       count(*) filter (where g.entry_method = 'typed') as typed,
       count(*) filter (where g.entry_method = 'owner') as owner

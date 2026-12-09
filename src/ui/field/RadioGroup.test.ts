@@ -1,5 +1,5 @@
 // The radio group's id: the error summary of a form links to a field by id, and for a radio group that link must
-// land on the first radio (GST-3).
+// land on the first radio.
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'

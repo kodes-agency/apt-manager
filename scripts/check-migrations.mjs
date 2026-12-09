@@ -4,7 +4,11 @@
 //   -- contract-step: <why it is safe now, e.g. "column unused since the release of 2026-12-01">
 //
 // What counts: DROP TABLE, DROP COLUMN, RENAME, SET NOT NULL, a column type change (ALTER COLUMN ... TYPE), DROP
-// DEFAULT, and a CHECK added to an existing table without NOT VALID (it would scan, and can fail on, old rows).
+// DEFAULT, a new NOT NULL column without a DEFAULT (the old container's inserts would fail), DROP CONSTRAINT, DROP
+// INDEX, DROP TYPE and ALTER TYPE, and a CHECK or FOREIGN KEY added without NOT VALID (it would scan, and can fail on,
+// old rows). A UNIQUE or PRIMARY KEY constraint (Postgres has no NOT VALID for them) and CREATE INDEX without
+// CONCURRENTLY count too. A constraint or index on a table that the same migration creates is not counted.
+// It is a heuristic over the SQL text, not a parser: a migration it cannot judge needs a marker, with the reason.
 //
 // Only migrations ADDED by the current change are judged that way, so old migrations are never judged again. A
 // migration that already existed and is CHANGED or DELETED by the change always fails, marker or not: a database
@@ -26,9 +30,48 @@ const MAIN_BRANCH = 'origin/master'
 const NO_COMMIT = /^0+$/
 const MARKER = /^[ \t]*--[ \t]*contract-step:[ \t]*(\S.*)$/im
 
+/** A table name as written in SQL (quoted or not, maybe with a schema), reduced to its lower-case bare name. */
+const IDENTIFIER = String.raw`(?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?`
+const bareName = (identifier) =>
+  identifier.split('.').pop().replace(/"/g, '').toLowerCase()
+
+const ALTERED_TABLE = new RegExp(
+  String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${IDENTIFIER})`,
+  'i',
+)
+const INDEXED_TABLE = new RegExp(
+  String.raw`\bcreate\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(?:(?!on\b)${IDENTIFIER}\s+)?on\s+(?:only\s+)?(${IDENTIFIER})`,
+  'i',
+)
+const CREATED_TABLE = new RegExp(
+  String.raw`\bcreate\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(${IDENTIFIER})`,
+  'gi',
+)
+
+/** The clauses of one ALTER TABLE statement: split at the commas that are not inside parentheses. */
+function clausesOf(statement) {
+  const clauses = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < statement.length; i += 1) {
+    const char = statement[i]
+    if (char === '(') depth += 1
+    else if (char === ')') depth -= 1
+    else if (char === ',' && depth === 0) {
+      clauses.push(statement.slice(from, i))
+      from = i + 1
+    }
+  }
+  clauses.push(statement.slice(from))
+  return clauses
+}
+
 /**
  * What makes a migration a contract step. Each test runs on one statement of the SQL, with comments and string
  * literals removed, so a statement's own words decide (a CHECK is fine when that same statement says NOT VALID).
+ * `s` is the statement with quoted names blanked out. `context.isOnNewTable(pattern)` says whether the table the
+ * pattern finds in the statement (with its names kept) is created by this same migration: a constraint or index on a
+ * table that is created empty in the same file cannot lock or scan anything.
  */
 export const RISKY_STATEMENTS = [
   { label: 'DROP TABLE', test: (s) => /\bdrop\s+table\b/i.test(s) },
@@ -46,22 +89,74 @@ export const RISKY_STATEMENTS = [
       /\badd\s+constraint\b[\s\S]*\bcheck\b/i.test(s) &&
       !/\bnot\s+valid\b/i.test(s),
   },
+  {
+    // The old container keeps inserting rows without the new column until it is stopped, and every such insert fails.
+    label: 'ADD COLUMN NOT NULL without DEFAULT',
+    test: (s) =>
+      clausesOf(s).some(
+        (clause) =>
+          /\badd\s+column\b/i.test(clause) &&
+          /\bnot\s+null\b/i.test(clause) &&
+          !/\bdefault\b/i.test(clause) &&
+          !/\bgenerated\b/i.test(clause),
+      ),
+  },
+  { label: 'DROP CONSTRAINT', test: (s) => /\bdrop\s+constraint\b/i.test(s) },
+  { label: 'DROP INDEX', test: (s) => /\bdrop\s+index\b/i.test(s) },
+  { label: 'DROP TYPE', test: (s) => /\bdrop\s+type\b/i.test(s) },
+  { label: 'ALTER TYPE', test: (s) => /\balter\s+type\b/i.test(s) },
+  {
+    label: 'ADD FOREIGN KEY without NOT VALID',
+    test: (s, context) =>
+      /\badd\s+(constraint\s+\S+\s+)?foreign\s+key\b/i.test(s) &&
+      !/\bnot\s+valid\b/i.test(s) &&
+      !context.isOnNewTable(ALTERED_TABLE),
+  },
+  {
+    // Postgres has no NOT VALID for a unique constraint: it builds its index under a lock, so it needs a reason.
+    label: 'ADD UNIQUE or PRIMARY KEY constraint',
+    test: (s, context) =>
+      /\badd\s+(constraint\s+\S+\s+)?(unique|primary\s+key)\b/i.test(s) &&
+      !context.isOnNewTable(ALTERED_TABLE),
+  },
+  {
+    label: 'CREATE INDEX on an existing table (not CONCURRENTLY)',
+    test: (s, context) =>
+      /\bcreate\s+(unique\s+)?index\b/i.test(s) &&
+      !/\bconcurrently\b/i.test(s) &&
+      !context.isOnNewTable(INDEXED_TABLE),
+  },
 ]
 
-/** The SQL without comments and quoted text, so a word inside either never counts as a statement. */
-export function codeOnly(sql) {
-  return sql
+/** The SQL without comments and string literals, so a word inside either never counts as a statement. */
+const withoutCommentsAndStrings = (sql) =>
+  sql
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/--[^\n]*/g, ' ')
     .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/"(?:[^"]|"")*"/g, '""')
+
+/** The SQL without comments and quoted text, so a word inside either never counts as a statement. */
+export function codeOnly(sql) {
+  return withoutCommentsAndStrings(sql).replace(/"(?:[^"]|"")*"/g, '""')
 }
 
 /** The labels of the risky statements in a migration, and the acknowledgement reason (null when there is none). */
 export function reviewMigration(sql) {
-  const statements = codeOnly(sql).split(';')
+  const named = withoutCommentsAndStrings(sql)
+  const createdTables = new Set(
+    [...named.matchAll(CREATED_TABLE)].map((match) => bareName(match[1])),
+  )
+  const statements = named.split(';').map((withNames) => ({
+    code: codeOnly(withNames),
+    context: {
+      isOnNewTable: (pattern) => {
+        const table = pattern.exec(withNames)?.[1]
+        return table !== undefined && createdTables.has(bareName(table))
+      },
+    },
+  }))
   const found = RISKY_STATEMENTS.filter((risky) =>
-    statements.some((statement) => risky.test(statement)),
+    statements.some(({ code, context }) => risky.test(code, context)),
   ).map((risky) => risky.label)
   const reason = MARKER.exec(sql)?.[1]?.trim() ?? null
   return { found, reason }

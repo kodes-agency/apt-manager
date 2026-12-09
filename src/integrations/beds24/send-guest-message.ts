@@ -60,7 +60,7 @@ const fromSourceError = (error: SourceError): GuestMessengerError =>
   messengerError(error.kind, error.detail)
 
 /** Posts one message with an existing client (the booking source's, or the messenger's own). */
-export async function sendBeds24Message(
+async function sendBeds24Message(
   client: Beds24Client,
   message: { readonly bookingId: number; readonly text: string },
 ): Promise<Result<void, GuestMessengerError>> {
