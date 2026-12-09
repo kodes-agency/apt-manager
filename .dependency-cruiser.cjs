@@ -44,6 +44,30 @@ const MODULE_SERVER_NAMES =
   '(schema|repo(-writes)?|index\\.server|apartments|ignored-bookings|point-admin|pin-random)'
 const MODULE_SERVER_FILES = `^src/modules/[^/]+/${MODULE_SERVER_NAMES}\\.ts$`
 const PURE_MODULE_FILES = `^src/modules/[^/]+/(?!${MODULE_SERVER_NAMES}\\.ts$).+\\.tsx?$`
+// The files in flows/ and server/ that still write SQL themselves. They are read models that join across modules
+// (the upcoming-stays list, the problem and alert admin reads, the scorecard) or one-off statements, and they predate
+// the rule drizzle-orm-only-in-the-data-layer. Each stays until it is next changed; then its query moves into the
+// module that owns the table, and the file leaves this list. A new file may not join it.
+const SQL_IN_FLOWS_AND_SERVER = [
+  // One SQL query for the whole stays list, with correlated sub-selects over many modules' tables.
+  '^src/flows/list-upcoming-stays\\.ts$',
+  // The owner's problem-report list and resolve, with its alert closed in the same transaction.
+  '^src/flows/problem-admin\\.ts$',
+  // Closing event alerts: updates the alert table and reads the stay's dates.
+  '^src/flows/resolve-alert\\.ts$',
+  // The SQL form of the ЕСТИ "due today" rule, which the stays list query embeds.
+  '^src/flows/esti-due-rule\\.ts$',
+  // The monthly v1 scorecard: aggregate queries across stays, guests, registrations and alerts.
+  '^src/flows/v1-scorecard\\.ts$',
+  // Finds the stays past departure that saw the lockbox code, to raise the change-the-code alert.
+  '^src/flows/lockbox-change-alerts\\.ts$',
+  // The daily purge: updates and deletes by a cut-off date across the check-in and registration tables.
+  '^src/flows/purge-expired\\.ts$',
+  // Counts the stored Beds24 webhook events for the stay list page.
+  '^src/server/admin/stays-work\\.ts$',
+  // The health check is not business code: it asks the database one question.
+  '^src/server/health-work\\.ts$',
+]
 const SERVER_CODE = [
   MODULE_SERVER_FILES,
   '\\.server\\.ts$',
@@ -238,6 +262,25 @@ module.exports = {
         'that imported flows or routes would be impossible to swap for a fake in tests.',
       from: { path: '^src/integrations/' },
       to: { path: '^src/(flows|routes)/' },
+    },
+    {
+      name: 'drizzle-orm-only-in-the-data-layer',
+      severity: 'error',
+      comment:
+        'New rule, not a relaxed one. Queries live in the module that owns the table (repo.ts, behind ' +
+        'index.server.ts) or in platform/db, so a status string, a table name or a tenant filter is written in one ' +
+        'place and checked by that module. A flow or server function that imports drizzle-orm writes SQL of its ' +
+        'own across modules, and nothing keeps it in step with the code lists. The files in ' +
+        'SQL_IN_FLOWS_AND_SERVER are the ones that did so before this rule; each moves its query into a module ' +
+        'when it is next changed. Type imports are erased and allowed.',
+      from: {
+        path: '^src/(flows|server)/',
+        pathNot: [...SQL_IN_FLOWS_AND_SERVER, ...TEST_FILES],
+      },
+      to: {
+        path: '(^|/)node_modules/drizzle-orm/',
+        dependencyTypesNot: ['type-only'],
+      },
     },
     {
       name: 'business-code-not-into-the-server-layer',

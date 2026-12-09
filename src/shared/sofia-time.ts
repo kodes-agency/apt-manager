@@ -6,13 +6,14 @@
 // moves forward by the hour skipped (03:30 means 04:30 summer time); a repeated wall time means its first
 // occurrence (summer time). This is the "compatible" choice of Temporal and RFC 5545.
 
-const TIME_ZONE = 'Europe/Sofia'
+/** The IANA name of the one zone the app works in, for the database's `at time zone` as well as for Intl. */
+export const SOFIA_TIME_ZONE = 'Europe/Sofia'
 const MS_PER_DAY = 86_400_000
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 const sofiaParts = new Intl.DateTimeFormat('en-US', {
-  timeZone: TIME_ZONE,
+  timeZone: SOFIA_TIME_ZONE,
   hourCycle: 'h23',
   year: 'numeric',
   month: '2-digit',
