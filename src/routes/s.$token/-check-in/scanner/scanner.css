@@ -14,7 +14,7 @@
 
 .scan-panel__title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: var(--leading-tight);
@@ -97,7 +97,7 @@
 }
 
 .scan-choice__title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   line-height: var(--leading-tight);
 }

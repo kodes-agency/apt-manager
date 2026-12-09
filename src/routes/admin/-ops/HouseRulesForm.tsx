@@ -1,22 +1,51 @@
-// The house rules in both languages. Each real change raises the version by one: a guest's acceptance records
-// which version they accepted.
+// The house rules: the few picked out as signs, and the full text in both languages. Each real change raises the
+// version by one: a guest's acceptance records which version they accepted.
 import { useRouter } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { saveHouseRulesFn } from '#/server/admin/settings'
 import type { HouseRulesView } from '#/server/admin/settings-work'
-import { Button, Card, Stack, Text, TextAreaField } from '#/ui'
+import { Button, Card, Heading, Stack, Text, TextAreaField } from '#/ui'
+import { RuleHighlightsEditor } from './RuleHighlightsEditor'
+import type { RuleDraft } from './RuleHighlightsEditor'
 import { ActionStatus, useAction } from './use-action'
+
+const NEW_RULE = {
+  sign: 'info',
+  kind: 'forbidden',
+  title: { en: '', bg: '' },
+  detail: { en: '', bg: '' },
+} as const
 
 export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
   const router = useRouter()
   const { isBusy, result, run, clear } = useAction()
+  const [drafts, setDrafts] = useState<readonly RuleDraft[]>(() =>
+    rules.highlights.map((rule, id) => ({ ...rule, id })),
+  )
+  const nextId = useRef(rules.highlights.length)
+  const change = (next: readonly RuleDraft[]) => {
+    clear()
+    setDrafts(next)
+  }
+  const add = () => {
+    const id = nextId.current
+    nextId.current = id + 1
+    change([...drafts, { ...NEW_RULE, id }])
+  }
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const en = String(data.get('en') ?? '')
     const bg = String(data.get('bg') ?? '')
+    const highlights = drafts.map(({ sign, kind, title, detail }) => ({
+      sign,
+      kind,
+      title,
+      detail,
+    }))
     void run(async () => {
-      const outcome = await saveHouseRulesFn({ data: { en, bg } })
+      const outcome = await saveHouseRulesFn({ data: { en, bg, highlights } })
       if (!outcome.ok) return { tone: 'danger', text: outcome.message }
       await router.invalidate()
       return {
@@ -29,13 +58,27 @@ export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
   }
   return (
     <Card as="section" title="House rules" titleLevel={2}>
-      <form className="ui-stack ui-gap-md" onSubmit={submit} onChange={clear}>
+      <form className="ui-stack ui-gap-lg" onSubmit={submit} onChange={clear}>
         <Text tone="soft">
           {rules.version === null
             ? 'Not written yet. Guests cannot finish check-in until they are.'
             : `Version ${rules.version}. Guests accept the version current when they check in.`}
         </Text>
         <Stack gap="md">
+          <Heading level={3} size="sm">
+            Rules shown as signs
+          </Heading>
+          <RuleHighlightsEditor
+            rules={drafts}
+            limits={rules.limits}
+            onChange={change}
+            onAdd={add}
+          />
+        </Stack>
+        <Stack gap="md">
+          <Heading level={3} size="sm">
+            Full text
+          </Heading>
           <TextAreaField
             label="English"
             name="en"

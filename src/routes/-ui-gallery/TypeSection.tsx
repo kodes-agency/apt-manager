@@ -23,7 +23,7 @@ function TypeSample() {
 
 export function TypeSection() {
   return (
-    <GallerySection title="Type" kicker="Alegreya and Alegreya Sans">
+    <GallerySection title="Type" kicker="Cormorant Garamond and Manrope">
       <Specimen name="Heading sizes">
         <Heading level={3} size="display">
           Display: Elegance Expo
@@ -40,7 +40,7 @@ export function TypeSection() {
         <Heading level={4} size="sm">
           Small: Wi-Fi
         </Heading>
-        <Kicker>Kicker: a small gilt label</Kicker>
+        <Kicker>Kicker: a small brass label</Kicker>
       </Specimen>
       <Specimen name="Text tones and numbers">
         <Text>

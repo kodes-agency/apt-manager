@@ -1,12 +1,14 @@
-// The house rules (decision 89): the text in the page language with its version, accepted to submit. The server
-// records the version and the time. A version the host replaced meanwhile is refused and the page shows the new one.
+// The house rules (decision 89): the rules in the page language with their version, accepted to submit. When the
+// owner highlighted some, they show as signs and the full text opens from a link; otherwise the text shows as it
+// is. The server records the version and the time. A version the host replaced meanwhile is refused and the page
+// shows the new one.
 import { useState } from 'react'
 import {
   Button,
   CheckboxField,
   Cluster,
   Notice,
-  Prose,
+  RuleList,
   Stack,
   Text,
   useLocale,
@@ -14,6 +16,7 @@ import {
 } from '#/ui'
 import { acceptCheckInRules } from '#/server/guest/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
+import { FullRulesDialog, RulesText, rulesIn } from '../-guest/HouseRules'
 import { checkInMessages } from './messages'
 
 interface RulesStepProps {
@@ -26,14 +29,6 @@ interface RulesStepProps {
 }
 
 type Problem = 'changed' | 'missing' | 'other' | null
-
-/** Paragraphs are separated by blank lines in the owner's text. */
-function paragraphs(text: string): readonly string[] {
-  return text
-    .split(/\n\s*\n/)
-    .map((part) => part.trim())
-    .filter((part) => part !== '')
-}
 
 export function RulesStep({
   token,
@@ -51,6 +46,7 @@ export function RulesStep({
   const [isTicked, setIsTicked] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>(null)
+  const [isFullOpen, setIsFullOpen] = useState(false)
 
   async function accept() {
     if (rules === null || alreadyAccepted) return onNext()
@@ -86,11 +82,29 @@ export function RulesStep({
           <Text size="sm" tone="soft">
             {t('rulesVersion', { version: rules.version })}
           </Text>
-          <Prose>
-            {paragraphs(rules.text[locale]).map((part) => (
-              <p key={part}>{part}</p>
-            ))}
-          </Prose>
+          {rules.highlights.length === 0 ? (
+            <RulesText text={rules.text[locale]} />
+          ) : (
+            <>
+              <RuleList
+                rules={rulesIn(rules.highlights, locale)}
+                label={t('stepRules')}
+              />
+              <div>
+                <Button variant="quiet" onClick={() => setIsFullOpen(true)}>
+                  {t('rulesFull')}
+                </Button>
+              </div>
+              <FullRulesDialog
+                isOpen={isFullOpen}
+                onClose={() => setIsFullOpen(false)}
+                rules={rules}
+                title={t('stepRules')}
+                versionLabel={t('rulesVersion', { version: rules.version })}
+                closeLabel={t('privacyClose')}
+              />
+            </>
+          )}
           {problem === 'changed' ? (
             <Notice tone="warning">{t('rulesChanged')}</Notice>
           ) : null}
@@ -116,7 +130,7 @@ export function RulesStep({
           )}
         </>
       )}
-      <Cluster gap="sm">
+      <Cluster gap="sm" className="check-in-actions">
         <Button variant="quiet" onClick={onBack}>
           {t('back')}
         </Button>

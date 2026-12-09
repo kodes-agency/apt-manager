@@ -81,7 +81,7 @@ function SignIn() {
     })
 
   return (
-    <PageShell variant="admin" brand="Elegance Expo" brandNote="Ledger">
+    <PageShell variant="admin" brand="Elegance Expo" brandNote="Owner">
       <Stack gap="lg" isNarrow>
         <Heading level={1} kicker="Owner only">
           Sign in

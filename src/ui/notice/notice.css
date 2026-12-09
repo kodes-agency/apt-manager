@@ -1,14 +1,13 @@
-/* Notices: a tinted slip of paper with a coloured edge, like a note tucked into the book. */
+/* Notices: a tinted, rounded panel with an icon; the tone is in the icon and title as well as the colour. */
 
 .ui-notice {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--space-sm);
   align-items: start;
-  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-sm);
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-sm);
   border: 1px solid var(--notice-edge);
-  border-inline-start: 4px solid var(--notice-ink);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  border-radius: var(--radius-control);
   background: var(--notice-tint);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -65,8 +64,8 @@
 
 .ui-notice__title {
   color: var(--notice-ink);
-  font-family: var(--font-serif);
-  font-size: var(--text-base);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
   font-weight: 700;
   line-height: var(--leading-snug);
 }

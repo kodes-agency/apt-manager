@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { isCalendarDay, isWallTime } from '#/shared/sofia-time'
+import { ruleHighlights } from './rule-highlights'
 
 const MAX_RULES_LENGTH = 20_000
 // Upper bounds: an owner-only form, so these catch typos and keep date arithmetic finite, not abuse.
@@ -122,7 +123,12 @@ const RAW_DEFINITIONS = {
   // (null), so a number that is no longer answered never stays on the guest's screen.
   'contact.emergency_phone': define(phone.nullable(), null),
   'checkin.house_rules': define(
-    z.strictObject({ version: z.number().int().min(1), text: bilingualText }),
+    z.strictObject({
+      version: z.number().int().min(1),
+      text: bilingualText,
+      // Rules saved before the signs existed have none.
+      highlights: ruleHighlights.default([]),
+    }),
     null,
   ),
 } as const

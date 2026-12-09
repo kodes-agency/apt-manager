@@ -8,6 +8,7 @@ import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
+import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
@@ -336,6 +337,108 @@ describe('the home page', () => {
     await shot(heldVisit.page, 's1-home-held-320')
     await expectAxeClean(heldVisit.page)
     await heldVisit.context.close()
+  })
+})
+
+describe('the house rules on the home page', () => {
+  const HOME_RULES = {
+    version: 3,
+    text: {
+      en: 'Smoking is not allowed inside.\n\nPlease leave the keys inside.',
+      bg: 'Вътре не се пуши.\n\nМоля, оставете ключовете вътре.',
+    },
+    highlights: [
+      {
+        sign: 'smoking',
+        kind: 'forbidden',
+        title: { en: 'No smoking inside', bg: 'Не се пуши вътре' },
+        detail: { en: 'The balcony is fine.', bg: 'На балкона може.' },
+      },
+      {
+        sign: 'party',
+        kind: 'forbidden',
+        title: { en: 'No parties', bg: 'Без партита' },
+        detail: { en: '', bg: '' },
+      },
+      {
+        sign: 'quiet',
+        kind: 'asked',
+        title: { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' },
+        detail: { en: '', bg: '' },
+      },
+    ],
+  }
+  const removeRules = () =>
+    db.execute(sql`delete from setting where key = 'checkin.house_rules'`)
+  afterAll(removeRules)
+
+  test.each(WIDTHS)(
+    'the picked-out rules show as signs at %i px, and "All rules" opens their details and the full text',
+    async (width) => {
+      await putSetting('checkin.house_rules', HOME_RULES)
+      const visitor = await visit(path(duringStay), width)
+      const { page } = visitor
+      const card = page.getByRole('region', { name: 'House rules' })
+      await expect.poll(() => card.getByRole('listitem').count()).toBe(3)
+      await expect(card.getByText('No smoking inside')).toBeVisible()
+      await expect(card.getByText('Quiet after 22:00')).toBeVisible()
+      // The compact row carries titles only.
+      expect(await card.getByText('The balcony is fine.').isVisible()).toBe(
+        false,
+      )
+      await shot(page, `s1-home-rules-${width}`)
+      await expectClean(visitor)
+      await expectAxeClean(page)
+
+      await card.getByRole('button', { name: 'All rules' }).click()
+      const full = page.getByRole('dialog', { name: 'House rules' })
+      await expect(full.getByText('The balcony is fine.')).toBeVisible()
+      await expect(
+        full.getByText('Please leave the keys inside.'),
+      ).toBeVisible()
+      await expect(full.getByText('Version 3')).toBeVisible()
+      await expectAxeClean(page)
+      await shot(page, `s1-home-rules-all-${width}`)
+      await full.getByRole('button', { name: 'Done' }).click()
+      await expect.poll(() => page.getByRole('dialog').count()).toBe(0)
+      await visitor.context.close()
+    },
+  )
+
+  test('in Bulgarian the titles are the Bulgarian ones', async () => {
+    await putSetting('checkin.house_rules', HOME_RULES)
+    const visitor = await visit(`${path(duringStay)}?lang=bg`, 320)
+    const card = visitor.page.getByRole('region', { name: 'Правила за дома' })
+    await expect(card.getByText('Не се пуши вътре')).toBeVisible()
+    await shot(visitor.page, 's1-home-rules-bg-320')
+    await expectAxeClean(visitor.page)
+    await visitor.context.close()
+  })
+
+  test('no card when no rule is picked out, or when there are no rules at all', async () => {
+    await putSetting('checkin.house_rules', { ...HOME_RULES, highlights: [] })
+    const none = await visit(path(duringStay), 320)
+    await expect(
+      none.page.getByRole('heading', { name: 'Enjoy your stay' }),
+    ).toBeVisible()
+    await expect
+      .poll(() =>
+        none.page.getByRole('region', { name: 'House rules' }).count(),
+      )
+      .toBe(0)
+    await none.context.close()
+
+    await removeRules()
+    const unset = await visit(path(duringStay), 320)
+    await expect(
+      unset.page.getByRole('heading', { name: 'Enjoy your stay' }),
+    ).toBeVisible()
+    await expect
+      .poll(() =>
+        unset.page.getByRole('region', { name: 'House rules' }).count(),
+      )
+      .toBe(0)
+    await unset.context.close()
   })
 })
 

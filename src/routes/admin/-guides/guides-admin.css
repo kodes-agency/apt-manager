@@ -41,7 +41,7 @@
 
 .guides-row__title {
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   font-weight: 700;
   text-decoration-color: var(--ribbon);

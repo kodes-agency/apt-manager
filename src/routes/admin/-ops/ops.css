@@ -183,7 +183,47 @@
   padding: var(--space-sm) var(--space-md);
   border-inline-start: 3px solid var(--ribbon);
   background: var(--paper-sunk);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* The house rules shown as signs: one framed group of fields per rule. */
+.rules-editor__rule {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.rules-editor__legend {
+  padding-inline: var(--space-2xs);
+  color: var(--ribbon-ink);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.rules-editor__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rules-editor__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.rules-editor__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-md);
+  margin-top: var(--space-sm);
 }

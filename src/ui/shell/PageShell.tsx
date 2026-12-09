@@ -1,5 +1,5 @@
-// The frame of every page: skip link, masthead, main, colophon. `guest` is the welcome book (one reading column,
-// a sheet on a desk on wide screens); `admin` is the owner's ledger (wide, dense, tabbed navigation).
+// The frame of every page: skip link, masthead, navigation, main, footer. `guest` is one calm column with tabs at
+// the bottom edge on a phone; `admin` is wide and dense, with a rail on a laptop and tabs on a phone.
 import type { ReactNode } from 'react'
 import { cx } from '../class-names'
 import { LOCALE_TAGS, translator } from '../i18n'
@@ -14,7 +14,7 @@ export interface PageShellProps {
   readonly locale?: Locale
   /** The property's name. */
   readonly brand: ReactNode
-  /** A short line under or beside the brand: the apartment for guests, "Ledger" for the owner. */
+  /** A short line under or beside the brand: the city for guests, "Owner" for the admin. */
   readonly brandNote?: ReactNode
   /** Usually a <LanguageSwitch />. */
   readonly languageSwitch?: ReactNode

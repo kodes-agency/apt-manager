@@ -137,7 +137,7 @@ export function ReviewStep({
         </Notice>
       ) : null}
       {hasFailed ? <Notice tone="danger">{t('generalError')}</Notice> : null}
-      <Cluster gap="sm">
+      <Cluster gap="sm" className="check-in-actions">
         <Button variant="quiet" onClick={onBack}>
           {t('back')}
         </Button>

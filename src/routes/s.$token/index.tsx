@@ -25,7 +25,12 @@ function GuestHomeRoute() {
   if (answer.kind === 'unavailable') return <GuestUnavailable />
   return (
     <Stack gap="xl">
-      <HomePage token={token} lang={lang} result={answer.result} />
+      <HomePage
+        token={token}
+        lang={lang}
+        result={answer.result}
+        houseRules={answer.houseRules}
+      />
       {answer.canReportProblem ? (
         <ReportProblemLink token={token} lang={lang} />
       ) : null}

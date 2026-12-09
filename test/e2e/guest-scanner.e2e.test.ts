@@ -280,13 +280,35 @@ async function shot(page: Page, name: string, focus?: Locator): Promise<void> {
 async function shows(locator: Locator, timeout = SHOW_MS): Promise<void> {
   await expect.poll(() => locator.first().isVisible(), { timeout }).toBe(true)
 }
-async function hasValue(locator: Locator, value: string): Promise<void> {
-  await expect
-    .poll(() => locator.inputValue(), { timeout: SHOW_MS })
-    .toBe(value)
-}
 const labelled = (page: Page, name: string) =>
   page.getByLabel(new RegExp(`^${name}`))
+
+/** Past the "Before you start" screen to the card, whether or not the page's scripts were ready for the click. */
+async function start(page: Page, name = 'Start'): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const button = page.getByRole('button', { name, exact: true })
+        if ((await button.count()) > 0) await button.click()
+        return page.locator('select[name="citizenship"]').count()
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(1)
+}
+
+/** A line of the list a scan fills in ("Date of issue ... 17.06.2024"). */
+async function reads(page: Page, term: string, value: string): Promise<void> {
+  await expect
+    .poll(() =>
+      page
+        .locator('.check-in-review .ui-facts__item')
+        .filter({ hasText: term })
+        .first()
+        .textContent(),
+    )
+    .toContain(value)
+}
 
 async function expectAxeClean(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
@@ -355,6 +377,7 @@ describe('scanning a Bulgarian ID card', () => {
       })
       const { page } = opened
       const tag = `scanner-${width}`
+      await start(page)
       await shows(page.getByRole('heading', { name: 'Scan your document' }))
       await shot(
         page,
@@ -377,19 +400,16 @@ describe('scanning a Bulgarian ID card', () => {
       expect(await cameraIsOff(page)).toBe(true)
       await shows(page.getByText(/turned into Cyrillic/))
       await shows(page.getByText(/worked out from the expiry date/))
-      await hasValue(labelled(page, 'Citizenship'), 'BG')
-      await hasValue(labelled(page, 'First name'), 'СЛАВИНА')
-      await hasValue(labelled(page, "Father's name"), 'ГЕОРГИЕВА')
-      await hasValue(labelled(page, 'Last name'), 'ИВАНОВА')
-      await hasValue(labelled(page, 'Date of birth'), '1995-08-01')
-      await hasValue(labelled(page, 'ЕГН'), '9508010133')
-      await hasValue(labelled(page, 'Document type'), 'ICA')
-      await hasValue(labelled(page, 'Document number'), 'AA0000000')
-      await hasValue(labelled(page, 'Issuing country'), 'BG')
-      await hasValue(labelled(page, 'Date of issue'), '2024-06-17')
-      expect(
-        await page.locator('input[name="sex"][value="F"]').isChecked(),
-      ).toBe(true)
+      // The guest reads what was scanned as a list, not as nine boxes.
+      await reads(page, 'Citizenship', 'Bulgaria')
+      await reads(page, 'Name', 'СЛАВИНА ГЕОРГИЕВА ИВАНОВА')
+      await reads(page, 'Date of birth', '01.08.1995')
+      await reads(page, 'Sex as in the document', 'Female')
+      await reads(page, 'ЕГН', '9508010133')
+      await reads(page, 'Document type', 'ID card')
+      await reads(page, 'Document number', 'AA0000000')
+      await reads(page, 'Issuing country', 'Bulgaria')
+      await reads(page, 'Date of issue', '17.06.2024')
       await shot(
         page,
         `${tag}-3-filled`,
@@ -430,15 +450,25 @@ describe('after a scan, a citizenship that does not ask the ЕГН or the father
         height: 640,
       })
       const { page } = opened
+      await start(page)
       await page.getByRole('button', { name: /^ID card/ }).click()
       await shows(page.getByText('Filled in from your document'), SCAN_MS)
-      await hasValue(labelled(page, 'ЕГН'), '9508010133')
+      await reads(page, 'ЕГН', '9508010133')
 
+      await page.getByRole('button', { name: 'Edit: About you' }).click()
       await labelled(page, 'Citizenship').selectOption('GB')
       await expect.poll(() => labelled(page, 'ЕГН').count()).toBe(0)
       await expect.poll(() => labelled(page, "Father's name").count()).toBe(0)
       await labelled(page, 'First name').fill('Test')
       await labelled(page, 'Last name').fill('Guest')
+      // Back to the list, which no longer has the ЕГН, and on to saving.
+      await page
+        .locator('form')
+        .getByRole('button', { name: 'Continue', exact: true })
+        .click()
+      await expect
+        .poll(() => page.locator('.check-in-review').first().textContent())
+        .not.toContain('9508010133')
       await page.getByRole('button', { name: 'Save guest' }).click()
       await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
       // Neither the draft saves nor the confirmation sent the hidden ЕГН or father name.
@@ -468,6 +498,7 @@ describe('when the camera cannot be used', () => {
       true,
     )
     const { page } = opened
+    await start(page)
     await page.getByRole('button', { name: /^Passport/ }).click()
     await shows(
       page.getByText('Open this page in your browser to scan'),
@@ -507,6 +538,7 @@ describe('when the camera cannot be used', () => {
     })
     const page = await context.newPage()
     await page.goto(`${server.url}/s/${token}/check-in?lang=bg`)
+    await start(page, 'Започнете')
     await page
       .getByRole('button', { name: /^Лична карта/ })
       .click({ timeout: SHOW_MS })
@@ -550,6 +582,7 @@ describe('the OCR files', () => {
       height: 640,
     })
     const { page } = opened
+    await start(page)
     await page.getByRole('link', { name: 'Open-source notices' }).click()
     await shows(
       page.getByRole('heading', { level: 1, name: 'Open-source notices' }),
@@ -562,7 +595,7 @@ describe('the OCR files', () => {
       'libpng',
       'zlib',
       'regenerator-runtime',
-      'Alegreya Sans',
+      'Cormorant Garamond',
     ])
       await shows(
         page.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }),

@@ -647,7 +647,8 @@ not resend by itself.
    page in your browser to scan" with a one-tap copy of the link, then the typed form (decision
    93). MRZ scanning is committed for v1 and the typed form stays as the permanent fallback
    (decision 96).
-4. House rules: the English and Bulgarian text from the `checkin.house_rules` setting; acceptance
+4. House rules: the rules the owner picked out, as signs, and the English and Bulgarian text from
+   the `checkin.house_rules` setting (one tap away when there are signs); acceptance
    records its version and the time (decision 71), and is required to submit check-in
    (decision 89; the owner's release access stays the alternative way in).
 5. Submit needs a connection. Each guest is already saved encrypted on the server (decision 92);

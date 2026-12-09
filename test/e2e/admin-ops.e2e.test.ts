@@ -202,6 +202,12 @@ describe('layout', () => {
     for (const width of WIDTHS) {
       const v = await visit('/admin/security', width)
       const nav = v.page.getByRole('navigation', { name: 'Admin' })
+      // On a phone or tablet the less-used pages are behind "More"; a laptop's rail lists them all.
+      const more = nav.getByRole('button', { name: 'More' })
+      if (await more.isVisible()) {
+        await more.click()
+        await expect.poll(() => more.getAttribute('aria-expanded')).toBe('true')
+      }
       for (const name of ['Stays', 'Alerts', 'ЕСТИ', 'Settings', 'Security']) {
         await expect
           .poll(() =>
@@ -527,6 +533,119 @@ describe('ЕСТИ', () => {
 
 describe('settings', () => {
   beforeAll(resetOps)
+
+  test.each(WIDTHS)(
+    'house rules at %i px: rules picked out as signs are saved as a new version, kept after a reload, and removable',
+    async (width) => {
+      await db.execute(
+        sql`delete from setting where key = 'checkin.house_rules'`,
+      )
+      const v = await visit('/admin/settings', width)
+      const { page } = v
+      const card = page.getByRole('region', { name: 'House rules' })
+      const saved = async (text: string) =>
+        expect.poll(() => card.getByText(text).isVisible()).toBe(true)
+      await card
+        .getByLabel('English', { exact: true })
+        .fill('No smoking inside.')
+      await card
+        .getByLabel('Bulgarian', { exact: true })
+        .fill('Вътре не се пуши.')
+
+      // A rule with no title in one language cannot be saved: the browser stops at the empty field.
+      await card.getByRole('button', { name: 'Add a rule' }).click()
+      const first = card.getByRole('group', { name: 'Rule 1' })
+      // The keyboard lands in the new rule.
+      await expect
+        .poll(() =>
+          first
+            .getByLabel('Sign')
+            .evaluate((el) => el === document.activeElement),
+        )
+        .toBe(true)
+      await first.getByLabel('Sign').selectOption('smoking')
+      await first.getByLabel('Title, English').fill('No smoking inside')
+      await card.getByRole('button', { name: 'Save house rules' }).click()
+      expect(
+        await first
+          .getByLabel('Title, Bulgarian')
+          .evaluate((field: HTMLInputElement) => field.validity.valueMissing),
+      ).toBe(true)
+      expect(
+        (
+          await db.execute(
+            sql`select 1 from setting where key = 'checkin.house_rules'`,
+          )
+        ).rows,
+      ).toEqual([])
+
+      await first.getByLabel('Title, Bulgarian').fill('Не се пуши вътре')
+      await first.getByLabel('Detail, English').fill('The balcony is fine.')
+      await card.getByRole('button', { name: 'Add a rule' }).click()
+      const second = card.getByRole('group', { name: 'Rule 2' })
+      await second.getByLabel('Sign').selectOption('quiet')
+      await second.getByLabel('Shown as').selectOption('asked')
+      await second.getByLabel('Title, English').fill('Quiet after 22:00')
+      await second.getByLabel('Title, Bulgarian').fill('Тишина след 22:00')
+      await card.getByRole('button', { name: 'Save house rules' }).click()
+      await saved('Saved as version 1.')
+      await expectClean(v, `settings-house-rules-${width}`)
+
+      const stored = await db.execute<{ value: { highlights: unknown } }>(
+        sql`select value from setting where key = 'checkin.house_rules'`,
+      )
+      expect(stored.rows[0].value.highlights).toEqual([
+        {
+          sign: 'smoking',
+          kind: 'forbidden',
+          title: { en: 'No smoking inside', bg: 'Не се пуши вътре' },
+          detail: { en: 'The balcony is fine.', bg: '' },
+        },
+        {
+          sign: 'quiet',
+          kind: 'asked',
+          title: { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' },
+          detail: { en: '', bg: '' },
+        },
+      ])
+
+      // After a reload the rules are there, in order; moving one up and removing one each make a new version.
+      await page.reload()
+      await expect
+        .poll(() => first.getByLabel('Title, English').inputValue())
+        .toBe('No smoking inside')
+      await second.getByRole('button', { name: 'Move up rule 2' }).click()
+      await expect
+        .poll(() => first.getByLabel('Title, English').inputValue())
+        .toBe('Quiet after 22:00')
+      await second.getByRole('button', { name: 'Remove rule 2' }).click()
+      await expect.poll(() => card.getByRole('group').count()).toBe(1)
+      // The removed rule's button is gone: the keyboard moves to "Add a rule", not to the top of the page.
+      await expect
+        .poll(() =>
+          card
+            .getByRole('button', { name: 'Add a rule' })
+            .evaluate((el) => el === document.activeElement),
+        )
+        .toBe(true)
+      await card.getByRole('button', { name: 'Save house rules' }).click()
+      await saved('Saved as version 2.')
+      const after = await db.execute<{
+        value: { highlights: Array<{ sign: string }> }
+      }>(sql`select value from setting where key = 'checkin.house_rules'`)
+      expect(after.rows[0].value.highlights.map((rule) => rule.sign)).toEqual([
+        'quiet',
+      ])
+      await v.context.close()
+      // Leave the settings and their audit trail as the next tests expect to find them.
+      await db.execute(
+        sql`delete from setting where key = 'checkin.house_rules'`,
+      )
+      await db.execute(
+        sql`delete from audit_log where subject_id = 'checkin.house_rules'`,
+      )
+    },
+  )
 
   test.each(WIDTHS)('renders every group at %i px', async (width) => {
     const v = await visit('/admin/settings', width)

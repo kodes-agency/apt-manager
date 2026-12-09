@@ -33,7 +33,7 @@
 }
 
 .check-in-guests__name {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }
@@ -44,43 +44,6 @@
   color: var(--ink-soft);
 }
 
-.check-in-table-wrap {
-  overflow-x: auto;
-}
-
-.check-in-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-}
-
-.check-in-table caption {
-  padding-block-end: var(--space-xs);
-  text-align: start;
-  color: var(--ink-soft);
-}
-
-.check-in-table th,
-.check-in-table td {
-  padding: var(--space-xs) var(--space-sm);
-  border-block-end: 1px solid var(--paper-rule);
-  text-align: start;
-  vertical-align: top;
-}
-
-.check-in-table thead th {
-  color: var(--ink-soft);
-  font-weight: 600;
-}
-
-@media (max-width: 40rem) {
-  .check-in-table {
-    min-width: 36rem;
-  }
-}
-
-/* Always takes its line, so the buttons below never jump when "Saving…" appears between a press and its release. */
 .check-in-save-status {
   min-height: 1.6em;
 }
@@ -114,4 +77,181 @@
   display: grid;
   gap: var(--space-md);
   margin-top: var(--space-sm);
+}
+
+/* --- One short screen at a time ---------------------------------------------------------------------- */
+
+.check-in-exit {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: calc(-1 * var(--space-md));
+}
+
+.check-in-exit a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* "Before you start": what to have ready. */
+.check-in-needs {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-in-needs li {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  font-weight: 500;
+}
+
+.check-in-needs .ui-icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--accent);
+}
+
+/* The short privacy notice: who, why, where. */
+.check-in-privacy-short {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+}
+
+/* Label beside its text while there is room; under large text the text drops below the label instead of
+   squeezing into a sliver. */
+.check-in-privacy-short > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-sm);
+  align-items: baseline;
+}
+
+.check-in-privacy-short dt {
+  flex: 0 0 3.5rem;
+}
+
+.check-in-privacy-short dt,
+.check-in-part {
+  color: var(--ribbon-ink);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.check-in-privacy-short dd {
+  flex: 1 1 9rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* The full notice: one card per kind of data, so nothing needs a sideways scroll on a phone. */
+.check-in-privacy-body {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.check-in-kept {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-in-kept__item {
+  display: grid;
+  gap: var(--space-3xs);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: var(--text-sm);
+}
+
+.check-in-kept__item > span {
+  color: var(--ink-soft);
+}
+
+.check-in-kept__item > .check-in-kept__period {
+  justify-self: start;
+  margin-top: var(--space-2xs);
+  padding: var(--space-3xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+/* The title of the card's current screen; it takes focus when the screen changes. */
+.check-in-part:focus {
+  outline: none;
+}
+
+/* What a scan read: two short lists, each with its own "Edit". */
+.check-in-review {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-md) var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-raised);
+}
+
+.check-in-review__head {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.check-in-review__title {
+  font-weight: 700;
+}
+
+/* Phones: check-in is a focused task. The tab bar gives way ("Exit" leads back), and the step's own action stays
+   at the bottom edge. While a guest's card is open, only the card's action sticks. */
+@media (max-width: 51.99rem) {
+  .ui-shell--guest:has(.check-in-flow) .ui-shell__nav {
+    display: none;
+  }
+
+  .ui-shell--guest .ui-shell__page:has(.check-in-flow) {
+    padding-bottom: var(--space-md);
+  }
+
+  .check-in-flow .check-in-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-inline: calc(-1 * var(--space-gutter));
+    padding: var(--space-sm) var(--space-gutter)
+      calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-bar);
+  }
+
+  .check-in-flow .check-in-actions .ui-button--primary {
+    flex: 1 1 auto;
+  }
+
+  .check-in-flow:has(form .check-in-actions)
+    .check-in-actions:not(form .check-in-actions) {
+    position: static;
+    margin-inline: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
 }

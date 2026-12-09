@@ -6,7 +6,7 @@ import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { logError } from '#/platform/log'
 import { nextHouseRules } from './model/house-rules'
-import type { HouseRules } from './model/house-rules'
+import type { HouseRulesContent } from './model/house-rules'
 import {
   defaultFor,
   isNullableSetting,
@@ -133,13 +133,14 @@ export async function setSetting(
   return ok(undefined)
 }
 
-/** Saves the house rules text; the version goes up by one on every save (decision 89 keeps it as evidence). */
+/** Saves the house rules (the text and the rules shown as signs); the version goes up by one on every save
+ *  (decision 89 keeps it as evidence). */
 export async function saveHouseRules(
   db: SettingsDb,
-  text: HouseRules['text'],
+  content: HouseRulesContent,
   actor: AuditActor,
 ): Promise<Result<{ readonly version: number }, SettingError>> {
-  const probe = parseSetting(HOUSE_RULES_KEY, { version: 1, text })
+  const probe = parseSetting(HOUSE_RULES_KEY, { version: 1, ...content })
   if (!probe.ok) {
     return err({ kind: 'invalid', key: HOUSE_RULES_KEY, issues: probe.error })
   }
@@ -154,7 +155,7 @@ export async function saveHouseRules(
       .from(setting)
       .where(eq(setting.key, HOUSE_RULES_KEY))
     const current = readValue(HOUSE_RULES_KEY, rows[0]?.value, rows.length > 0)
-    const next = nextHouseRules(current, text)
+    const next = nextHouseRules(current, content)
     await upsertWithAudit(tx, HOUSE_RULES_KEY, next, actor)
     return next.version
   })

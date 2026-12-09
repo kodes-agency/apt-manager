@@ -1,4 +1,4 @@
-// Headings set in Alegreya. The level is the document outline; the size is how it looks. A kicker is the small
+// Headings: the large sizes in the display serif, the small ones in the sans. The level is the document outline; the size is how it looks. A kicker is the small
 // gilt line above a heading ("Your stay", "Step 2"), kept in the same <hgroup>.
 import type { ReactNode } from 'react'
 import { cx } from '../class-names'

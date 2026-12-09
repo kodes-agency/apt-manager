@@ -163,3 +163,4 @@ export type {
   SimpleOutcome,
   SubmitOutcome,
 } from './check-in-work'
+export type { RuleHighlight } from '#/modules/settings'

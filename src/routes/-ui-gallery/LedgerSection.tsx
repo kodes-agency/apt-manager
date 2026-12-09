@@ -99,7 +99,7 @@ const COLUMNS: ReadonlyArray<Column<StayRow>> = [
 
 export function LedgerSection() {
   return (
-    <GallerySection title="Admin pages" kicker="The ledger">
+    <GallerySection title="Admin pages" kicker="Owner">
       <Specimen name="Summary facts (grid)">
         <FactList
           layout="grid"

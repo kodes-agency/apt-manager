@@ -11,6 +11,7 @@ import type {
   RequiredFieldsTable,
 } from '#/modules/check-in'
 import { getSetting } from '#/modules/settings'
+import type { RuleHighlight } from '#/modules/settings'
 import { getStayRecord } from '#/modules/stays'
 import type { AppServices } from '#/flows/services'
 import {
@@ -46,6 +47,8 @@ export type PageLocale = 'en' | 'bg'
 export interface HouseRulesView {
   readonly version: number
   readonly text: { readonly en: string; readonly bg: string }
+  /** The rules shown as signs, in the owner's order; empty when the owner highlighted none. */
+  readonly highlights: readonly RuleHighlight[]
 }
 export interface CountryView {
   readonly code: string
@@ -129,13 +132,17 @@ const COUNTRIES: readonly CountryView[] = [
 
 const UNAVAILABLE: Unavailable = { kind: 'unavailable' }
 
-async function houseRulesOf(
-  services: AppServices,
+export async function houseRulesOf(
+  services: Pick<AppServices, 'db'>,
 ): Promise<HouseRulesView | null> {
   const rules = await getSetting(services.db, 'checkin.house_rules')
   return rules === null
     ? null
-    : { version: rules.version, text: { en: rules.text.en, bg: rules.text.bg } }
+    : {
+        version: rules.version,
+        text: { en: rules.text.en, bg: rules.text.bg },
+        highlights: rules.highlights,
+      }
 }
 
 function depsOf(

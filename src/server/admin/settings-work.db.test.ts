@@ -112,22 +112,33 @@ describe('saveSettings', () => {
 })
 
 describe('house rules', () => {
+  const noParties = {
+    sign: 'party',
+    kind: 'forbidden',
+    title: { en: 'No parties', bg: 'Без партита' },
+    detail: { en: 'Quiet from 22:00.', bg: 'Тишина от 22:00.' },
+  } as const
+
   test('the version goes up on a change and stays on an unchanged save', async () => {
     const first = await saveHouseRulesFromAdmin(services(), {
       en: 'No parties.',
       bg: 'Без партита.',
+      highlights: [],
     })
     const same = await saveHouseRulesFromAdmin(services(), {
       en: 'No parties.',
       bg: 'Без партита.',
+      highlights: [],
     })
     const second = await saveHouseRulesFromAdmin(services(), {
       en: 'No parties or pets.',
       bg: 'Без партита и животни.',
+      highlights: [],
     })
     const blank = await saveHouseRulesFromAdmin(services(), {
       en: ' ',
       bg: 'x',
+      highlights: [],
     })
 
     expect(first).toEqual({ ok: true, version: 1, changed: true })
@@ -137,7 +148,65 @@ describe('house rules', () => {
     expect((await loadSettingsView(services())).houseRules).toMatchObject({
       version: 2,
       en: 'No parties or pets.',
+      highlights: [],
     })
+  })
+
+  test('a change to the highlighted rules is a new version; the same rules again are not', async () => {
+    const text = { en: 'No parties.', bg: 'Без партита.' }
+    await saveHouseRulesFromAdmin(services(), { ...text, highlights: [] })
+
+    const added = await saveHouseRulesFromAdmin(services(), {
+      ...text,
+      highlights: [noParties],
+    })
+    const same = await saveHouseRulesFromAdmin(services(), {
+      ...text,
+      highlights: [noParties],
+    })
+    const removed = await saveHouseRulesFromAdmin(services(), {
+      ...text,
+      highlights: [],
+    })
+
+    expect(added).toEqual({ ok: true, version: 2, changed: true })
+    expect(same).toEqual({ ok: true, version: 2, changed: false })
+    expect(removed).toEqual({ ok: true, version: 3, changed: true })
+  })
+
+  test('stores titles and details without the spaces around them', async () => {
+    await saveHouseRulesFromAdmin(services(), {
+      en: 'No parties.',
+      bg: 'Без партита.',
+      highlights: [
+        {
+          ...noParties,
+          title: { en: '  No parties ', bg: ' Без партита' },
+          detail: { en: ' Quiet from 22:00. ', bg: '' },
+        },
+      ],
+    })
+
+    expect((await loadSettingsView(services())).houseRules.highlights).toEqual([
+      {
+        ...noParties,
+        detail: { en: 'Quiet from 22:00.', bg: '' },
+      },
+    ])
+  })
+
+  test('refuses a highlighted rule with no title in one language, and saves nothing', async () => {
+    const outcome = await saveHouseRulesFromAdmin(services(), {
+      en: 'No parties.',
+      bg: 'Без партита.',
+      highlights: [{ ...noParties, title: { en: 'No parties', bg: '  ' } }],
+    })
+
+    expect(outcome).toEqual({
+      ok: false,
+      message: 'Give every highlighted rule a title in both languages.',
+    })
+    expect((await loadSettingsView(services())).houseRules.version).toBeNull()
   })
 })
 

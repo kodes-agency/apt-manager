@@ -381,8 +381,9 @@ Rules:
   uploads or picks from a frame.
 - **Offline:** the guest app can be installed on the phone. After check-in, the guides, photos and
   door code are saved on the phone. Videos load when played.
-- **Design:** a printed welcome book. Serif headings, warm paper tones, calm pacing, light theme
-  only.
+- **Design:** "Keycard", a quiet boutique-hotel look (decision 48). Limestone and plaster surfaces,
+  pine green actions, serif titles over a sans text face, tabs at the bottom edge on a phone, light
+  theme only.
 - **Phase 1 adds nothing for the stay, check-out or after-stay stages.** Until the guidebook ships
   (phase 2), the `GUESTLINK` message carries the directions and Wi-Fi, and the platform chat covers
   the rest (decision 85).

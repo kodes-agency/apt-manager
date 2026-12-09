@@ -7,9 +7,9 @@ import {
 
 import appCss from '../styles.css?url'
 import { htmlLangOf } from './-html-lang'
-// The one font file every page needs first (src/ui/styles/fonts.css): Alegreya, Latin (digits and punctuation
+// The one font file every page needs first (src/ui/styles/fonts.css): Manrope, Latin (digits and punctuation
 // are in it, so Bulgarian pages need it too).
-import bookFont from '@fontsource-variable/alegreya/files/alegreya-latin-wght-normal.woff2?url'
+import textFont from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -28,7 +28,7 @@ export const Route = createRootRoute({
     links: [
       {
         rel: 'preload',
-        href: bookFont,
+        href: textFont,
         as: 'font',
         type: 'font/woff2',
         crossOrigin: 'anonymous',
