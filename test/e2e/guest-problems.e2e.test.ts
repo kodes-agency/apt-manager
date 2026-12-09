@@ -153,7 +153,7 @@ async function expectClean({ page, errors }: Visit): Promise<void> {
 
 async function expectAxeClean(page: Page): Promise<void> {
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
   )
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   expect(

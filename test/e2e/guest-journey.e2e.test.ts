@@ -136,8 +136,9 @@ async function shot(page: Page, name: string): Promise<void> {
 
 /** Waits until no animation runs: axe would read half-way colours. */
 async function settled(page: Page): Promise<void> {
+  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
   )
 }
 

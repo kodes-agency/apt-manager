@@ -214,8 +214,9 @@ async function hasValue(locator: Locator, value: string): Promise<void> {
 
 /** Running animations have finished: a dialog still fading in would be read as low contrast. */
 async function settled(page: Page): Promise<void> {
+  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
   )
 }
 
