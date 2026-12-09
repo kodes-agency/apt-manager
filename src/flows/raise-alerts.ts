@@ -195,11 +195,22 @@ const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
   stored_names: [dedupeKeyOf({ kind: 'sync_failing', source: 'data_key' })],
 }
 
-/** The kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
-const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set([
-  ...SOURCE_KINDS.reconcile_access,
-  ...SOURCE_KINDS.daily_access,
+/**
+ * Kinds the reconciler owns that are about the stay or the settings, not the keypad (no room, no stay times, a window
+ * that cannot be built). The owner fixes them in Beds24 or the settings whether or not door codes are paused, so their
+ * repeats go on during a pause.
+ */
+const NOT_KEYPAD_KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>([
+  'stay_unassigned',
+  'times_not_set',
+  'window_invalid',
 ])
+/** The keypad kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
+const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set(
+  [...SOURCE_KINDS.reconcile_access, ...SOURCE_KINDS.daily_access].filter(
+    (kind) => !NOT_KEYPAD_KINDS.has(kind),
+  ),
+)
 const DOOR_CODE_KEYS: ReadonlySet<string> = new Set(
   KEYED_SOURCES.switchbot_credentials,
 )

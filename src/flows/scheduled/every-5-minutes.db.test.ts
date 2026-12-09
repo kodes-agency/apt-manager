@@ -507,6 +507,26 @@ describe('the 5-minute job', () => {
     expect(sentCount(doorCode.id)).toBe(2)
   })
 
+  test('paused door codes do not hold the repeats of alerts that are not about the keypad (times not set, window invalid)', async () => {
+    const timesNotSet = await raiseDirect({ kind: 'times_not_set' }, NOW)
+    const windowInvalid = await raiseDirect(
+      { kind: 'window_invalid', stay: fakeStayRef() },
+      NOW,
+    )
+    const { services: first, telegram } = testServices(NOW)
+    const paused = (now: Date) =>
+      testServices(now, { doorCodesEnabled: false, notifiers: first.notifiers })
+        .services
+    const sentCount = (id: string) =>
+      telegram.sent.filter((m) => m.idempotencyKey?.startsWith(`${id}:`)).length
+
+    await every5Minutes(paused(NOW))
+    await every5Minutes(paused(minutesAfter(NOW, 10)))
+
+    expect(sentCount(timesNotSet.id)).toBe(2)
+    expect(sentCount(windowInvalid.id)).toBe(2)
+  })
+
   test('in production the missing integrations also raise job_stale once their jobs are overdue', async () => {
     const t = testServices(NOW, {
       isProduction: true,
