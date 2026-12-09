@@ -15,6 +15,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
+import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -89,17 +90,6 @@ type BatchRow = typeof registrationBatch.$inferSelect
 // Exported, submitted or done in the portal: ЕСТИ has (or is about to have) heard of the guest (decision 102).
 const REPORTED_STATUSES = ['exported', 'submitted', 'done_in_portal'] as const
 
-/** CHECK constraints guard these columns; a value outside the list means the schema and code drifted apart. */
-function known<T extends string>(
-  values: readonly T[],
-  value: string,
-  column: string,
-): T {
-  const found = values.find((v) => v === value)
-  if (found === undefined) throw new Error(`Unexpected value in ${column}`)
-  return found
-}
-
 /** Which reported values were overrides: all three flags, or null on rows made before migration 0006. */
 function overridesOf(row: RegistrationRow): SnapshotOverrides | null {
   const { priceOverridden, checkInOverridden, checkOutOverridden } = row
@@ -152,22 +142,19 @@ function toRecord(row: RegistrationRow): RegistrationRecord {
     placeUin: row.placeUin,
     registerUin: row.registerUin,
     estiRegistrationId: row.estiRegistrationId,
-    action: known(REGISTRATION_ACTIONS, row.action, 'registration.action'),
-    status: known(REGISTRATION_STATUSES, row.status, 'registration.status'),
+    action: readEnum(REGISTRATION_ACTIONS, row.action, 'registration.action'),
+    status: readEnum(REGISTRATION_STATUSES, row.status, 'registration.status'),
     rowHash: row.rowHash,
     snapshot: snapshotOf(row),
     createdAt: row.createdAt,
     batchId: row.batchId,
     exportedAt: row.exportedAt,
     doneAt: row.doneAt,
-    voidReason:
-      row.voidReason === null
-        ? null
-        : known(
-            REGISTRATION_VOID_REASONS,
-            row.voidReason,
-            'registration.void_reason',
-          ),
+    voidReason: readEnumOrNull(
+      REGISTRATION_VOID_REASONS,
+      row.voidReason,
+      'registration.void_reason',
+    ),
   }
 }
 

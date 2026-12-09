@@ -11,6 +11,7 @@ import type {
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
 import { withLockTimeout } from '#/platform/db/lock-timeout'
+import { readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -55,14 +56,11 @@ const urlWhere = (rowId: string): FieldLocation => ({
 // --- Row <-> model ---------------------------------------------------------------------------------------------
 
 function revokeReasonOf(value: string | null): LinkRevokeReason | null {
-  if (value === null) return null
-  const found = GUEST_LINK_REVOKE_REASONS.find((reason) => reason === value)
-  if (found === undefined) {
-    throw new Error(
-      'guest_link.revoke_reason holds a value the app cannot read',
-    )
-  }
-  return found
+  return readEnumOrNull(
+    GUEST_LINK_REVOKE_REASONS,
+    value,
+    'guest_link.revoke_reason',
+  )
 }
 
 function isWriteErrorKind(value: unknown): value is LinkWriteErrorKind {

@@ -2,6 +2,7 @@
 // Every function takes the Drizzle client or a transaction first, so a flow can compose them in one transaction.
 // Nothing here throws for an expected outcome (a repeated event, a lost race, a missing row): those are typed
 // results. A stored row the model cannot represent (a CHECK-bypassing edit) throws, naming the column only.
+import { readEnum } from '#/platform/db/read-enum'
 import {
   and,
   asc,
@@ -26,12 +27,10 @@ import { isCalendarDay } from '#/shared/sofia-time'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { BookingChannel, Beds24Status } from './booking-source'
 import { eventRecordOf } from './model/apply'
 import type { ApplyDecision, IgnoreReason } from './model/apply'
-import type { StayStatus } from './model/beds24-mapping'
 import { sameStayContent } from './model/same-content'
-import type { NoShowSource, StayFacts } from './model/stay-facts'
+import type { StayFacts } from './model/stay-facts'
 import { stayRecordOf } from './model/stay-record'
 import type { StayRecord } from './model/stay-record'
 import { settingsStayTimes } from './model/times'
@@ -65,18 +64,6 @@ const leadNameWhere = (rowId: string): FieldLocation => ({
 })
 
 // --- Row <-> model ---------------------------------------------------------------------------------------------
-
-function pick<T extends string>(
-  list: readonly T[],
-  value: string | null,
-  column: string,
-): T {
-  const found = list.find((item) => item === value)
-  if (found === undefined) {
-    throw new Error(`stay.${column} holds a value the app cannot read`)
-  }
-  return found
-}
 
 function required<T>(value: T | null, column: string): T {
   if (value === null) throw new Error(`stay.${column} is empty`)
@@ -117,14 +104,14 @@ function factsOf(
     beds24MasterId: row.beds24MasterId,
     beds24RoomId: row.beds24RoomId,
     apartmentId: row.apartmentId,
-    status: pick<StayStatus>(STAY_STATUSES, row.status, 'status'),
-    beds24Status: pick<Beds24Status>(
+    status: readEnum(STAY_STATUSES, row.status, 'stay.status'),
+    beds24Status: readEnum(
       BEDS24_STATUSES,
       row.beds24Status,
-      'beds24_status',
+      'stay.beds24_status',
     ),
     beds24SubStatus: row.beds24SubStatus,
-    channel: pick<BookingChannel>(STAY_CHANNELS, row.channel, 'channel'),
+    channel: readEnum(STAY_CHANNELS, row.channel, 'stay.channel'),
     otaReference: row.otaReference,
     arrivalOn: row.arrivalOn,
     departureOn: row.departureOn,
@@ -138,7 +125,7 @@ function factsOf(
     noShowBy:
       row.noShowBy === null
         ? null
-        : pick<NoShowSource>(NO_SHOW_SOURCES, row.noShowBy, 'no_show_by'),
+        : readEnum(NO_SHOW_SOURCES, row.noShowBy, 'stay.no_show_by'),
     cancelledAt: row.cancelledAt,
     beds24ModifiedAt: required(row.beds24ModifiedAt, 'beds24_modified_at'),
     beds24LinkItemId: row.beds24LinkItemId,

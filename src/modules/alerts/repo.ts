@@ -19,6 +19,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
+import { enumOrNull } from '#/platform/db/read-enum'
 import type { SQL } from 'drizzle-orm'
 import { newId } from '#/shared/ids'
 import type { AlertKind, AlertSeverity, RepeatMode } from './model/alert-kinds'
@@ -81,13 +82,6 @@ const FRESH_DELIVERY: DeliveryState = Object.freeze({
   deliveryError: null,
 })
 
-function isOneOf<TValue extends string>(
-  values: readonly TValue[],
-  value: string,
-): value is TValue {
-  return (values as readonly string[]).includes(value)
-}
-
 function isRepeatMode(value: number): value is RepeatMode {
   return value === 0 || value === 1 || value === 2
 }
@@ -103,26 +97,25 @@ function subjectOf(row: AlertRow): AlertSubjectRef | null {
   if (subjectType === null || subjectId === null) {
     throw unreadable(row.id, 'subject is half set')
   }
-  if (!isOneOf(ALERT_SUBJECT_TYPES, subjectType)) {
-    throw unreadable(row.id, 'subject type is unknown')
-  }
-  if (!isSubjectIdFor(subjectType, subjectId)) {
+  const type = enumOrNull(ALERT_SUBJECT_TYPES, subjectType)
+  if (type === null) throw unreadable(row.id, 'subject type is unknown')
+  if (!isSubjectIdFor(type, subjectId)) {
     throw unreadable(row.id, 'subject id is not a plain id for its type')
   }
-  return { type: subjectType, id: subjectId }
+  return { type, id: subjectId }
 }
 
 /** Row to model. The database CHECKs already hold kind, severity and repeats; this narrows them for the types. */
 function toAlert(row: AlertRow): Alert {
-  if (!isOneOf(ALERT_KINDS, row.kind)) throw unreadable(row.id, 'kind')
-  if (!isOneOf(ALERT_SEVERITIES, row.severity)) {
-    throw unreadable(row.id, 'severity')
-  }
+  const kind = enumOrNull(ALERT_KINDS, row.kind)
+  if (kind === null) throw unreadable(row.id, 'kind')
+  const severity = enumOrNull(ALERT_SEVERITIES, row.severity)
+  if (severity === null) throw unreadable(row.id, 'severity')
   if (!isRepeatMode(row.repeats)) throw unreadable(row.id, 'repeats')
   return {
     id: row.id,
-    kind: row.kind,
-    severity: row.severity,
+    kind,
+    severity,
     repeats: row.repeats,
     dedupeKey: row.dedupeKey,
     subject: subjectOf(row),

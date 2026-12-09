@@ -23,6 +23,7 @@ import type {
 } from '#/platform/crypto/field-encryption'
 import type { CitizenshipGroup } from '#/shared/countries'
 import type { AppDb } from '#/platform/db/client'
+import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { newId } from '#/shared/ids'
 import type {
   CheckInLocale,
@@ -135,42 +136,23 @@ export class IdentityDecryptionError extends Error {
 type CheckInRow = typeof checkIn.$inferSelect
 type GuestRow = typeof guest.$inferSelect
 
-/** CHECK constraints guard these columns; a value outside the list means the schema and code drifted apart. */
-function known<T extends string>(
-  values: readonly T[],
-  value: string,
-  column: string,
-): T {
-  const found = values.find((v) => v === value)
-  if (found === undefined) throw new Error(`Unexpected value in ${column}`)
-  return found
-}
-
-function knownOrNull<T extends string>(
-  values: readonly T[],
-  value: string | null,
-  column: string,
-): T | null {
-  return value === null ? null : known(values, value, column)
-}
-
 function toCheckIn(row: CheckInRow): CheckInRecord {
   return {
     id: row.id,
     stayId: row.stayId,
-    status: known(CHECK_IN_STATUSES, row.status, 'check_in.status'),
+    status: readEnum(CHECK_IN_STATUSES, row.status, 'check_in.status'),
     houseRulesVersion: row.houseRulesVersion,
     houseRulesAcceptedAt: row.houseRulesAcceptedAt,
     privacyConfirmedAt: row.privacyConfirmedAt,
     completedAt: row.completedAt,
-    completedBy: knownOrNull(
+    completedBy: readEnumOrNull(
       CHECK_IN_COMPLETED_BY,
       row.completedBy,
       'check_in.completed_by',
     ),
     releasedAt: row.releasedAt,
     releasedNote: row.releasedNote,
-    locale: knownOrNull(CHECK_IN_LOCALES, row.locale, 'check_in.locale'),
+    locale: readEnumOrNull(CHECK_IN_LOCALES, row.locale, 'check_in.locale'),
     guestsScanned: row.guestsScanned,
   }
 }
@@ -220,17 +202,17 @@ function toGuest(cipher: FieldCipher, row: GuestRow): GuestRecord {
     position: row.position,
     isLead: row.isLead,
     isMinor: row.isMinor,
-    citizenshipGroup: knownOrNull(
+    citizenshipGroup: readEnumOrNull(
       CITIZENSHIP_GROUPS,
       row.citizenshipGroup,
       'guest.citizenship_group',
     ),
-    entryMethod: known(
+    entryMethod: readEnum(
       GUEST_ENTRY_METHODS,
       row.entryMethod,
       'guest.entry_method',
     ),
-    status: known(GUEST_STATUSES, row.status, 'guest.status'),
+    status: readEnum(GUEST_STATUSES, row.status, 'guest.status'),
     arrivalOn: row.arrivalOn,
     departureOn: row.departureOn,
     identity: decryptIdentity(cipher, row.id, row.identityEnc),
