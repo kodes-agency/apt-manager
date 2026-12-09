@@ -29,7 +29,7 @@ are in [Open questions](#11-open-questions).
 3. **Converge, don't chain.** Jobs compare what should be true with what is true and fix the
    difference. Nothing depends on a single webhook or SwitchBot reply arriving, and a failed step
    is never recorded as done.
-4. **Rules are pure TypeScript** with tests. Vendor code sits behind five small interfaces.
+4. **Rules are pure TypeScript** with tests. Vendor code sits behind small interfaces (ports, section 5).
 5. **Light seams only**: no organizations, roles or plans; apartments are rows, not constants.
 6. **Collect only what the law needs**: no email, phone, document photos or surveys. Airbnb's
    rules for bookings from 2026-11-20 apply to every channel.
@@ -179,7 +179,7 @@ apt-manager/
 │   │   │                         (model/), audited writes (repo.ts). The renderers are in routes/-guides
 │   │   ├── problems/             Problem reports
 │   │   ├── alerts/               Alert kinds, dedupe, delivery, job health; Notifier port; `model/owner-actions.ts` decides which buttons an alert gets
-│   │   ├── media/                Media rows, upload rules; MediaStore port
+│   │   ├── media/                Media rows (schema only today); planned: upload rules and the MediaStore port
 │   │   ├── settings/             Typed settings with Zod schemas and defaults
 │   │   └── audit/                Append-only audit log
 │   ├── integrations/             Adapters at external seams; vendor code lives only here

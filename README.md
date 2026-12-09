@@ -83,3 +83,6 @@ Everything about what the app does and why is in [`docs/`](docs/README.md):
 - [`docs/data-model.md`](docs/data-model.md): tables, states and retention
 - [`docs/decisions.md`](docs/decisions.md): every decision with its reason
 - [`docs/roadmap.md`](docs/roadmap.md): phases and open questions
+- [`docs/runbook.md`](docs/runbook.md): what the owner does when something goes wrong
+- [`docs/adr/`](docs/adr/README.md): decisions for growing into a multi-host product (none built yet)
+- [`CLAUDE.md`](CLAUDE.md): short rules for AI agents and new contributors

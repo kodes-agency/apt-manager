@@ -5,6 +5,10 @@ A10 and A11** (жк Дружба 2, ул. „Обиколна“, бл. 647, в�
 Behind it the guest registers the party for ЕСТИ, gets a door code for the stay, reads the welcome
 book and can report a problem. Beds24 stays the hub for bookings, prices, channels and messages.
 
+**Last revised 2026-12-09.** The app is built and runs on Railway (production and staging), deployed from `master` on GitHub
+after CI passes. [architecture.md](architecture.md), [data-model.md](data-model.md) and [decisions.md](decisions.md) describe the
+code as it is today; the dated status notes below are history.
+
 Status, 2026-11-22: planning is done, revised after a review of the docs the same day
 ([decisions 64–76](decisions.md#changes-after-the-doc-review-2026-11-22)), and phase 0 (proof
 tests) is next. The app was rescoped from a
@@ -12,7 +16,7 @@ SaaS plan on 2026-11-22 ([decision 1](decisions.md#scope-and-product)); that pla
 [archive](#archive).
 
 Update, 2026-11-24:
-- The MRZ spike (`spikes/mrz-scan`) now has a live in-page scanner that guides the guest through the back and front of
+- The MRZ spike (since deleted: `spikes/mrz-scan` is in git history, and `pnpm bench:mrz` measures the reader now) now has a live in-page scanner that guides the guest through the back and front of
   an ID card or a passport page, and reads Cyrillic names from the front. The front scan was dropped on 2026-12-07 (below).
 - The RegiX application pack for automatic ЕСТИ submission is drafted in [regix/](regix/README.md); not sent yet.
 
@@ -43,10 +47,13 @@ Update, 2026-12-07 (decisions 78–102):
 | [pricing-strategy.md](pricing-strategy.md) | Price tiers (€85/€105/€125, €70 long-stay floor), 2026–27 event calendar, which Airbnb and Booking.com promotions stay on or off, how prices are pushed through Beds24 |
 | [roadmap.md](roadmap.md) | Phase 0 proof tests with pass/fail criteria, phases 1–3 with estimates, the interim manual process, owner actions, open questions |
 | [decisions.md](decisions.md) | Every decision with its reason, including the rescope and the rules that follow from Airbnb's policy |
+| [adr/](adr/README.md) | Architecture decision records for growing into a multi-host product: tenancy, deferred work, data keys, auth, the flow signature, and what is deliberately not built yet |
+| [runbook.md](runbook.md) | For the owner: sign everyone out, reset the login, rotate a data key, free a stuck job, pause door codes, restore a backup, refresh the test fixtures, find the logs |
+| [../CLAUDE.md](../CLAUDE.md) | Short rules for AI agents and new contributors: layers, doors, how to add a flow, port, migration, server function or environment variable, commands |
 | [regix/](regix/README.md) | RegiX application pack for automatic ЕСТИ submission: the filled application (Приложение № 4) and power of attorney, steps, the question e-mail to МИДТ |
 
 Suggested reading order: the owner reads the product spec, the roadmap's interim process and owner
-actions. A developer reads all five, then the research notes behind the part being built.
+actions. A developer reads `../CLAUDE.md` and the architecture first, then the others and the research notes behind the part being built.
 
 ## Key ids
 

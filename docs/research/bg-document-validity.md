@@ -3,7 +3,7 @@
 The code lines (MRZ) hold the expiry date but not the date of issue. ЕСТИ data has needed the date of issue for
 Bulgarian, EU/EEA/Swiss and OECD citizens since 01.10.2025 ([esti-2026-update.md](esti-2026-update.md)). The law
 sets a document's validity in years from the date of issue, by the holder's age, so the date of issue can be worked
-back from the expiry date. The spike applies these rules in `spikes/mrz-scan/src/issue-date.js`
+back from the expiry date. The spike applies these rules in `spikes/mrz-scan/src/issue-date.js` (in git history; now in `src/modules/mrz/`)
 ([decision 77](../decisions.md#changes-after-the-mrz-spike-2026-12-07)).
 
 Marks:
