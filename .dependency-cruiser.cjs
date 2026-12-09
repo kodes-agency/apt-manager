@@ -415,18 +415,10 @@ module.exports = {
       severity: 'error',
       comment:
         'Pages take their view types from the server function files (src/server/<area>/), which re-export what a ' +
-        'page needs, so moving or renaming a flow never touches page code. The listed guest page files predate ' +
-        'the rule; they switch when the guest pages are next changed (GuestAccessItem is already re-exported ' +
-        'from src/server/guest/access.ts; the home view types still need a re-export in home.ts).',
+        'page needs, so moving or renaming a flow never touches page code.',
       from: {
         path: '^src/(routes|ui|pwa)/',
-        pathNot: [
-          '^src/routes/s\\.\\$token/-guest/AccessPage\\.tsx$',
-          '^src/routes/s\\.\\$token/-guest/HomePage\\.tsx$',
-          '^src/routes/s\\.\\$token/-guest/preparing-refresh\\.ts$',
-          ...SERVER_ROUTES,
-          ...TEST_FILES,
-        ],
+        pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
       to: { path: '^src/flows/' },
     },

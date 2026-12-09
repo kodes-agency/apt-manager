@@ -20,7 +20,7 @@ import type {
   GuestHomeResult,
   HomeNextStep,
   HomeStage,
-} from '#/flows/load-guest-home'
+} from '#/server/guest/home'
 import type { HouseRulesView } from '#/server/guest/check-in'
 import { GuestLink } from './guest-link'
 import { HouseRulesCard } from './HouseRules'

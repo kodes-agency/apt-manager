@@ -1,12 +1,12 @@
 // While a checked-in guest's door code is "being prepared", the access page checks again every 30 seconds while it is
-// on the screen (GR-2), so the code, or the lockbox once the short wait after check-in is over, shows without a
+// on the screen, so the code, or the lockbox once the short wait after check-in is over, shows without a
 // reload. It asks the server for the view and reloads the page's data only when what shows has changed; a failed
 // check (no connection) keeps the page as it is. It stops after 10 minutes: by then the 5-minute job has run twice.
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import type { GuestAccessItem } from '#/flows/load-guest-access'
 import type { FallbackReason } from '#/modules/access'
 import { getGuestAccess } from '#/server/guest/access'
+import type { GuestAccessItem } from '#/server/guest/access'
 
 const RECHECK_MS = 30_000
 const MAX_CHECKS = 20
