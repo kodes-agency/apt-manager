@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { DOOR_CODES_PAUSED } from '#/server/admin/action-result'
+import { DOOR_CODES_PAUSED } from '#/shared/door-codes-paused'
 import { FREQUENT_RUN } from '#/shared/cadence'
 import {
   isDoorCodesPaused,

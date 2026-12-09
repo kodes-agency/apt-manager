@@ -10,21 +10,20 @@ const TEST_FILES = ['\\.test\\.tsx?$', '\\.test-support\\.tsx?$']
 
 // The edges of the app: the files the framework or the process calls first. Only they build or fetch the composition
 // root (src/container.ts); everything below takes its services as an argument, so tests hand in fakes.
-//   - the server function files in src/server/ (not their *-work.ts halves, which take services as arguments, and
-//     not the plain helpers beside them, listed in SERVER_FN_HELPERS, which take services as arguments too);
+//   - the server function files in src/server/, named in SERVER_FN_FILES (not their *-work.ts halves, which take
+//     services as arguments, and not the plain helpers beside them, which take services as arguments too);
 //   - the server-only routes: the Beds24 webhook, the auth API and the health check;
 //   - the Nitro plugin that starts the scheduled jobs.
-const SERVER_FN_HELPERS = [
-  'action-result',
-  'esti-inputs',
-  'settings-fields',
-  'function-ids',
-  'night-contact',
-  'open-link',
-  'shell-refusal',
+// The list is explicit so a new file in src/server/ is not an edge, and not open to pages, until someone adds it here
+// on purpose: the rules below fail closed for a new helper. A new server function file that imports the container
+// or is imported by a page fails the check and names this list.
+const SERVER_FN_FILES = [
+  'admin/(access-points|alerts|apartments|esti|guides|layout|owner-status|problems|settings|stay-actions|stays|test-alert)',
+  'guest/(access|check-in|guides|home|problems|shell)',
 ]
+const SERVER_FN_FILE = `^src/server/(${SERVER_FN_FILES.join('|')})\\.ts$`
 const CONTAINER_EDGES = [
-  `^src/server/[^/]+/(?![^/]*-work\\.ts$)(?!(${SERVER_FN_HELPERS.join('|')})\\.ts$)[^/]+\\.ts$`,
+  SERVER_FN_FILE,
   '^src/routes/(webhooks|api)/',
   '^src/routes/healthz\\.ts$',
   '^src/flows/scheduled/nitro-plugin\\.ts$',
@@ -435,9 +434,11 @@ module.exports = {
       name: 'pages-not-to-server-internals',
       severity: 'error',
       comment:
-        'Pages (routes/, ui/, pwa/) run in the browser. They call server functions (src/server/<area>/<x>.ts) and ' +
-        'nothing else on the server side: a value import of a *-work.ts file, the container, a flow, platform or ' +
-        'an adapter would pull the database client and env reads into the browser bundle. Type imports are ' +
+        'Pages (routes/, ui/, pwa/) run in the browser. They call server functions (the files in SERVER_FN_FILES) ' +
+        'and nothing else on the server side: a value import of any other file in src/server/ (a *-work.ts file ' +
+        'or a helper, listed or new), the container, a flow, platform or an adapter would pull the database client ' +
+        'and env reads into the browser bundle. What a page needs from a helper (a sentence, a code list) lives in ' +
+        'shared/ or a module door. Type imports are ' +
         'erased (verbatimModuleSyntax), so they are allowed. The browser half of auth is meant for pages. Start ' +
         'import protection (vite.config.ts) refuses the same files in the client build.',
       from: {
@@ -445,8 +446,9 @@ module.exports = {
         pathNot: [...SERVER_ROUTES, ...TEST_FILES],
       },
       to: {
-        path: '^src/(container\\.ts$|flows/|platform/|integrations/|server/.*-work\\.ts$)',
+        path: '^src/(container\\.ts$|flows/|platform/|integrations/|server/)',
         pathNot: [
+          SERVER_FN_FILE,
           '^src/platform/auth/client\\.ts$',
           '^src/platform/auth/owner-access\\.ts$',
         ],
