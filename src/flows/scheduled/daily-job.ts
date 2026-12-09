@@ -1,7 +1,8 @@
 // The daily job (architecture section 7, `30 1 * * *` = 03:30–04:30 Sofia, its own lease, job `daily-checks`). Steps,
 // each isolated: keypad cleanup, keypad-nearly-full and battery checks (threshold `access.battery_low_percent`) →
-// their alerts (paused with DOOR_CODES=off: no SwitchBot call); purge-expired (retention: personal data, PINs, old links, events, resolved alerts, audit rows), which
-// records its own `purge-expired` success. `daily-checks` records `last_success` only when no step failed. Settings are read once per run.
+// their alerts (paused with DOOR_CODES=off: no SwitchBot call); purge-expired (retention: personal data, PINs, old
+// links, events, resolved alerts, audit rows), which records its own `purge-expired` success. `daily-checks` records
+// `last_success` only when no step failed. Settings are read once per run.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
