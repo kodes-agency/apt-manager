@@ -10,6 +10,10 @@ import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import {
+  createFieldCipher,
+  keyRingFromEnv,
+} from '#/platform/crypto/field-encryption'
 import type { CookieJar } from '../support/cookie-jar'
 import {
   auditActions,
@@ -23,6 +27,9 @@ import { addSessionCookies, signInOwner } from '../support/owner-session'
 import '../support/locator-matchers'
 
 const server = inject('server')
+const cipher = createFieldCipher(
+  keyRingFromEnv({ DATA_KEY_V1: inject('dataKeyV1') }),
+)
 const WIDTHS = [320, 1440] as const
 const HEIGHT = 900
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
@@ -170,11 +177,27 @@ interface ReportRow {
   readonly message: string | null
 }
 
+/** The stored rows, with the text decrypted: the plaintext column stays empty, the text is in `message_enc`. */
 async function reportsOf(stay: SeededStay): Promise<ReportRow[]> {
   const result = await db.execute(
-    sql`select id, category, status, message from problem_report where stay_id = ${stay.stayId}`,
+    sql`select id, category, status, message, message_enc from problem_report where stay_id = ${stay.stayId}`,
   )
-  return result.rows as unknown as ReportRow[]
+  const rows = result.rows as unknown as Array<
+    ReportRow & { readonly message_enc: string | null }
+  >
+  return rows.map(({ message_enc: enc, message, ...row }) => {
+    expect(message).toBeNull()
+    return {
+      ...row,
+      message:
+        enc === null
+          ? null
+          : cipher.decrypt(
+              { table: 'problem_report', column: 'message_enc', rowId: row.id },
+              enc,
+            ),
+    }
+  })
 }
 
 async function problemAlerts(): Promise<

@@ -16,6 +16,7 @@ import {
   resolveProblemReport,
 } from '#/modules/problems/index.server'
 import type { ProblemCategory } from '#/modules/problems'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { isRowId, stayShortId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -134,11 +135,12 @@ export interface ProblemText {
 /** The report's text and the owner's note, for the owner only; every call writes a `problem_report_viewed` row. */
 export async function readProblemText(
   db: AppDb,
+  cipher: FieldCipher,
   input: { readonly reportId: string },
 ): Promise<Result<ProblemText, 'not_found'>> {
   if (!isRowId(input.reportId)) return err('not_found')
   return db.transaction(async (tx) => {
-    const report = await getProblemReport(tx, input.reportId)
+    const report = await getProblemReport(tx, cipher, input.reportId)
     if (report === null) return err('not_found')
     await recordAudit(tx, {
       actor: 'owner',
@@ -160,6 +162,7 @@ export type ResolveProblemError = 'not_found' | 'invalid'
 
 export async function resolveProblemByOwner(
   db: AppDb,
+  cipher: FieldCipher,
   input: {
     readonly reportId: string
     readonly ownerNote: string | null
@@ -170,7 +173,7 @@ export async function resolveProblemByOwner(
   if (!note.ok) return err('invalid')
   if (!isRowId(input.reportId)) return err('not_found')
   return db.transaction(async (tx) => {
-    const resolved = await resolveProblemReport(tx, {
+    const resolved = await resolveProblemReport(tx, cipher, {
       id: input.reportId,
       ownerNote: note.value,
       at: input.now,

@@ -128,15 +128,16 @@ async function alertDraftFor(
 }
 
 async function saveInTx(
-  tx: AppDb,
+  store: { readonly tx: AppDb; readonly cipher: FieldCipher },
   record: StayRecord,
   input: ProblemReportInput,
   draft: { readonly id: string; readonly alert: AlertDraft },
   now: Date,
   waitMs: number | undefined,
 ): Promise<ReportProblemOutcome> {
+  const { tx, cipher } = store
   await lockStayReports(tx, record.id, waitMs)
-  const existing = await findReportByClientId(tx, input.clientId)
+  const existing = await findReportByClientId(tx, cipher, input.clientId)
   if (existing !== null) {
     return existing.stayId === record.id
       ? { kind: 'already_sent', report: guestProblemView(existing) }
@@ -144,7 +145,7 @@ async function saveInTx(
   }
   const today = await countStayReportsSince(tx, record.id, reportDayStart(now))
   if (today >= MAX_REPORTS_PER_STAY_PER_DAY) return { kind: 'rate_limited' }
-  const created = await createProblemReport(tx, {
+  const created = await createProblemReport(tx, cipher, {
     id: draft.id,
     stayId: record.id,
     apartmentId: record.apartmentId,
@@ -185,7 +186,14 @@ export async function reportProblem(
   if (alert === null) return { kind: 'not_available' }
   try {
     return await deps.db.transaction((tx) =>
-      saveInTx(tx, record, parsed.value, { id, alert }, now, deps.lockWaitMs),
+      saveInTx(
+        { tx, cipher: deps.cipher },
+        record,
+        parsed.value,
+        { id, alert },
+        now,
+        deps.lockWaitMs,
+      ),
     )
   } catch (error: unknown) {
     if (!isLockTimeout(error)) throw error
@@ -215,6 +223,6 @@ export async function loadGuestProblems(
   deps: Pick<ReportProblemDeps, 'db' | 'cipher' | 'now'>,
 ): Promise<GuestProblemsView> {
   const canReport = await isProblemReportingOpen(input, deps)
-  const reports = await listStayReports(deps.db, input.stayId)
+  const reports = await listStayReports(deps.db, deps.cipher, input.stayId)
   return { canReport, reports: reports.map(guestProblemView) }
 }
