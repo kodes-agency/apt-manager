@@ -49,7 +49,15 @@ describe('saveSettings', () => {
       'links.grace_days': '1', // the default: unchanged, so no row and no audit
     })
 
-    expect(saved).toEqual({ ok: true, changed: 2 })
+    expect(saved).toEqual({
+      ok: true,
+      changed: 2,
+      values: {
+        'stay.check_in_time': '15:30',
+        'stay.check_out_time': '11:00',
+        'links.grace_days': '1',
+      },
+    })
     const view = await loadSettingsView(services())
     const field = view.groups
       .flatMap((g) => g.fields)
@@ -90,7 +98,7 @@ describe('saveSettings', () => {
       'contact.emergency_phone': '',
     })
 
-    expect(saved).toEqual({ ok: true, changed: 3 })
+    expect(saved).toMatchObject({ ok: true, changed: 3 })
     const fields = (await loadSettingsView(services())).groups.flatMap(
       (g) => g.fields,
     )
@@ -117,8 +125,8 @@ describe('saveSettings', () => {
       'automation.guest_messages_paused': false,
     })
 
-    expect(paused).toEqual({ ok: true, changed: 1 })
-    expect(resumed).toEqual({ ok: true, changed: 1 })
+    expect(paused).toMatchObject({ ok: true, changed: 1 })
+    expect(resumed).toMatchObject({ ok: true, changed: 1 })
     expect(
       (await audit()).map((r) => [r.action, r.subject_id, r.details]),
     ).toEqual([
@@ -182,7 +190,7 @@ describe('saveSettings', () => {
         loadedByBoth,
       )
 
-      expect(first).toEqual({ ok: true, changed: 1 })
+      expect(first).toMatchObject({ ok: true, changed: 1 })
       expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
       const after = await loadedValues()
       expect(after).toEqual({ ...loadedByBoth, 'stay.check_in_time': '15:30' })
@@ -206,7 +214,31 @@ describe('saveSettings', () => {
         reloaded,
       )
 
-      expect(saved).toEqual({ ok: true, changed: 1 })
+      expect(saved).toMatchObject({ ok: true, changed: 1 })
+    })
+
+    test('answers what it stored, which the same page sends as loaded with its next save', async () => {
+      const loaded = await loadedValues()
+      const first = await saveSettings(
+        services(),
+        { ...loaded, 'stay.check_in_time': '15:30' },
+        loaded,
+      )
+      if (!first.ok) throw new Error('the first save was refused')
+      const stored = await loadedValues()
+
+      const second = await saveSettings(
+        services(),
+        {
+          ...loaded,
+          'stay.check_in_time': '15:30',
+          'stay.check_out_time': '11:00',
+        },
+        first.values,
+      )
+
+      expect(first.values).toEqual(stored)
+      expect(second).toMatchObject({ ok: true, changed: 1 })
     })
 
     test('without what it loaded (a page from before the check) saves as before', async () => {
@@ -214,7 +246,7 @@ describe('saveSettings', () => {
         'stay.check_in_time': '15:30',
       })
 
-      expect(saved).toEqual({ ok: true, changed: 1 })
+      expect(saved).toMatchObject({ ok: true, changed: 1 })
     })
   })
 })

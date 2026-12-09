@@ -117,7 +117,11 @@ describe('guides', () => {
     })
     expect(result).toEqual({
       ok: true,
-      value: { changed: true, slug: 'find-the-building' },
+      value: {
+        changed: true,
+        slug: 'find-the-building',
+        updatedAt: expect.any(Date),
+      },
     })
     const rows = await auditRows()
     expect(rows).toEqual([
@@ -139,7 +143,11 @@ describe('guides', () => {
     await db.execute(sql`truncate audit_log`)
     expect(await updateGuide(db, id, shared)).toEqual({
       ok: true,
-      value: { changed: false, slug: 'getting-here' },
+      value: {
+        changed: false,
+        slug: 'getting-here',
+        updatedAt: expect.any(Date),
+      },
     })
     expect(await auditRows()).toEqual([])
   })

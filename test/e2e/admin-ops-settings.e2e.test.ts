@@ -163,7 +163,7 @@ describe('settings', () => {
       .poll(() =>
         card
           .getByText(
-            'This was changed in another tab or by another save. Reload to see the latest, then save again.',
+            'This was changed in another tab or by another save, so nothing was saved. Load the latest to see it (it replaces what you typed here), then save again.',
           )
           .isVisible(),
       )

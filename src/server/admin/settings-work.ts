@@ -152,7 +152,12 @@ export async function loadSettingsView(
 }
 
 export type SaveSettingsOutcome =
-  | { readonly ok: true; readonly changed: number }
+  | {
+      readonly ok: true
+      readonly changed: number
+      /** The sent keys as now stored, as the form shows them: the page checks its next save against these. */
+      readonly values: FormValues
+    }
   | {
       readonly ok: false
       /** Key to the schema's messages (where it went wrong, never the value). */
@@ -236,7 +241,14 @@ async function saveFormKeys(
     }
   }
   if (Object.keys(errors).length > 0) throw new RollBack(errors)
-  return { ok: true, changed: changed.length }
+  const stored = await getSettings(tx, keys)
+  return {
+    ok: true,
+    changed: changed.length,
+    values: Object.fromEntries(
+      keys.map((key) => [key, toFormValue(key, stored[key])]),
+    ),
+  }
 }
 
 class RollBack extends Error {

@@ -14,4 +14,6 @@ export const BOOKING_ID_START = {
   adminOpsEsti: 97_000_000,
   adminOpsSettings: 98_000_000,
   adminStays: 96_000_000,
+  /** No stays today; the owner's save checks (admin-stale-saves.e2e.test.ts). */
+  adminStaleSaves: 99_000_000,
 } as const
