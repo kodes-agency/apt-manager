@@ -19,6 +19,8 @@ import type { StepStatus } from './job-steps'
 import { pullFailureIsLasting } from './pull-failures'
 
 export const PULL_BOOKINGS = 'pull-bookings'
+/** A pull still going after this is failed (its lease kept): shorter than the 15-minute interval, as long as the lease. */
+export const PULL_DEADLINE_MS = 10 * 60_000
 
 /** A failed pull: `sync_failing` only when the failure has lasted (a single blip heals by itself). */
 async function reportFailedPull(raise: RaiseAlertsDeps): Promise<void> {
@@ -80,6 +82,7 @@ export function runPullJob(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
+      deadlineMs: PULL_DEADLINE_MS,
     },
   )
 }

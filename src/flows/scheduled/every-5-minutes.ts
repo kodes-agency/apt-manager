@@ -37,6 +37,8 @@ import type { StepStatus } from './job-steps'
 
 export const EVERY_5_MINUTES = 'every-5-minutes'
 const JOB = EVERY_5_MINUTES
+/** A run still going after this is failed (its lease kept), so the next 5-minute mark is not blocked in this process. */
+export const EVERY_5_MINUTES_DEADLINE_MS = 4 * 60_000
 
 interface Run {
   readonly services: AppServices
@@ -251,6 +253,7 @@ export function runEvery5Minutes(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
+      deadlineMs: EVERY_5_MINUTES_DEADLINE_MS,
     },
   )
 }

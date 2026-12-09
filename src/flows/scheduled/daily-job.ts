@@ -24,6 +24,8 @@ import type { StepStatus } from './job-steps'
 
 export const DAILY_CHECKS = 'daily-checks'
 const JOB = DAILY_CHECKS
+/** A daily run still going after this is failed (its lease kept); it takes seconds, so this is the lease's length. */
+export const DAILY_DEADLINE_MS = 10 * 60_000
 
 export interface DailyJobResult {
   readonly steps: {
@@ -107,6 +109,7 @@ export function runDailyJob(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
+      deadlineMs: DAILY_DEADLINE_MS,
     },
   )
 }
