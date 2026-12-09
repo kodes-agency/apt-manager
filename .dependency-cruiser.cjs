@@ -27,7 +27,7 @@ const CONTAINER_EDGES = [
 const MODULE_DOOR = '^src/modules/[^/]+/index(\\.server)?\\.ts$'
 const PURE_MODULE_FILES = '^src/modules/(?!settings/)[^/]+/(index\\.ts$|model/)'
 const SERVER_CODE = [
-  '^src/modules/[^/]+/(schema|repo)\\.ts$',
+  '^src/modules/[^/]+/(schema|repo(-writes)?)\\.ts$',
   '\\.server\\.ts$',
   '^src/platform/db/',
   '(^|/)node_modules/(drizzle-orm|pg|pg-[^/]+)/',
