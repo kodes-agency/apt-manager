@@ -262,6 +262,9 @@ describe('the home page', () => {
       ).toBeVisible()
       expect(await pageText(page)).toContain(ENTRANCE_TEXT.en)
       const text = await pageText(page)
+      // Decision 89: the guest who will not check in online is told of the other way in.
+      expect(text).toContain('They can let you in another way.')
+      expect(await page.title()).toBe('Your stay · Elegance Expo')
       expect(text).not.toContain(DOOR_CODE)
       expect(text).not.toContain(LOCKBOX_CODE)
       await shot(page, `s1-home-before-${width}`)
@@ -288,6 +291,8 @@ describe('the home page', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Достъп' }),
     ).toBeVisible()
+    // The tab follows a page change on the client too, in the guest's language.
+    await expect.poll(() => page.title()).toBe('Достъп · Elegance Expo')
     await expect(
       page
         .getByRole('navigation', { name: 'Вашият престой' })
