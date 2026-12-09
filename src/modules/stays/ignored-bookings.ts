@@ -1,14 +1,14 @@
 // The Beds24 bookings the sync is ignoring right now and that the owner must hear about (spec 7.1 "Other room or
-// property: ignore and alert"; review wave 4, B4). Read from the durable beds24_event rows, not from one apply's
+// property: ignore and alert"). Read from the durable beds24_event rows, not from one apply's
 // outcome, so an alert survives a failed pull, a lost webhook answer and every later `already_recorded` delivery.
-// A change dated in the future is listed too, until a later change is applied (review D3).
+// A change dated in the future is listed too, until a later change is applied.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { StaysDb } from './repo'
 
 /**
  * The ignore reasons (beds24_event.note) that need the owner. `black`: a stay that turned into an owner block.
- * `future_time`: a change dated more than 5 minutes ahead, not applied (review D3).
+ * `future_time`: a change dated more than 5 minutes ahead, not applied.
  */
 export const ALERTED_IGNORE_REASONS = [
   'unknown_room',
@@ -63,7 +63,7 @@ async function latestIgnored(
 
 /**
  * Bookings with a change dated in the future (`future_time`) received since `since` and no applied message received
- * after it (review D3): that change was dropped, and only a later normal change (or the same change applied once its
+ * after it: that change was dropped, and only a later normal change (or the same change applied once its
  * time has come) settles the booking again.
  */
 async function pendingFutureTime(

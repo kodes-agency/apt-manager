@@ -29,13 +29,13 @@ export const CORRECTION_ID_SOURCE: CorrectionIdSource = 'register_uin'
 /**
  * How the `TouristPackage` column writes "no". The Ministry's interface description for ЕСТИ (13.02.2023, the live
  * file https://www.tourism.government.bg/sites/default/files/documents/2023-02/opisanie_na_interfeysite_za_komunikaciya_s_esti.pdf)
- * defines the column as a flag ("Флаг") whose allowed values are TRUE and FALSE. An earlier guess was 0
- * (review L2-01). Still unproven against the portal itself (P0.5 step 2).
+ * defines the column as a flag ("Флаг") whose allowed values are TRUE and FALSE. An earlier guess was 0.
+ * Still unproven against the portal itself (P0.5 step 2).
  */
 export const TOURIST_PACKAGE_NO = 'FALSE'
 
 /**
- * What "left early" on the guest's own arrival day becomes (review M4; product spec 3.3 "left early (date)" gives
+ * What "left early" on the guest's own arrival day becomes (product spec 3.3 "left early (date)" gives
  * UPD rows). OWNER QUESTION: the docs never say what a same-day departure is.
  * 'depart_on_arrival_day' = the entry stays, with the departure on the arrival day at SAME_DAY_CHECK_OUT_TIME. The
  *   guest was accommodated, so the register keeps them (never loses an entry); zero nights for the tourist tax.

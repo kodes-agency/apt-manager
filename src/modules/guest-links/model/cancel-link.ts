@@ -56,7 +56,7 @@ export type ReinstatePlan =
 
 /**
  * The booked half of planLinkForStay (which the apply flow calls after every apply, so no path into "booked" is
- * missed, H2). Booked again (architecture.md 7.1, "Cancelled → confirmed: new link"): a held link was never
+ * missed). Booked again (architecture.md 7.1, "Cancelled → confirmed: new link"): a held link was never
  * revoked, so it is simply unheld; with no live link a new one is issued. Only one link per stay may be unrevoked
  * (data-model.md), so a held link is never issued beside. Not booked: nothing here (planCancellation decides).
  * `link`: the stay's link without `revoked_at`, or its latest revoked one, or null when it never had one.

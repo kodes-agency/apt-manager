@@ -304,7 +304,7 @@ export interface EstiPagePlanDeps extends CorrectionsDueDeps {
 }
 
 /**
- * The ЕСТИ page's plan (final review ADM-11): always plans, whatever `esti.corrections_in_csv`, so the waiting
+ * The ЕСТИ page's plan: always plans, whatever `esti.corrections_in_csv`, so the waiting
  * counts say what today's data says. Waits at most 5 s for the registration lock, then answers `busy`.
  */
 export async function planEstiPage(

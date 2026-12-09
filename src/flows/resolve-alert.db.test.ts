@@ -1,5 +1,5 @@
-// The owner's "Resolve" on an event alert and the resolve of a departed stay's event alerts, against a real Postgres
-// (final admin review ADM-1): the alert row, its audit entry, the refusals, and which alerts the departure closes.
+// The owner's "Resolve" on an event alert and the resolve of a departed stay's event alerts, against a real Postgres:
+// the alert row, its audit entry, the refusals, and which alerts the departure closes.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { recordDelivery } from '#/modules/alerts/index.server'

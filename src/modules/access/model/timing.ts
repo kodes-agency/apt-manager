@@ -118,7 +118,7 @@ function inProtectionWindow(
 }
 
 /**
- * A stay's door code is protected (review WR-3): a door counts as shown once ANY of the stay's grants for it was shown,
+ * A stay's door code is protected: a door counts as shown once ANY of the stay's grants for it was shown,
  * revoked and replaced ones included (a replacement reuses the shown PIN but starts unshown); the stay is protected
  * when a grant of a shown door is inside its own protection window now. Used for the near-change alert and the held
  * link alike.

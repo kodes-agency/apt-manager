@@ -231,14 +231,14 @@ describe('the stay page', () => {
       await v.page.getByRole('button', { name: 'Acknowledge' }).count(),
     ).toBe(0)
     expect(await v.page.getByText('Open alerts').isVisible()).toBe(true)
-    // A check owns "link not opened": no Resolve, it clears by itself (ADM-1).
+    // A check owns "link not opened": no Resolve, it clears by itself.
     expect(
       await v.page.getByText('Clears by itself when fixed.').isVisible(),
     ).toBe(true)
     expect(await v.page.getByRole('button', { name: 'Resolve' }).count()).toBe(
       0,
     )
-    // The test server has no SwitchBot: no code action, and a note says why (ADM-13).
+    // The test server has no SwitchBot: no code action, and a note says why.
     expect(
       await v.page.getByRole('button', { name: 'New door code' }).count(),
     ).toBe(0)

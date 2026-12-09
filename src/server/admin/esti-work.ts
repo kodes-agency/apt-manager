@@ -227,7 +227,7 @@ async function planOrBusy(
 }
 
 /**
- * The page. It plans first, whatever `esti.corrections_in_csv` (final review ADM-11), so the waiting counts and the
+ * The page. It plans first, whatever `esti.corrections_in_csv`, so the waiting counts and the
  * corrections say what today's data says; "waiting" counts only the rows the export would carry. When the
  * registration lock stays taken for 5 s the page says busy and leaves out the waiting counts and the corrections.
  */
@@ -259,7 +259,7 @@ export async function loadEstiPage(deps: EstiOwnerDeps): Promise<EstiPageView> {
   return {
     busy,
     correctionsInCsv: plan.correctionsInCsv,
-    // Busy: the plan was not made, so no waiting counts and no corrections (AR-4); the page says "not checked".
+    // Busy: the plan was not made, so no waiting counts and no corrections; the page says "not checked".
     apartments: busy
       ? []
       : apartments.map((a) => rowsOf(a, pending, isCarried, today)),

@@ -65,7 +65,7 @@ export interface InvalidBooking {
 
 /**
  * What a list read returns: the bookings that mapped, and those that did not. One odd booking must not hide all the
- * others (review L4-01), but it must not be skipped silently either: the caller applies the valid ones, keeps its
+ * others, but it must not be skipped silently either: the caller applies the valid ones, keeps its
  * cursor where it is while anything is invalid, and reports the ids.
  */
 export interface BookingList {

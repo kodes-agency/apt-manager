@@ -1,4 +1,4 @@
-// The "booking ignored" owner alerts (spec 7.1 "Other room or property: ignore and alert"; review wave 4, B4, decision
+// The "booking ignored" owner alerts (spec 7.1 "Other room or property: ignore and alert"; decision
 // 120), derived on every alert-check run from the recorded Beds24 events rather than from one apply's outcome: an
 // alert survives a failed pull, a lost webhook answer and every later `already_recorded` delivery, and resolves by
 // absence once the booking is applied normally (or its events age out of the 30-day window).

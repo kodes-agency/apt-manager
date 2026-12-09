@@ -1,4 +1,4 @@
-// Owner "resend link" and "replace link" in the awkward orders (review wave 4, B1/B3/B5): Resend while Replace is still
+// Owner "resend link" and "replace link" in the awkward orders: Resend while Replace is still
 // writing to Beds24, Replace's rotation visible before its Beds24 write ends, and an action that finds the stay's lock
 // held for longer than it waits.
 import { sql } from 'drizzle-orm'

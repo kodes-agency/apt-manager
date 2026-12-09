@@ -165,7 +165,7 @@ describe('morphology and geometry', () => {
   })
 })
 
-// ---- clipRange: histogram replacement for sorting the whole plane (2026-11-22 review, M1) ----
+// ---- clipRange: histogram replacement for sorting the whole plane ----
 
 /** The sort-based 2-98 % clip that clipRange replaces (the top index kept inside the array for clip 0). */
 function sortedClip(

@@ -196,7 +196,7 @@ export function reviewGrant(g: Grant, ctx: Context): GrantReview {
     return { ...NONE, signals: [signal], blocks: key }
   }
   // The owner revoked this code: do not quietly make another one, whatever the stay's window does since (decision
-  // 118, C5); "New door code" is the way to get one. Once the owner made one, that grant (live, or retired since)
+  // 118); "New door code" is the way to get one. Once the owner made one, that grant (live, or retired since)
   // lifts the block, so its unconfirmed alert is not hidden and a later date change gets a code as usual.
   const ownerRevoked =
     g.revokeReason === 'owner' && ['revoking', 'revoked'].includes(g.status)

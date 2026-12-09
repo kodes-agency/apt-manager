@@ -74,7 +74,7 @@ export interface ReconcileAccessResult {
   /**
    * The SwitchBot failure of this run: the one that stopped every call (unauthorized, rate limit, network), else
    * `unknown` when calls were refused for a foreign code name (`refusedForeignNames`; the run is unclean and the job
-   * watch reacts), else the first keypad found offline (hub or keypad: only that keypad's calls stop, L3-04), else
+   * watch reacts), else the first keypad found offline (hub or keypad: only that keypad's calls stop), else
    * null.
    */
   readonly providerError: ProviderErrorKind | null
@@ -83,7 +83,7 @@ export interface ReconcileAccessResult {
   /** Every keypad found offline this run (hub or keypad), one entry each: each gets its `device_offline` alert. */
   readonly offlineDevices: readonly OfflineDevice[]
   /**
-   * Creates and deletes refused because the code's name does not start with this environment's prefix (L3-09). Logged
+   * Creates and deletes refused because the code's name does not start with this environment's prefix. Logged
    * as one line per run; any makes the run unclean.
    */
   readonly refusedForeignNames: number

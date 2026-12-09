@@ -1,4 +1,4 @@
-// The "booking ignored" owner alerts (review wave 4, B4) against a real Postgres: derived from the recorded Beds24
+// The "booking ignored" owner alerts against a real Postgres: derived from the recorded Beds24
 // events on every alert-check run, so they survive a failed pull or a lost webhook answer, and resolve once the
 // booking is applied normally.
 import { sql } from 'drizzle-orm'

@@ -1,5 +1,5 @@
 // The composition root's SwitchBot wiring, with no network: each job run gets its own adapter, so the calls one run
-// stores are its own even when the daily job and the 5-minute job run at once (C2).
+// stores are its own even when the daily job and the 5-minute job run at once.
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, expect, test } from 'vitest'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'

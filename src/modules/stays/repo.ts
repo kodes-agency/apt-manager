@@ -56,8 +56,8 @@ function required<T>(value: T | null, column: string): T {
 
 /**
  * The lead name of a row. One ciphertext that cannot be read (a hand edit, a partial restore, a value copied from
- * another row) must not stop every listing, the door-code reconcile, the alert checks and the purge (review L7-02,
- * L2-05): only a FieldDecryptionError is caught, the stay id is logged, and the read model says the name is
+ * another row) must not stop every listing, the door-code reconcile, the alert checks and the purge:
+ * only a FieldDecryptionError is caught, the stay id is logged, and the read model says the name is
  * unreadable. Anything else (a bug, a lost database) still throws. A wrong key makes every row unreadable at once;
  * then the logs, not this read, are how the owner finds out.
  */
@@ -159,7 +159,7 @@ export interface ApplyBasis {
   readonly existing: StayFacts | null
   /**
    * decideApply's 4th argument: the largest beds24_event.modified_at for the booking, whatever the outcome, except
-   * messages ignored as `future_time` (one bad time must not make every real later change stale, review B8).
+   * messages ignored as `future_time` (one bad time must not make every real later change stale).
    */
   readonly highestSeenModifiedAt: Date | null
   /** The stored stay's personal data was purged (`purged_at` set): decideApply's `existingPurged`. */

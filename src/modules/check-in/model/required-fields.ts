@@ -41,7 +41,7 @@ const BASE_FIELDS: Readonly<Record<RuleField, FieldRequirement>> = {
 export const REQUIRED_FIELDS: RequiredFieldsTable = {
   // ASSUMPTION (O5, spec question 1): a Bulgarian child still gives the ЕГН; only the document is skipped.
   //   Spec question 4: Cyrillic names for Bulgarians, as the paper register template says.
-  // OWNER QUESTION (D16): the father's name is 'recommended', not 'required': the ЕСТИ MiddleName column is
+  // OWNER QUESTION: the father's name is 'recommended', not 'required': the ЕСТИ MiddleName column is
   //   optional and a naturalised citizen may have none, so a missing one warns instead of blocking the register.
   bg: {
     nameScript: 'cyrillic',

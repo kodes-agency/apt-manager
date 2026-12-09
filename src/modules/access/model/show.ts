@@ -102,7 +102,7 @@ function stillServes(g: Grant, input: ShowInput): boolean {
 /**
  * A grant whose code the guest may be shown: confirmed, or sent back to `creating` by a `missing` key-list read after
  * it was confirmed (`confirmedAt` is kept). The re-create uses the same PIN, so the page keeps showing the PIN the
- * guest already has instead of "being prepared" and the lockbox for one bad read (L3-03).
+ * guest already has instead of "being prepared" and the lockbox for one bad read.
  */
 function isShowable(g: Grant): boolean {
   return (

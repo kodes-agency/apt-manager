@@ -225,7 +225,7 @@ function doorCodeStatus(facts: StayStatusFacts): DoorCodeStatus {
     return worst === DOOR_RANK.confirmed ? 'confirmed' : 'pending'
   }
   // A failed code that a newer grant on its door replaced, and that one has since been removed or has ended: no
-  // code is left, which is not the same as "not due yet" (AR-8).
+  // code is left, which is not the same as "not due yet".
   if (currentGrants(facts.grants).length < facts.grants.length) return 'none'
   return facts.status === 'confirmed' ? 'not_due' : 'none'
 }
@@ -307,7 +307,7 @@ function attentionOf(
   ]
   const reasons = checks.filter(([applies]) => applies).map(([, r]) => r)
   if (!facts.departed) return reasons
-  // The ЕСТИ duty for guests never entered is still open until rows are reported (AR-5); purged data ends it.
+  // The ЕСТИ duty for guests never entered is still open until rows are reported; purged data ends it.
   const guestsStillOwed =
     !facts.purged &&
     !facts.registrations.some((r) => REPORTED_STATUSES.has(r.status))

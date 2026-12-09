@@ -5,8 +5,8 @@
 // Protection: both take the 5-minute job's OWN lease (`every-5-minutes`), with a try, and run the job's own step
 // (`runOneStep`). Chosen over the per-stay check-in lock and over a lease of their own because the job runs its
 // reconcile and delivery steps under that lease and nothing else: holding it is the one way never to overlap them.
-// Two reconcilers at once could plan or create the same keypad code twice; two deliveries could send one alert twice
-// (known gap A1). The per-stay lock would not help: the reconciler diffs every stay at once, not one stay.
+// Two reconcilers at once could plan or create the same keypad code twice; two deliveries could send one alert twice.
+// The per-stay lock would not help: the reconciler diffs every stay at once, not one stay.
 // - Lease held: the job is running now and does the same work in this run or the next one (5 minutes). Skip, logged.
 // - Cost: a job tick that starts while this holds the lease (a few seconds) is skipped (`job_skipped`); the next tick
 //   runs 5 minutes later.

@@ -1,4 +1,4 @@
-// The owner's settings actions that need an audit row next to the change (final review lead items a and b):
+// The owner's settings actions that need an audit row next to the change:
 // - "Show code" for a stored lockbox code: the read and its `lockbox_code_revealed` row in one transaction, so a code
 //   is never shown without the row. The row is about the access point and holds nothing else (never the code).
 // - The per-apartment ЕСТИ fields (place uin, floor, default night price): checked, stored, and `apartment_changed`

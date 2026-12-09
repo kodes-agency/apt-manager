@@ -2,7 +2,7 @@
 // with a ready English and Bulgarian message to paste into the platform chat: Auto Actions fire once per booking, so
 // Beds24 does not resend by itself. The URL is returned to the owner only, never logged or audited.
 //
-// Locking (review wave 4, B1/B3/B5): every step runs under the stay's link lock (lockStayLinks), which waits at most
+// Locking: every step runs under the stay's link lock (lockStayLinks), which waits at most
 // 5 s; a lock still held then (a Beds24 write in flight) answers `busy`. Resend does all its work in one locked
 // transaction, reading the current link and its stored URL under the lock, so it can never hand out or write a link
 // that Replace revoked meanwhile. Replace commits the rotation first (short transaction), then writes to Beds24 in a
@@ -266,7 +266,7 @@ async function resendUnderLock(
 /**
  * "Resend link": the link does not change. A written link is read back from Beds24. A link not written yet is
  * written now when it may be (and then read back); before the cut-over the app's own stored URL is shown. All under
- * the stay's lock, so the link and URL handed out are the current ones (review B1). A good resend is audited.
+ * the stay's lock, so the link and URL handed out are the current ones. A good resend is audited.
  */
 export async function resendLink(
   stayId: string,

@@ -2,6 +2,7 @@
 // times. Each calls one flow (stay-owner-actions) and answers an ActionResult; stay-actions.ts wraps each one in a POST
 // admin server function.
 import { readJobSettings } from '#/flows/flow-settings'
+import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
 import {
   clearStayLeftEarly,
@@ -33,8 +34,7 @@ async function ownerActionDeps(
   }
 }
 
-const AFTER_STAY_CHANGE =
-  ' Door codes and ЕСТИ rows follow on the next five-minute run.'
+const AFTER_STAY_CHANGE = ` Door codes and ЕСТИ rows follow on the next ${FREQUENT_RUN}.`
 
 export async function markNoShowAction(
   services: AppServices,
@@ -129,7 +129,7 @@ export async function setTimeOverrideAction(
   )
   return result.ok
     ? done(
-        `The new times are saved. The door code is recreated for them on the next five-minute run.`,
+        `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`,
       )
     : refused(
         wordsFor(result.error, {

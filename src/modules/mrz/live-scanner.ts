@@ -210,7 +210,7 @@ export function createLiveScanner(options: LiveScannerOptions): LiveScanner {
 
   /**
    * Keep the reading: the camera goes off, and the result goes to the form. False, with nothing changed, when the
-   * reading cannot be turned into a result (MR-2): the caller treats it as an unreadable one and keeps scanning.
+   * reading cannot be turned into a result: the caller treats it as an unreadable one and keeps scanning.
    */
   function capture(reading: ParsedMrz, nameAgreed: boolean): boolean {
     let result: ScanResult

@@ -2,10 +2,10 @@
 // item, with the stored id it updates it. The reply is an array in request order of
 // `{ success, new, modified, errors, warnings, info }`. A POST is sent once, never retried.
 //
-// "Never a second item" is kept by the adapter, not by the caller's memory (review M2):
+// "Never a second item" is kept by the adapter, not by the caller's memory:
 // - A create first reads the booking. An item with the code GUESTLINK (whatever its text: Beds24 may change it) is
 //   adopted and updated by id; no create is sent. If that read fails, or Beds24 has no such booking, nothing is
-//   created. This is the only look-up before a create: the flow does not read the booking itself (review B6).
+//   created. This is the only look-up before a create: the flow does not read the booking itself.
 // - A create whose outcome is unknown (timeout, network, 5xx, or a reply without the new id) is checked by reading the
 //   booking back and adopting the item. If the read-back also fails the outcome is unknown: the call returns kind
 //   `unknown` with CREATE_OUTCOME_UNKNOWN_DETAIL (the port has no slot of its own). The next create reads first, so a

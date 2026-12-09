@@ -46,7 +46,7 @@ export const BOOKING_IGNORED_REASONS = [
   'unknown_room',
   'other_property',
   'owner_block',
-  // A change dated more than 5 minutes ahead (review D3): not applied, so the owner must hear of it.
+  // A change dated more than 5 minutes ahead: not applied, so the owner must hear of it.
   'future_time',
 ] as const
 export type NearStayChange = (typeof NEAR_STAY_CHANGES)[number]

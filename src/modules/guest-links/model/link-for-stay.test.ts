@@ -108,7 +108,7 @@ describe('planLinkForStay: refusals', () => {
   })
 })
 
-// --- The review's H2 sequence, driven by the stays apply rules --------------------------------------------------
+// --- The held link through a cancel and back, driven by the stays apply rules ------------------------------
 
 const CONTEXT: ApplyContext = {
   propertyId: 1,

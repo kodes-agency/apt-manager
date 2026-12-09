@@ -20,7 +20,7 @@ export async function acknowledgeStayAlertAction(
     : refused('That alert is no longer open. Reload the page.')
 }
 
-/** "Resolve" on an event alert of the stay (final admin review ADM-1). */
+/** "Resolve" on an event alert of the stay. */
 export async function resolveStayAlertAction(
   services: AppServices,
   alertId: string,

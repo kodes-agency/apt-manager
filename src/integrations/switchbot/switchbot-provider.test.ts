@@ -153,7 +153,7 @@ describe('listCodes', () => {
     expect(result.value.has(LOCK)).toBe(false)
   })
 
-  // L3-03: a keypad whose reply carries no key list (a bad or partial read) is unknown, not "every code gone": it
+  // A keypad whose reply carries no key list (a bad or partial read) is unknown, not "every code gone": it
   // is left out of the map, so the reconciler moves no grant of it and the page keeps showing a confirmed code.
   test.each([
     [

@@ -5,7 +5,7 @@
 // earlier; job health (`last_success` per job older than its interval plus `jobs.monitor_grace_minutes`); and
 // "change the lockbox code" once a stay that saw it has departed (lockbox-change-alerts.ts); and one data-key alert
 // while a stay in the window has a guest name that cannot be decrypted. It also resolves the
-// event alerts of stays that have departed (nothing else ever would; final admin review ADM-1). Facts go through
+// event alerts of stays that have departed (nothing else ever would). Facts go through
 // `raiseAlertsFrom`, which also resolves what is no longer reported. Each check is its own small function, so a
 // change in a module's signature is a one-line fix.
 // Job health runs first, and each stay is checked on its own: a stay that cannot be read keeps its open alerts
@@ -51,6 +51,7 @@ import {
   writeStateValue,
 } from '#/platform/state/integration-state'
 import type { StateKey } from '#/platform/state/keys'
+import { FREQUENT_JOB_MINUTES } from './scheduled/cadence'
 import { raiseIgnoredBookingAlerts } from './ignored-booking-alerts'
 import { raiseLockboxChangeAlerts } from './lockbox-change-alerts'
 import { raiseAlertsFrom } from './raise-alerts'
@@ -70,10 +71,10 @@ const MS_PER_MINUTE = 60_000
 
 /** How often each job is meant to succeed (architecture section 7 crons). */
 export const JOB_INTERVAL_MINUTES: Readonly<Record<JobName, number>> = {
-  'every-5-minutes': 5,
-  'reconcile-access': 5,
-  'write-back-links': 5,
-  'run-alert-checks': 5,
+  'every-5-minutes': FREQUENT_JOB_MINUTES,
+  'reconcile-access': FREQUENT_JOB_MINUTES,
+  'write-back-links': FREQUENT_JOB_MINUTES,
+  'run-alert-checks': FREQUENT_JOB_MINUTES,
   'pull-bookings': 15,
   'purge-expired': 24 * 60,
   'daily-checks': 24 * 60,
@@ -143,11 +144,11 @@ export interface RunAlertChecksResult {
   /** The data-key alert: stays in the window whose guest name cannot be decrypted. */
   readonly storedNames: RaiseAlertsResult
   readonly jobHealth: RaiseAlertsResult
-  /** `booking_ignored`, derived from the recorded Beds24 events (review wave 4, B4). */
+  /** `booking_ignored`, derived from the recorded Beds24 events. */
   readonly ignoredBookings: RaiseAlertsResult
   /** `lockbox_code_change` for departed stays that saw the lockbox (owner question 11). */
   readonly lockboxChanges: RaiseAlertsResult
-  /** Event alerts of departed stays resolved this run (final admin review ADM-1). */
+  /** Event alerts of departed stays resolved this run. */
   readonly departedStayEvents: number
 }
 

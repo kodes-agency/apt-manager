@@ -100,7 +100,7 @@ export type InsertLinkError = 'active_link_exists'
 /**
  * Stores an issued link: the record's row with the token hash, and the secret's URL encrypted. The token itself is
  * dropped here; the flow shows it once (or reads the URL back from Beds24 later). The secret is a separate argument
- * (L1) so a record can never carry it in by accident. A stay that does not exist is a programming error and throws.
+ * so a record can never carry it in by accident. A stay that does not exist is a programming error and throws.
  */
 export async function insertLink(
   db: GuestLinksDb,
@@ -185,7 +185,7 @@ export async function applyReplacePlan(
 
 /**
  * When the app last wrote a GUESTLINK item for the stay: the latest `written_at` of any of its links (a replaced
- * link's write still counts until the new one is written), or null. decideApply's `guestLinkWrittenAt` (M1).
+ * link's write still counts until the new one is written), or null. decideApply's `guestLinkWrittenAt`.
  */
 export async function lastLinkWriteAt(
   db: GuestLinksDb,
@@ -301,7 +301,7 @@ function stayLinksLockKey(stayId: string): string {
  * re-read the stay and its current link: a caller that waited must see what the first one did. Outside a
  * transaction it would be released at once, so it takes a transaction only.
  *
- * The wait is bounded (review B3): it sets the transaction's `lock_timeout` (`waitMs`, default LOCK_WAIT_MS, 5 s) first, so a caller
+ * The wait is bounded: it sets the transaction's `lock_timeout` (`waitMs`, default LOCK_WAIT_MS, 5 s) first, so a caller
  * behind a slow Beds24 write fails with Postgres 55P03 instead of waiting; `isLockTimeout` recognises it. The
  * timeout stays for the rest of the transaction, so later row locks are bounded too.
  */
@@ -348,7 +348,7 @@ const lastTriedAt = sql`case when ${guestLink.writeAttempts} = 0 then null else 
 
 /**
  * Unwritten, unrevoked, unheld, unexpired links, least recently tried first: never-tried links, oldest first, then the
- * failed ones by their last try (review D1: a link that keeps failing must not hold back the ones behind it). The
+ * failed ones by their last try (a link that keeps failing must not hold back the ones behind it). The
  * flow still asks `writeEligibility` for the stay side. A link whose URL is missing cannot be written; it is logged
  * and left out.
  */
@@ -390,7 +390,7 @@ export async function listLinksNeedingWrite(
 
 /**
  * The stored (decrypted) URL of one link: set from its issue until its Beds24 write succeeded, else null. Read it
- * under lockStayLinks right before writing, so the URL and the link it belongs to cannot drift apart (review B1).
+ * under lockStayLinks right before writing, so the URL and the link it belongs to cannot drift apart.
  */
 export async function getLinkUrl(
   db: GuestLinksDb,

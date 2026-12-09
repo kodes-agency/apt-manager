@@ -56,7 +56,7 @@ export function stayForLink(
 
 /**
  * The stay's door code is protected (architecture 7.3): a door the guest was shown a code for (any of its grants,
- * revoked and replaced ones included: review WR-3) has a grant inside its protection window now. The access module's
+ * revoked and replaced ones included) has a grant inside its protection window now. The access module's
  * rule, `isStayCodeProtected`; used by the near-change alert and the held link alike.
  */
 export async function isCodeProtected(
@@ -86,7 +86,7 @@ export async function syncLinkExpiry(
   return setLinkExpiry(tx, plan.value.linkId, plan.value.expiresAt)
 }
 
-/** The Beds24 calls made under the stay's link lock; give it a short call budget (review B3). */
+/** The Beds24 calls made under the stay's link lock; give it a short call budget. */
 export type BookingWriter = Pick<BookingSource, 'getBooking' | 'writeGuestLink'>
 
 export interface LinkWriteTarget {
@@ -143,8 +143,8 @@ export async function writeLinkToBeds24(
   target: LinkWriteTarget,
   now: Date,
 ): Promise<LinkWriteOutcome> {
-  // No blind create (M1): without a stored item id the adapter reads the booking and adopts a GUESTLINK item that is
-  // there. That is the only look-up: the flow does not read the booking as well (review B6).
+  // No blind create: without a stored item id the adapter reads the booking and adopts a GUESTLINK item that is
+  // there. That is the only look-up: the flow does not read the booking as well.
   const infoItemId =
     target.write.kind === 'update' ? target.write.infoItemId : null
   const written = await source.writeGuestLink({

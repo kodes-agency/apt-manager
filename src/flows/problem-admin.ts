@@ -4,7 +4,7 @@
 //   id only), so every reading of a guest's words leaves a trace.
 // - Resolving closes the report and its `problem_report` alert in one transaction, audited as `problem_resolved` with
 //   the category and whether a note was written (never the note). The owner can still resolve the alert alone on the
-//   alerts page (ADM-1, resolve-alert.ts); that leaves the report open.
+//   alerts page (resolve-alert.ts); that leaves the report open.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { problemReportAlertKey } from '#/modules/alerts'

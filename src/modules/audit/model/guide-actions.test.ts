@@ -1,4 +1,4 @@
-// The guidebook's audit actions (wave 8): each is about one guide, by its row id, and an edit names the changed
+// The guidebook's audit actions: each is about one guide, by its row id, and an edit names the changed
 // fields only, never a title or a block's text.
 import { describe, expect, test } from 'vitest'
 import { newId } from '#/shared/ids'

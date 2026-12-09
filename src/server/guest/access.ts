@@ -24,7 +24,7 @@ const NOT_FOUND = 404
  */
 export interface GuestAccessScreen extends GuestAccessPage {
   readonly emergencyPhone: string | null
-  /** The server's clock when the view was made: the page corrects a phone clock that runs late by it (GR-5). */
+  /** The server's clock when the view was made: the page corrects a phone clock that runs late by it. */
   readonly serverNow: Date
   /** The page links "Report a problem" (arrival day until the link expires, booked stay). */
   readonly canReportProblem: boolean
@@ -99,7 +99,7 @@ export const pressCodeNotWorkingFn = createServerFn({ method: 'POST' })
         linkFailureUrgentHours: settings.linkFailureUrgentHours,
       },
     )
-    // The new alert goes out now, not on the next 5-minute run, so "The host has been told" holds (GST-6). After
+    // The new alert goes out now, not on the next 5-minute run, so "The host has been told" holds. After
     // the answer and under the job's lease (src/flows/scheduled/run-now.ts): skipped while the job runs, which sends it.
     if (outcome.kind === 'reported')
       startAfterResponse(() =>

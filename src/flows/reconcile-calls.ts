@@ -45,7 +45,7 @@ const RUN_STOP_KINDS: ReadonlySet<ProviderErrorKind> = new Set([
 
 /**
  * After one of these, no more calls for that keypad this run, but the other keypads go on: a hub or keypad that is
- * offline says nothing about another apartment's (L3-04).
+ * offline says nothing about another apartment's.
  */
 const DEVICE_STOP_KINDS: ReadonlySet<ProviderErrorKind> = new Set([
   'hub_offline',
@@ -81,7 +81,7 @@ export interface CallState {
   readonly deletes: number
   readonly deleteFailures: number
   readonly conflicts: number
-  /** Calls refused for a foreign code name (L3-09). */
+  /** Calls refused for a foreign code name. */
   readonly refusals: number
 }
 
@@ -91,7 +91,7 @@ interface CallOutcome {
   readonly ok: boolean
   readonly error: ProviderErrorKind | null
   readonly recorded: boolean
-  /** The call was refused before it left: its code name is not this environment's (L3-09). */
+  /** The call was refused before it left: its code name is not this environment's. */
   readonly refused?: boolean
 }
 
@@ -159,10 +159,10 @@ async function guardLanded(
 }
 
 /**
- * Record before sending (A1): `create_sent` is written first, in its own short write; if the grant moved meanwhile
+ * Record before sending: `create_sent` is written first, in its own short write; if the grant moved meanwhile
  * the call is skipped. A failure only records its kind: the grant stays `creating`, because a timeout or an unknown
  * reply may still have reached the keypad (a retire then revokes, and the resend wait stops a duplicate). A refusal
- * from a down hub, keypad or quota also gives the attempt back (`create_refused`, C1).
+ * from a down hub, keypad or quota also gives the attempt back (`create_refused`).
  */
 async function callCreate(
   deps: CallDeps,
@@ -179,7 +179,7 @@ async function callCreate(
   const result = await deps.provider.createCode(action.deviceId, action.code)
   if (!result.ok) {
     const kind = result.error.kind
-    // A down hub, keypad or quota gives the attempt back (C1); anything else may have landed, or keeps failing.
+    // A down hub, keypad or quota gives the attempt back; anything else may have landed, or keeps failing.
     const event: GrantEvent = ATTEMPT_FREE_REFUSALS.has(kind)
       ? { type: 'create_refused', at: now, error: kind }
       : { type: 'call_failed', at: now, error: kind }
@@ -197,7 +197,7 @@ async function callCreate(
 
 /**
  * A delete at the keypad, then its result recorded on the grant. A copy's delete changes no grant: a successful one
- * is counted in the grant's copy deletes instead (C3), once per run however many copies it had.
+ * is counted in the grant's copy deletes instead, once per run however many copies it had.
  */
 async function callDelete(
   deps: CallDeps,
@@ -235,7 +235,7 @@ function codeNameOf(grant: Grant, action: CallAction): string {
 }
 
 /**
- * Defence in depth (L3-09): a create or delete whose code name is not this environment's (`isOwnCode`: it starts with
+ * Defence in depth: a create or delete whose code name is not this environment's (`isOwnCode`: it starts with
  * the prefix, and an empty prefix claims nothing) is refused before it reaches SwitchBot. A restored or cloned
  * database must never let this environment create or delete codes it does not own; the grant stays as it is. The
  * caller counts the refusals and logs one line per run (names and PINs are not logged).

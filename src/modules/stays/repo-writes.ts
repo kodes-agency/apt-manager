@@ -61,7 +61,7 @@ function applyColumns(facts: StayFacts, cipher: FieldCipher) {
  * unreadable. An unreadable ciphertext may be readable again (the right key put back after a mix-up), so the
  * update leaves the column as it is; a name Beds24 does send is written fresh and heals the row. The create path
  * has nothing stored and writes NULL as before. (If that constant were ever false, "Beds24 cleared the name" would
- * no longer clear the stored one; the purge still removes it.) Review DATA-1.
+ * no longer clear the stored one; the purge still removes it.)
  */
 function keepStoredLeadNameWhenMissing(facts: StayFacts) {
   return facts.leadName === null
@@ -82,7 +82,7 @@ export interface ApplyWrite {
    * A message whose (booking, modifiedAt) is recorded already but which brings other content (two changes inside
    * one Beds24 second). `apply` (default): applied, and the event row takes the new outcome. `refuse`: nothing is
    * written and the result is the `tie` error, so the flow can read the booking from Beds24 instead of trusting
-   * either body's order (review B2).
+   * either body's order.
    */
   readonly tie?: 'apply' | 'refuse'
 }
@@ -327,7 +327,7 @@ export async function purgeStayPersonalData(
 }
 
 /**
- * A cancelled stay that Beds24 reinstates after its personal data was purged takes check-in again (review L7-03):
+ * A cancelled stay that Beds24 reinstates after its personal data was purged takes check-in again:
  * `purged_at` is cleared so the stay is open and listed. True when it was set. The caller also resets the guest rows
  * and the check-in of the stay (check-in repo), in the same transaction.
  */

@@ -53,7 +53,7 @@ async function createEngine(created: number): Promise<OcrWorker> {
       workerBlobURL: false,
       gzip: true,
       // The model is kept in the phone's IndexedDB after the first scan, so a second guest does not download it.
-      // tesseract.js reads that cache before langPath, so the key carries the model's version (MR-4).
+      // tesseract.js reads that cache before langPath, so the key carries the model's version.
       cacheMethod: 'write',
       cachePath: MRZ_MODEL_CACHE_PATH,
       logger: (message: { status: string; progress: number }) =>

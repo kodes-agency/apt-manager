@@ -1,6 +1,6 @@
 // apply-booking (architecture 7.1): one Beds24 snapshot, from the webhook or the pull, applied in ONE transaction:
 // the beds24_event row, the stay, the stay's guest link (issue, hold, revoke, unhold, expiry) and the
-// `near_stay_changed` alert (review WR-1: the alert and the change commit or roll back together, so a failed raise
+// `near_stay_changed` alert (the alert and the change commit or roll back together, so a failed raise
 // fails the apply and the retry raises it). No network call: the GUESTLINK write-back, the door codes and the alert's
 // delivery follow on the next 5-minute run (the one Beds24 read, of a same-second tie, happens outside the
 // transaction). The caller turns `alertOwner` / `waitingForApartment` into alerts. Logs ids, kinds and change types
@@ -79,7 +79,7 @@ export interface ApplyBookingDeps {
   readonly now: () => Date
   readonly settings: ApplyBookingSettings
   /**
-   * Reads the booking from Beds24 when two different messages share one modifiedTime (review B2). Null or left out
+   * Reads the booking from Beds24 when two different messages share one modifiedTime. Null or left out
    * (no Beds24 API configured): such a tie is a `conflict`.
    */
   readonly reader?: Pick<BookingSource, 'getBooking'> | null
@@ -251,8 +251,8 @@ async function nearShownChangesOf(
 }
 
 /**
- * A cancelled stay that the retention purge already cleared (7 days after the cancellation) comes back from Beds24
- * (review L7-03): it must take check-in again. Clears `purged_at`, removes the purged guest rows (those an ЕСТИ row
+ * A cancelled stay that the retention purge already cleared (7 days after the cancellation) comes back from Beds24:
+ * it must take check-in again. Clears `purged_at`, removes the purged guest rows (those an ЕСТИ row
  * refers to stay as non-lead drafts) and starts a completed check-in over, all in the apply's transaction. A stay that
  * was never purged changes nothing. The caller already holds the stay's check-in lock (`attempt` takes it before the
  * stay row is written, see there), so a cancelled stay takes no guest input meanwhile.
@@ -283,7 +283,7 @@ async function lockCheckInForReinstatement(
 }
 
 /**
- * Raises `near_stay_changed` for each change inside the apply's transaction (review WR-1): a failed raise throws and
+ * Raises `near_stay_changed` for each change inside the apply's transaction: a failed raise throws and
  * rolls the apply back, so the webhook answers 500 or the pull fails and the next delivery raises it. One open alert
  * per stay and change (the dedupe key).
  */
@@ -309,7 +309,7 @@ async function raiseNearChangeAlerts(
   })
 }
 
-/** After every create/update: the link that fits the stay's status now, then its expiry (H1, H2). */
+/** After every create/update: the link that fits the stay's status now, then its expiry. */
 async function linkSteps(
   tx: AppDb,
   deps: ApplyBookingDeps,
@@ -361,7 +361,7 @@ function skippedOutcome(
  * How a message whose (booking, modifiedAt) is recorded already with other content is treated (persistApply's
  * `tie`). `refuse` for the message as it arrived: neither body's order is trusted. `apply` for the booking just read
  * from Beds24: it is the authoritative state of that second, even one that moves a cancelled stay back to booked
- * (review D4; the same-second guard holds only for a message).
+ * (the same-second guard holds only for a message).
  */
 type TieMode = 'refuse' | 'apply'
 const TIE = { kind: 'tie' } as const
@@ -395,7 +395,7 @@ async function attempt(
         stayTimes: settings.stayTimes,
         now,
         guestLinkWrittenAt,
-        // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included (D4).
+        // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included.
         freshRead: tie === 'apply',
         existingPurged: basis.existingPurged,
       },
@@ -486,7 +486,7 @@ async function attemptOrRetry(
 }
 
 /**
- * Two different messages in one Beds24 second (review B2): read the booking from Beds24, outside any transaction,
+ * Two different messages in one Beds24 second: read the booking from Beds24, outside any transaction,
  * and apply what it says now. A failed read is a conflict (the webhook answers 500, the pull fails), so the message
  * is tried again later. A booking Beds24 no longer has is treated as stale: nothing to apply.
  */
@@ -516,7 +516,7 @@ async function resolveTie(
     : outcome
 }
 
-/** Logged for B8: one bad time would otherwise freeze the booking; it is recorded and ignored instead. */
+/** Logged for a change dated too far ahead: one bad time would otherwise freeze the booking; it is recorded and ignored instead. */
 function logFutureTime(snapshot: BookingSnapshot, now: Date): void {
   logInfo('beds24_future_modified_time', {
     bookingId: snapshot.bookingId,

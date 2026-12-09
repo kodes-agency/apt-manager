@@ -1,4 +1,4 @@
-// What a link button may open (wave 8). Only three kinds of address, each checked by its exact shape:
+// What a link button may open. Only three kinds of address, each checked by its exact shape:
 // - `https:` pages (a maps link such as "Open in Maps", spec 3.5), with a host and no user name or password;
 // - `tel:` numbers (digits, spaces, brackets, dashes, a leading +);
 // - `geo:` points (latitude,longitude, an optional zoom), because the spec's example is a maps link. iOS ignores

@@ -2,7 +2,7 @@
 // cancelled if never sent) and a new grant with a fresh PIN replaces it, in one transaction with one audit row per
 // door. It is also the owner's way back after "Revoke now" (decision 118 blocks automatic replanning): each door of a
 // booked stay whose code the owner revoked, and that has no live code, gets a fresh grant (replacing nothing, so the
-// chat sends it as a first code), whether or not the stay's other doors have live codes (C4). The reconciler sends the new code to the keypad, and send-code-message sends it in the
+// chat sends it as a first code), whether or not the stay's other doors have live codes. The reconciler sends the new code to the keypad, and send-code-message sends it in the
 // chat once it is confirmed (chatDecision sends after a `new_code` replacement). Nothing here calls SwitchBot.
 import {
   codePointsFor,
@@ -115,7 +115,7 @@ interface PlanContext {
 
 const NO_PLAN: Plan = { actions: [], renewed: [] }
 
-/** Renew every live code of the stay, then give each owner-revoked door a fresh first code (C4). */
+/** Renew every live code of the stay, then give each owner-revoked door a fresh first code. */
 function planAll(ctx: PlanContext): Result<Plan, NewDoorCodeFlowError> {
   const replaced = planReplacements(ctx)
   if (!replaced.ok) return replaced

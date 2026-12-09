@@ -7,6 +7,7 @@ import { newDoorCode } from '#/flows/new-door-code'
 import { releaseAccess } from '#/flows/release-access'
 import { retryDoorCode } from '#/flows/retry-door-code'
 import { revokeDoorCode } from '#/flows/revoke-door-code'
+import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
 import { done, refused, wordsFor } from './action-result'
 import type { ActionResult } from './action-result'
@@ -22,7 +23,7 @@ export async function releaseAccessAction(
   )
   return result.ok
     ? done(
-        'Access released. The door code is made on the next five-minute run; once it is confirmed, "Show the code message" gives you the text to send in the platform chat.',
+        `Access released. The door code is made on the next ${FREQUENT_RUN}; once it is confirmed, "Show the code message" gives you the text to send in the platform chat.`,
       )
     : refused(
         wordsFor(result.error, {
@@ -57,7 +58,7 @@ export async function newDoorCodeAction(
   )
   return result.ok
     ? done(
-        'A new code is on its way: the five-minute run puts it on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.',
+        `A new code is on its way: the ${FREQUENT_RUN} puts it on the keypad and removes the old one. Once it is confirmed it is sent in the platform chat.`,
       )
     : refused(
         wordsFor(result.error, {
@@ -97,7 +98,7 @@ export async function revokeNowAction(
       }),
     )
   const parts = [
-    'The code is being removed from the keypad on the next five-minute run.',
+    `The code is being removed from the keypad on the next ${FREQUENT_RUN}.`,
     result.value.replacementLive
       ? 'The guest still has a working code on that door.'
       : 'The guest has no working code on that door now.',
@@ -122,7 +123,7 @@ export async function retryCodeAction(
     },
   )
   return result.ok
-    ? done('The code is sent to the keypad again on the next five-minute run.')
+    ? done(`The code is sent to the keypad again on the next ${FREQUENT_RUN}.`)
     : refused(
         wordsFor(result.error, {
           not_found: 'That code is not part of this stay. Reload the page.',
@@ -145,7 +146,7 @@ export async function markCodeSentByHandAction(
   })
   return result.ok
     ? done(
-        'Noted: the app stops trying to send the code in the chat, and the alert clears on the next five-minute run.',
+        `Noted: the app stops trying to send the code in the chat, and the alert clears on the next ${FREQUENT_RUN}.`,
       )
     : refused(
         'The app is not stuck on sending this stay’s code any more. Reload the page.',

@@ -13,6 +13,7 @@ import type {
   ReplaceLinkError,
   ResendError,
 } from '#/flows/link-admin'
+import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
 import type { AppServices } from '#/flows/services'
 import { getSetting } from '#/modules/settings'
 import { refused, wordsFor } from './action-result'
@@ -125,7 +126,7 @@ export async function replaceLinkAction(
   if (!result.ok) return refused(wordsFor(result.error, LINK_ERRORS))
   const where = result.value.written
     ? 'It is written to Beds24.'
-    : 'It is not in Beds24 yet; the five-minute run writes it.'
+    : `It is not in Beds24 yet; the ${FREQUENT_RUN} writes it.`
   return {
     ok: true,
     message: `The old link no longer works. ${where} Send the new one in the platform chat. A leaked link may also need "New door code".`,

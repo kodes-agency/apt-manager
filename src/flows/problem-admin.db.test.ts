@@ -1,6 +1,6 @@
 // The owner's side of problem reports against a real Postgres: the list (open first, no text), opening the text
 // (audited as `problem_report_viewed`), resolving with a note (also resolves the report's alert; audited as
-// `problem_resolved` without the note), and the alert resolved alone leaving the report open (ADM-1).
+// `problem_resolved` without the note), and the alert resolved alone leaving the report open.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { stayShortId } from '#/shared/ids'

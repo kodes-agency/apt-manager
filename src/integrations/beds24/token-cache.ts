@@ -31,7 +31,7 @@ export interface TokenCacheOptions extends Beds24HttpDeps {
   readonly now: () => Date
   /**
    * Time limit and retries of the token fetch: the source's own call budget, so a source with SHORT_CALL_BUDGET
-   * (used under the stay's link lock) never waits longer for a token than for the call itself (review D2).
+   * (used under the stay's link lock) never waits longer for a token than for the call itself.
    */
   readonly budget?: Beds24CallBudget
 }

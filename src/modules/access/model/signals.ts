@@ -1,4 +1,4 @@
-// Alert-worthy conditions the rules find, as plain facts (decision D4: no severity here; the alerts module's
+// Alert-worthy conditions the rules find, as plain facts (no severity here; the alerts module's
 // classifyAlert decides it). Each run reports the conditions that hold now; the alerts flow opens one alert per
 // condition (dedupe) and resolves those no longer reported. Every `kind` is an alerts `ALERT_KINDS` name. No
 // personal data: ids, device ids and counts only (never a PIN, a name or a key name).

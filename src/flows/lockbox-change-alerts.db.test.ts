@@ -104,7 +104,7 @@ describe('lockbox_code_change', () => {
     const lines = await loggedLines(() => run(LATER))
 
     expect(await lockboxRows()).toEqual([])
-    // Review WR-4: the skipped stays are counted in one log line, ids and names left out.
+    // The skipped stays are counted in one log line, ids and names left out.
     const skipped = lines.filter((l) =>
       l.includes('lockbox_change_skipped_by_lookback'),
     )

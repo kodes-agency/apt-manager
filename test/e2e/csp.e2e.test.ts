@@ -181,7 +181,7 @@ describe('the guest check-in page', () => {
     const response = await fetch(`${url}/s/some-token/check-in`)
     const policy = response.headers.get('content-security-policy')
     expect(policy).toContain("'wasm-unsafe-eval'")
-    // The camera shows through video.srcObject, so no blob: URL is needed (review MR-6).
+    // The camera shows through video.srcObject, so no blob: URL is needed.
     expect(policy).not.toContain('blob:')
     expect(policy).toMatch(/worker-src 'self'(;|$)/)
     expect(response.headers.get('permissions-policy')).toContain(

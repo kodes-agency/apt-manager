@@ -1,7 +1,7 @@
 // The alerts step (architecture 7.5): turns the FACTS other flows report into owner alerts. Each source (a flow that
 // checks something) reports every condition that holds now; this opens one alert per condition (`raiseAlert`
 // dedupes and upgrades in place) and then resolves the open alerts of the kinds that source owns which it no longer
-// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone (D4).
+// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone.
 // Logs counts, kinds and fixed reasons only: never a stay's data, a device id that failed its check, or text.
 import { DEVICE_ID_PATTERN } from '#/modules/access'
 import {

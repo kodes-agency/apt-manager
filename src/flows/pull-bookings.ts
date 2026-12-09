@@ -3,9 +3,9 @@
 // applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed booking was
 // applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay) and is
 // returned as a fact for the owner alert. A booking that does not map (the adapter lists it as `invalid`) does not hide
-// the others (review L4-01): the valid ones are applied, but the cursor stays where it was and the pull fails naming
+// the others: the valid ones are applied, but the cursor stays where it was and the pull fails naming
 // the booking ids (no personal data), so a systematic parsing problem stays recoverable by a deploy and the very first
-// pull still imports every readable booking. One exception (review D6): a booking whose stay lock stays busy for 5 s (a
+// pull still imports every readable booking. One exception: a booking whose stay lock stays busy for 5 s (a
 // Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at that booking's
 // modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
 import { z } from 'zod'
@@ -58,7 +58,7 @@ export type PullFailure =
 /**
  * A booking that needs the owner: in the virtual room, or ignored with an alert (other property, unknown room, a stay
  * turned owner block). A changed near stay whose way in was shown is not a fact here: apply-booking raises its alert
- * in the apply's own transaction (review WR-1).
+ * in the apply's own transaction.
  */
 export type OwnerFact =
   | {
@@ -77,7 +77,7 @@ export interface PullCounts {
   readonly alreadyRecorded: number
   readonly stale: number
   readonly ignored: number
-  /** Not applied: the stay's lock stayed busy (review D6). The next pull lists them again. */
+  /** Not applied: the stay's lock stayed busy. The next pull lists them again. */
   readonly skipped: number
 }
 
@@ -90,7 +90,7 @@ export type PullBookingsResult =
   | {
       readonly ok: false
       readonly failure: PullFailure
-      /** The facts of the bookings applied before the failure (review B4); empty when listing failed. */
+      /** The facts of the bookings applied before the failure; empty when listing failed. */
       readonly ownerFacts: readonly OwnerFact[]
     }
 
@@ -146,7 +146,7 @@ function countOf(applied: readonly AppliedBooking[]): PullCounts {
   }
 }
 
-/** A conflict the pull steps over: the stay was locked by a Beds24 write, not a race or a failed read (D6). */
+/** A conflict the pull steps over: the stay was locked by a Beds24 write, not a race or a failed read. */
 const isSkippable = (outcome: ApplyBookingOutcome): boolean =>
   outcome.kind === 'conflict' && outcome.reason === 'lock_timeout'
 

@@ -193,7 +193,7 @@ describe('reconcileAccess', () => {
       ...(await grantsOf(first.id)),
       ...(await grantsOf(second.id)),
     ]
-    // Both grants were recorded as sent before their call (A1). A hub that is down gives the attempt back (C1), so
+    // Both grants were recorded as sent before their call. A hub that is down gives the attempt back, so
     // the refused try is not counted toward the cap.
     expect(grants.map((g) => g.status)).toEqual(['creating', 'creating'])
     expect(grants.filter((g) => g.attempts === 0)).toEqual([
@@ -627,7 +627,7 @@ describe('record before sending (A1)', () => {
       depsAt(fake, DAY_BEFORE, { provider: landsButFails(fake) }),
     )
 
-    // A timeout gives the attempt back (L3-05: a vendor outage must not fail the grant), but the grant stays
+    // A timeout gives the attempt back (a vendor outage must not fail the grant), but the grant stays
     // `creating` with its send time: the code may have landed, so a retire still deletes it and a resend waits.
     expect(await onlyGrant(stay.id)).toMatchObject({
       status: 'creating',
@@ -709,7 +709,7 @@ describe('record before sending (A1)', () => {
     })
     await confirmCodes(fake)
     const grant = await onlyGrant(stay.id)
-    // A late second landing of the same createKey (A1's timeout case): same name, same PIN.
+    // A late second landing of the same createKey (a create that timed out but landed): same name, same PIN.
     await fake.createCode(DEV_A10, {
       name: grant.providerKeyName,
       pin: grant.pin ?? '000000',

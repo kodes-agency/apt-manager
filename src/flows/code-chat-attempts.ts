@@ -1,4 +1,4 @@
-// The chat send's attempts per grant (A6), kept in `integration_state` under `access.chat.<grantId>` (no migration):
+// The chat send's attempts per grant, kept in `integration_state` under `access.chat.<grantId>` (no migration):
 // definite refusals and "maybe sent" outcomes (a timeout or an unreadable reply may have delivered the message).
 // After MAX_CHAT_REFUSALS refusals or MAX_CHAT_MAYBE_SENT maybe-sent tries the step gives up on the grant and the
 // owner is alerted (`code_chat_failed`: send it by hand); after a maybe-sent try it waits CHAT_MAYBE_SENT_WAIT_MINUTES

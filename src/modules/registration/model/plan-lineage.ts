@@ -46,7 +46,7 @@ const isReported = (row: ExistingRegistration): boolean =>
 
 /**
  * The row that says what the portal holds for this guest here: the latest reported row, if it is not a DEL and the
- * entry's NEW was reported too. A reported UPD or DEL whose NEW is back in pending (its batch was discarded, H2)
+ * entry's NEW was reported too. A reported UPD or DEL whose NEW is back in pending (its batch was discarded)
  * did nothing in the portal, so it never counts as an entry, and the guest is registered afresh.
  */
 export function portalEntry(

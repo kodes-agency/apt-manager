@@ -826,7 +826,7 @@ describe('audit_log', () => {
 
 describe('seeded apartments', () => {
   // The default night price is not a fixed fact: the owner edits it in Settings, and the ЕСТИ DB tests that run
-  // earlier in the same database set it (final admin review, lead item b).
+  // earlier in the same database set it.
   test('A10 and A11 are there with their fixed facts', async () => {
     const rows = await db.select().from(apartment).orderBy(apartment.sortOrder)
     expect(rows).toHaveLength(2)

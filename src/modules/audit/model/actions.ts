@@ -113,7 +113,7 @@ const ACTIONS = {
   code_retried: z.strictObject({ grantId: id }),
   // The owner sent a door code by hand after the chat send gave up; one row per grant.
   code_sent_by_hand: z.strictObject({ grantId: id }),
-  // The owner resolved an event alert no check resolves (final admin review ADM-1): the kind only.
+  // The owner resolved an event alert no check resolves: the kind only.
   alert_resolved: z.strictObject({ kind: z.enum(ALERT_KINDS) }),
   // The owner stored (or cleared) the id ЕСТИ shows for a reported row; never the id itself.
   esti_registration_id_set: z.strictObject({}),
@@ -126,7 +126,7 @@ const ACTIONS = {
     telegram: testAlertOutcome,
     email: testAlertOutcome,
   }),
-  // The guidebook (wave 8): the guide's row id; an edit names the changed fields only, never a title or a block's text.
+  // The guidebook: the guide's row id; an edit names the changed fields only, never a title or a block's text.
   guide_created: z.strictObject({ guideId: id }),
   guide_changed: z.strictObject({
     guideId: id,
@@ -135,7 +135,7 @@ const ACTIONS = {
   guide_published: z.strictObject({ guideId: id }),
   guide_unpublished: z.strictObject({ guideId: id }),
   guide_deleted: z.strictObject({ guideId: id }),
-  // Problem reports (wave 8): the subject is the report. Opening its text carries nothing more; resolving names the
+  // Problem reports: the subject is the report. Opening its text carries nothing more; resolving names the
   // category and whether the owner wrote a note, never the guest's text or the note.
   problem_report_viewed: z.strictObject({}),
   problem_resolved: z.strictObject({

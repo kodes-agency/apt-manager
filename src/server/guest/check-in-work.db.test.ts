@@ -304,7 +304,7 @@ describe('the whole path', () => {
     const grants = await db.execute<{ status: string }>(
       sql`select status from access_grant where stay_id = ${stayId}`,
     )
-    // The follow-up run read the key list and confirmed the code (GR-2).
+    // The follow-up run read the key list and confirmed the code.
     expect(grants.rows.map((row) => row.status)).toEqual(['confirmed'])
     expect(
       provider.calls.slice(callsBefore).map((call) => call.method),

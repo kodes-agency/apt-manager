@@ -3,6 +3,7 @@
 // from env by src/container.ts) when it starts, so starting the schedules reads no env.
 import type { Schedule } from '#/platform/jobs/scheduler'
 import type { AppServices } from '../services'
+import { FREQUENT_JOB_MINUTES } from './cadence'
 import { DAILY_CHECKS, runDailyJob } from './daily-job'
 import { EVERY_5_MINUTES, runEvery5Minutes } from './every-5-minutes'
 import { PULL_BOOKINGS, runPullJob } from './pull-job'
@@ -13,7 +14,7 @@ export function schedulesFor(
   return [
     {
       name: EVERY_5_MINUTES,
-      cron: '*/5 * * * *',
+      cron: `*/${FREQUENT_JOB_MINUTES} * * * *`,
       run: () => runEvery5Minutes(services()),
     },
     {

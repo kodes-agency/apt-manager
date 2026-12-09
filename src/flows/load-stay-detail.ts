@@ -47,7 +47,7 @@ export interface LoadStayDetailDeps {
   readonly cipher: FieldCipher
   readonly now: () => Date
   readonly stayTimes: StayTimeSettings
-  /** SwitchBot is set up (`services.access`): without it no code action is offered (final admin review ADM-13). */
+  /** SwitchBot is set up (`services.access`): without it no code action is offered. */
   readonly accessConfigured: boolean
 }
 
@@ -559,7 +559,7 @@ export async function loadCodeMessage(
       pin: g.pin ?? '',
       window: { startsAt: g.startsAt, endsAt: g.endsAt },
     }))
-    // The message holds the PIN: each view is audited (final admin review, lead item e), never the PIN itself.
+    // The message holds the PIN: each view is audited, never the PIN itself.
     await recordAudit(tx, {
       actor: 'owner',
       action: 'code_message_viewed',

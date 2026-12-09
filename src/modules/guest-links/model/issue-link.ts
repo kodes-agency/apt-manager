@@ -27,7 +27,7 @@ export interface LinkSecret {
 }
 
 /**
- * A new link ready to insert. The secret is kept apart from the record (L1), so a record that is logged, audited or
+ * A new link ready to insert. The secret is kept apart from the record, so a record that is logged, audited or
  * spread into an insert can never carry the token by accident.
  */
 export interface IssuedLink {

@@ -1,4 +1,4 @@
-// The deletes sent for a grant's same-name keypad copies (C3), kept in `integration_state` under
+// The deletes sent for a grant's same-name keypad copies, kept in `integration_state` under
 // `access.dup.<grantId>` (no migration): how many, and when the last one was sent. The reconcile model spaces them
 // like a revoking code's deletes and stops at the same cap; the reconcile flow adds one per run that deleted a copy
 // and drops the entries of grants whose copy is gone.
