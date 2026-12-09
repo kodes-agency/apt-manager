@@ -13,28 +13,14 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
-
-export const STAY_STATUSES = ['pending', 'confirmed', 'cancelled'] as const
-export const STAY_CHANNELS = [
-  'airbnb',
-  'booking',
-  'vrbo',
-  'direct',
-  'other',
-] as const
-// The booking statuses Beds24 sends.
-export const BEDS24_STATUSES = [
-  'confirmed',
-  'new',
-  'request',
-  'inquiry',
-  'black',
-  'cancelled',
-] as const
-// Who set no_show_at: Beds24's noShow sub-status, or the owner by hand.
-export const NO_SHOW_SOURCES = ['beds24', 'owner'] as const
-export const BEDS24_EVENT_SOURCES = ['webhook', 'pull'] as const
-export const BEDS24_EVENT_OUTCOMES = ['applied', 'stale', 'ignored'] as const
+import {
+  BEDS24_EVENT_OUTCOMES,
+  BEDS24_EVENT_SOURCES,
+  BEDS24_STATUSES,
+  NO_SHOW_SOURCES,
+  STAY_CHANNELS,
+  STAY_STATUSES,
+} from './model/code-lists'
 
 export const apartment = pgTable(
   'apartment',

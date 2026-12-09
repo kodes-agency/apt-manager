@@ -7,10 +7,12 @@ import {
   codePointsFor,
   keypadSignals,
   isCleanupDue,
-  listAccessPoints,
-  loadReconcilerGrants,
   planDailyCleanup,
 } from '#/modules/access'
+import {
+  listAccessPoints,
+  loadReconcilerGrants,
+} from '#/modules/access/index.server'
 import type {
   AccessProvider,
   AccessSignal,
@@ -18,7 +20,7 @@ import type {
   ProviderCode,
   ProviderErrorKind,
 } from '#/modules/access'
-import { listStaysInWindow } from '#/modules/stays'
+import { listStaysInWindow } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
@@ -52,7 +54,7 @@ export interface DailyAccessChecksDeps {
   readonly cleanupEnabled: boolean
   /** Assumption (architecture 7.3): a battery at or below this percentage is low. */
   readonly batteryLowPercent: number
-  /** The SwitchBot adapter's `callCount`: this run's calls are added to the day's stored total (A7). */
+  /** The SwitchBot adapter's `callCount`: this run's calls are added to the day's stored total. */
   readonly callCount?: () => SwitchBotCalls
   /** SwitchBot's daily call limit, for the quota log line. */
   readonly dailyCallLimit?: number

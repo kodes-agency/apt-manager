@@ -11,13 +11,11 @@ import { decideApply } from './model/apply'
 import type { ApplyContext, ApplyDecision } from './model/apply'
 import { SNAPSHOT, applied, now } from './model/apply.fixtures'
 import type { BookingSnapshot } from './booking-source'
+import { getStayRecord, listStaysInWindow, loadApplyBasis } from './repo'
 import {
   clearLeftEarly,
   clearOwnerNoShow,
   clearTimeOverride,
-  getStayRecord,
-  listStaysInWindow,
-  loadApplyBasis,
   markFallbackShown,
   markLeftEarly,
   markNoShow,
@@ -26,7 +24,7 @@ import {
   purgeStayPersonalData,
   setLinkItemId,
   setTimeOverride,
-} from './repo'
+} from './repo-writes'
 import { beds24Event, stay } from './schema'
 
 const db = drizzle(inject('databaseUrl'))

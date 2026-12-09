@@ -3,11 +3,11 @@ import { at, digitsSource } from './test-fixtures'
 import {
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
-  cryptoPinRandom,
   generatePin,
   isTrivialPin,
   reusablePin,
 } from './pin'
+import { cryptoPinRandom } from '../pin-random'
 
 describe('isTrivialPin', () => {
   test.each([

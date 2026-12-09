@@ -13,7 +13,11 @@ import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { addBlock, createGuide, publishGuide } from '#/modules/guides'
+import {
+  addBlock,
+  createGuide,
+  publishGuide,
+} from '#/modules/guides/index.server'
 import type { CookieJar } from '../support/cookie-jar'
 import {
   DOOR_CODE,

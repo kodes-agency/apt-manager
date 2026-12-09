@@ -5,18 +5,18 @@
 // one, falling back to the other when a text is empty.
 import {
   getPublishedGuideBySlug,
-  isGuideVisible,
   listGuidesByIds,
   listPublishedGuides,
   readableGuideIds,
-} from '#/modules/guides'
+} from '#/modules/guides/index.server'
+import { isGuideVisible } from '#/modules/guides'
 import type {
   Bilingual,
   GuestGuideStage,
   GuideBlockContent,
   GuideCategory,
-  GuideSummary,
 } from '#/modules/guides'
+import type { GuideSummary } from '#/modules/guides/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

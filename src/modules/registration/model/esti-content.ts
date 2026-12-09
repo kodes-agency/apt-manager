@@ -40,7 +40,7 @@ export interface ContentInput {
   readonly apartment: PlanApartment
   readonly settings?: ContentSettings
   /**
-   * The snapshot of the entry's last reported row at this place, once exported (D8). Settings defaults (price,
+   * The snapshot of the entry's last reported row at this place, once exported. Settings defaults (price,
    * times, room code) then come from it, so changing a default never creates UPDs; the stay's own values still win.
    */
   readonly frozen?: RowSnapshot | null
@@ -59,7 +59,7 @@ interface Sourced {
 }
 
 /**
- * The stay's override wins. Otherwise a frozen default is kept (D8), unless the frozen value was itself an
+ * The stay's override wins. Otherwise a frozen default is kept, unless the frozen value was itself an
  * override that is gone now: then today's default applies, so removing an override gives a correction.
  */
 function priceOf(input: ContentInput): Sourced {
@@ -183,7 +183,7 @@ function placeUinOf(apartment: PlanApartment): Result<string, ContentIssue> {
     : ok(placeUin)
 }
 
-/** The first column a spreadsheet could run as a formula: one bad cell blocks this guest only (L1). */
+/** The first column a spreadsheet could run as a formula: one bad cell blocks this guest only. */
 function formulaIssue(content: EstiContent): ContentIssue | null {
   const field = CONTENT_FIELDS.find((key) => looksLikeFormula(content[key]))
   return field === undefined ? null : contentIssue('invalid_value', field)
@@ -212,7 +212,7 @@ function contentOf(
   return issue === null ? ok(content) : err(issue)
 }
 
-/** The person columns for one guest, minor or not on the reported arrival day (never a stale stored flag; L3). */
+/** The person columns for one guest, minor or not on the reported arrival day (never a stale stored flag). */
 function personOf(
   guest: PlanGuest,
   arrivalOn: string,
@@ -262,14 +262,14 @@ export interface DelContentInput {
   readonly guest: PlanGuest
   /** The snapshot of the reported row being deleted: the days, times, room and price the portal has. */
   readonly snapshot: RowSnapshot
-  /** Where the entry was reported (the row's own place uin, not today's setting; M5). */
+  /** Where the entry was reported (the row's own place uin, not today's setting). */
   readonly placeUin: string
   readonly floor: number | null
   readonly settings?: ContentSettings
 }
 
 /**
- * The content of a DEL row (M1): what the portal has (the reported snapshot) with today's identity, since the
+ * The content of a DEL row: what the portal has (the reported snapshot) with today's identity, since the
  * reported identity is not kept. Its hash is the DEL row's `row_hash`, so a DEL passes isRowHashCurrent like any
  * other row, and an identity edit after planning re-plans the DEL instead of looping.
  */

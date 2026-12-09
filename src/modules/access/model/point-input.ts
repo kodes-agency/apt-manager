@@ -2,16 +2,16 @@
 // result, and the form shows each issue next to its field. The static (lockbox) code is a secret: it is never in an
 // issue message, only the field name.
 import { z } from 'zod'
-import { DEVICE_ID_PATTERN } from '#/modules/alerts'
 import { ROW_ID_PATTERN } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
+import { DEVICE_ID_PATTERN } from '../provider'
 import {
   ACCESS_POINT_KINDS,
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-} from '../schema'
+} from './code-lists'
 
 const MAX_NAME = 80
 const MAX_STATIC_CODE = 40

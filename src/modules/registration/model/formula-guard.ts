@@ -1,4 +1,4 @@
-// Whether a CSV cell could be run as a spreadsheet formula when the owner opens the ЕСТИ file (security H1, D10).
+// Whether a CSV cell could be run as a spreadsheet formula when the owner opens the ЕСТИ file.
 // Stricter than startsLikeFormula in #/shared/esti-limits: it also looks past leading blanks and invisible
 // characters, and treats the full-width signs as formula signs. No real ЕСТИ value starts that way (names, ids,
 // dates and prices never do), so refusing them costs nothing, while a spreadsheet that trims or normalises a cell

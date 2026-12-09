@@ -79,7 +79,7 @@ describe('stayPhase', () => {
       ok: true,
       value: 'in_stay',
     })
-    // D2: the link expiry moves to the late check-out and, like the link, holds through that instant.
+    // The link expiry moves to the late check-out and, like the link, holds through that instant.
     expect(phaseAt('2027-01-14T10:00:00.000Z', stay)).toEqual({
       ok: true,
       value: 'departed',

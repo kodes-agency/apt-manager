@@ -1,4 +1,4 @@
-// Multi-step sequences from review B (registration): plan, store, export, apply to a fake portal, and check the
+// Multi-step registration sequences: plan, store, export, apply to a fake portal, and check the
 // register never loses a guest, never gets a correction for an entry it lacks, and planning settles.
 import { describe, expect, test } from 'vitest'
 import { buildDelContent } from './esti-content'

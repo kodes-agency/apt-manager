@@ -14,23 +14,12 @@ import {
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { guest } from '#/modules/check-in/schema'
 import { apartment, stay } from '#/modules/stays/schema'
-
-export const REGISTRATION_ACTIONS = ['NEW', 'UPD', 'DEL'] as const
-export const REGISTRATION_STATUSES = [
-  'pending',
-  'exported',
-  'submitted',
-  'done_in_portal',
-  'void',
-] as const
-// Why a row was voided; the same words plan-lineage.ts uses.
-export const REGISTRATION_VOID_REASONS = [
-  'values_changed',
-  'no_longer_needed',
-  'cancellation_undone',
-] as const
-// Only the CSV for now; the RegiX channel is added with its own migration when it is built.
-export const REGISTRATION_BATCH_CHANNELS = ['esti_csv'] as const
+import {
+  REGISTRATION_ACTIONS,
+  REGISTRATION_STATUSES,
+  REGISTRATION_VOID_REASONS,
+  REGISTRATION_BATCH_CHANNELS,
+} from './model/code-lists'
 
 export const registrationBatch = pgTable(
   'registration_batch',

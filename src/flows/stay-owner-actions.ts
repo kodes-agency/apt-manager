@@ -1,11 +1,11 @@
 // The owner's stay marks and time overrides on the stay page: "did not arrive" (set / undo), "left early" (set /
 // undo) and the check-in / check-out override (decision 100; set / clear). Each runs in one transaction under the
 // stay's link lock: the stays repo change, then the link expiry step (a late check-out moves it), then the audit row.
-// Door codes follow on the next reconcile run. The lock waits at most 5 s (review wave 4, B3): a lock still held then
+// Door codes follow on the next reconcile run. The lock waits at most 5 s: a lock still held then
 // (a Beds24 write in flight) answers `busy` and changes nothing.
-import { recordAudit } from '#/modules/audit'
-import type { AuditEntry } from '#/modules/audit'
-import { lockStayLinks } from '#/modules/guest-links'
+import { recordAudit } from '#/modules/audit/index.server'
+import type { AuditEntry } from '#/modules/audit/index.server'
+import { lockStayLinks } from '#/modules/guest-links/index.server'
 import {
   clearLeftEarly,
   clearOwnerNoShow,
@@ -14,7 +14,7 @@ import {
   markLeftEarly,
   markNoShow,
   setTimeOverride,
-} from '#/modules/stays'
+} from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings, StayTimes } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

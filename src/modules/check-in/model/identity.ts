@@ -80,7 +80,7 @@ export const identitySchema = z.object({
     z.enum(DOCUMENT_TYPES, { error: 'document_type_invalid' }),
   ),
   // Shown and stored as the document prints it in the MRZ: upper case, no spaces. Only A-Z and 0-9 pass, which
-  // also keeps spreadsheet formulas out of the ЕСТИ CSV (security H1).
+  // also keeps spreadsheet formulas out of the ЕСТИ CSV.
   documentNumber: optionalText(
     z
       .string({ error: 'invalid' })

@@ -3,14 +3,15 @@
 // is built from the kind and the stored subject, never by parsing the body; the URL line at the end of the body is
 // left off the page because the link replaces it.
 import { acknowledgeAlertByOwner } from '#/flows/acknowledge-alert'
-import { isOwnerResolvable, resolveAlertByOwner } from '#/flows/resolve-alert'
+import { resolveAlertByOwner } from '#/flows/resolve-alert'
 import type { AppServices } from '#/flows/services'
+import { isAdminUrl, ownerActionsFor } from '#/modules/alerts'
 import {
-  isAdminUrl,
   listOpenAlerts,
   listResolvedAlertsSince,
-} from '#/modules/alerts'
-import type { Alert, AlertKind } from '#/modules/alerts'
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { AlertKind } from '#/modules/alerts'
 
 const OPEN_LIMIT = 200
 const RESOLVED_DAYS = 30
@@ -65,7 +66,7 @@ function bodyWithoutLink(body: string, adminOrigin: string): string {
 }
 
 function itemOf(alert: Alert, adminOrigin: string): AlertItem {
-  const isOpen = alert.resolvedAt === null
+  const actions = ownerActionsFor(alert)
   return {
     id: alert.id,
     kind: alert.kind,
@@ -75,10 +76,9 @@ function itemOf(alert: Alert, adminOrigin: string): AlertItem {
     createdAt: alert.createdAt.toISOString(),
     resolvedAt: alert.resolvedAt?.toISOString() ?? null,
     acknowledgedAt: alert.acknowledgedAt?.toISOString() ?? null,
-    canAcknowledge:
-      isOpen && alert.repeats === 1 && alert.acknowledgedAt === null,
-    repeatsUntilResolved: isOpen && alert.repeats === 2,
-    canResolve: isOpen && isOwnerResolvable(alert.kind),
+    canAcknowledge: actions.canAcknowledge,
+    repeatsUntilResolved: actions.repeatsUntilResolved,
+    canResolve: actions.canResolve,
     linkPath: alertLinkPath(alert),
   }
 }

@@ -8,7 +8,7 @@ import {
   makeGrant,
   makeStay,
 } from './test-fixtures'
-import { newDoorCode, planGrant, takenPinsOn } from './plan-grant'
+import { planNewDoorCode, planGrant, takenPinsOn } from './plan-grant'
 import type { NewDoorCodeInput } from './plan-grant'
 
 const NOW = at('2027-01-09T10:00:00Z')
@@ -84,7 +84,7 @@ describe('planGrant', () => {
   })
 })
 
-describe('newDoorCode (decision 98)', () => {
+describe('planNewDoorCode (decision 98)', () => {
   const shown = makeGrant({
     status: 'confirmed',
     attempts: 1,
@@ -109,7 +109,7 @@ describe('newDoorCode (decision 98)', () => {
   }
 
   test('revokes the old code even though it is protected, and plans a new one with a different PIN', () => {
-    const result = newDoorCode(input())
+    const result = planNewDoorCode(input())
     expect(result).toEqual({
       ok: true,
       value: {
@@ -135,7 +135,9 @@ describe('newDoorCode (decision 98)', () => {
 
   test('a never-sent grant is cancelled instead', () => {
     const planned = makeGrant()
-    const result = newDoorCode(input({ current: planned, grants: [planned] }))
+    const result = planNewDoorCode(
+      input({ current: planned, grants: [planned] }),
+    )
     expect(result.ok && result.value.retire.event).toEqual({
       type: 'not_needed',
       at: NOW,
@@ -145,7 +147,9 @@ describe('newDoorCode (decision 98)', () => {
 
   test('a finished grant cannot be replaced this way', () => {
     const revoked = makeGrant({ status: 'revoked', attempts: 1 })
-    const result = newDoorCode(input({ current: revoked, grants: [revoked] }))
+    const result = planNewDoorCode(
+      input({ current: revoked, grants: [revoked] }),
+    )
     expect(result).toMatchObject({
       ok: false,
       error: { kind: 'illegal_transition', from: 'revoked' },

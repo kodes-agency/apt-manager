@@ -1,7 +1,7 @@
 // What an alert is about. Every field is non-personal by type: ids, codes, dates, counts and fixed lists. There is
 // no field for a name, an ID value, a PIN or free text, so such data cannot reach an alert's title or body.
 import type { ProblemCategory } from '#/modules/problems'
-import type { ALERT_SUBJECT_TYPES } from '../schema'
+import type { ALERT_SUBJECT_TYPES } from './code-lists'
 import type { AlertKind } from './alert-kinds'
 
 /** What an alert row points at: the table or fixed name the subject id belongs to. */
@@ -46,7 +46,7 @@ export const BOOKING_IGNORED_REASONS = [
   'unknown_room',
   'other_property',
   'owner_block',
-  // A change dated more than 5 minutes ahead (review D3): not applied, so the owner must hear of it.
+  // A change dated more than 5 minutes ahead: not applied, so the owner must hear of it.
   'future_time',
 ] as const
 export type NearStayChange = (typeof NEAR_STAY_CHANGES)[number]

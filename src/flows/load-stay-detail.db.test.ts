@@ -3,7 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import type { AlertSubject } from '#/modules/alerts'
 import {
   DAY_BEFORE,

@@ -1,12 +1,15 @@
-// The owner's settings actions that need an audit row next to the change (final review lead items a and b):
+// The owner's settings actions that need an audit row next to the change:
 // - "Show code" for a stored lockbox code: the read and its `lockbox_code_revealed` row in one transaction, so a code
 //   is never shown without the row. The row is about the access point and holds nothing else (never the code).
 // - The per-apartment ЕСТИ fields (place uin, floor, default night price): checked, stored, and `apartment_changed`
 //   with the names of the fields that changed (never the values); no row when nothing changed.
-import { revealStaticCode } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
-import { parseApartmentEsti, updateApartmentEsti } from '#/modules/stays'
-import type { ApartmentEstiIssues } from '#/modules/stays'
+import { revealStaticCode } from '#/modules/access/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
+import {
+  parseApartmentEsti,
+  updateApartmentEsti,
+} from '#/modules/stays/index.server'
+import type { ApartmentEstiIssues } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

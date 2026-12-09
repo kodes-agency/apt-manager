@@ -1,11 +1,11 @@
-// The owner's settings actions against a real Postgres (final review lead items a and b): the audited lockbox code
+// The owner's settings actions against a real Postgres: the audited lockbox code
 // reveal, and the per-apartment ЕСТИ fields with their `apartment_changed` row (field names only). The apartment's
 // ЕСТИ columns are put back after each test: other files read them.
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
-import { createAccessPoint } from '#/modules/access'
-import { listApartments } from '#/modules/stays'
+import { createAccessPoint } from '#/modules/access/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 import { newId } from '#/shared/ids'
 import { A10_ID, auditRows, cipher, db } from './access-flows.test-support'
 import {

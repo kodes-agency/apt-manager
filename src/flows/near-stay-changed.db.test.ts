@@ -3,7 +3,7 @@
 // ended. Raised where Beds24 changes are applied, through the webhook and the pull, against a real Postgres.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { recordDelivery } from '#/modules/alerts'
+import { recordDelivery } from '#/modules/alerts/index.server'
 import type { BookingSnapshot } from '#/modules/stays'
 import { newId } from '#/shared/ids'
 import { A10_ID, db } from './access-flows.test-support'

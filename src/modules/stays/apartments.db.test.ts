@@ -2,7 +2,7 @@
 // test files may change the ЕСТИ columns, so only the fixed facts are compared exactly.
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, expect, inject, test } from 'vitest'
-import { listApartments } from './apartments'
+import { getApartmentCode, listApartments } from './apartments'
 
 const db = drizzle(inject('databaseUrl'))
 
@@ -30,4 +30,14 @@ test('lists the seeded apartments with their settings columns, by sort order', a
     'name',
     'sortOrder',
   ])
+})
+
+test("reads one apartment's code, or null when there is none or it is unknown", async () => {
+  expect(
+    await getApartmentCode(db, '019b0000-0000-7000-8000-000000000a11'),
+  ).toBe('A11')
+  expect(await getApartmentCode(db, null)).toBeNull()
+  expect(
+    await getApartmentCode(db, '019b0000-0000-7000-8000-0000000000ff'),
+  ).toBeNull()
 })

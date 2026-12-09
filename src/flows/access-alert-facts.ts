@@ -2,7 +2,7 @@
 // kinds and keys this run could not judge (their open alerts stay open instead of being resolved by absence). Pure;
 // the job runner calls it between `reconcileAccess` / `runDailyAccessChecks` / `writeBackLinks` and
 // `raiseAlertsFrom`, passing the input itself as the options: `raiseAlertsFrom(source, input.facts, deps, input)`.
-import { stayAlertKey } from '#/modules/alerts'
+import { SOURCE_KINDS, stayAlertKey } from '#/modules/alerts'
 import type { AlertKind } from '#/modules/alerts'
 import type { LinkFailureSignal } from '#/modules/guest-links'
 import type { DailyAccessChecksResult } from './daily-access-checks'
@@ -11,7 +11,6 @@ import type {
   CodeChatFailedFact,
   DailyAccessFact,
 } from './raise-alerts'
-import { SOURCE_KINDS } from './raise-alerts'
 import type { ReconcileAccessResult } from './reconcile-access'
 import type { SendCodeMessagesResult } from './send-code-message'
 import type { WriteBackResult } from './write-back-links'

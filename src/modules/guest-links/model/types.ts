@@ -4,7 +4,7 @@ import type { StayRecord, StayTimes } from '#/modules/stays'
 import type {
   GUEST_LINK_REVOKE_REASONS,
   LINK_WRITE_ERROR_KINDS,
-} from '../schema'
+} from './code-lists'
 
 export type LinkRevokeReason = (typeof GUEST_LINK_REVOKE_REASONS)[number]
 export type LinkWriteErrorKind = (typeof LINK_WRITE_ERROR_KINDS)[number]

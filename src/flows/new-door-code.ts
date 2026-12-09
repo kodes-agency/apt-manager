@@ -2,40 +2,43 @@
 // cancelled if never sent) and a new grant with a fresh PIN replaces it, in one transaction with one audit row per
 // door. It is also the owner's way back after "Revoke now" (decision 118 blocks automatic replanning): each door of a
 // booked stay whose code the owner revoked, and that has no live code, gets a fresh grant (replacing nothing, so the
-// chat sends it as a first code), whether or not the stay's other doors have live codes (C4). The reconciler sends the new code to the keypad, and send-code-message sends it in the
+// chat sends it as a first code), whether or not the stay's other doors have live codes. The reconciler sends the new code to the keypad, and send-code-message sends it in the
 // chat once it is confirmed (chatDecision sends after a `new_code` replacement). Nothing here calls SwitchBot.
 import {
   codePointsFor,
   codeWindow,
-  applyDiffActions,
-  cryptoPinRandom,
   isLiveStatus,
-  listAccessPoints,
-  loadGrantsForNewCode,
-  newDoorCode,
+  planNewDoorCode,
   planGrant,
   takenPinsOn,
 } from '#/modules/access'
+import {
+  applyDiffActions,
+  cryptoPinRandom,
+  listAccessPoints,
+  loadGrantsForNewCode,
+} from '#/modules/access/index.server'
 import type {
   AccessPoint,
   AccessSettings,
   AccessStay,
-  ApplyFailure,
   CodeWindow,
   DiffAction,
   Grant,
   NewGrant,
   PinRandom,
 } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
+import type { ApplyFailure } from '#/modules/access/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
+import { getApartmentCode } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logError, logInfo } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { apartmentCodeOf, grantRules, loadAccessStay } from './access-support'
+import { grantRules, loadAccessStay } from './access-support'
 
 export interface NewDoorCodeDeps {
   readonly db: AppDb
@@ -112,7 +115,7 @@ interface PlanContext {
 
 const NO_PLAN: Plan = { actions: [], renewed: [] }
 
-/** Renew every live code of the stay, then give each owner-revoked door a fresh first code (C4). */
+/** Renew every live code of the stay, then give each owner-revoked door a fresh first code. */
 function planAll(ctx: PlanContext): Result<Plan, NewDoorCodeFlowError> {
   const replaced = planReplacements(ctx)
   if (!replaced.ok) return replaced
@@ -139,7 +142,7 @@ function planReplacements(
   )
   let plan = NO_PLAN
   for (const current of currents) {
-    const made = newDoorCode({
+    const made = planNewDoorCode({
       current,
       stay,
       grants: knownGrants(ctx, plan),
@@ -258,8 +261,8 @@ async function auditRenewal(
   stayId: string,
   renewed: Plan['renewed'][number],
 ): Promise<void> {
-  const apartmentCode = await apartmentCodeOf(db, renewed.apartmentId)
-  if (apartmentCode === undefined) throw new Error('Grant apartment not found')
+  const apartmentCode = await getApartmentCode(db, renewed.apartmentId)
+  if (apartmentCode === null) throw new Error('Grant apartment not found')
   await recordAudit(db, {
     actor: 'owner',
     action: 'door_code_renewed',
@@ -313,7 +316,7 @@ async function renewInTransaction(
   )
 }
 
-export async function newDoorCodeFlow(
+export async function newDoorCode(
   input: { readonly stayId: string },
   deps: NewDoorCodeDeps,
 ): Promise<Result<readonly RenewedCode[], NewDoorCodeFlowError>> {

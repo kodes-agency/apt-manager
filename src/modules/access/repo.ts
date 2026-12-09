@@ -29,7 +29,7 @@ import { enumOrNull, readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { AuditDb } from '#/modules/audit'
+import type { AuditDb } from '#/modules/audit/index.server'
 import { applyGrantEvent } from './model/grant-state'
 import type {
   GrantEvent,
@@ -50,9 +50,8 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-  accessGrant,
-  accessPoint,
-} from './schema'
+} from './model/code-lists'
+import { accessGrant, accessPoint } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AccessDb = AuditDb
@@ -220,6 +219,30 @@ export async function listAccessPoints(
   return rows.map(pointFromRow)
 }
 
+/** A point's name and apartment, for the owner's stay page (a moved stay's old door too; nothing decrypted). */
+export interface AccessPointName {
+  readonly id: string
+  readonly name: string
+  readonly apartmentId: string | null
+}
+
+/** The names of the points with these ids, active or not; unknown ids are left out. */
+export async function listPointNamesByIds(
+  db: AccessDb,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, AccessPointName>> {
+  if (ids.length === 0) return new Map()
+  const rows = await db
+    .select({
+      id: accessPoint.id,
+      name: accessPoint.name,
+      apartmentId: accessPoint.apartmentId,
+    })
+    .from(accessPoint)
+    .where(inArray(accessPoint.id, [...ids]))
+  return new Map(rows.map((row) => [row.id, row]))
+}
+
 export interface ReconcilerGrantsQuery {
   readonly now: Date
   /** The stays the diff looks at: all their grants load, so key names are never reused (any status). */
@@ -284,7 +307,7 @@ export async function listGrantIdsForStay(
 }
 
 /**
- * What `newDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
+ * What `planNewDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
  * use (for the "unique on that keypad" rule).
  */
 export async function loadGrantsForNewCode(

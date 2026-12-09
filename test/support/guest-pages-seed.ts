@@ -4,7 +4,10 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject } from 'vitest'
-import { getOrCreateCheckIn, markCheckInCompleted } from '#/modules/check-in'
+import {
+  getOrCreateCheckIn,
+  markCheckInCompleted,
+} from '#/modules/check-in/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { hashToken, newLinkToken } from '#/platform/crypto/tokens'
 import { newId } from '#/shared/ids'

@@ -2,22 +2,23 @@
 // link rules see it, "is this stay's door code protected", the expiry step, and one GUESTLINK write to Beds24 with its
 // bookkeeping. The caller holds lockStayLinks (or tryLockStayLinks) in `tx` before any of the writes here, and passes a
 // BookingWriter with a short call budget (SHORT_CALL_BUDGET): the lock is held for the whole Beds24 call.
-import { isStayCodeProtected, loadGrantsForStay } from '#/modules/access'
+import { isStayCodeProtected } from '#/modules/access'
+import { loadGrantsForStay } from '#/modules/access/index.server'
 import {
   findCurrentLink,
   markWriteFailed,
   markWriteSucceeded,
-  planExpiryUpdate,
   setLinkExpiry,
-  writeErrorKindOf,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { planExpiryUpdate, writeErrorKindOf } from '#/modules/guest-links'
 import type {
   GuestLinkRecord,
   LinkWriteErrorKind,
   StayForLink,
   WriteInstruction,
 } from '#/modules/guest-links'
-import { effectiveStayTimes, setLinkItemId } from '#/modules/stays'
+import { effectiveStayTimes } from '#/modules/stays'
+import { setLinkItemId } from '#/modules/stays/index.server'
 import type {
   BookingSource,
   SourceError,
@@ -55,7 +56,7 @@ export function stayForLink(
 
 /**
  * The stay's door code is protected (architecture 7.3): a door the guest was shown a code for (any of its grants,
- * revoked and replaced ones included: review WR-3) has a grant inside its protection window now. The access module's
+ * revoked and replaced ones included) has a grant inside its protection window now. The access module's
  * rule, `isStayCodeProtected`; used by the near-change alert and the held link alike.
  */
 export async function isCodeProtected(
@@ -85,7 +86,7 @@ export async function syncLinkExpiry(
   return setLinkExpiry(tx, plan.value.linkId, plan.value.expiresAt)
 }
 
-/** The Beds24 calls made under the stay's link lock; give it a short call budget (review B3). */
+/** The Beds24 calls made under the stay's link lock; give it a short call budget. */
 export type BookingWriter = Pick<BookingSource, 'getBooking' | 'writeGuestLink'>
 
 export interface LinkWriteTarget {
@@ -142,8 +143,8 @@ export async function writeLinkToBeds24(
   target: LinkWriteTarget,
   now: Date,
 ): Promise<LinkWriteOutcome> {
-  // No blind create (M1): without a stored item id the adapter reads the booking and adopts a GUESTLINK item that is
-  // there. That is the only look-up: the flow does not read the booking as well (review B6).
+  // No blind create: without a stored item id the adapter reads the booking and adopts a GUESTLINK item that is
+  // there. That is the only look-up: the flow does not read the booking as well.
   const infoItemId =
     target.write.kind === 'update' ? target.write.infoItemId : null
   const written = await source.writeGuestLink({

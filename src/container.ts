@@ -92,7 +92,7 @@ function bookingSources(
   }
 }
 
-/** A new SwitchBot adapter per job run: its in-memory call count is that run's alone (C2). */
+/** A new SwitchBot adapter per job run: its in-memory call count is that run's alone. */
 function accessOf(setup: SwitchBotSetup | null): AccessServices | null {
   if (setup === null) return null
   return {

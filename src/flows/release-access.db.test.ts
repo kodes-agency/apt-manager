@@ -3,7 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
-import { getCheckIn } from '#/modules/check-in'
+import { getCheckIn } from '#/modules/check-in/index.server'
 import {
   DAY_BEFORE,
   DEV_A10,

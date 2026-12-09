@@ -40,18 +40,17 @@ import {
   resetJobTables,
   testServices,
 } from '#/flows/scheduled/jobs.test-support'
+import { FREQUENT_RUN } from '#/flows/scheduled/cadence'
+import { BUSY_MESSAGE } from './action-result'
+import { newDoorCodeAction, revokeNowAction } from './stay-access-work'
+import { resolveStayAlertAction } from './stay-alert-work'
 import {
-  BUSY_MESSAGE,
   ERASE_CONFIRMATION,
   enterGuestAction,
   eraseGuestDataAction,
-  markNoShowAction,
-  newDoorCodeAction,
-  replaceLinkAction,
-  resendLinkAction,
-  resolveStayAlertAction,
-  revokeNowAction,
-} from './stay-actions-work'
+} from './stay-guest-work'
+import { replaceLinkAction, resendLinkAction } from './stay-link-work'
+import { markNoShowAction } from './stay-times-work'
 
 /** After the beds24 support's NOW (2027-01-03), before the stays it books. */
 const NOW = new Date('2027-01-03T12:00:00Z')
@@ -216,7 +215,7 @@ describe('revoke now', () => {
   }
   const at = minutesAfter(DAY_BEFORE, 30)
 
-  test('says the next five-minute run removes the code', async () => {
+  test('says the next frequent run removes the code', async () => {
     const { stayId, grantId } = await heldCode()
     const result = await revokeNowAction(
       testServices(at).services,
@@ -225,7 +224,7 @@ describe('revoke now', () => {
     )
     expect(result.ok).toBe(true)
     expect(result.message).toMatch(
-      /removed from the keypad on the next five-minute run/,
+      new RegExp(`removed from the keypad on the next ${FREQUENT_RUN}`),
     )
   })
 
@@ -239,7 +238,7 @@ describe('revoke now', () => {
     expect(result.ok).toBe(true)
     expect(result.message).toMatch(/Door codes are paused/)
     expect(result.message).toMatch(/until door codes are switched back on/)
-    expect(result.message).not.toMatch(/next five-minute run/)
+    expect(result.message).not.toMatch(new RegExp(`next ${FREQUENT_RUN}`))
     expect(result.message).not.toMatch(/no working code/)
   })
 })

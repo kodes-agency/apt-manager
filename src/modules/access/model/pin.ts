@@ -1,7 +1,6 @@
 // PIN rules: random digits of `access.pin_length`, no trivial patterns, unique among the codes on that keypad, and
 // the reuse of a shown PIN when a grant is replaced (decision 67). Randomness comes in through `PinRandom`, so
-// tests are predictable; the app passes `cryptoPinRandom`.
-import { randomInt } from 'node:crypto'
+// tests are predictable; the app passes `cryptoPinRandom` (pin-random.ts, kept out of model/ because it needs Node).
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 
@@ -21,9 +20,6 @@ export const SAME_DOOR_PIN_REUSE = false as boolean
 
 /** A uniform whole number in [0, maxExclusive). */
 export type PinRandom = (maxExclusive: number) => number
-
-export const cryptoPinRandom: PinRandom = (maxExclusive) =>
-  randomInt(maxExclusive)
 
 export type PinError = 'invalid_length' | 'no_free_pin'
 

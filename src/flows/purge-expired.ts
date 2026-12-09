@@ -13,24 +13,24 @@
 //   `retention.problem_days` (Sofia) has come. No photos yet (they come with the media module).
 // Logs: step names, counts and stay ids only.
 import { lt } from 'drizzle-orm'
-import { purgeGrantPinsEndedBefore } from '#/modules/access'
-import { purgeAuditBefore, recordAudit } from '#/modules/audit'
+import { purgeGrantPinsEndedBefore } from '#/modules/access/index.server'
+import { purgeAuditBefore, recordAudit } from '#/modules/audit/index.server'
 import {
   clearHouseRulesRecord,
   purgeStayGuestIdentities,
-} from '#/modules/check-in'
-import { purgeLinksExpiredBefore } from '#/modules/guest-links'
-import { purgeReportTextsDepartedBy } from '#/modules/problems'
-import { purgeResolvedAlertsBefore } from '#/modules/alerts'
+} from '#/modules/check-in/index.server'
+import { purgeLinksExpiredBefore } from '#/modules/guest-links/index.server'
+import { purgeReportTextsDepartedBy } from '#/modules/problems/index.server'
+import { purgeResolvedAlertsBefore } from '#/modules/alerts/index.server'
 import {
   hasReportedRegistrations,
   purgeRowHashes,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import {
   listStaysInWindow,
   purgeBeds24EventsBefore,
   purgeStayPersonalData,
-} from '#/modules/stays'
+} from '#/modules/stays/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

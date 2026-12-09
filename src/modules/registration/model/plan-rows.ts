@@ -19,7 +19,7 @@ export type {
 
 /**
  * The old DEL and the new NEW of a room move become one UPD at the new place (open question 5). A pending UPD that
- * already says exactly that is kept (and is exportable), so planning settles while the move waits for export (M1).
+ * already says exactly that is kept (and is exportable), so planning settles while the move waits for export.
  */
 function mergeMoveIntoUpdate(
   plan: GuestPlan,

@@ -9,17 +9,19 @@
 // Logs ids, channels and error kinds only.
 import {
   channelsToSend,
-  findAlert,
-  listAlertsDueForRepeat,
-  listAlertsDueForSend,
-  recordDelivery,
   repeatChannels,
   repeatIntervalMinutes,
   stopsRepeating,
   toNotifyMessage,
 } from '#/modules/alerts'
+import {
+  findAlert,
+  listAlertsDueForRepeat,
+  listAlertsDueForSend,
+  recordDelivery,
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
 import type {
-  Alert,
   ChannelOutcome,
   NotifyChannel,
   NotifyError,

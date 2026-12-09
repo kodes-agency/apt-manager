@@ -34,7 +34,7 @@ export async function receiveBeds24Webhook(
       services.guestOrigin,
       services.adminOrigin,
     ))
-  // The tie read uses the short call budget (review D7): one try of at most 5 s, so the webhook answers before Beds24
+  // The tie read uses the short call budget: one try of at most 5 s, so the webhook answers before Beds24
   // gives up on it and retries (another tie, another read). The read holds no lock or transaction.
   const sources = services.linkWriter ?? services.bookingSource
   const result = await handleBeds24Webhook(request, {
@@ -44,7 +44,7 @@ export async function receiveBeds24Webhook(
     lockWaitMs: services.lockWaitMs,
     source: services.webhookParser,
     settings: async () => (await settings()).apply,
-    // A same-second tie is resolved by reading the booking (review B2); without the API it answers 500.
+    // A same-second tie is resolved by reading the booking; without the API it answers 500.
     reader:
       sources === null
         ? null

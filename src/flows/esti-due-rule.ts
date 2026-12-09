@@ -3,7 +3,7 @@
 // A test (esti-due-rule.db.test.ts) runs both on the same cases.
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import type { RegistrationRecord } from '#/modules/registration'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import { compareDays } from '#/shared/sofia-time'
 
 /**

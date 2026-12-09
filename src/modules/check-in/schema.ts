@@ -13,23 +13,15 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
-import { CITIZENSHIP_GROUP_BY_PRECEDENCE } from '#/shared/countries'
-import type { CitizenshipGroup } from '#/shared/countries'
 import { stay } from '#/modules/stays/schema'
-
-export const CHECK_IN_STATUSES = [
-  'not_started',
-  'completed',
-  'released',
-] as const
-export const CHECK_IN_COMPLETED_BY = ['guest', 'owner'] as const
-// The languages of the guest pages.
-export const CHECK_IN_LOCALES = ['en', 'bg'] as const
-// The shared list itself, so the CHECK below and the check-in rules cannot drift apart.
-export const CITIZENSHIP_GROUPS: readonly CitizenshipGroup[] =
-  CITIZENSHIP_GROUP_BY_PRECEDENCE
-export const GUEST_ENTRY_METHODS = ['typed', 'scanned', 'owner'] as const
-export const GUEST_STATUSES = ['draft', 'confirmed'] as const
+import {
+  CHECK_IN_STATUSES,
+  CHECK_IN_COMPLETED_BY,
+  CHECK_IN_LOCALES,
+  CITIZENSHIP_GROUPS,
+  GUEST_ENTRY_METHODS,
+  GUEST_STATUSES,
+} from './model/code-lists'
 
 export const checkIn = pgTable(
   'check_in',

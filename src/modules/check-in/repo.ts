@@ -43,9 +43,8 @@ import {
   CITIZENSHIP_GROUPS,
   GUEST_ENTRY_METHODS,
   GUEST_STATUSES,
-  checkIn,
-  guest,
-} from './schema'
+} from './model/code-lists'
+import { checkIn, guest } from './schema'
 
 /** The Drizzle client or a transaction: the platform's AppDb (accepts getDb() and its transactions). */
 export type CheckInDb = AppDb
@@ -457,7 +456,7 @@ export interface ReopenedCheckIn {
 }
 
 /**
- * A stay whose personal data was purged is reinstated (review L7-03): the guest enters their data again. The purged
+ * A stay whose personal data was purged is reinstated: the guest enters their data again. The purged
  * guest rows hold no identity, so they are deleted, except those in `keepGuestIds` (an ЕСТИ registration row still
  * refers to them): these stay as purged drafts that are not the lead, so they count for nothing and block no one
  * (the guest cap skips them). A completed check-in starts over (`not_started`); a released one stays released (the owner's decision). The
@@ -512,8 +511,8 @@ function minorNow(record: GuestRecord, stayArrivalOn: string): boolean | null {
 }
 
 /**
- * After the stay's dates change, re-derives each guest's stored `is_minor` from the birth date on their arrival day
- * (review L3), so counts and rules never keep a flag that was true for the old dates. Purged guests and guests with
+ * After the stay's dates change, re-derives each guest's stored `is_minor` from the birth date on their arrival day,
+ * so counts and rules never keep a flag that was true for the old dates. Purged guests and guests with
  * no birth date are left alone. Returns the rows changed. Throws IdentityDecryptionError like listGuests.
  */
 export async function syncMinorFlags(

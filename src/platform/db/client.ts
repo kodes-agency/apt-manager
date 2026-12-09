@@ -21,11 +21,11 @@ export type AppDb = PgDatabase<NodePgQueryResultHKT, Record<string, unknown>>
 export const POOL_MAX = 10
 /**
  * A query waiting this long for a free connection fails instead of waiting for ever: transactions waiting for a
- * stay's lock must never starve the one holding it of a connection (review wave 4, B3).
+ * stay's lock must never starve the one holding it of a connection.
  */
 export const POOL_CONNECTION_TIMEOUT_MS = 10_000
 /**
- * Time limits that keep a stuck connection from holding a stay's lock for ever (review L7-04, INT-1).
+ * Time limits that keep a stuck connection from holding a stay's lock for ever.
  * - A statement running longer than this is cancelled by Postgres. Nothing in the app legitimately runs one for 30 s
  *   (a few apartments, small tables); migrations use their own connection and are not bound by it.
  * - `query_timeout` is pg's client-side limit, a little above the server's, for a connection that stopped answering.

@@ -1,5 +1,5 @@
 // The CSV columns that describe the person: names, personal number, birth date, sex and document. Reads the
-// check-in Identity (D6) and checks it again, because it was decrypted from storage. The content builder then
+// check-in Identity and checks it again, because it was decrypted from storage. The content builder then
 // refuses any cell a spreadsheet could run as a formula (looksLikeFormula), naming the field.
 import { isMinorOn } from '#/modules/check-in'
 import type { Identity } from '#/modules/check-in'
@@ -44,7 +44,7 @@ function namesOf(identity: Identity): Result<Names, ContentIssue> {
   const first = (identity.firstName ?? '').trim()
   const middle = (identity.middleName ?? '').trim()
   const last = (identity.lastName ?? '').trim()
-  // A guest with one name (mononym) stays blocked: both columns are mandatory (owner question, D16).
+  // A guest with one name (mononym) stays blocked: both columns are mandatory (owner question).
   if (first === '') return err(contentIssue('missing_field', 'firstName'))
   if (last === '') return err(contentIssue('missing_field', 'lastName'))
   const tooLong = (
@@ -60,7 +60,7 @@ function namesOf(identity: Identity): Result<Names, ContentIssue> {
 
 /**
  * The ЕГН for Bulgarians only. Check-in never asks a non-Bulgarian for a personal number (ЛНЧ), so none is sent
- * even if one is stored (D16; owner question whether foreign residents should give their ЛНЧ).
+ * even if one is stored (owner question whether foreign residents should give their ЛНЧ).
  */
 function personalNumber(identity: Identity): Result<string, ContentIssue> {
   if (identity.citizenship === undefined)
@@ -92,7 +92,7 @@ function documentColumns(
   }
   if (number.length > MAX_DOCUMENT_NUMBER_LENGTH)
     return err(contentIssue('too_long', 'documentNumber'))
-  // Check-in only stores A-Z and 0-9; anything else (a spreadsheet formula) is refused here too (D10).
+  // Check-in only stores A-Z and 0-9; anything else (a spreadsheet formula) is refused here too.
   if (!DOCUMENT_NUMBER_PATTERN.test(number))
     return err(contentIssue('invalid_value', 'documentNumber'))
   return ok({
@@ -120,7 +120,7 @@ function birthAndSex(
 
 /**
  * The person columns. Whether the guest is a minor is worked out from the birth date on `arrivalOn` (the reported
- * arrival day), never read from the stored `is_minor`, which goes stale when the booking moves (L3).
+ * arrival day), never read from the stored `is_minor`, which goes stale when the booking moves.
  */
 export function personColumns(
   identity: Identity,

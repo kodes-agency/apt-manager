@@ -20,7 +20,7 @@ export interface AccessRun {
 export interface AccessServices {
   /**
    * A new adapter per job run, so a run's call count holds its own calls only, even when the daily job and the
-   * 5-minute job run at once (C2).
+   * 5-minute job run at once.
    */
   readonly openRun: () => AccessRun
   /** `ACCESS_CODE_PREFIX`. */
@@ -61,7 +61,7 @@ export interface AppServices {
   readonly bookingSource: ((propertyId: number) => BookingSource) | null
   /**
    * The same Beds24 API with a short call budget (one try, 5 s), for the calls made while a stay's link lock is held:
-   * the GUESTLINK write-back, Resend and Replace (review wave 4, B3). Left out: `bookingSource` is used.
+   * the GUESTLINK write-back, Resend and Replace. Left out: `bookingSource` is used.
    */
   readonly linkWriter?: ((propertyId: number) => BookingWriter) | null
   /** The Beds24 message API (door code in the platform chat); null without `BEDS24_REFRESH_TOKEN`. */

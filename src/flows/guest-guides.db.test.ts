@@ -3,7 +3,11 @@
 // held, cancelled or no-show stay, and only the blocks a guest can see.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { addBlock, createGuide, publishGuide } from '#/modules/guides'
+import {
+  addBlock,
+  createGuide,
+  publishGuide,
+} from '#/modules/guides/index.server'
 import { newId } from '#/shared/ids'
 import {
   A10_ID,

@@ -135,7 +135,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     expect(decision.stay.beds24LinkItemId).toBe(555)
   })
 
-  // M1: the app wrote the item 3 minutes after the stored change; Beds24 messages from before that write do not
+  // The app wrote the item 3 minutes after the stored change; Beds24 messages from before that write do not
   // know the item yet, so their missing GUESTLINK says nothing about it.
   const writtenAt = (): Date =>
     new Date(SNAPSHOT.modifiedAt.getTime() + 3 * 60_000)

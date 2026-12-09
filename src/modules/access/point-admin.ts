@@ -3,7 +3,7 @@
 // every secret column. Each change writes `access_point_changed` with the field names only, in the same transaction.
 import { asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { AuditDetails } from '#/modules/audit'
 import {
   decryptJson,
@@ -31,8 +31,8 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-  accessPoint,
-} from './schema'
+} from './model/code-lists'
+import { accessPoint } from './schema'
 import type {
   AccessPointKind,
   AccessPointMethod,

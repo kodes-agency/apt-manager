@@ -9,7 +9,7 @@ import type {
   NotifyError,
   NotifyMessage,
 } from '#/modules/alerts'
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { AppDb } from '#/platform/db/client'
 import { logError, logInfo } from '#/platform/log'
 

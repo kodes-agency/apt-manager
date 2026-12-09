@@ -27,7 +27,7 @@ import {
   updateStay,
 } from './access-flows.test-support'
 import { loadGuestAccess } from './load-guest-access'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 
 const LOCKBOX = '7319'
@@ -221,7 +221,7 @@ describe('loadGuestAccess', () => {
       first?.items.find((i) => i.accessPointId === door)?.codeChanged,
     ).toBe(false)
     const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
-    const renewed = await newDoorCodeFlow(
+    const renewed = await newDoorCode(
       { stayId: stay.id },
       {
         db,

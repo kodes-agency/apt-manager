@@ -1,4 +1,4 @@
-// Keeping a link's expiry in step with its stay (H1): dates moved, a check-out override set or removed, a held link
+// Keeping a link's expiry in step with its stay: dates moved, a check-out override set or removed, a held link
 // brought back. The link's state is derived from `expires_at`, so a link whose old expiry has passed works again
 // as soon as the new one lies in the future; a revoked link is never touched.
 import { linkExpiresAt } from '#/modules/stays'

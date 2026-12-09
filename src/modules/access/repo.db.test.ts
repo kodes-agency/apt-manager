@@ -14,6 +14,7 @@ import {
   hasLiveGrant,
   insertPlannedGrant,
   listAccessPoints,
+  listPointNamesByIds,
   loadAccessPointContent,
   loadGrantsForNewCode,
   loadGrantsForStay,
@@ -785,6 +786,20 @@ describe('access points and the guest page read', () => {
       role: 'primary',
       active: true,
     })
+  })
+
+  test('names the points with these ids, with their apartment, and skips unknown ids', async () => {
+    const { otherDoor, lockbox } = await seedPoints()
+
+    const names = await listPointNamesByIds(db, [otherDoor, lockbox, newId()])
+
+    expect([...names.entries()].sort()).toEqual(
+      [
+        [otherDoor, { id: otherDoor, name: 'A11 door', apartmentId: A11_ID }],
+        [lockbox, { id: lockbox, name: 'Lockbox', apartmentId: null }],
+      ].sort(),
+    )
+    expect((await listPointNamesByIds(db, [])).size).toBe(0)
   })
 
   test('loadGuestAccessData returns the apartment points and the stay grants', async () => {

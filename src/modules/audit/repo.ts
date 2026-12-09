@@ -10,14 +10,16 @@ import {
   isAuditSubjectId,
   isAuditSubjectType,
 } from './model/actions'
-import type { AuditAction, AuditDetails, SubjectTypeOf } from './model/actions'
+import type {
+  AuditAction,
+  AuditActor,
+  AuditDetails,
+  SubjectTypeOf,
+} from './model/actions'
 import { auditLog } from './schema'
-import type { AUDIT_ACTORS } from './schema'
 
 /** The Drizzle client or a transaction, so a flow can write the audit row in its own transaction. */
 export type AuditDb = AppDb
-
-export type AuditActor = (typeof AUDIT_ACTORS)[number]
 
 export type AuditEntry = {
   readonly [A in AuditAction]: {

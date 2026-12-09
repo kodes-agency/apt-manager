@@ -165,7 +165,7 @@ describe('createEstiCsvChannel', () => {
     ['middleName', '@A1', 'MiddleName'],
     ['identityNumber', '\t=1', 'IdentityNumber'],
     ['lastName', '\r=1', 'LastName'],
-    // L2: what a spreadsheet may still run after trimming or normalising the cell on import.
+    // What a spreadsheet may still run after trimming or normalising the cell on import.
     ['firstName', ' =1+1', 'FirstName'],
     ['firstName', '\u00A0=1+1', 'FirstName'],
     ['firstName', '\uFEFF=1+1', 'FirstName'],

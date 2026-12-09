@@ -32,7 +32,8 @@ import { isSubjectIdFor } from './model/validate-subject'
 import { upgradeOpenAlert } from './model/upgrade-open-alert'
 import type { SubjectType } from './model/alert-subject'
 import type { AlertDraft } from './model/build-alert'
-import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES, alert } from './schema'
+import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES } from './model/code-lists'
+import { alert } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AlertsDb = AppDb
@@ -473,6 +474,29 @@ export async function listOpenAlerts(
     )
     .orderBy(desc(alert.createdAt), desc(alert.id))
     .limit(Math.min(options.limit, MAX_PAGE_SIZE))
+  return rows.map(toAlert)
+}
+
+/** The open alerts about one subject (a stay's page lists them), urgent first, then newest. */
+export async function listOpenAlertsForSubject(
+  db: AlertsDb,
+  subject: AlertSubjectRef,
+): Promise<readonly Alert[]> {
+  const rows = await db
+    .select()
+    .from(alert)
+    .where(
+      and(
+        isNull(alert.resolvedAt),
+        eq(alert.subjectType, subject.type),
+        eq(alert.subjectId, subject.id),
+      ),
+    )
+    .orderBy(
+      desc(sql`${alert.severity} = 'urgent'`),
+      desc(alert.createdAt),
+      desc(alert.id),
+    )
   return rows.map(toAlert)
 }
 

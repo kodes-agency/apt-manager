@@ -55,7 +55,7 @@ export type StayPage =
       readonly kind: 'ok'
       readonly detail: StayDetail
       readonly defaults: StayPageDefaults
-      /** SwitchBot is set up: without it the page hides the code actions and says why (final admin review ADM-13). */
+      /** SwitchBot is set up: without it the page hides the code actions and says why. */
       readonly accessConfigured: boolean
       /** The stay's problem reports, open first; never their text. */
       readonly problems: readonly AdminProblemItem[]

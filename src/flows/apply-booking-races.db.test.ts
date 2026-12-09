@@ -1,4 +1,4 @@
-// apply-booking against a real Postgres in the awkward orders (review wave 4, B2/B3/B8/B9): two messages inside one
+// apply-booking against a real Postgres in the awkward orders: two messages inside one
 // Beds24 second (resolved by reading the booking), a webhook waiting behind a Beds24 write that holds the stay's lock,
 // a message dated in the future, and one message delivered twice at the same moment.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'

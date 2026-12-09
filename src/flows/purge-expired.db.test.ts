@@ -4,7 +4,7 @@
 // changes nothing; no personal value is logged.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listAudit } from '#/modules/audit'
+import { listAudit } from '#/modules/audit/index.server'
 import {
   BG_LEAD,
   DE_ADULT,

@@ -3,8 +3,8 @@
 // trying it and the alert resolves on the next run; one `code_sent_by_hand` audit row per grant, in the same
 // transaction. `chat_sent_at` is left alone: it means sent through the chat. The admin button comes with the stays
 // screens. Reads no PIN.
-import { listGrantIdsForStay } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
+import { listGrantIdsForStay } from '#/modules/access/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'

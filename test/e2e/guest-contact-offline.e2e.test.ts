@@ -1,10 +1,10 @@
-// The guest pages' fixes from the readiness review, in Chromium against the production build:
-// - the night contact and the booking-chat line on the access page before check-in, from the arrival day (L9-01);
-// - a throttled address gets 429 with Retry-After, not 404, and the phone keeps the saved door-code page (L6-01);
+// The guest pages' offline and contact behaviour, in Chromium against the production build:
+// - the night contact and the booking-chat line on the access page before check-in, from the arrival day;
+// - a throttled address gets 429 with Retry-After, not 404, and the phone keeps the saved door-code page;
 // - check-in pages are never saved on the phone, and a stay's saved pages are pruned together 30 days after the last
-//   refresh of any of them (L9-06);
-// - the saved access page says "slow or no connection" at the top, with a reload button (L9-04);
-// - the guest pages' own error and not-found screens, in Bulgarian and English (L9-05).
+//   refresh of any of them;
+// - the saved access page says "slow or no connection" at the top, with a reload button;
+// - the guest pages' own error and not-found screens, in Bulgarian and English.
 // Pages reach the server through a small proxy the test controls (no answer, or a 429), as in offline.e2e.test.ts.
 import { createServer, request } from 'node:http'
 import type { ServerResponse } from 'node:http'

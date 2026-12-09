@@ -43,8 +43,8 @@ type Disposition =
   | { readonly kind: 'hold' }
 
 /**
- * Only a cancellation, a no-show or "never came" removes a guest. A booking back in request/inquiry (`pending`,
- * M3), a stay in the virtual room, and a guest back in draft (L4) are held: no DEL while the stay may still happen.
+ * Only a cancellation, a no-show or "never came" removes a guest. A booking back in request/inquiry (`pending`),
+ * a stay in the virtual room, and a guest back in draft are held: no DEL while the stay may still happen.
  */
 function dispositionOf(input: PlanInput, guest: PlanGuest): Disposition {
   const { stay } = input
@@ -101,7 +101,7 @@ function holdPlan(rows: readonly ExistingRegistration[]): GuestPlan {
 
 /**
  * An entry (register uin) can move with a UPD at a new place (upd_at_new_place). Its rows up to its latest
- * reported row then belong to that row's place, so the old place is finished and is never deleted later (M1).
+ * reported row then belong to that row's place, so the old place is finished and is never deleted later.
  * Pending rows after it keep their own place: until a move is reported, the entry still lives where it was.
  */
 function withLineagePlaces(
@@ -143,7 +143,7 @@ interface PlaceContext {
 
 /**
  * A place the guest should not be at: void what is pending, DEL the entry the portal has. The DEL goes to the
- * place uin the entry was reported at (M5) and hashes its own content (M1).
+ * place uin the entry was reported at and hashes its own content.
  */
 function planOldPlace(ctx: PlaceContext): GuestPlan {
   const { input, guest, apartmentId, rows } = ctx
@@ -194,7 +194,7 @@ function planCurrentPlace(ctx: PlaceContext): GuestPlan {
   if (!apartment)
     return blocked(guest.id, apartmentId, { kind: 'place_uin_missing' })
   const entry = portalEntry(rows)
-  // An entry stays at the place uin it was reported at; a corrected setting applies to new entries only (M5).
+  // An entry stays at the place uin it was reported at; a corrected setting applies to new entries only.
   const place = entry ? { ...apartment, placeUin: entry.placeUin } : apartment
   const built = buildEstiRow({
     stay: input.stay,
@@ -238,7 +238,7 @@ export function planGuest(input: PlanInput, guest: PlanGuest): GuestPlan {
   if (disposition.kind === 'remove')
     return mergePlans(placesOf(lineageRows).map((id) => planOldPlace(at(id))))
   const current = planCurrentPlace(at(disposition.apartmentId))
-  // H1: while the new place is blocked, the old entry stays as it is: no DEL until the move can be registered.
+  // While the new place is blocked, the old entry stays as it is: no DEL until the move can be registered.
   const isBlocked = current.blockers.length > 0
   const old = placesOf(lineageRows)
     .filter((id) => id !== disposition.apartmentId)

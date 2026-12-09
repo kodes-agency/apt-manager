@@ -1,9 +1,9 @@
-// The per-apartment ЕСТИ fields on the settings page (final review lead item b): the place uin, the floor and the
+// The per-apartment ЕСТИ fields on the settings page: the place uin, the floor and the
 // default night price of each apartment, and the owner's save. Nothing here is secret; the checks and the audit row
 // (`apartment_changed`, field names only) are in the flow.
 import { updateApartmentEstiByOwner } from '#/flows/settings-owner-actions'
 import type { AppServices } from '#/flows/services'
-import { listApartments } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
 
 export interface ApartmentEstiView {
   readonly id: string

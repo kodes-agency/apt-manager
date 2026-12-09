@@ -215,7 +215,7 @@ describe('needs attention', () => {
   })
 })
 
-// Final admin review (ADM-2..6), from the reviewer's probes.
+// Stays the owner pages got wrong once, each pinned as a case.
 type GrantFact = StayStatusFacts['grants'][number]
 const doorGrant = (
   status: GrantFact['status'],

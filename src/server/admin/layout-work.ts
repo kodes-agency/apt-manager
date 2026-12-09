@@ -5,18 +5,22 @@ import { z } from 'zod'
 import { readStateEntry } from '#/platform/state/integration-state'
 import { jobLastSuccessKey, staleMinutes } from '#/flows/run-alert-checks'
 import { watchedJobs } from '#/flows/scheduled/job-steps'
+import { FREQUENT_JOB_MINUTES } from '#/flows/scheduled/cadence'
 import type { Pause } from '#/flows/scheduled/job-steps'
 import type { AppServices } from '#/flows/services'
-import { countOpenUrgentAlerts, countUndeliveredAlerts } from '#/modules/alerts'
+import {
+  countOpenUrgentAlerts,
+  countUndeliveredAlerts,
+} from '#/modules/alerts/index.server'
 import type { JobName } from '#/modules/alerts'
-import { countOpenReports } from '#/modules/problems'
+import { countOpenReports } from '#/modules/problems/index.server'
 import { getSetting } from '#/modules/settings'
 
 const MS_PER_MINUTE = 60_000
 const lastSuccessSchema = z.object({ at: z.iso.datetime() })
 
 export const JOB_LABELS: Readonly<Record<JobName, string>> = {
-  'every-5-minutes': 'Five-minute run',
+  'every-5-minutes': `${FREQUENT_JOB_MINUTES}-minute run`,
   'reconcile-access': 'Door codes',
   'write-back-links': 'Guest links to Beds24',
   'run-alert-checks': 'Alert checks',

@@ -2,7 +2,7 @@
 // alert rows checked after each run (raise when due, resolve when the cause is gone, the ЕСТИ reminder across DST).
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { recordDelivery } from '#/modules/alerts'
+import { recordDelivery } from '#/modules/alerts/index.server'
 import {
   A11_ID,
   captureLogs,
@@ -558,7 +558,7 @@ describe("a departed stay's event alerts (final admin review ADM-1)", () => {
       },
       at('2027-01-07T10:00:00Z'),
     )
-    // Delivered (review WR-2: the departure clean-up closes only an alert a channel has delivered).
+    // Delivered (the departure clean-up closes only an alert a channel has delivered).
     await recordDelivery(
       db,
       raised.id,

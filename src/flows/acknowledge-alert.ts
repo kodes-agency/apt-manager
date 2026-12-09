@@ -1,9 +1,9 @@
 // The owner's "acknowledge" on an alert (architecture 7.5, decision 84): stops the repeats of a "way in" alert (mode 1;
 // mode 2 keeps repeating until resolved). The acknowledgement and its audit row are written in one transaction; a
 // second tap keeps the first time and writes no second audit row.
-import { acknowledgeAlert } from '#/modules/alerts'
-import type { Alert } from '#/modules/alerts'
-import { recordAudit } from '#/modules/audit'
+import { acknowledgeAlert } from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { AppDb } from '#/platform/db/client'
 import { isRowId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'

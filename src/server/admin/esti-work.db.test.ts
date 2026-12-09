@@ -155,7 +155,7 @@ describe('loadEstiPage', () => {
     }).finally(() => release())
     await holder
     expect(view.busy).toBe(true)
-    // Nothing unchecked is shown as if it were checked: no apartment counts, no corrections list (AR-4).
+    // Nothing unchecked is shown as if it were checked: no apartment counts, no corrections list.
     expect(view.apartments).toEqual([])
     expect(view.corrections).toEqual([])
   })

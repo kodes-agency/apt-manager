@@ -1,14 +1,10 @@
 // What the door-code flows share: the stay as the access rules see it (effective times, check-in status, short id),
 // the stays the reconciler must look at, and the apartment code for audit rows. Reads only; no network.
 import type { AccessSettings, AccessStay, GrantRules } from '#/modules/access'
-import { getCheckIn } from '#/modules/check-in'
+import { getCheckIn } from '#/modules/check-in/index.server'
 import type { CheckInStatus } from '#/modules/check-in'
-import {
-  effectiveStayTimes,
-  getStayRecord,
-  listApartments,
-  listStaysInWindow,
-} from '#/modules/stays'
+import { effectiveStayTimes } from '#/modules/stays'
+import { getStayRecord, listStaysInWindow } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -115,14 +111,4 @@ export async function loadStaysForReconcile(
       toAccessStay(r, await checkInStatusOf(db, r.id), times),
     ),
   )
-}
-
-/** The apartment's code (A10) for audit details and alert subjects, or undefined when unknown. */
-export async function apartmentCodeOf(
-  db: AppDb,
-  apartmentId: string | null,
-): Promise<string | undefined> {
-  if (apartmentId === null) return undefined
-  const apartments = await listApartments(db)
-  return apartments.find((row) => row.id === apartmentId)?.code
 }

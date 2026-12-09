@@ -1,6 +1,6 @@
 // Which addresses a link button may open: https pages, phone numbers and map points; nothing that runs code.
 import { describe, expect, test } from 'vitest'
-import { MAX_LINK_LENGTH, checkLinkUrl } from './link-safety'
+import { MAX_LINK_LENGTH, checkLinkUrl, isWebLink } from './link-safety'
 
 describe('checkLinkUrl', () => {
   test.each([
@@ -56,5 +56,13 @@ describe('checkLinkUrl', () => {
   test('refuses an address over the length cap', () => {
     const long = `https://example.com/${'a'.repeat(MAX_LINK_LENGTH)}`
     expect(checkLinkUrl(long).ok).toBe(false)
+  })
+})
+
+describe('isWebLink', () => {
+  test('a web page opens in a new tab; a phone number or a map point opens its app', () => {
+    expect(isWebLink('https://maps.example.com/?q=1')).toBe(true)
+    expect(isWebLink('tel:+359 88 123 4567')).toBe(false)
+    expect(isWebLink('geo:42.69,23.32')).toBe(false)
   })
 })

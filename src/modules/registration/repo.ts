@@ -34,9 +34,8 @@ import {
   REGISTRATION_ACTIONS,
   REGISTRATION_STATUSES,
   REGISTRATION_VOID_REASONS,
-  registration,
-  registrationBatch,
-} from './schema'
+} from './model/code-lists'
+import { registration, registrationBatch } from './schema'
 
 /** The Drizzle client or a transaction: the platform's AppDb (accepts getDb() and its transactions). */
 export type RegistrationDb = AppDb

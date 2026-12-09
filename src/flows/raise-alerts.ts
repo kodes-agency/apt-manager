@@ -1,37 +1,39 @@
 // The alerts step (architecture 7.5): turns the FACTS other flows report into owner alerts. Each source (a flow that
 // checks something) reports every condition that holds now; this opens one alert per condition (`raiseAlert`
 // dedupes and upgrades in place) and then resolves the open alerts of the kinds that source owns which it no longer
-// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone (D4).
+// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone.
 // Logs counts, kinds and fixed reasons only: never a stay's data, a device id that failed its check, or text.
+import { DEVICE_ID_PATTERN } from '#/modules/access'
 import {
-  DEVICE_ID_PATTERN,
   KEYPAD_DEVICES,
+  SOURCE_KINDS,
   buildAlert,
   dedupeKeyOf,
+} from '#/modules/alerts'
+import {
   raiseAlert,
   resolveAlertsByDedupeKey,
   resolveAlertsOfKindsExcept,
-} from '#/modules/alerts'
+} from '#/modules/alerts/index.server'
 import type {
-  Alert,
   AlertKind,
+  AlertSource,
   AlertSubject,
   BookingIgnoredReason,
   JobName,
   KeypadDevice,
   NearStayChange,
-  RaiseOutcome,
   StayRef,
   SyncFailureReason,
 } from '#/modules/alerts'
+import type { Alert, RaiseOutcome } from '#/modules/alerts/index.server'
 import type { AccessSignal } from '#/modules/access'
-import { listAccessPoints } from '#/modules/access'
+import { listAccessPoints } from '#/modules/access/index.server'
 import type { LinkFailureSignal } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import { getApartmentCode, getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
-import { apartmentCodeOf } from './access-support'
 
 /** A shown PIN changed (decision 67). An event, not a state: raised once, never resolved by absence. */
 export interface CodeChangedFact {
@@ -153,6 +155,11 @@ export interface AlertFactsBySource {
   readonly lockbox: LockboxCodeChangeFact
 }
 export type AlertSourceName = keyof AlertFactsBySource
+// Fails to compile when the sources here and the alerts module's ALERT_SOURCES drift apart.
+type SourceDrift =
+  Exclude<AlertSourceName, AlertSource> | Exclude<AlertSource, AlertSourceName>
+const NO_SOURCE_DRIFT: [SourceDrift] extends [never] ? true : never = true
+void NO_SOURCE_DRIFT
 
 type LinkFailureFact = LinkFailureSignal & { readonly kind: 'link_not_written' }
 type AnyFact =
@@ -168,48 +175,6 @@ type AnyFact =
   | BookingIgnoredFact
   | NearStayChangedFact
   | LockboxCodeChangeFact
-
-/**
- * The kinds each source owns: their open alerts are resolved when the source no longer reports them. Event kinds
- * (`code_changed`) are not listed: nothing reports them again, so absence says nothing.
- */
-export const SOURCE_KINDS: Readonly<
-  Record<AlertSourceName, readonly AlertKind[]>
-> = {
-  reconcile_access: [
-    'stay_unassigned',
-    'times_not_set',
-    'window_invalid',
-    'code_unconfirmed',
-    'code_failed',
-    'held_code',
-    'revoke_unverified',
-    'pin_unavailable',
-    'device_missing',
-    'device_offline',
-    'switchbot_calls_high',
-  ],
-  daily_access: ['keypad_nearly_full', 'battery_low'],
-  link_write: ['link_not_written'],
-  pull: ['sync_failing'],
-  switchbot_credentials: ['sync_failing'],
-  stored_names: ['sync_failing'],
-  time_checks: [
-    'link_not_opened',
-    'checkin_missing',
-    'checkin_missing_arrival_day',
-    'link_missing',
-    'no_access_point',
-    'esti_reminder',
-  ],
-  job_health: ['job_stale'],
-  code_chat: ['code_chat_failed'],
-  // Derived each run from the recorded Beds24 events, so absence means the booking is no longer ignored.
-  beds24_ignored: ['booking_ignored'],
-  // Event kinds: never reported again, so these sources resolve nothing (the owner or the departure does).
-  beds24_changes: [],
-  lockbox: [],
-}
 
 /**
  * `sync_failing` is shared by several sources, so each of these resolves only its own keys, never another's. The pull
@@ -311,11 +276,11 @@ function createLoader(db: AppDb, cipher: FieldCipher): Loader {
   const loadStay = async (stayId: string): Promise<StayRef | null> => {
     const record = await getStayRecord(db, cipher, stayId)
     if (record === null) return null
-    const code = await apartmentCodeOf(db, record.apartmentId)
+    const code = await getApartmentCode(db, record.apartmentId)
     return {
       id: record.id,
       beds24BookingId: record.beds24BookingId,
-      apartmentCode: code ?? null,
+      apartmentCode: code,
       arrivalOn: record.arrivalOn,
       departureOn: record.departureOn,
     }
@@ -334,7 +299,7 @@ function createLoader(db: AppDb, cipher: FieldCipher): Loader {
         (p) => p.providerDeviceId === deviceId && p.apartmentId !== null,
       )
       if (point === undefined) return null
-      return (await apartmentCodeOf(db, point.apartmentId)) ?? null
+      return getApartmentCode(db, point.apartmentId)
     },
   }
 }

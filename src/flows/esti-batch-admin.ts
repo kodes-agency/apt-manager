@@ -2,25 +2,27 @@
 // "Discard batch" when the file was not uploaded (its rows go back to pending, nothing lost), the corrections-due
 // list (UPD and DEL rows kept out of the CSV while `esti.corrections_in_csv` is off) and "Done in portal" for one
 // correction. Each action writes its audit entry in the same transaction; all take the registration lock.
-import { lastApartmentFieldChangeAt, recordAudit } from '#/modules/audit'
+import {
+  lastApartmentFieldChangeAt,
+  recordAudit,
+} from '#/modules/audit/index.server'
 import {
   discardBatch,
   listPendingRegistrations,
   listStayRegistrations,
   markBatchSubmitted,
   markDoneInPortal,
-  parseEstiRegistrationId,
   setEstiRegistrationId,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
+import { parseEstiRegistrationId } from '#/modules/registration'
 import type {
   BatchError,
   DoneInPortalError,
   EstiIdError,
-  RegistrationAction,
   RegistrationBatchRecord,
   RegistrationRecord,
-  RowSnapshot,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
+import type { RegistrationAction, RowSnapshot } from '#/modules/registration'
 import type { AppDb } from '#/platform/db/client'
 import { isLockTimeout, withLockTimeout } from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
@@ -302,7 +304,7 @@ export interface EstiPagePlanDeps extends CorrectionsDueDeps {
 }
 
 /**
- * The ЕСТИ page's plan (final review ADM-11): always plans, whatever `esti.corrections_in_csv`, so the waiting
+ * The ЕСТИ page's plan: always plans, whatever `esti.corrections_in_csv`, so the waiting
  * counts say what today's data says. Waits at most 5 s for the registration lock, then answers `busy`.
  */
 export async function planEstiPage(

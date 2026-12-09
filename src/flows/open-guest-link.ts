@@ -4,9 +4,9 @@
 import {
   findLinkByTokenHash,
   recordLinkOpen,
-  resolveLink,
-} from '#/modules/guest-links'
-import type { GuestLinksDb } from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { resolveLink } from '#/modules/guest-links'
+import type { GuestLinksDb } from '#/modules/guest-links/index.server'
 import { hashToken } from '#/platform/crypto/tokens'
 import { logInfo } from '#/platform/log'
 import type { FailureLimiter } from '#/platform/rate-limit'

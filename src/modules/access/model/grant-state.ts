@@ -4,13 +4,13 @@
 // createKey answered after its grant was cancelled is still deleted (cancelled --create_landed--> revoking).
 // The reconciler applies `create_sent` BEFORE it calls createKey (record before sending): a create that times out
 // may still land, so the grant must already count as sent. A refusal that says the hub, the keypad or the quota is
-// down, or SwitchBot cannot be reached (ATTEMPT_FREE_REFUSALS), gives that attempt back with `create_refused` (C1,
-// L3-05): an outage has its own alerts, and the grant keeps trying every 10 minutes instead of becoming `failed`.
+// down, or SwitchBot cannot be reached (ATTEMPT_FREE_REFUSALS), gives that attempt back with `create_refused`:
+// an outage has its own alerts, and the grant keeps trying every 10 minutes instead of becoming `failed`.
 // Other failures keep counting toward the cap.
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import type { ProviderErrorKind } from '../provider'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import { isProtected } from './timing'
 import { OWNER_REVOKE_REASONS } from './types'
 import type {

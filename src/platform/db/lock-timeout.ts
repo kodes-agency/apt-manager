@@ -1,4 +1,4 @@
-// Bounded waits for a lock (review wave 4, B3). `withLockTimeout` sets Postgres `lock_timeout` for the rest of the
+// Bounded waits for a lock. `withLockTimeout` sets Postgres `lock_timeout` for the rest of the
 // current transaction (like SET LOCAL), so a statement that waits longer for any lock (an advisory lock included)
 // fails with SQLSTATE 55P03 instead of waiting for ever. `isLockTimeout` recognises that failure, however the driver
 // or Drizzle wrapped it, so a flow can turn it into its own "busy" or "conflict" answer.

@@ -34,7 +34,7 @@ type MissingField = Exclude<keyof EstiContent, (typeof CONTENT_FIELDS)[number]>
 const NO_MISSING_FIELD: [MissingField] extends [never] ? true : never = true
 void NO_MISSING_FIELD
 
-/** A 32-byte key, derived for this purpose only (security L2: never a short or reused secret). */
+/** A 32-byte key, derived for this purpose only (never a short or reused secret). */
 export type HashKey = Uint8Array
 const HASH_KEY_BYTES = 32
 
@@ -51,7 +51,7 @@ export function hashContent(content: EstiContent, key: HashKey): string {
 /**
  * Whether a row's stored hash matches the content about to be exported. Every action has a checkable hash: NEW and
  * UPD rows hash their built content, DEL rows hash their DEL content (buildDelContent: the reported snapshot plus
- * today's identity; M1). planRegistrationRows' `exportable` already lists only pending rows whose hash matches
+ * today's identity). planRegistrationRows' `exportable` already lists only pending rows whose hash matches
  * today's data, with that content, so the export flow uses this as a last guard: false means re-plan, never export
  * under a stale hash. A purged (null) hash never matches.
  */

@@ -3,7 +3,7 @@
 // retention is over (or a cancelled stay's grace, decision 102) the stay is purged in full. Always audited.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listGuests } from '#/modules/check-in'
+import { listGuests } from '#/modules/check-in/index.server'
 import {
   BG_LEAD,
   DE_ADULT,

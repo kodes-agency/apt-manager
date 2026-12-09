@@ -51,7 +51,7 @@ export function estiCsvFilename(
 }
 
 /**
- * The first cell a spreadsheet could run as a formula (security H1, D10): a formula sign first, or after leading
+ * The first cell a spreadsheet could run as a formula: a formula sign first, or after leading
  * blanks or invisible characters, or a full-width sign (looksLikeFormula). Such a cell is refused, never altered:
  * a prefixed apostrophe would reach the register. The detail names the row and column, never the value. The
  * content builder already blocks such a guest on its own, so this only catches data that bypassed it.

@@ -5,23 +5,24 @@
 // stay's minor flags are re-derived (syncMinorFlags) and, when the lead guest is now confirmed, the check-in completes
 // (a released stay completes by the owner, decision 81). Nothing else ЕСТИ-related happens here: the export flow
 // re-plans the registration rows (an edit after export becomes a UPD there).
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { GUEST_FIELDS } from '#/modules/audit'
+import { IDENTITY_FIELDS, confirmGuest } from '#/modules/check-in'
 import {
-  IDENTITY_FIELDS,
   addGuest,
-  confirmGuest,
   getOrCreateCheckIn,
   listGuests,
   syncMinorFlags,
   updateGuest,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type {
   CheckInRecord,
+  GuestRecord,
+} from '#/modules/check-in/index.server'
+import type {
   ConfirmedGuest,
   FieldError,
   FieldWarning,
-  GuestRecord,
   IdentityField,
 } from '#/modules/check-in'
 import type { StayRecord } from '#/modules/stays'

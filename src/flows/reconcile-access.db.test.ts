@@ -38,7 +38,7 @@ import {
   SWITCHBOT_CALLS_KEY,
 } from '#/platform/state/integration-state'
 import { reconcileAlertInput } from './access-alert-facts'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 import type { ReconcileAccessDeps } from './reconcile-access'
 import { z } from 'zod'
@@ -193,7 +193,7 @@ describe('reconcileAccess', () => {
       ...(await grantsOf(first.id)),
       ...(await grantsOf(second.id)),
     ]
-    // Both grants were recorded as sent before their call (A1). A hub that is down gives the attempt back (C1), so
+    // Both grants were recorded as sent before their call. A hub that is down gives the attempt back, so
     // the refused try is not counted toward the cap.
     expect(grants.map((g) => g.status)).toEqual(['creating', 'creating'])
     expect(grants.filter((g) => g.attempts === 0)).toEqual([
@@ -627,7 +627,7 @@ describe('record before sending (A1)', () => {
       depsAt(fake, DAY_BEFORE, { provider: landsButFails(fake) }),
     )
 
-    // A timeout gives the attempt back (L3-05: a vendor outage must not fail the grant), but the grant stays
+    // A timeout gives the attempt back (a vendor outage must not fail the grant), but the grant stays
     // `creating` with its send time: the code may have landed, so a retire still deletes it and a resend waits.
     expect(await onlyGrant(stay.id)).toMatchObject({
       status: 'creating',
@@ -709,7 +709,7 @@ describe('record before sending (A1)', () => {
     })
     await confirmCodes(fake)
     const grant = await onlyGrant(stay.id)
-    // A late second landing of the same createKey (A1's timeout case): same name, same PIN.
+    // A late second landing of the same createKey (a create that timed out but landed): same name, same PIN.
     await fake.createCode(DEV_A10, {
       name: grant.providerKeyName,
       pin: grant.pin ?? '000000',
@@ -1092,7 +1092,7 @@ describe('owner actions racing the create (A2)', () => {
       createCode: async (device, code) => {
         if (!raced) {
           raced = true
-          const renewed = await newDoorCodeFlow(
+          const renewed = await newDoorCode(
             { stayId: stay.id },
             newCodeDeps(DAY_BEFORE),
           )
@@ -1123,7 +1123,7 @@ describe('owner actions racing the create (A2)', () => {
         const listed = await fake.listCodes()
         if (!raced) {
           raced = true
-          await newDoorCodeFlow({ stayId: stay.id }, newCodeDeps(DAY_BEFORE))
+          await newDoorCode({ stayId: stay.id }, newCodeDeps(DAY_BEFORE))
         }
         return listed
       },

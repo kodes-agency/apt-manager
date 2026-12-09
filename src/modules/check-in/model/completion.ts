@@ -2,13 +2,13 @@
 // The caller reads the rows and the settings; this only decides.
 // The privacy confirmation (`privacy_confirmed_at`) is recorded but is NOT a condition here: product spec 3.2 and
 // the data model make completion depend on the lead guest and the house rules only (decisions 81, 89). Owner
-// question (D16): should it become one? Then add it as a blocker in this file.
+// question: should it become one? Then add it as a blocker in this file.
 import type {
   CHECK_IN_COMPLETED_BY,
   CHECK_IN_LOCALES,
   CHECK_IN_STATUSES,
   GUEST_ENTRY_METHODS,
-} from '../schema'
+} from './code-lists'
 import type { GuestStatus } from './guest-status'
 
 export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number]

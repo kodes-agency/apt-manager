@@ -7,31 +7,30 @@
 // the urgent `problem_report` alert raised. A failed raise rolls the report back, so the phone keeps it and sends it
 // again. The alert carries the category, the stay's short id, apartment, dates and the admin link, never the text
 // (spec 3.8). Nothing here is audited or logged with the text.
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import type { AlertDraft } from '#/modules/alerts'
 import {
   MAX_REPORTS_PER_STAY_PER_DAY,
-  countStayReportsSince,
-  createProblemReport,
-  findReportByClientId,
   isReportingOpen,
-  listStayReports,
   parseProblemReport,
   reportDayStart,
 } from '#/modules/problems'
-import type {
-  ProblemCategory,
-  ProblemReport,
-  ProblemReportInput,
-} from '#/modules/problems'
-import { getStayRecord } from '#/modules/stays'
+import {
+  countStayReportsSince,
+  createProblemReport,
+  findReportByClientId,
+  listStayReports,
+} from '#/modules/problems/index.server'
+import type { ProblemCategory, ProblemReportInput } from '#/modules/problems'
+import type { ProblemReport } from '#/modules/problems/index.server'
+import { getApartmentCode, getStayRecord } from '#/modules/stays/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { lockNamedXact } from '#/platform/db/lock-timeout'
 import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
-import { apartmentCodeOf } from './access-support'
 
 export interface ReportProblemDeps {
   readonly db: AppDb
@@ -86,7 +85,7 @@ async function alertDraftFor(
   category: ProblemCategory,
   now: Date,
 ): Promise<AlertDraft | null> {
-  const apartmentCode = await apartmentCodeOf(deps.db, record.apartmentId)
+  const apartmentCode = await getApartmentCode(deps.db, record.apartmentId)
   const built = buildAlert(
     {
       kind: 'problem_report',
@@ -95,7 +94,7 @@ async function alertDraftFor(
       stay: {
         id: record.id,
         beds24BookingId: record.beds24BookingId,
-        apartmentCode: apartmentCode ?? null,
+        apartmentCode,
         arrivalOn: record.arrivalOn,
         departureOn: record.departureOn,
       },

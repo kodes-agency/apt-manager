@@ -41,7 +41,7 @@ async function staysToAlert(db: AppDb, now: Date): Promise<readonly string[]> {
 }
 
 /**
- * Review WR-4: how many departed stays saw the lockbox and never had this alert because they left before the
+ * How many departed stays saw the lockbox and never had this alert because they left before the
  * lookback (the go-live backlog, or a downtime longer than the lookback). Logged as a count only, when not zero and changed since the last line.
  */
 /** The count this process logged last, so an unchanged backlog is logged once rather than on every 5-minute run. */

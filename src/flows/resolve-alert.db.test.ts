@@ -1,8 +1,8 @@
-// The owner's "Resolve" on an event alert and the resolve of a departed stay's event alerts, against a real Postgres
-// (final admin review ADM-1): the alert row, its audit entry, the refusals, and which alerts the departure closes.
+// The owner's "Resolve" on an event alert and the resolve of a departed stay's event alerts, against a real Postgres:
+// the alert row, its audit entry, the refusals, and which alerts the departure closes.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { ALERT_KINDS, recordDelivery } from '#/modules/alerts'
+import { recordDelivery } from '#/modules/alerts/index.server'
 import { newId } from '#/shared/ids'
 import { auditRows, db, insertStay } from './access-flows.test-support'
 import {
@@ -10,9 +10,7 @@ import {
   raiseDirect,
   resetAlertTables,
 } from './alert-flows.test-support'
-import { SOURCE_KINDS } from './raise-alerts'
 import {
-  OWNER_RESOLVABLE_KINDS,
   resolveAlertByOwner,
   resolveDepartedStayEventAlerts,
 } from './resolve-alert'
@@ -46,25 +44,6 @@ beforeEach(resetAlertTables)
 afterAll(async () => {
   await resetAlertTables()
   await db.$client.end()
-})
-
-describe('which kinds the owner may resolve', () => {
-  test('exactly the kinds no check owns: the events', () => {
-    const owned = new Set(Object.values(SOURCE_KINDS).flat())
-    expect([...OWNER_RESOLVABLE_KINDS].sort()).toEqual(
-      ALERT_KINDS.filter((k) => !owned.has(k)).sort(),
-    )
-    expect(OWNER_RESOLVABLE_KINDS).toEqual(
-      expect.arrayContaining([
-        'code_not_working',
-        'code_changed',
-        'problem_report',
-        'lockbox_code_change',
-        'near_stay_changed',
-      ]),
-    )
-    expect(OWNER_RESOLVABLE_KINDS).not.toContain('code_failed')
-  })
 })
 
 describe('resolveAlertByOwner', () => {

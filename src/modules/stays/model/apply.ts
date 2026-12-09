@@ -2,14 +2,14 @@
 // decide to ignore it, call it stale, or create/update the stay, and list the changes for flows to act on.
 //
 // "Already applied" is the repo's call, made from beds24_event (booking id, modifiedTime) before this runs
-// (decision 65). Here only a modifiedTime strictly older than the highest one seen for the booking is stale (D17):
+// (decision 65). Here only a modifiedTime strictly older than the highest one seen for the booking is stale:
 // seen means the stored stay or any beds24_event row, ignored ones included, so a late older message cannot bring
 // back a booking first seen as cancelled. An equal one is applied again, harmlessly, so a failed apply never
 // blocks its own retry or the pull; but a MESSAGE that would move a cancelled stay of that same second back to booked
-// is stale (review B2: two messages in one second cannot be ordered; the flow reads Beds24 to settle such a tie). A
-// fresh read from Beds24 is the truth of its second and is applied, a reinstatement included (review D4). A
-// modifiedTime more than FUTURE_TOLERANCE_MS ahead of now is ignored as `future_time` (B8) and alerts the owner (D3).
-// A cancelled booking is never news: it is checked before its property and room (D5).
+// is stale (two messages in one second cannot be ordered; the flow reads Beds24 to settle such a tie). A
+// fresh read from Beds24 is the truth of its second and is applied, a reinstatement included. A
+// modifiedTime more than FUTURE_TOLERANCE_MS ahead of now is ignored as `future_time` and alerts the owner.
+// A cancelled booking is never news: it is checked before its property and room.
 import { newId } from '#/shared/ids'
 import type { BookingSnapshot } from '../booking-source'
 import { isNoShow, placeRoom, stayStatusOf } from './beds24-mapping'
@@ -47,12 +47,12 @@ export interface ApplyContext {
   readonly now: Date
   /**
    * When the app last wrote this stay's GUESTLINK info item to Beds24 (guest-links `lastLinkWriteAt`), or null.
-   * A message from before that write cannot know the item, so its missing GUESTLINK clears nothing (M1).
+   * A message from before that write cannot know the item, so its missing GUESTLINK clears nothing.
    */
   readonly guestLinkWrittenAt: Date | null
   /**
    * The snapshot is a fresh read from the Beds24 API (the flow's same-second tie path), not a message: it is the
-   * truth of its second, so the same-second "never back from cancelled" guard does not apply (review D4).
+   * truth of its second, so the same-second "never back from cancelled" guard does not apply.
    */
   readonly freshRead?: boolean
   /**
@@ -65,7 +65,7 @@ export interface ApplyContext {
 
 /**
  * A message whose modifiedTime is further ahead of the apply time than this is not applied (`future_time`): one bad
- * time would otherwise make every real later change stale (review B8). It is recorded, but never counts as "seen".
+ * time would otherwise make every real later change stale. It is recorded, but never counts as "seen".
  */
 export const FUTURE_TOLERANCE_MS = 5 * 60_000
 
@@ -115,9 +115,9 @@ const isFromTheFuture = (snapshot: BookingSnapshot, now: Date): boolean =>
   snapshot.modifiedAt.getTime() > now.getTime() + FUTURE_TOLERANCE_MS
 
 /**
- * Two messages inside one Beds24 second cannot be ordered (review B2): a message that would move a cancelled stay of
+ * Two messages inside one Beds24 second cannot be ordered: a message that would move a cancelled stay of
  * that same second back to booked is never trusted, whichever came last; the flow reads Beds24 instead. A later
- * second is a real reinstatement, and so is a fresh read of the same second (review D4).
+ * second is a real reinstatement, and so is a fresh read of the same second.
  */
 function isTieReinstatement(
   existing: StayFacts | null,
@@ -148,7 +148,7 @@ function skipReason(
   ) {
     return { kind: 'stale' }
   }
-  // A cancelled booking is not news (review D5), whatever its property or room: one the app never stored stays
+  // A cancelled booking is not news, whatever its property or room: one the app never stored stays
   // unstored, and a stay is cancelled (keeping its room, see nextPlacement).
   if (snapshot.status === 'cancelled') {
     return !existing && IGNORE_CANCELLED_BEFORE_SEEN
@@ -168,7 +168,7 @@ function skipReason(
 
 /**
  * The stay's Beds24 room and apartment. A stay cancelled from another property or an unknown room (only a cancel gets
- * this far from there, review D5) keeps the room and apartment it had, so its door code and link are still found.
+ * this far from there) keeps the room and apartment it had, so its door code and link are still found.
  */
 function nextPlacement(
   existing: StayFacts | null,
@@ -219,7 +219,7 @@ function nextTimes(
 
 /**
  * cancelled_at and no_show_at keep their first time. A Beds24 noShow marks the stay unless it is already marked;
- * a Beds24 "clear" removes only a mark Beds24 set, never the owner's own (D17).
+ * a Beds24 "clear" removes only a mark Beds24 set, never the owner's own.
  */
 function nextMarks(
   existing: StayFacts | null,
@@ -244,8 +244,8 @@ function nextMarks(
 }
 
 /**
- * Beds24 is the truth for the GUESTLINK item only when the message carried info items (D17), and its absence
- * counts only in a message changed strictly after the app's last write of the item (M1): an older message,
+ * Beds24 is the truth for the GUESTLINK item only when the message carried info items, and its absence
+ * counts only in a message changed strictly after the app's last write of the item: an older message,
  * delivered late, was taken before the item existed.
  */
 function nextLinkItemId(
@@ -315,7 +315,7 @@ function nextStay(
   }
 }
 
-/** A new stay is `created`; one first seen as a no-show says so too, so no flow treats it as an ordinary arrival (L2). */
+/** A new stay is `created`; one first seen as a no-show says so too, so no flow treats it as an ordinary arrival. */
 function createChanges(stay: StayFacts): ReadonlyArray<StayChange> {
   return stay.noShowAt === null
     ? [{ type: 'created' }]

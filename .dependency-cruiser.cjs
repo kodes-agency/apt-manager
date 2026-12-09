@@ -1,5 +1,5 @@
 // Import rules from docs/architecture.md section 6. Run with `pnpm lint:deps`.
-// Layers, top to bottom: routes -> flows -> modules (index.ts only) -> platform, shared.
+// Layers, top to bottom: routes -> flows -> modules (index.ts or index.server.ts only) -> platform, shared.
 // integrations/ implement module ports and sit beside flows. Each rule says why it exists.
 
 const BROWSER_ONLY_PACKAGES = '(^|/node_modules/)(tesseract\\.js|mrz)(/|$)'
@@ -29,6 +29,31 @@ const CONTAINER_EDGES = [
   '^src/flows/scheduled/nitro-plugin\\.ts$',
 ]
 
+// A module has two doors. index.ts is pure: types, code lists, rules and ports, safe to load in the browser.
+// index.server.ts holds the repo queries and anything else that touches the database; Start's import protection
+// refuses any `*.server.*` file in the browser build. The settings module keeps a single index.ts for now, because
+// the settings pages are being redesigned; it splits when they land.
+const MODULE_DOOR = '^src/modules/[^/]+/index(\\.server)?\\.ts$'
+const PURE_MODULE_FILES = '^src/modules/(?!settings/)[^/]+/(index\\.ts$|model/)'
+const SERVER_CODE = [
+  '^src/modules/[^/]+/(schema|repo(-writes)?)\\.ts$',
+  '\\.server\\.ts$',
+  '^src/platform/db/',
+  '(^|/)node_modules/(drizzle-orm|pg|pg-[^/]+)/',
+]
+// Pure doors that still re-export a few server names, because files that cannot change yet (the e2e tests and
+// pages the redesign is rewriting, and the settings repo) import them from index.ts. Each block is marked in its
+// index.ts. When those files import from index.server.ts, delete the block and the module's entry here.
+const DOORS_WITH_SERVER_NAMES = [
+  'alerts',
+  'audit',
+  'check-in',
+  'guest-links',
+  'stays',
+]
+// Pure doors whose rules import one of the doors above, so they load its server names too until that block goes.
+const DOORS_THAT_REACH_THEM = ['access', 'registration']
+
 // Server-only routes: no page code, never in the browser bundle.
 const SERVER_ROUTES = [
   '^src/routes/(webhooks|api)/',
@@ -50,27 +75,25 @@ module.exports = {
 
     // --- Module encapsulation -------------------------------------------------------------------------------
     {
-      name: 'modules-only-through-index',
+      name: 'modules-only-through-their-doors',
       severity: 'error',
       comment:
-        'Code outside src/modules/<x>/ may import only src/modules/<x>/index.ts. That file is the public face of ' +
-        'the area; everything else inside is free to change without touching the rest of the app.',
+        'Code outside src/modules/<x>/ may import only the two doors of the module: index.ts (pure rules, types, ' +
+        'lists and ports) and index.server.ts (repo queries). Everything else inside is free to change without ' +
+        'touching the rest of the app.',
       from: { pathNot: '^src/modules/' },
-      to: {
-        path: '^src/modules/[^/]+/',
-        pathNot: '^src/modules/[^/]+/index\\.ts$',
-      },
+      to: { path: '^src/modules/[^/]+/', pathNot: MODULE_DOOR },
     },
     {
       name: 'modules-not-into-other-modules-internals',
       severity: 'error',
       comment:
-        'A module that needs another module goes through that module index.ts, same as everyone else. Inside ' +
+        'A module that needs another module goes through that module doors, same as everyone else. Inside ' +
         'its own folder it may import anything. (A module schema.ts has the one exception below.)',
       from: { path: '^src/modules/([^/]+)/(?!schema\\.ts$)' },
       to: {
         path: '^src/modules/[^/]+/',
-        pathNot: ['^src/modules/$1/', '^src/modules/[^/]+/index\\.ts$'],
+        pathNot: ['^src/modules/$1/', MODULE_DOOR],
       },
     },
     {
@@ -84,10 +107,68 @@ module.exports = {
         path: '^src/modules/[^/]+/',
         pathNot: [
           '^src/modules/$1/',
-          '^src/modules/[^/]+/index\\.ts$',
+          MODULE_DOOR,
           '^src/modules/[^/]+/schema\\.ts$',
         ],
       },
+    },
+
+    {
+      name: 'pure-module-files-not-to-server-code',
+      severity: 'error',
+      comment:
+        'A module index.ts and its model/ files are the pure door: rules and types a page may load too. They may ' +
+        'not import a schema.ts, a repo.ts, a *.server.ts file, the database client or Drizzle, or the pure door ' +
+        'would drag the database into whatever imports it. (The doors in DOORS_WITH_SERVER_NAMES have the one ' +
+        'exception in the rule below.)',
+      from: {
+        path: PURE_MODULE_FILES,
+        pathNot: [
+          `^src/modules/(${DOORS_WITH_SERVER_NAMES.join('|')})/index\\.ts$`,
+          ...TEST_FILES,
+        ],
+      },
+      to: { path: SERVER_CODE },
+    },
+    {
+      name: 'listed-pure-doors-take-only-their-own-server-names',
+      severity: 'error',
+      comment:
+        'The pure doors in DOORS_WITH_SERVER_NAMES still re-export a few server names from their own ' +
+        'index.server.ts, for files that cannot change yet. They may take nothing else from the server side.',
+      from: {
+        path: `^src/modules/(${DOORS_WITH_SERVER_NAMES.join('|')})/index\\.ts$`,
+      },
+      to: {
+        path: SERVER_CODE,
+        pathNot: '^src/modules/$1/index\\.server\\.ts$',
+      },
+    },
+    {
+      name: 'pure-door-stays-pure',
+      severity: 'error',
+      comment:
+        'Proves the pure door is pure all the way down: nothing it imports, directly or through other files and ' +
+        'modules, is a schema, a repo, a *.server.ts file, the database client or Drizzle. Modules in ' +
+        'DOORS_WITH_SERVER_NAMES and DOORS_THAT_REACH_THEM are left out until their blocks go.',
+      from: {
+        path: '^src/modules/[^/]+/index\\.ts$',
+        pathNot: `^src/modules/(settings|${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM].join('|')})/`,
+      },
+      to: { path: SERVER_CODE, reachable: true },
+    },
+    {
+      name: 'pages-not-to-module-server-doors',
+      severity: 'error',
+      comment:
+        'Pages (routes/, ui/, pwa/) take rules and types from a module index.ts and data from the server ' +
+        'functions, never from a module index.server.ts. Start import protection refuses the file in the client ' +
+        'build anyway; this names the mistake before the build does.',
+      from: {
+        path: '^src/(routes|ui|pwa)/',
+        pathNot: [...SERVER_ROUTES, ...TEST_FILES],
+      },
+      to: { path: '^src/modules/[^/]+/index\\.server\\.ts$' },
     },
 
     // --- Layers ---------------------------------------------------------------------------------------------

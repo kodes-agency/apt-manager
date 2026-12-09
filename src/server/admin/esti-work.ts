@@ -10,8 +10,10 @@ import {
   setEstiRegistrationIdByOwner,
 } from '#/flows/esti-batch-admin'
 import type {
+  CorrectionDoneError,
   CorrectionDueItem,
   CorrectionField,
+  EstiIdSetError,
   EstiPagePlan,
 } from '#/flows/esti-batch-admin'
 import { exportEsti, isRowDueForExport } from '#/flows/export-esti'
@@ -23,16 +25,20 @@ import {
   listBatchRegistrations,
   listOpenBatches,
   listPendingRegistrations,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import type {
   ChannelErrorKind,
   RegistrationAction,
+} from '#/modules/registration'
+import type {
+  BatchError,
   RegistrationBatchRecord,
   RegistrationRecord,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import { getSettings } from '#/modules/settings'
-import { listApartments } from '#/modules/stays'
-import type { ApartmentRecord } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
+import type { ApartmentRecord } from '#/modules/stays/index.server'
+import type { Result } from '#/shared/result'
 import { sofiaDateOf } from '#/shared/sofia-time'
 
 const HISTORY_LIMIT = 20
@@ -221,7 +227,7 @@ async function planOrBusy(
 }
 
 /**
- * The page. It plans first, whatever `esti.corrections_in_csv` (final review ADM-11), so the waiting counts and the
+ * The page. It plans first, whatever `esti.corrections_in_csv`, so the waiting counts and the
  * corrections say what today's data says; "waiting" counts only the rows the export would carry. When the
  * registration lock stays taken for 5 s the page says busy and leaves out the waiting counts and the corrections.
  */
@@ -253,7 +259,7 @@ export async function loadEstiPage(deps: EstiOwnerDeps): Promise<EstiPageView> {
   return {
     busy,
     correctionsInCsv: plan.correctionsInCsv,
-    // Busy: the plan was not made, so no waiting counts and no corrections (AR-4); the page says "not checked".
+    // Busy: the plan was not made, so no waiting counts and no corrections; the page says "not checked".
     apartments: busy
       ? []
       : apartments.map((a) => rowsOf(a, pending, isCarried, today)),
@@ -323,38 +329,45 @@ export async function exportForOwner(
   return error
 }
 
-export type ActionOutcome =
-  { readonly ok: true } | { readonly ok: false; readonly reason: string }
+/** A batch-row action's answer: the flow's own error kind, so the page's words for it can be checked against it. */
+export type ActionOutcome<TReason extends string = string> =
+  { readonly ok: true } | { readonly ok: false; readonly reason: TReason }
+
+function outcomeOf<TReason extends string>(
+  result: Result<unknown, { readonly kind: TReason }>,
+): ActionOutcome<TReason> {
+  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+}
 
 export async function markSubmittedForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchError['kind']>> {
   const result = await markEstiBatchSubmitted(
     { batchId },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 export async function discardForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchError['kind']>> {
   const result = await discardEstiBatch(
     { batchId },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 export async function correctionDoneForOwner(
   deps: EstiOwnerDeps,
   input: { readonly stayId: string; readonly registrationId: string },
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<CorrectionDoneError['kind']>> {
   const plan = await planDepsOf(deps)
   const result = await markCorrectionDone(input, plan)
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 /** "Save" of the ЕСТИ id on one batch row; an empty value clears it. */
@@ -362,10 +375,10 @@ export async function estiIdForOwner(
   services: AppServices,
   registrationId: string,
   value: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<EstiIdSetError['kind']>> {
   const result = await setEstiRegistrationIdByOwner(
     { registrationId, value },
     { db: services.db, now: services.now },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }

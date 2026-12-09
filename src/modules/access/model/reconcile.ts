@@ -2,14 +2,14 @@
 // name only, so the owner's codes and other environments' codes are never touched (decision 40). Actions are data;
 // the flow applies `create_sent` BEFORE a createCode (a create that times out may land), `delete_sent` after a
 // successful deleteCode. A second keypad code with a grant's name (a create that landed twice) is deleted, with the
-// same back-off and cap as a revoking code (C3): the flow keeps those deletes per grant, and after the last one a
+// same back-off and cap as a revoking code: the flow keeps those deletes per grant, and after the last one a
 // copy still listed is a `revoke_unverified` fact (the owner deletes it in the SwitchBot app).
 import type { DeviceId, ProviderCode, ProviderCodeRequest } from '../provider'
 import { MAX_CREATE_ATTEMPTS } from './grant-state'
 import type { GrantEvent, GrantRules } from './grant-state'
 import type { AccessSignal } from './signals'
 import { clampStart } from './timing'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import { isLiveStatus } from './types'
 import type { Grant, GrantStatus } from './types'
 

@@ -1,4 +1,4 @@
-// The stay read model other modules and flows work from (decision D1): the apply facts plus the columns the apply
+// The stay read model other modules and flows work from: the apply facts plus the columns the apply
 // rules do not touch, and the derived short id. Times in it are the stored ones; use effectiveStayTimes for the
 // times that count.
 import { stayShortId } from '#/shared/ids'

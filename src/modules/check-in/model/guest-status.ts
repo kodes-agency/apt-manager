@@ -3,7 +3,7 @@
 import type { CitizenshipGroup } from '#/shared/countries'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { GUEST_STATUSES } from '../schema'
+import type { GUEST_STATUSES } from './code-lists'
 import type { FieldError, FieldWarning, Identity } from './identity'
 import { assessGuest } from './validate-guest'
 import type { ValidationContext } from './validate-guest'

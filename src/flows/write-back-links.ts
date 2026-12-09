@@ -3,26 +3,25 @@
 // write runs in its own transaction under the stay's link lock, taken with tryLockStayLinks: a stay an owner action
 // (Replace) holds is skipped until the next run instead of waiting. The lock is held across the Beds24 call on
 // purpose, so Replace and this job never both write one booking's item; give it a source with SHORT_CALL_BUDGET so a
-// Beds24 outage holds the lock seconds, not minutes (review B3). Links are tried least recently tried first. The run
+// Beds24 outage holds the lock seconds, not minutes. Links are tried least recently tried first. The run
 // stops at the first rate_limited or unauthorized failure (the next links would fail the same way and burn credits),
 // after three network failures in a row, and at its deadline (well inside the 5-minute job's lease); the links not
-// tried wait for the next run and count as unjudged. A lone network failure counts as a try on its link (review D1).
+// tried wait for the next run and count as unjudged. A lone network failure counts as a try on its link.
 // Returns the "link not written" facts for the alerts step; raises no alert. Logs link and stay ids and fixed kinds
 // only.
 import {
   findCurrentLink,
-  linkFailureSignal,
   listLinksNeedingWrite,
   tryLockStayLinks,
-  writeEligibility,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { linkFailureSignal, writeEligibility } from '#/modules/guest-links'
 import type {
   LinkFailureSignal,
   LinkWriteErrorKind,
   NotEligibleReason,
-  PendingWrite,
 } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import type { PendingWrite } from '#/modules/guest-links/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -229,7 +228,7 @@ function networkRun(step: Step, before: number): number {
 }
 
 /**
- * Whether the run stops after this step (review D1). rate_limited and unauthorized hit every link the same way, so
+ * Whether the run stops after this step. rate_limited and unauthorized hit every link the same way, so
  * the first one stops the run. A network failure may be one booking's slow call, so it is only counted on that link;
  * the run stops after NETWORK_FAILURES_TO_STOP of them in a row.
  */

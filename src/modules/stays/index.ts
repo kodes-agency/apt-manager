@@ -1,10 +1,9 @@
-// Public face of the stays module: the Beds24 booking-source port, the stay read model and the pure stay rules
-// (apply, phase, times). Code outside src/modules/stays imports only from here.
-export { BEDS24_STATUSES, NO_SHOW_SOURCES } from './schema'
+// The pure door of the stays module: the BookingSource port, the Beds24 status mapping, the apply decision, stay
+// facts and times. Safe in the browser: no Drizzle, no repo. The queries on `stay`, `apartment` and the Beds24 change
+// log are behind index.server.ts.
+export { BEDS24_STATUSES } from './model/code-lists'
 export { bookingSnapshotSchema } from './booking-source'
 export type {
-  Beds24Status,
-  BookingChannel,
   BookingList,
   BookingSnapshot,
   BookingSource,
@@ -13,95 +12,17 @@ export type {
   SourceError,
   WebhookError,
 } from './booking-source'
-export {
-  NEW_STATUS_COUNTS_AS_BOOKED,
-  NO_SHOW_SUB_STATUS,
-  channelFromApiSourceId,
-  isNoShow,
-  placeRoom,
-  stayStatusOf,
-} from './model/beds24-mapping'
-export type {
-  ApartmentRoom,
-  RoomMap,
-  RoomPlacement,
-  StayStatus,
-} from './model/beds24-mapping'
-export {
-  DROP_TIME_OVERRIDE_ON_DATE_CHANGE,
-  IGNORE_CANCELLED_BEFORE_SEEN,
-  KEEP_LEAD_NAME_WHEN_MISSING,
-  decideApply,
-  eventRecordOf,
-} from './model/apply'
-export type {
-  ApplyContext,
-  ApplyDecision,
-  EventRecord,
-  IgnoreReason,
-} from './model/apply'
-export { PERSONAL_STAY_FIELDS, isWaitingForApartment } from './model/stay-facts'
-export type {
-  GuestCounts,
-  NoShowSource,
-  StayChange,
-  StayChangeType,
-  StayDatesPair,
-  StayFacts,
-} from './model/stay-facts'
-export { stayRecordOf } from './model/stay-record'
-export type { StayExtraColumns, StayRecord } from './model/stay-record'
-export { STAY_PHASES, stayPhase } from './model/phase'
-export type { PhaseSettings, PhaseStay, StayPhase } from './model/phase'
-export {
-  effectiveStayTimes,
-  linkExpiresAt,
-  settingsStayTimes,
-} from './model/times'
-export type {
-  StayDates,
-  StayTimeSettings,
-  StayTimes,
-  StoredStayTimes,
-} from './model/times'
-export {
-  clearLeftEarly,
-  clearStayPurge,
-  clearOwnerNoShow,
-  clearTimeOverride,
-  getStayRecord,
-  listStaysInWindow,
-  loadApplyBasis,
-  markFallbackShown,
-  markLeftEarly,
-  markNoShow,
-  persistApply,
-  purgeBeds24EventsBefore,
-  purgeStayPersonalData,
-  setLinkItemId,
-  setTimeOverride,
-} from './repo'
-export type {
-  ApplyBasis,
-  ApplyWrite,
-  Beds24EventSource,
-  PersistApplyError,
-  PersistedApply,
-  LeadNameOptions,
-  StayWindow,
-  StaysDb,
-} from './repo'
-export {
-  APARTMENT_ESTI_FIELDS,
-  listApartments,
-  parseApartmentEsti,
-  updateApartmentEsti,
-} from './apartments'
-export { ALERTED_IGNORE_REASONS, listIgnoredBookings } from './ignored-bookings'
-export type { AlertedIgnoreReason, IgnoredBooking } from './ignored-bookings'
-export type {
-  ApartmentEstiField,
-  ApartmentEstiIssues,
-  ApartmentEstiValues,
-  ApartmentRecord,
-} from './apartments'
+export { channelFromApiSourceId } from './model/beds24-mapping'
+export type { RoomMap, StayStatus } from './model/beds24-mapping'
+export { decideApply } from './model/apply'
+export type { ApplyContext, ApplyDecision, IgnoreReason } from './model/apply'
+export { isWaitingForApartment } from './model/stay-facts'
+export type { StayChangeType, StayFacts } from './model/stay-facts'
+export type { StayRecord } from './model/stay-record'
+export { effectiveStayTimes, linkExpiresAt } from './model/times'
+export type { StayTimeSettings, StayTimes } from './model/times'
+
+// A server-only name still re-exported here because a file that cannot change yet imports it from this door:
+// src/server/guest/check-in-work.ts. It makes this door load the repo, so delete this line once that file imports
+// from './index.server'.
+export { getStayRecord } from './index.server'

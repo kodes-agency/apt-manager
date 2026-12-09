@@ -81,7 +81,7 @@ export async function pullJob(services: AppServices): Promise<StepStatus> {
       lockWaitMs: services.lockWaitMs,
     }),
   )
-  // A failed pull still reports the facts of the bookings it applied before the failure (review B4).
+  // A failed pull still reports the facts of the bookings it applied before the failure.
   await raiseBeds24OwnerAlerts(result.ownerFacts, raise)
   if (!result.ok) {
     await reportFailedPull(raise, result.failure)

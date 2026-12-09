@@ -1,22 +1,24 @@
 // Shared by the check-in flows (submit-check-in, admin-guests): the per-stay lock, the stay gate, the guests' own-date
 // check, the validation context, what a guest looks like to a caller, and completing the check-in when it is ready.
 // No personal value is logged, audited or put in an error here.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import { evaluateCheckIn } from '#/modules/check-in'
 import {
-  evaluateCheckIn,
   listGuests,
   markCheckInCompleted,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type {
   CheckInRecord,
+  GuestRecord,
+} from '#/modules/check-in/index.server'
+import type {
   CompletionBlocker,
   FieldError,
   GuestEntryMethod,
-  GuestRecord,
   GuestStatus,
   ValidationContext,
 } from '#/modules/check-in'
-import { getStayRecord } from '#/modules/stays'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

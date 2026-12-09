@@ -141,7 +141,7 @@ async function writeBackStep({
   const result = await writeBackLinks({
     db: services.db,
     cipher: services.cipher,
-    // The short-budget source when there is one: these calls run under the stay's link lock (review B3).
+    // The short-budget source when there is one: these calls run under the stay's link lock.
     source: (services.linkWriter ?? bookingSource)(settings.propertyId),
     now: services.now,
     settings: { cutoverOn: settings.cutoverOn, stayTimes: settings.stayTimes },

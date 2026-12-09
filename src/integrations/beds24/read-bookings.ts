@@ -1,6 +1,6 @@
 // GET /bookings, page by page (about 100 bookings a page; `pages.nextPageExists`), as snapshots. A booking that does
-// not map is not dropped and does not fail the read: it comes back in `invalid` next to the valid snapshots (review
-// L4-01), so one odd booking cannot hide the others, and the caller can keep its cursor in front of it (a skipped
+// not map is not dropped and does not fail the read: it comes back in `invalid` next to the valid snapshots,
+// so one odd booking cannot hide the others, and the caller can keep its cursor in front of it (a skipped
 // booking could be a guest's stay). The log names the booking id and our field names only.
 import { z } from 'zod'
 import type { BookingList, InvalidBooking, SourceError } from '#/modules/stays'

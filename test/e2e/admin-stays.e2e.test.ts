@@ -11,7 +11,8 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
@@ -230,14 +231,14 @@ describe('the stay page', () => {
       await v.page.getByRole('button', { name: 'Acknowledge' }).count(),
     ).toBe(0)
     expect(await v.page.getByText('Open alerts').isVisible()).toBe(true)
-    // A check owns "link not opened": no Resolve, it clears by itself (ADM-1).
+    // A check owns "link not opened": no Resolve, it clears by itself.
     expect(
       await v.page.getByText('Clears by itself when fixed.').isVisible(),
     ).toBe(true)
     expect(await v.page.getByRole('button', { name: 'Resolve' }).count()).toBe(
       0,
     )
-    // The test server has no SwitchBot: no code action, and a note says why (ADM-13).
+    // The test server has no SwitchBot: no code action, and a note says why.
     expect(
       await v.page.getByRole('button', { name: 'New door code' }).count(),
     ).toBe(0)

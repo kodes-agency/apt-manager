@@ -10,23 +10,12 @@ import {
 } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { apartment } from '#/modules/stays/schema'
-
-export const GUIDE_CATEGORIES = [
-  'building',
-  'entrance',
-  'area',
-  'apartment',
-] as const
-export const GUIDE_VISIBILITIES = ['before_check_in', 'after_check_in'] as const
-export const GUIDE_STATUSES = ['draft', 'published'] as const
-export const GUIDE_BLOCK_TYPES = [
-  'text',
-  'steps',
-  'video',
-  'checklist',
-  'info_card',
-  'link_button',
-] as const
+import {
+  GUIDE_CATEGORIES,
+  GUIDE_VISIBILITIES,
+  GUIDE_STATUSES,
+  GUIDE_BLOCK_TYPES,
+} from './model/code-lists'
 
 export const guide = pgTable(
   'guide',

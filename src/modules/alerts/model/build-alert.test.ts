@@ -1,7 +1,7 @@
 // Tests for the alert catalogue: severity, repeat mode, dedupe key and the "no personal data" rule for every kind.
 import { describe, expect, test } from 'vitest'
 import { stayShortId } from '#/shared/ids'
-import { ALERT_KINDS } from '../schema'
+import { ALERT_KINDS } from './code-lists'
 import { ALERT_CATALOGUE } from './alert-kinds'
 import type { AlertKind } from './alert-kinds'
 import type { AlertSubject, StayRef } from './alert-subject'

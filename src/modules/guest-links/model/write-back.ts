@@ -1,5 +1,5 @@
 // When the app may write the link to Beds24 (info item GUESTLINK), what a try changes, and the facts the alerts
-// module needs once writing keeps failing. Severity is not decided here (D4): alerts does that.
+// module needs once writing keeps failing. Severity is not decided here: alerts does that.
 import type { GuestLinkItem, SourceError } from '#/modules/stays'
 import { compareDays, isCalendarDay } from '#/shared/sofia-time'
 import { linkState } from './link-state'
@@ -18,8 +18,8 @@ export type NotEligibleReason =
 
 /**
  * What the flow does in Beds24 with a link. There is no blind "create": without a stored item id the booking is
- * read first (`getBooking`), because a late Beds24 message or a lost reply may have hidden an item that exists
- * (M1). Then writeAfterLookUp says update or create.
+ * read first (`getBooking`), because a late Beds24 message or a lost reply may have hidden an item that exists.
+ * Then writeAfterLookUp says update or create.
  */
 export type WriteInstruction =
   | { readonly kind: 'update'; readonly infoItemId: number }
@@ -66,7 +66,7 @@ function cutoverCheck(
 }
 
 export interface WriteBackInput {
-  /** `status` must be the stay status from stays (stayStatusOf), so `new` counts as booked only there (D3). */
+  /** `status` must be the stay status from stays (stayStatusOf), so `new` counts as booked only there. */
   readonly stay: StayForLink
   readonly link: GuestLinkRecord
   /** Setting `links.cutover_on`. */
@@ -108,7 +108,7 @@ export function writeErrorKindOf(
   }
 }
 
-/** Count a failed try and keep its kind (D12). */
+/** Count a failed try and keep its kind. */
 export function recordWriteFailure(
   link: GuestLinkRecord,
   kind: LinkWriteErrorKind,
@@ -128,7 +128,7 @@ export function recordWriteSuccess(now: Date): {
   return { writtenAt: now, lastWriteError: null, clearStoredUrl: true }
 }
 
-/** Facts for the alerts module's "link not written" alert. No severity: alerts decides it (D4). */
+/** Facts for the alerts module's "link not written" alert. No severity: alerts decides it. */
 export interface LinkFailureSignal {
   readonly stayId: string
   readonly linkId: string
