@@ -1,6 +1,6 @@
 # CI once per commit: on pushes to master (what Railway deploys) and on pull requests, not on every branch push, so
-# the same commit is not tested two or three times (the account's free private-repo minutes are shared). Commits that
-# only change docs/ skip it. It never deploys: Railway deploys from GitHub itself, and with "Wait for CI" turned on for
+# the same commit is not tested two or three times. Commits that only
+# change docs/ skip it. It never deploys: Railway deploys from GitHub itself, and with "Wait for CI" turned on for
 # the service a red run blocks that deploy, and a commit with no run (docs only) is skipped, which is fine because no
 # app code changed (docs/architecture.md, section 8).
 # No secrets are used. The suites run on fakes and generate their own throwaway keys; none of the integration

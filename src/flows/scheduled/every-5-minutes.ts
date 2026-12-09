@@ -1,7 +1,7 @@
 // The 5-minute job (architecture section 7, `*/5`), one lease. Steps in order, each isolated (a step that throws or
 // fails is logged and the next still runs; deliver-alerts always runs): reconcile door codes → send door codes in
 // the chat → write guest links back to Beds24 → time and job-health alert checks (with the door-code pause reminder)
-// → deliver alerts. Each step records its own `last_success`; only a run with no failed step records
+// → deliver alerts. Each step that has a monitor (reconcile, link write-back, alert checks) records its own `last_success`; only a run with no failed step records
 // `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
 // env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
 // channel), and a run where alerts were due and every alert channel went down fails its delivery step; the two
