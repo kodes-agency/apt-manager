@@ -15,6 +15,19 @@ export default [
     },
   },
   {
+    files: ['**/*.{ts,tsx}'],
+    // A promise nobody awaits loses its error (and, in a request, its work): each one is awaited, returned or marked
+    // with `void`. JSX attributes may take async handlers (onClick={async () => ...}).
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/no-misused-promises': [
+        'error',
+        { checksVoidReturn: { attributes: false } },
+      ],
+    },
+  },
+  {
     ignores: [
       'eslint.config.js',
       'prettier.config.js',

@@ -12,8 +12,7 @@ import type { Result } from '#/shared/result'
 import { apiUrl } from './api'
 import type { Beds24HttpDeps } from './api'
 import { createBeds24Client } from './client'
-import type { Beds24Client } from './client'
-import type { Beds24Credits } from './credits'
+import type { Beds24Client, CreditsListener } from './client'
 import { createTokenCache } from './token-cache'
 import type { TokenStore } from './token-store'
 import { WRITES_DISABLED_DETAIL } from './write-guest-link'
@@ -33,7 +32,7 @@ export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
   readonly refreshToken: string
   readonly tokenStore: TokenStore
   readonly now?: () => Date
-  readonly onCredits?: (credits: Beds24Credits) => void
+  readonly onCredits?: CreditsListener
   /**
    * Required, with no default, so a new construction site cannot message real guests by forgetting it. False (every
    * environment but production): no HTTP call, the answer is WRITES_DISABLED.

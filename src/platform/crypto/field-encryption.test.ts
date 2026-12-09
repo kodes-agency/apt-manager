@@ -143,6 +143,7 @@ describe('createFieldCipher', () => {
       } catch (caught) {
         return caught
       }
+      return undefined
     })()
     expect(error).toBeInstanceOf(FieldDecryptionError)
     const text = `${String(error)} ${JSON.stringify(error)} ${(error as Error).stack ?? ''}`
