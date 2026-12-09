@@ -14,6 +14,8 @@ import {
 import type { OutboxEntry, SubmitResult } from '#/pwa/problem-outbox'
 import { problemOutbox } from '#/pwa/problem-outbox-idb'
 import { saveForOffline } from '#/pwa/save-for-offline'
+import { PROBLEM_CATEGORIES, PROBLEM_MESSAGE_MAX } from '#/modules/problems'
+import type { ProblemCategory } from '#/modules/problems'
 import type { SendReportAnswer } from '#/server/guest/problems'
 import type {
   GuestProblemView,
@@ -36,13 +38,7 @@ import {
 import type { Locale } from '#/ui'
 import { GuestLink } from './guest-link'
 import { OUTBOX_CHANGED, sendEntryWith } from './report-outbox'
-import {
-  CATEGORY_KEYS,
-  MESSAGE_MAX,
-  REPORT_CATEGORIES,
-  reportMessages,
-} from './report-messages'
-import type { ReportCategory } from './report-messages'
+import { CATEGORY_KEYS, reportMessages } from './report-messages'
 
 interface ReportPageProps {
   readonly token: string
@@ -85,8 +81,8 @@ function outcomeOf(result: SubmitResult<SendReportAnswer>): Outcome {
   return { kind: sent.kind }
 }
 
-function isCategory(value: string): value is ReportCategory {
-  return (REPORT_CATEGORIES as readonly string[]).includes(value)
+function isCategory(value: string): value is ProblemCategory {
+  return (PROBLEM_CATEGORIES as readonly string[]).includes(value)
 }
 
 /** This stay's reports waiting on the phone; refreshed after a send and after the layout's sync. */
@@ -170,7 +166,7 @@ function ReportForm({
       ...(isCategory(category) ? {} : { category: t('errorCategory') }),
       ...(text === ''
         ? { message: t('errorMessage') }
-        : text.length > MESSAGE_MAX
+        : text.length > PROBLEM_MESSAGE_MAX
           ? { message: t('errorTooLong') }
           : {}),
     }
@@ -235,7 +231,7 @@ function ReportForm({
             value={category}
             onChange={setCategory}
             error={errors.category}
-            options={REPORT_CATEGORIES.map((value) => ({
+            options={PROBLEM_CATEGORIES.map((value) => ({
               value,
               label: t(CATEGORY_KEYS[value]),
             }))}
@@ -247,7 +243,7 @@ function ReportForm({
             hint={t('messageHint')}
             required
             rows={5}
-            maxLength={MESSAGE_MAX}
+            maxLength={PROBLEM_MESSAGE_MAX}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             error={errors.message}
