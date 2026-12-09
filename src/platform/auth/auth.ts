@@ -37,6 +37,23 @@ const SECOND_FACTOR_PATHS: ReadonlySet<string> = new Set([
   '/two-factor/verify-totp',
   '/two-factor/verify-backup-code',
 ])
+/**
+ * Better Auth turns its limits on only when NODE_ENV is 'production', so they are switched on here instead, wherever
+ * the app runs. The rules are the library's own, written out so an upgrade cannot loosen them: 3 tries per 10 s per
+ * address for the password sign-in and for the authenticator and recovery codes. Other paths keep the library's rules
+ * (100 per 10 s; a passkey sign-in needs the device itself). Kept in memory: there is one container, and a restart
+ * only forgets the counts.
+ */
+const RATE_LIMIT = {
+  enabled: true,
+  storage: 'memory',
+  window: 10,
+  max: 100,
+  customRules: {
+    '/sign-in/*': { window: 10, max: 3 },
+    '/two-factor/*': { window: 10, max: 3 },
+  },
+} as const
 // A passkey replaces the password and the code, so it must check the person (Face ID, fingerprint or PIN).
 const PASSKEY_AUTHENTICATOR = {
   userVerification: 'required',
@@ -136,6 +153,7 @@ export function createAuth(db: AuthDatabase, settings: AuthSettings) {
     databaseHooks: {
       user: { create: { before: async () => assertNoUserYet(db) } },
     },
+    rateLimit: RATE_LIMIT,
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
     plugins: [
