@@ -171,14 +171,19 @@ export async function loadGuestAccess(
     deps.cipher,
     view.items.map((i) => i.accessPointId),
   )
-  for (const grantId of shownGrantIds(view, grants)) {
-    await markGrantShown(deps.db, grantId, now)
-  }
-  const guides = await visibleGuideLinks(
-    deps.db,
-    guideStageOf(stay, false, now),
-    [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
-  )
+  // Marking the shown PINs (writes to grants) and reading the guides do not depend on each other.
+  const [, guides] = await Promise.all([
+    Promise.all(
+      shownGrantIds(view, grants).map((grantId) =>
+        markGrantShown(deps.db, grantId, now),
+      ),
+    ),
+    visibleGuideLinks(
+      deps.db,
+      guideStageOf(stay, false, now),
+      [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
+    ),
+  ])
   const fallback = view.kind === 'access' ? view.fallback : null
   if (fallback === 'code_not_confirmed' && stay.fallbackShownAt === null)
     await recordFallbackShown(deps.db, stay.id, view, now)

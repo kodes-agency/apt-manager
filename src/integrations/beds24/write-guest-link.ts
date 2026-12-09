@@ -45,6 +45,9 @@ const inputSchema = z.object({
 const replySchema = z
   .array(z.looseObject({ success: z.boolean(), new: z.unknown().optional() }))
   .min(1)
+/** Whether a write can be sent (the same check the fake booking source applies). */
+export const isValidGuestLinkInput = (input: unknown): boolean =>
+  inputSchema.safeParse(input).success
 const newItemsSchema = z.looseObject({ infoItems: z.array(z.unknown()) })
 
 /**
@@ -193,7 +196,7 @@ export async function writeGuestLink(
   readBooking: ReadBooking,
   input: WriteInput,
 ): Promise<WriteResult> {
-  if (!inputSchema.safeParse(input).success) return err(INVALID_REQUEST)
+  if (!isValidGuestLinkInput(input)) return err(INVALID_REQUEST)
   return input.infoItemId === null
     ? createItem(client, readBooking, input)
     : updateItem(client, input, input.infoItemId)

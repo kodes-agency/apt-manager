@@ -61,18 +61,23 @@ const statusQuery = (statuses: ReadonlyArray<string>): Query =>
 const beds24DateTime = (date: Date): string => date.toISOString().slice(0, 19)
 
 const isValidDate = (date: Date): boolean => !Number.isNaN(date.getTime())
-const isBookingId = (id: number): boolean => Number.isInteger(id) && id > 0
+
+/** Whether a booking id can be asked for (the same check the fake booking source applies). */
+export const isBookingId = (id: number): boolean =>
+  Number.isInteger(id) && id > 0
 
 type ListQuery = Parameters<BookingSource['listChanged']>[0]
+
+/** Whether a list query can be sent (the same check the fake booking source applies). */
+export const isValidListQuery = (q: ListQuery): boolean =>
+  isValidDate(q.modifiedSince) && isCalendarDay(q.departureFrom)
 
 async function listChanged(
   client: Beds24Client,
   property: Query,
   q: ListQuery,
 ): Promise<Result<BookingList, SourceError>> {
-  if (!isValidDate(q.modifiedSince) || !isCalendarDay(q.departureFrom)) {
-    return err(INVALID_REQUEST)
-  }
+  if (!isValidListQuery(q)) return err(INVALID_REQUEST)
   return readBookings(client, [
     ...property,
     ['modifiedFrom', beds24DateTime(q.modifiedSince)],

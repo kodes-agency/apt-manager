@@ -27,6 +27,10 @@
     "db:studio": "drizzle-kit studio",
     "owner:create": "tsx scripts/create-owner.ts",
     "bench:mrz": "tsx scripts/bench-mrz.ts",
+    "record:switchbot": "tsx scripts/record-switchbot.ts",
+    "record:beds24": "tsx scripts/record-beds24.ts",
+    "record:telegram": "tsx scripts/record-telegram.ts",
+    "record:resend": "tsx scripts/record-resend.ts",
     "scorecard": "tsx scripts/scorecard.ts",
     "seed:dev": "tsx scripts/seed-dev.ts",
     "test:coverage": "COVERAGE=1 vitest run --coverage"

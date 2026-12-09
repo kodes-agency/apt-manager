@@ -517,6 +517,37 @@ describe('recordLinkOpen', () => {
     await recordLinkOpen(db, link, new Date('2027-01-09T10:00:00Z'))
     expect((await rawRow(link.id))?.firstOpenedAt).toEqual(first)
   })
+
+  test('an open less than a minute after the recorded one writes nothing', async () => {
+    const { link } = await seedLink()
+    const first = new Date('2027-01-08T10:00:00Z')
+    await recordLinkOpen(db, link, first)
+
+    // The copy is stale (it says "never opened"), so only the statement itself can tell it is too soon.
+    await recordLinkOpen(db, link, new Date('2027-01-08T10:00:59Z'))
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toEqual(first)
+  })
+
+  test('an open a minute or more after the recorded one moves the last open', async () => {
+    const { link } = await seedLink()
+    await recordLinkOpen(db, link, new Date('2027-01-08T10:00:00Z'))
+    const later = new Date('2027-01-08T10:01:00Z')
+
+    await recordLinkOpen(db, link, later)
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toEqual(later)
+  })
+
+  test('a copy that already shows a recent open does not even ask the database', async () => {
+    const { link } = await seedLink()
+    // The stored row was never opened; only the in-memory copy says "30 seconds ago".
+    const copy = { ...link, lastOpenedAt: new Date('2027-01-08T10:00:30Z') }
+
+    await recordLinkOpen(db, copy, new Date('2027-01-08T10:00:45Z'))
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toBeNull()
+  })
 })
 
 describe('purgeLinksExpiredBefore', () => {

@@ -34,12 +34,27 @@ import {
   cacheControlFor,
   withSecurityHeaders,
 } from '#/platform/security-headers'
+import {
+  SERVER_TIMING_HEADER,
+  serverTimingValue,
+} from '#/platform/server-timing'
 import { hideServerErrors } from '#/platform/server-fn-errors'
 
 const requestIds = createMiddleware().server(async ({ next, request }) => {
   const requestId = requestIdOf(request.headers.get(REQUEST_ID_HEADER))
   const result = await runWithLogContext({ requestId }, () => next())
   result.response.headers.set(REQUEST_ID_HEADER, requestId)
+  return result
+})
+
+// Outermost, so the total covers the other middleware too. Sends only the total server time (Server-Timing).
+const serverTiming = createMiddleware().server(async ({ next }) => {
+  const startedAt = performance.now()
+  const result = await next()
+  result.response.headers.set(
+    SERVER_TIMING_HEADER,
+    serverTimingValue(performance.now() - startedAt),
+  )
   return result
 })
 
@@ -60,6 +75,6 @@ const securityHeaders = createMiddleware().server(
 const csrf = createCsrfMiddleware(appCsrfOptions(createServerOnlyFn(getEnv)))
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requestIds, securityHeaders, csrf],
+  requestMiddleware: [serverTiming, requestIds, securityHeaders, csrf],
   functionMiddleware: [hideServerErrors],
 }))

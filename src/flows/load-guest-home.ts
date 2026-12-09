@@ -173,6 +173,13 @@ export async function loadGuestHomePage(
   const checkInDone =
     stay.checkInStatus === 'completed' || stay.checkInStatus === 'released'
   const waitingForApartment = isWaitingForApartment(stay)
+  // The apartment's name and the directions do not depend on each other: read them together.
+  const [apartmentName, directions] = await Promise.all([
+    apartmentNameOf(deps.db, stay.apartmentId),
+    stage === 'after_stay'
+      ? Promise.resolve<readonly HomeDirection[]>([])
+      : directionsOf(deps, loaded, now),
+  ])
   const home: GuestHome = {
     stage,
     nextStep: homeNextStep({ stage, checkInDone, waitingForApartment }),
@@ -180,11 +187,10 @@ export async function loadGuestHomePage(
     departureOn: stay.departureOn,
     checkInAt: stay.checkInAt?.toISOString() ?? null,
     checkOutAt: stay.checkOutAt?.toISOString() ?? null,
-    apartmentName: await apartmentNameOf(deps.db, stay.apartmentId),
+    apartmentName,
     waitingForApartment,
     checkInDone,
-    directions:
-      stage === 'after_stay' ? [] : await directionsOf(deps, loaded, now),
+    directions,
   }
   return { result: { kind: 'home', home }, stay }
 }

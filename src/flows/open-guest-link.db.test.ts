@@ -97,6 +97,18 @@ describe('openGuestLink', () => {
     })
   })
 
+  test('opens seconds apart leave the last open alone, and one a minute later moves it', async () => {
+    const { stayId, token } = await stayWithLink()
+
+    await open(token, newLimiter())
+    await open(token, newLimiter(), new Date(NOW.getTime() + 20_000))
+    expect((await openTimes(stayId)).last).toBe(NOW.toISOString())
+
+    const later = new Date(NOW.getTime() + MINUTE)
+    await open(token, newLimiter(), later)
+    expect((await openTimes(stayId)).last).toBe(later.toISOString())
+  })
+
   test('unknown, revoked, expired and malformed tokens all get the same answer', async () => {
     const revoked = await stayWithLink()
     await db.execute(

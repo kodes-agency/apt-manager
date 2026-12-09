@@ -21,6 +21,11 @@ import { createCallCounter } from './call-counter'
 import type { CallCounter, SwitchBotCallCount } from './call-counter'
 import { decryptKeyPassword } from './key-password'
 import {
+  isValidCodeRequest,
+  isValidDeviceId,
+  isValidKeyId,
+} from './request-rules'
+import {
   STATUS_SUCCESS,
   UNREADABLE_REPLY,
   deviceListBodySchema,
@@ -72,11 +77,6 @@ const KEYPAD_TYPES: ReadonlySet<string> = new Set([
   'Lock Vision',
   'Lock Vision Pro',
 ])
-// Our own sanity checks before a request goes out (not vendor limits, except the PIN length from the keypad docs).
-const DEVICE_ID = /^[A-Za-z0-9-]{1,64}$/
-const KEY_ID = /^[0-9]{1,9}$/
-const PIN = /^[0-9]{6,12}$/
-const MAX_NAME_LENGTH = 64
 const MS_PER_SECOND = 1_000
 
 type Method = 'GET' | 'POST'
@@ -212,19 +212,6 @@ function commandPath(device: DeviceId): string {
   return `/v1.1/devices/${device}/commands`
 }
 
-function isValidRequest(code: ProviderCodeRequest): boolean {
-  const start = code.startsAt.getTime()
-  const end = code.endsAt.getTime()
-  return (
-    PIN.test(code.pin) &&
-    code.name.length > 0 &&
-    code.name.length <= MAX_NAME_LENGTH &&
-    Number.isFinite(start) &&
-    Number.isFinite(end) &&
-    end > start
-  )
-}
-
 /** createKey wants 10-digit Unix seconds for startTime and endTime (keypad docs, "createKey" parameters). */
 const unixSeconds = (date: Date): number =>
   Math.floor(date.getTime() / MS_PER_SECOND)
@@ -298,8 +285,8 @@ export function createSwitchBotProvider(
       return ok(codes)
     },
     createCode: async (device, code) => {
-      if (!DEVICE_ID.test(device)) return INVALID_DEVICE
-      if (!isValidRequest(code)) {
+      if (!isValidDeviceId(device)) return INVALID_DEVICE
+      if (!isValidCodeRequest(code)) {
         return failWith('unknown', 'switchbot code request invalid')
       }
       return ignoreBody(
@@ -307,8 +294,8 @@ export function createSwitchBotProvider(
       )
     },
     deleteCode: async (device, providerCodeId) => {
-      if (!DEVICE_ID.test(device)) return INVALID_DEVICE
-      if (!KEY_ID.test(providerCodeId)) {
+      if (!isValidDeviceId(device)) return INVALID_DEVICE
+      if (!isValidKeyId(providerCodeId)) {
         return failWith('unknown', 'switchbot key id invalid')
       }
       return ignoreBody(
@@ -320,7 +307,7 @@ export function createSwitchBotProvider(
       )
     },
     getBattery: async (device) => {
-      if (!DEVICE_ID.test(device)) return INVALID_DEVICE
+      if (!isValidDeviceId(device)) return INVALID_DEVICE
       const result = await call('GET', `/v1.1/devices/${device}/status`)
       return result.ok ? ok(batteryOf(result.value)) : result
     },
