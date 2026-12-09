@@ -32,9 +32,9 @@ import {
   submitCheckIn,
 } from './submit-check-in'
 
-const RETENTION = { idDays: 730, cancelledGraceDays: 7, problemDays: 90 }
-/** 2027-01-12 (default check-out) + 730 days, noon Sofia. */
-const AFTER_RETENTION = new Date('2029-01-11T10:00:00Z')
+const RETENTION = { idDays: 732, cancelledGraceDays: 7, problemDays: 90 }
+/** 2027-01-12 (default check-out) + 732 days (2028 is a leap year), noon Sofia. */
+const AFTER_RETENTION = new Date('2029-01-13T10:00:00Z')
 const BEFORE_RETENTION = new Date('2029-01-09T10:00:00Z')
 
 const depsAt = (now: Date): PurgeExpiredDeps => ({

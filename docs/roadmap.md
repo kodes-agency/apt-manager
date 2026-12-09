@@ -292,7 +292,7 @@ alongside 1.11 and 1.12; it needs live channel sync (O1).
    app's export of the owner test stay matches it column for column. Manual entry stays ready as
    the fallback for the first real batch.
 4. All test-first suites and the Playwright guest path are green in CI.
-5. **Retention.** `retention.id_days` is set to 730 days (2 years from check-out), provisionally
+5. **Retention.** `retention.id_days` is set to 732 days (2 years from check-out, across a 29 February too), provisionally
    (decision 88). The accountant's answer (O7, now optional) or ЕСТИ's reply (O5) can still change it.
 6. **Alerts reach the owner.** A test alert of each channel (Telegram, email) and of the external
    job monitor was triggered once and arrived.

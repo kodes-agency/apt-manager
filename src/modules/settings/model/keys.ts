@@ -112,7 +112,10 @@ const RAW_DEFINITIONS = {
   'links.cutover_on': define(dayOrEmpty, ''),
   'esti.reminder_time': define(time, '20:00'),
   'esti.corrections_in_csv': define(z.boolean(), false),
-  'retention.id_days': define(retentionDays, 730),
+  // Two calendar years from check-out (decision 88) are 730 or 731 days, and the nightly purge runs early in the day,
+  // so 732 keeps every stay's data through the anniversary of its check-out, across a 29 February too. The minimum
+  // stays 1: the accountant may still change the period, and a stored 730 stays valid.
+  'retention.id_days': define(retentionDays, 732),
   'retention.cancelled_grace_days': define(
     z.number().int().min(0).max(MAX_RETENTION_DAYS),
     7,

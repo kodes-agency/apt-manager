@@ -890,7 +890,7 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 Clears guest identities (including the date of issue), lead names, PINs, `registration.row_hash`,
 old links, problem-report texts and owner notes (`purged_at` set; the row stays) after check-out +
 `retention.problem_days`, problem photos (later) and old events by [data-model.md, Retention](data-model.md#retention).
-ID data is kept 2 years from check-out (`retention.id_days` = 730, provisional; decision 88). Until
+ID data is kept 2 years from check-out (`retention.id_days` = 732, so two calendar years hold across a 29 February; provisional, decision 88). Until
 the owner confirms it, admin shows the setting as provisional; the accountant (O7) or ЕСТИ's answer
 (O5) can still change it.
 

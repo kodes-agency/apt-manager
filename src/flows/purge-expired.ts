@@ -52,7 +52,7 @@ const MS_PER_DAY = 86_400_000
 const ALL_STAYS = { fromDay: '2000-01-01', toDay: '2999-12-31' } as const
 
 export interface RetentionSettings {
-  /** `retention.id_days` (730, provisional; decision 88). */
+  /** `retention.id_days` (732 by default: two calendar years and the purge night, across a 29 February; decision 88). */
   readonly idDays: number
   /** `retention.cancelled_grace_days` (proposal 7; decision 102). */
   readonly cancelledGraceDays: number

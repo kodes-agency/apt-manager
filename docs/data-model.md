@@ -78,7 +78,7 @@ defaults; the other docs name the key.
 | `links.cutover_on` | none (stored as an empty string) | The app writes `GUESTLINK` only for stays arriving on or after this date; empty = writes none (shadow week), and stays arriving before the date get none either. Empty is a real value, not "unset": `link_missing` stays silent, and the admin header lists it as missing setup in production once Beds24 is connected |
 | `esti.reminder_time` | 20:00 (**assumption**) | Sofia time on the arrival day, or the stay's check-in time when that is earlier: alert for guests not yet in a submitted batch, including stays that show "guests missing" (decision 81) |
 | `esti.corrections_in_csv` | false | UPD and DEL rows go into the CSV only once ЕСТИ has confirmed how it matches them; until then they are "corrections due" |
-| `retention.id_days` | 730 (provisional, decision 88) | ID retention after check-out. The O5 e-mail asks whether ЕСТИ's own record covers the duty, and the accountant can still change it |
+| `retention.id_days` | 732 (provisional, decision 88) | ID retention after check-out: two calendar years are 730 or 731 days, and 732 keeps the data through the anniversary across a 29 February. A stored 730 stays valid. The O5 e-mail asks whether ЕСТИ's own record covers the duty, and the accountant can still change it |
 | `retention.cancelled_grace_days` | 7 (*proposal*, decision 102) | Cancelled and no-show stays with nothing submitted to ЕСТИ: ID data is deleted this long after the cancellation or no-show, in case it is undone |
 | `retention.problem_days` | 90 (**assumption**) | Problem report text and photos |
 | `checkin.scan_enabled` | true | Switches off the document scan |
@@ -294,7 +294,7 @@ the job computes dates from the setting each time.
 
 | Data | Kept until | Then |
 |---|---|---|
-| `guest.identity_enc`, `stay.lead_name_enc` (also when it cannot be decrypted), `stay.ota_reference`, `check_in.released_note`, `registration.row_hash` | Check-out + `retention.id_days` (730 days, provisional; decision 88) | Set to empty, `purged_at` set; rows stay for counts. A late Beds24 update that writes a lead name or OTA reference again is cleared by the next purge. A cancelled stay that Beds24 reinstates after its purge is reopened in the same apply: `stay.purged_at` is cleared, the purged guest rows are deleted (those an ЕСТИ row refers to stay as non-lead drafts) and a completed check-in starts over |
+| `guest.identity_enc`, `stay.lead_name_enc` (also when it cannot be decrypted), `stay.ota_reference`, `check_in.released_note`, `registration.row_hash` | Check-out + `retention.id_days` (732 days, provisional; decision 88) | Set to empty, `purged_at` set; rows stay for counts. A late Beds24 update that writes a lead name or OTA reference again is cleared by the next purge. A cancelled stay that Beds24 reinstates after its purge is reopened in the same apply: `stay.purged_at` is cleared, the purged guest rows are deleted (those an ЕСТИ row refers to stay as non-lead drafts) and a completed check-in starts over |
 | The same, for a cancelled or no-show stay with nothing submitted to ЕСТИ ("submitted" here = any registration row with status `exported`, `submitted` or `done_in_portal`) | Cancellation or no-show + `retention.cancelled_grace_days` (decision 102) | Same. If something was submitted, the row above applies, counted from the booked check-out date |
 | `check_in.house_rules_version`, `house_rules_accepted_at` | Same schedule as the stay's ID data (evidence of what was accepted) | Set to empty |
 | `guest` rows with status `draft` of a check-in that was never completed | Same schedule as the stay's ID data | Same |
@@ -309,7 +309,7 @@ the job computes dates from the setting each time.
 | `registration`, `registration_batch` | Kept (no personal data once `row_hash` is cleared) | — |
 | Guide content and media | Until the owner deletes it | Bucket object deleted with the row |
 
-`retention.id_days` ships at 730 (decision 88), which meets the go-live condition of decision 76;
+`retention.id_days` ships at 732 (decision 88), which meets the go-live condition of decision 76;
 the accountant can still change it. Whether Railway's database backups keep purged values for a
 while, and for how long, is not known (open question 15); encrypted fields stay encrypted in any
 backup.
