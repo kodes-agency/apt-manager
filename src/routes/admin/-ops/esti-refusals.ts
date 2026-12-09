@@ -43,4 +43,6 @@ export const ESTI_ID_REFUSALS = {
     'Use the id as ЕСТИ shows it: letters, digits and . _ / - only, starting with a letter or digit.',
   not_found: 'This row no longer exists.',
   not_reported: 'This row was put back to waiting, so it has no ЕСТИ id.',
+  stay_purged:
+    "This stay's guest data was deleted at the end of its retention, so the row keeps no ЕСТИ id.",
 } as const satisfies Record<RefusalOf<typeof setEstiIdFn>, string>

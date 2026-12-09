@@ -392,7 +392,12 @@ export async function estiIdForOwner(
 ): Promise<ActionOutcome<EstiIdSetError['kind']>> {
   const result = await setEstiRegistrationIdByOwner(
     { registrationId, value },
-    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
+    {
+      db: services.db,
+      cipher: services.cipher,
+      now: services.now,
+      lockWaitMs: services.lockWaitMs,
+    },
   )
   return outcomeOf(result)
 }

@@ -548,6 +548,20 @@ export async function listBatchRegistrations(
   return rows.map(toRecord)
 }
 
+/** The stay a registration row belongs to, or null when there is no such row. */
+export async function registrationStayId(
+  db: RegistrationDb,
+  registrationId: string,
+): Promise<string | null> {
+  const row = (
+    await db
+      .select({ stayId: registration.stayId })
+      .from(registration)
+      .where(eq(registration.id, registrationId))
+  ).at(0)
+  return row?.stayId ?? null
+}
+
 /**
  * Stores the id the ЕСТИ portal shows for a reported row (exported, submitted or done in the portal), or clears it
  * with null. The value must already be checked (`parseEstiRegistrationId`); anything else throws.
