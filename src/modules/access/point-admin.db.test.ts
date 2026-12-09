@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import {
@@ -64,10 +65,10 @@ async function auditText(): Promise<string> {
 }
 
 beforeEach(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
 })
 afterAll(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   await db.$client.end()
 })
 

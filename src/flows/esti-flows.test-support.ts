@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
 import type { Identity } from '#/modules/check-in'
@@ -89,9 +90,7 @@ export const PERSONAL_VALUES: readonly string[] = [IVAN, ANNA, LUCA].flatMap(
 )
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate registration, registration_batch, guest, check_in, stay, audit_log cascade`,
-  )
+  await resetDatabase(db)
   await db.execute(
     sql`update apartment set esti_avg_night_price = 120.00, esti_place_uin = ${A10_PLACE}, floor = 3 where id = ${A10_ID}`,
   )

@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import type { DiffAction } from './model/diff'
@@ -131,7 +132,7 @@ function newGrant(stayId: string, pointId: string, keyName: string) {
 }
 
 async function emptyTables() {
-  await db.execute(sql`truncate access_grant, access_point, stay cascade`)
+  await resetDatabase(db)
 }
 
 beforeEach(emptyTables)

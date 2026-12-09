@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
 import type { FakeBookingSource } from '#/integrations/fakes/booking-source'
 import { lockStayLinks } from '#/modules/guest-links'
@@ -124,9 +125,7 @@ export function fakeSource(
 }
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate access_grant, access_point, guest_link, check_in, stay, beds24_event, integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 export interface StayRow {

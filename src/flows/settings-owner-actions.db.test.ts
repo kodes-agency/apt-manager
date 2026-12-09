@@ -3,6 +3,7 @@
 // ЕСТИ columns are put back after each test: other files read them.
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createAccessPoint } from '#/modules/access'
 import { listApartments } from '#/modules/stays'
 import { newId } from '#/shared/ids'
@@ -36,7 +37,7 @@ async function a10() {
 }
 
 beforeEach(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   const [row] = (
     await db.execute(
       sql`select esti_place_uin, floor, esti_avg_night_price from apartment where id = ${A10_ID}`,
@@ -58,7 +59,7 @@ afterEach(async () => {
       esti_avg_night_price = ${saved.price} where id = ${A10_ID}`)
 })
 afterAll(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   await db.$client.end()
 })
 

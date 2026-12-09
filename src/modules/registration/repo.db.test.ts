@@ -1,6 +1,7 @@
 // The registration repo against a real Postgres: a plan from planRegistrationRows applied (rows added with their
 // snapshot, rows voided), read back as ExistingRegistration so re-planning settles, export batches marked submitted
 // or discarded, and the purge of row_hash. Stays, check-ins and guests are made with plain SQL (another module).
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -51,9 +52,7 @@ const A11: PlanApartment = {
 }
 
 afterEach(async () => {
-  await db.execute(
-    sql`truncate "registration", "registration_batch", "guest", "check_in", "stay" cascade`,
-  )
+  await resetDatabase(db)
 })
 
 afterAll(async () => {

@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { newId } from '#/shared/ids'
 import {
   countOpenReports,
@@ -53,11 +54,11 @@ function draft(
 }
 
 beforeEach(async () => {
-  await db.execute(sql`truncate problem_report, stay cascade`)
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
-  await db.execute(sql`truncate problem_report, stay cascade`)
+  await resetDatabase(db)
   await db.$client.end()
 })
 

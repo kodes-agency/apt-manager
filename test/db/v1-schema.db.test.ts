@@ -15,6 +15,7 @@ import { problemReport } from '#/modules/problems/schema'
 import { registration, registrationBatch } from '#/modules/registration/schema'
 import { setting } from '#/modules/settings/schema'
 import { apartment, beds24Event, stay } from '#/modules/stays/schema'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { integrationState } from '#/platform/db/schema'
 
 const db = drizzle(inject('databaseUrl'))
@@ -31,30 +32,8 @@ const RESTRICT_VIOLATION = '23001'
 const RESTRICT_REFUSALS = [FOREIGN_KEY_VIOLATION, RESTRICT_VIOLATION]
 
 // Everything except the seeded apartments goes after each test.
-const TABLES_TO_EMPTY = [
-  'access_grant',
-  'access_point',
-  'registration',
-  'registration_batch',
-  'guest',
-  'check_in',
-  'guest_link',
-  'problem_report',
-  'media',
-  'guide_block',
-  'guide',
-  'stay',
-  'beds24_event',
-  'alert',
-  'audit_log',
-  'setting',
-  'integration_state',
-]
-
 afterEach(async () => {
-  await db.execute(
-    sql.raw(`truncate ${TABLES_TO_EMPTY.map((t) => `"${t}"`).join(', ')}`),
-  )
+  await resetDatabase(db)
 })
 
 afterAll(async () => {

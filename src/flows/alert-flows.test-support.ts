@@ -2,6 +2,7 @@
 // rows written with plain SQL, alert rows read back, and the deps every alert flow takes. Builds on the door-code
 // test support (same throwaway database, cipher and stay inserts). Test support only; nothing in the app imports it.
 import { sql } from 'drizzle-orm'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { buildAlert, findAlert, raiseAlert } from '#/modules/alerts'
 import type { Alert, AlertSubject, StayRef } from '#/modules/alerts'
 import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
@@ -29,10 +30,7 @@ export function raiseDeps(
 }
 
 export async function resetAlertTables(): Promise<void> {
-  await db.execute(
-    sql`truncate alert, registration, guest, access_grant, access_point, guest_link, check_in, stay,
-      integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 /** Stores an encrypted lead name on the stay, the way the stays repo does. */

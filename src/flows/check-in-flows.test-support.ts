@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 
@@ -84,9 +85,7 @@ export const PERSONAL_VALUES: readonly string[] = [
 ]
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate registration, registration_batch, guest, check_in, guest_link, alert, beds24_event, stay, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 let bookingId = 82_000_000
