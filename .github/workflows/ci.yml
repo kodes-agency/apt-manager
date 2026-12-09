@@ -137,12 +137,12 @@ jobs:
   # The MRZ reader's read rate on the specimen photos (scripts/bench-mrz.ts); it fails below its floor. It is
   # timing-sensitive (every photo has the scanner's own time budget, and shared runners are slow and uneven), so it
   # reports but does not block: a red result here must not hold back a deploy. The floor is enforced when the owner
-  # runs "pnpm bench:mrz" on an idle machine.
+  # runs "pnpm bench:mrz" on an idle machine. The allowance sits on the bench step, not on the job, so the job's own
+  # check stays green: a deploy gate that reads check results (Railway's "Wait for CI") never sees a failed check.
   mrz-bench:
     name: MRZ read rate (does not block)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -150,3 +150,5 @@ jobs:
         with:
           browsers: chromium
       - run: pnpm bench:mrz
+        continue-on-error: true
+        timeout-minutes: 20
