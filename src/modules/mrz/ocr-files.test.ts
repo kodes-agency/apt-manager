@@ -1,5 +1,5 @@
 // The self-hosted OCR files are exactly the pinned ones. They were copied from node_modules (tesseract.js 7.0.0,
-// tesseract.js-core 7.0.0) and from the P0.3 spike (the MRZ model, spikes/mrz-scan/scripts/model-pins.mjs), never
+// tesseract.js-core 7.0.0) and from the P0.3 spike (the MRZ model; the spike is in git history), never
 // downloaded by the app. A new version means a new folder (ocr-files.ts) and new digests here.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -22,7 +22,7 @@ const CORE_DIGESTS = {
 }
 const WORKER_DIGEST =
   '576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d'
-// DoubangoTelecom/tesseractMRZ at 1e7adfe, tessdata_fast/mrz.traineddata, before gzip (spike model-pins.mjs).
+// DoubangoTelecom/tesseractMRZ at 1e7adfe, tessdata_fast/mrz.traineddata, before gzip (as pinned by the spike).
 const MODEL_DIGEST =
   'ece2a54f125a73792f9cec74e6f8e62f6e5e00c7f19153ba865af689be5b5f01'
 
