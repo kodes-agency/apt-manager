@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { SETTINGS, STAY_END, STAY_START, at, makeGrant } from './test-fixtures'
+import {
+  SETTINGS,
+  STAY_END,
+  STAY_START,
+  at,
+  makeGrant,
+} from './test-fixtures.test-support'
 import {
   DELETE_BACKOFF_MINUTES,
   RESEND_AFTER_MINUTES,

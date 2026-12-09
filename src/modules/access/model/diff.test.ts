@@ -13,7 +13,7 @@ import {
   digitsSource,
   makeGrant,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { diffGrants } from './diff'
 import type { DiffInput } from './diff'
 import type { Grant } from './types'

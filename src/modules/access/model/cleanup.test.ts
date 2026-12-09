@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { at, makeGrant } from './test-fixtures'
+import { at, makeGrant } from './test-fixtures.test-support'
 import {
   KEYPAD_CODE_LIMIT,
   isCleanupDue,

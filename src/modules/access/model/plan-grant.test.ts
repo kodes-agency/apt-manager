@@ -7,7 +7,7 @@ import {
   digitsSource,
   makeGrant,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { planNewDoorCode, planGrant, takenPinsOn } from './plan-grant'
 import type { NewDoorCodeInput } from './plan-grant'
 

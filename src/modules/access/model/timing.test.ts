@@ -6,7 +6,7 @@ import {
   TIMES,
   at,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import {
   clampStart,
   codeWindow,

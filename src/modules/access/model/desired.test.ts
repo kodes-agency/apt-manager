@@ -12,7 +12,7 @@ import {
   at,
   makePoint,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { assessStay, codePointsFor, desiredGrants } from './desired'
 
 const POINTS = [A10_DOOR, A11_DOOR, LOCKBOX, ENTRANCE]
