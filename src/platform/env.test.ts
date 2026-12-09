@@ -433,12 +433,17 @@ describe('.env.example', () => {
     'BETTER_AUTH_SECRETS',
   ])
 
+  /** The spare rotation keys after V2: named once as a range in the key-rotation comment, not one line each. */
+  const SPARE_ROTATION_KEY = /^DATA_KEY_V[3-9]$/
+  const ROTATION_RANGE = 'DATA_KEY_V2 .. DATA_KEY_V9'
+
   test('has a line for every variable the app reads, so a fresh copy names them all', () => {
-    const missing = ENV_KEYS.filter((key) =>
-      NEVER_SET_BY_HAND.has(key)
+    const missing = ENV_KEYS.filter((key) => {
+      if (SPARE_ROTATION_KEY.test(key)) return !example.includes(ROTATION_RANGE)
+      return NEVER_SET_BY_HAND.has(key)
         ? !example.includes(key)
-        : !new RegExp(`^${key}=`, 'm').test(example),
-    )
+        : !new RegExp(`^${key}=`, 'm').test(example)
+    })
     expect(missing).toEqual([])
   })
 })
