@@ -713,10 +713,11 @@ describe('the failure limit (decision 121)', () => {
       expect(await load(dead)).toBe(404)
     // Nine refused loads are nine failures, one under the limit of ten: a live link still opens.
     expect(await load(`/s/${token}/check-in`)).toBe(200)
-    // The tenth reaches the limit; then every link is refused for this address (direct calls included), with 429 so
-    // the phone's saved door-code page is kept (test/e2e/guest-contact-offline.e2e.test.ts).
+    // The tenth reaches the limit; then every link that does not open is refused for this address (direct calls
+    // included), with 429 (test/e2e/guest-contact-offline.e2e.test.ts). A live link still opens.
     expect(await load(dead)).toBe(404)
-    expect(await load(`/s/${token}/check-in`)).toBe(429)
+    expect(await load(dead)).toBe(429)
+    expect(await load(`/s/${token}/check-in`)).toBe(200)
   })
 })
 
