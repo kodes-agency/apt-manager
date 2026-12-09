@@ -35,9 +35,18 @@ const CONTAINER_EDGES = [
 // refuses any `*.server.*` file in the browser build. The settings module keeps a single index.ts for now, because
 // the settings pages are being redesigned; it splits when they land.
 const MODULE_DOOR = '^src/modules/[^/]+/index(\\.server)?\\.ts$'
-const PURE_MODULE_FILES = '^src/modules/(?!settings/)[^/]+/(index\\.ts$|model/)'
+// The server side of a module: its tables, its queries, its server door, and the few helpers beside them that touch
+// the database (apartments, ignored bookings, the access-point admin) or draw random numbers with node:crypto (the
+// PIN source). Everything else in a module is pure: the door, model/, and the ports the door re-exports
+// (stays/booking-source.ts, alerts/notifier.ts, access/provider.ts, access/guest-messenger.ts,
+// registration/channel.ts) and the mrz scanner files. Listing the server side, not the pure side, means a new port
+// file is checked from the day it is added.
+const MODULE_SERVER_NAMES =
+  '(schema|repo(-writes)?|index\\.server|apartments|ignored-bookings|point-admin|pin-random)'
+const MODULE_SERVER_FILES = `^src/modules/[^/]+/${MODULE_SERVER_NAMES}\\.ts$`
+const PURE_MODULE_FILES = `^src/modules/(?!settings/)[^/]+/(?!${MODULE_SERVER_NAMES}\\.ts$).+\\.tsx?$`
 const SERVER_CODE = [
-  '^src/modules/[^/]+/(schema|repo(-writes)?)\\.ts$',
+  MODULE_SERVER_FILES,
   '\\.server\\.ts$',
   '^src/platform/db/',
   '(^|/)node_modules/(drizzle-orm|pg|pg-[^/]+)/',
@@ -52,8 +61,13 @@ const DOORS_WITH_SERVER_NAMES = [
   'guest-links',
   'stays',
 ]
-// Pure doors whose rules import one of the doors above, so they load its server names too until that block goes.
-const DOORS_THAT_REACH_THEM = ['access', 'registration']
+// Pure doors whose rules import one of the doors above at run time, so they load its server names too until that
+// block goes (registration/model/person-columns.ts takes isMinorOn from check-in).
+const DOORS_THAT_REACH_THEM = ['registration']
+// Pure doors that take only types from the doors above. `import type` loads nothing at run time, but the transitive
+// check below counts type edges too (tsPreCompilationDeps), so it would flag them; they are left out of it, and the
+// rule `pure-doors-take-only-types-from-listed-doors` checks instead that every such edge stays type-only.
+const DOORS_THAT_TAKE_THEIR_TYPES = ['access']
 
 // Server-only routes: no page code, never in the browser bundle.
 const SERVER_ROUTES = [
@@ -118,10 +132,11 @@ module.exports = {
       name: 'pure-module-files-not-to-server-code',
       severity: 'error',
       comment:
-        'A module index.ts and its model/ files are the pure door: rules and types a page may load too. They may ' +
-        'not import a schema.ts, a repo.ts, a *.server.ts file, the database client or Drizzle, or the pure door ' +
-        'would drag the database into whatever imports it. (The doors in DOORS_WITH_SERVER_NAMES have the one ' +
-        'exception in the rule below.)',
+        'Every module file outside MODULE_SERVER_FILES (index.ts, model/, the ports the door re-exports) is the ' +
+        'pure door: rules, types and interfaces a page may load too. They may not import a schema.ts, a repo, a ' +
+        'server helper, a *.server.ts file, the database client or Drizzle, or the pure door would drag the ' +
+        'database into whatever imports it. (The doors in DOORS_WITH_SERVER_NAMES have the one exception in the ' +
+        'rule below.)',
       from: {
         path: PURE_MODULE_FILES,
         pathNot: [
@@ -151,12 +166,34 @@ module.exports = {
       comment:
         'Proves the pure door is pure all the way down: nothing it imports, directly or through other files and ' +
         'modules, is a schema, a repo, a *.server.ts file, the database client or Drizzle. Modules in ' +
-        'DOORS_WITH_SERVER_NAMES and DOORS_THAT_REACH_THEM are left out until their blocks go.',
+        'DOORS_WITH_SERVER_NAMES and DOORS_THAT_REACH_THEM are left out until their blocks go; those in ' +
+        'DOORS_THAT_TAKE_THEIR_TYPES are checked by the rule below instead.',
       from: {
         path: '^src/modules/[^/]+/index\\.ts$',
-        pathNot: `^src/modules/(settings|${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM].join('|')})/`,
+        pathNot: `^src/modules/(settings|${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM, ...DOORS_THAT_TAKE_THEIR_TYPES].join('|')})/`,
       },
       to: { path: SERVER_CODE, reachable: true },
+    },
+    {
+      name: 'pure-doors-take-only-types-from-listed-doors',
+      severity: 'error',
+      comment:
+        'The modules in DOORS_THAT_TAKE_THEIR_TYPES are left out of the transitive check only because they import ' +
+        'types from a door that still carries server names. A value import from such a door would load its repo ' +
+        'at run time, so only `import type` is allowed. (access/model/test-fixtures.ts is test set-up that no door ' +
+        'imports.)',
+      from: {
+        path: `^src/modules/(${DOORS_THAT_TAKE_THEIR_TYPES.join('|')})/`,
+        pathNot: [
+          MODULE_SERVER_FILES,
+          '^src/modules/access/model/test-fixtures\\.ts$',
+          ...TEST_FILES,
+        ],
+      },
+      to: {
+        path: `^src/modules/(${[...DOORS_WITH_SERVER_NAMES, ...DOORS_THAT_REACH_THEM].join('|')})/index\\.ts$`,
+        dependencyTypesNot: ['type-only'],
+      },
     },
     {
       name: 'pages-not-to-module-server-doors',
