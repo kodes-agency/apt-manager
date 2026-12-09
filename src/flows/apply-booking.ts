@@ -17,10 +17,7 @@ import {
 import { issueLink, planLinkForStay } from '#/modules/guest-links'
 import type { GuestLinksTx } from '#/modules/guest-links/index.server'
 import type { LinkStatusPlan, StayForLink } from '#/modules/guest-links'
-import { reopenPurgedCheckIn } from '#/modules/check-in/index.server'
-import { registeredGuestIds } from '#/modules/registration/index.server'
 import {
-  clearStayPurge,
   getStayRecord,
   listApartments,
   loadApplyBasis,
@@ -51,6 +48,7 @@ import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { lockStayCheckIn } from './check-in-support'
 import { isCodeProtected, stayForLink, syncLinkExpiry } from './link-support'
 import { raiseAlertsFrom } from './raise-alerts'
+import { reopenPurgedStay } from './reopen-purged-stay'
 import type { NearStayChangedFact } from './raise-alerts'
 
 /** Settings values the caller reads (settings repo, apartment table, env) and passes in. */
@@ -250,36 +248,41 @@ async function nearShownChangesOf(
   return (await wayInShownNear(tx, deps, before, now)) ? near : []
 }
 
-/**
- * A cancelled stay that the retention purge already cleared (7 days after the cancellation) comes back from Beds24:
- * it must take check-in again. Clears `purged_at`, removes the purged guest rows (those an ЕСТИ row
- * refers to stay as non-lead drafts) and starts a completed check-in over, all in the apply's transaction. A stay that
- * was never purged changes nothing. The caller already holds the stay's check-in lock (`attempt` takes it before the
- * stay row is written, see there), so a cancelled stay takes no guest input meanwhile.
- */
-async function reopenPurgedStay(tx: AppDb, stayId: string): Promise<void> {
-  if (!(await clearStayPurge(tx, stayId))) return
-  const reopened = await reopenPurgedCheckIn(
-    tx,
-    stayId,
-    await registeredGuestIds(tx, stayId),
-  )
-  logInfo('stay_reopened_after_purge', { stayId, ...reopened })
-}
+/** The changes that may reopen a purged stay: a reinstatement, or a no-show Beds24 clears (decision 159). */
+const REOPENING_CHANGES: ReadonlySet<StayChangeType> = new Set([
+  'reinstated',
+  'no_show_cleared',
+])
 
 /**
- * A reinstatement may reopen a purged check-in, which writes the stay row and then the guest and check-in rows. The
- * purge takes the stay's check-in lock, then the guest rows, then the stay row. So the apply takes the same check-in
- * lock BEFORE it writes the stay row: both transactions then lock in one order (check-in lock, guest rows, stay row)
- * and cannot deadlock, and a purge running at that moment finishes first. Any other change takes no such lock.
+ * Reopening a purged stay writes the stay row and then the guest and check-in rows. The purge takes the stay's
+ * check-in lock, then the stay row's lock, then writes the guest, registration and check-in rows and the stay row
+ * last. So the apply takes the same check-in lock BEFORE it writes the stay row (after the link lock, which the purge
+ * never takes): both take the check-in lock first and cannot deadlock, and a purge running at that moment finishes
+ * first. Any other change takes no such lock.
  */
-async function lockCheckInForReinstatement(
+async function lockCheckInForReopening(
   tx: AppDb,
   decision: ApplyDecision,
 ): Promise<void> {
   if (decision.kind !== 'update') return
-  if (!decision.changes.some((c) => c.type === 'reinstated')) return
+  if (!decision.changes.some((c) => REOPENING_CHANGES.has(c.type))) return
   await lockStayCheckIn(tx, decision.stay.id)
+}
+
+/**
+ * A purged stay that becomes a stay again takes check-in again: one brought back from cancelled, or one whose no-show
+ * Beds24 cleared while it is not cancelled (decision 102 purges a no-show on the cancellation grace). Nothing for a
+ * stay that was never purged.
+ */
+function reopensPurgedStay(
+  decision: ApplyDecision & { readonly kind: 'create' | 'update' },
+  changes: readonly StayChangeType[],
+): boolean {
+  if (changes.includes('reinstated')) return true
+  return (
+    changes.includes('no_show_cleared') && decision.stay.status !== 'cancelled'
+  )
 }
 
 /**
@@ -400,7 +403,7 @@ async function decideFor(
   )
 }
 
-/** The work after a create or update is recorded: reopen a reinstated stay, bring the link and the alerts along. */
+/** The work after a create or update is recorded: reopen a purged stay, bring the link and the alerts along. */
 async function followUpOf(
   tx: AppDb,
   deps: ApplyBookingDeps,
@@ -409,7 +412,7 @@ async function followUpOf(
   now: Date,
 ): Promise<ApplyBookingOutcome> {
   const changes = decision.changes.map((c) => c.type)
-  if (changes.includes('reinstated')) {
+  if (reopensPurgedStay(decision, changes)) {
     await reopenPurgedStay(tx, decision.stay.id)
   }
   const nearShownChanges = await nearShownChangesOf(
@@ -449,7 +452,7 @@ async function attempt(
     const decision = await decideFor(tx, deps, snapshot, basis, tie, now)
     // The booking read back is older than what is recorded since: nothing to record.
     if (tie === 'apply' && decision.kind === 'stale') return { kind: 'stale' }
-    await lockCheckInForReinstatement(tx, decision)
+    await lockCheckInForReopening(tx, decision)
     const persisted = await persistApply(tx, deps.cipher, {
       decision,
       bookingId: snapshot.bookingId,

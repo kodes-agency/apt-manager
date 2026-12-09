@@ -2,7 +2,8 @@
 // undo) and the check-in / check-out override (decision 100; set / clear). Each runs in one transaction under the
 // stay's link lock: the stays repo change, then the link expiry step (a late check-out moves it), then the audit row.
 // Door codes follow on the next reconcile run. The lock waits at most 5 s: a lock still held then
-// (a Beds24 write in flight) answers `busy` and changes nothing.
+// (a Beds24 write in flight) answers `busy` and changes nothing. Undoing "did not arrive" also takes the stay's
+// check-in lock, as it may reopen a stay the purge already cleared.
 import { recordAudit } from '#/modules/audit/index.server'
 import type { AuditEntry } from '#/modules/audit/index.server'
 import { lockStayLinks } from '#/modules/guest-links/index.server'
@@ -23,7 +24,9 @@ import { isLockTimeout } from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
+import { lockStayCheckIn } from './check-in-support'
 import { stayForLink, syncLinkExpiry } from './link-support'
+import { reopenPurgedStay } from './reopen-purged-stay'
 
 export interface StayOwnerActionDeps {
   readonly db: AppDb
@@ -137,7 +140,12 @@ export function markStayNoShow(
   )
 }
 
-/** Undo the owner's "did not arrive". A no-show Beds24 set is Beds24's to clear (`not_owner_mark`). */
+/**
+ * Undo the owner's "did not arrive". A no-show Beds24 set is Beds24's to clear (`not_owner_mark`). A stay the purge
+ * already cleared as a no-show (decision 102) is reopened as a reinstatement is (decision 159): the guest who did
+ * arrive checks in again. The check-in lock comes after the link lock and before the stay row is written, the order
+ * the Beds24 apply keeps too; the purge may commit just before it, which the reopen's own condition sees.
+ */
 export function clearStayNoShow(
   stayId: string,
   deps: StayOwnerActionDeps,
@@ -146,7 +154,14 @@ export function clearStayNoShow(
     'no_show_cleared',
     stayId,
     deps,
-    (tx) => clearOwnerNoShow(tx, stayId),
+    async (tx, before) => {
+      await lockStayCheckIn(tx, stayId, deps.lockWaitMs)
+      const cleared = await clearOwnerNoShow(tx, stayId)
+      if (cleared.ok && before.status !== 'cancelled') {
+        await reopenPurgedStay(tx, stayId)
+      }
+      return cleared
+    },
     () => stayAudit(stayId, { action: 'stay_no_show_cleared', details: {} }),
   )
 }

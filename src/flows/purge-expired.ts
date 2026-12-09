@@ -188,10 +188,11 @@ const NO_TOTALS: StayStepTotals = {
 }
 
 /**
- * The listed record only picks the candidates. Inside the transaction, under the check-in lock a reinstatement also
- * takes, the stay is read again with its row locked and judged again: one reinstated (or a no-show cleared) since the
- * listing, or still being written, keeps its data, and one changed after this point waits for the locks and then
- * reopens the purged stay as before.
+ * The listed record only picks the candidates. Inside the transaction, under the check-in lock that a reinstatement
+ * and a no-show clear (the owner's or Beds24's) also take, the stay is read again with its row locked and judged
+ * again: one reinstated or with its no-show cleared since the listing, or still being written, keeps its data. One
+ * reinstated or with its no-show cleared after this point waits for the check-in lock and then reopens the purged
+ * stay (decision 159); any other change after this point leaves it purged.
  */
 async function purgeOneStay(
   deps: PurgeExpiredDeps,
@@ -207,9 +208,9 @@ async function purgeOneStay(
   if (listedReason === null) return null
   return deps.db.transaction(async (tx) => {
     await lockStayCheckIn(tx, listed.id)
-    // The row lock, after the check-in lock (the same order as every other writer that takes both): a no-show
-    // cleared by the owner or by Beds24 takes no check-in lock, so without it the clear could commit between this
-    // read and the purge's own write to the row.
+    // The row lock, after the check-in lock (the same order as every other writer that takes both): a Beds24 change
+    // other than a reinstatement or a no-show clear (new dates, a cancellation) takes no check-in lock, so without
+    // it the change could commit between this read and the purge's own write to the row.
     const stay = await getStayRecordForUpdate(tx, deps.cipher, listed.id, {
       decryptName: false,
     })
