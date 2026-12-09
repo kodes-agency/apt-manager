@@ -1,10 +1,10 @@
 // The daily purge (architecture 7.6, data-model.md "Retention"; decisions 88, 92, 102). Each step runs on its own and
 // reports counts; a failing step is logged and reported, and the others still run. A second run changes nothing.
 // - stay personal data: for each stay due, in one transaction: guest identities (drafts included, decision 92) set
-//   empty with `purged_at`, `registration.row_hash` cleared, the house-rules evidence cleared, the Beds24 lead name
-//   cleared (also an unreadable one), the OTA reference and the owner's release note cleared and `stay.purged_at` set;
-//   one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts, citizenship groups and minor flags
-//   stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
+//   empty with `purged_at`, `registration.row_hash` and `esti_registration_id` cleared, the house-rules evidence
+//   cleared, the Beds24 lead name cleared (also an unreadable one), the OTA reference and the owner's release note
+//   cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
+//   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
 //   ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
 // - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts
 //   after 90 days, audit rows after 2 years (all assumptions in data-model.md, so constants here, not settings).

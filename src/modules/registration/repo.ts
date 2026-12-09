@@ -510,16 +510,25 @@ export async function registeredGuestIds(
   return rows.map((r) => r.guestId)
 }
 
-/** The retention purge: clears `row_hash` (an HMAC of personal data) on the stay's rows. Returns the rows changed. */
+/**
+ * The retention purge: clears `row_hash` (an HMAC of personal data) and `esti_registration_id` (the portal's id for
+ * the guest's registration, which ЕСТИ can resolve to the person) on the stay's rows. Returns the rows changed.
+ */
 export async function purgeRowHashes(
   db: RegistrationDb,
   stayId: string,
 ): Promise<number> {
   const rows = await db
     .update(registration)
-    .set({ rowHash: null })
+    .set({ rowHash: null, estiRegistrationId: null })
     .where(
-      and(eq(registration.stayId, stayId), isNotNull(registration.rowHash)),
+      and(
+        eq(registration.stayId, stayId),
+        or(
+          isNotNull(registration.rowHash),
+          isNotNull(registration.estiRegistrationId),
+        ),
+      ),
     )
     .returning({ id: registration.id })
   return rows.length

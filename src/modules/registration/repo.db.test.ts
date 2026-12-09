@@ -438,6 +438,43 @@ describe('purge', () => {
     const kept = await listStayRegistrations(db, two.stay.id)
     expect(kept[0]?.rowHash).toMatch(/^[0-9a-f]{64}$/)
   })
+
+  test('purgeRowHashes clears the ЕСТИ registration id too, on the stay only', async () => {
+    const one = await makeStayWithGuests(A10.id)
+    const two = await makeStayWithGuests(A11.id)
+    await planAndApply(one)
+    await planAndApply(two)
+    await exportPending(A10.id)
+    await exportPending(A11.id)
+    const [purgedRow] = await listStayRegistrations(db, one.stay.id)
+    const [keptRow] = await listStayRegistrations(db, two.stay.id)
+    await setEstiRegistrationId(db, purgedRow.id, 'R-1')
+    await setEstiRegistrationId(db, keptRow.id, 'R-2')
+
+    expect(await purgeRowHashes(db, one.stay.id)).toBe(1)
+    expect(await purgeRowHashes(db, one.stay.id)).toBe(0)
+
+    expect(
+      (await listStayRegistrations(db, one.stay.id))[0]?.estiRegistrationId,
+    ).toBeNull()
+    expect(
+      (await listStayRegistrations(db, two.stay.id))[0]?.estiRegistrationId,
+    ).toBe('R-2')
+  })
+
+  test('a row whose hash is already gone still loses its ЕСТИ id', async () => {
+    const fixture = await makeStayWithGuests(A10.id)
+    await planAndApply(fixture)
+    await exportPending(A10.id)
+    const [row] = await listStayRegistrations(db, fixture.stay.id)
+    await purgeRowHashes(db, fixture.stay.id)
+    await setEstiRegistrationId(db, row.id, 'R-3')
+
+    expect(await purgeRowHashes(db, fixture.stay.id)).toBe(1)
+    expect(
+      (await listStayRegistrations(db, fixture.stay.id))[0]?.estiRegistrationId,
+    ).toBeNull()
+  })
 })
 
 describe('registration sequences through the repo', () => {
