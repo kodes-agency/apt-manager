@@ -212,7 +212,7 @@ function reportWindowOf(
 }
 
 /** Whether `now` is inside the "Code not working?" window. */
-export function isReportOpen(window: CodeWindow | null, now: Date): boolean {
+function isReportOpen(window: CodeWindow | null, now: Date): boolean {
   return (
     window !== null &&
     now.getTime() >= window.startsAt.getTime() &&

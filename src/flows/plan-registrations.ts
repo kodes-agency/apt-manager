@@ -1,8 +1,8 @@
-// Plans the ЕСТИ rows of one stay, or of every stay in a window (architecture 7.4 step 1): loads the stay with its
-// effective times, the decrypted guests, the apartments' ЕСТИ settings and the stored rows, runs
-// planRegistrationRows and writes its plan, re-planning until nothing is added or voided. Returns, per stay, the
-// blockers (field names and kinds, never a value) for the ЕСТИ page and the arrival-day alert step. The settle
-// helpers are exported so the export and the batch admin flows plan inside their own transaction.
+// Settles the ЕСТИ rows of a stay (architecture 7.4 step 1): loads the stay with its effective times, the decrypted
+// guests, the apartments' ЕСТИ settings and the stored rows, runs planRegistrationRows and writes its plan,
+// re-planning until nothing is added or voided. Returns, per stay, the blockers (field names and kinds, never a
+// value). The export and the batch admin flows call settleStay and settleStays inside their own transaction, after
+// lockRegistrations.
 import { listGuests } from '#/modules/check-in/index.server'
 import type { GuestRecord } from '#/modules/check-in/index.server'
 import {
@@ -69,25 +69,6 @@ export interface SettledStay {
   /** Pending rows that say what today's data says, with the content to put in a file. */
   readonly exportable: readonly ExportableRow[]
 }
-
-export type PlanTarget =
-  | { readonly stayId: string }
-  /** Every stay present in the window, plus every stay that still has pending rows. */
-  | { readonly window: StayWindow }
-
-/** One stay for the ЕСТИ page and the alert step: ids, counts, kinds and field names, never a personal value. */
-export interface StayPlanState extends Omit<SettledStay, 'exportable'> {
-  /** The pending rows ready to go in a file (or onto the corrections list). */
-  readonly exportableIds: readonly string[]
-}
-
-export interface PlanSummary {
-  readonly stays: readonly StayPlanState[]
-  readonly added: number
-  readonly voided: number
-}
-
-export type PlanError = 'stay_not_found' | 'invalid_window'
 
 const LOCK_NAME = 'registration.plan'
 
@@ -292,61 +273,4 @@ export async function settleStays(
     if (one !== null) settled = [...settled, one]
   }
   return settled
-}
-
-function stateOf({ exportable, ...rest }: SettledStay): StayPlanState {
-  return {
-    ...rest,
-    exportableIds: exportable.map((row) => row.registrationId),
-  }
-}
-
-function summaryOf(stays: readonly SettledStay[]): PlanSummary {
-  return {
-    stays: stays.map(stateOf),
-    added: stays.reduce((sum, s) => sum + s.added, 0),
-    voided: stays.reduce((sum, s) => sum + s.voided, 0),
-  }
-}
-
-/** One short transaction per stay, so a long window never holds the lock for long. */
-async function planInOwnTransaction(
-  deps: RegistrationPlanDeps,
-  stayId: string,
-): Promise<SettledStay | null> {
-  return deps.db.transaction(async (tx) => {
-    await lockRegistrations(tx)
-    return settleStay(tx, deps, stayId, await loadPlanApartments(tx))
-  })
-}
-
-async function stayIdsOf(
-  deps: RegistrationPlanDeps,
-  target: PlanTarget,
-): Promise<Result<readonly string[], PlanError>> {
-  if ('stayId' in target) return ok([target.stayId])
-  return stayIdsToPlan(deps.db, deps.cipher, target.window)
-}
-
-/** Plans the ЕСТИ rows of one stay or of a window (the ЕСТИ page, the stay detail, the arrival-day alert step). */
-export async function planRegistrations(
-  target: PlanTarget,
-  deps: RegistrationPlanDeps,
-): Promise<Result<PlanSummary, PlanError>> {
-  const ids = await stayIdsOf(deps, target)
-  if (!ids.ok) return ids
-  let settled: readonly SettledStay[] = []
-  for (const stayId of ids.value) {
-    const one = await planInOwnTransaction(deps, stayId)
-    if (one !== null) settled = [...settled, one]
-  }
-  if ('stayId' in target && settled.length === 0) return err('stay_not_found')
-  const summary = summaryOf(settled)
-  logInfo('registrations_planned', {
-    stays: settled.length,
-    added: summary.added,
-    voided: summary.voided,
-    blocked: settled.filter((s) => s.blockers.length > 0).length,
-  })
-  return ok(summary)
 }

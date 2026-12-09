@@ -430,20 +430,6 @@ export async function clearHouseRulesRecord(
   return rows.length
 }
 
-/** Empties one guest's identity and sets `purged_at`; status, group, minor flag and dates stay. False if already. */
-export async function eraseGuestIdentity(
-  db: CheckInDb,
-  guestId: string,
-  at: Date,
-): Promise<boolean> {
-  const rows = await db
-    .update(guest)
-    .set({ identityEnc: null, purgedAt: at })
-    .where(and(eq(guest.id, guestId), isNull(guest.purgedAt)))
-    .returning({ id: guest.id })
-  return rows.length > 0
-}
-
 /** The retention purge for a stay: every guest not yet purged, drafts included. Returns how many were purged. */
 export async function purgeStayGuestIdentities(
   db: CheckInDb,

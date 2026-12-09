@@ -35,10 +35,10 @@ import {
   rowsOf,
   setApartment,
   setStay,
+  settleRegistrations,
 } from './esti-flows.test-support'
 import { exportEsti } from './export-esti'
 import type { EstiExport, ExportEstiDeps } from './export-esti'
-import { planRegistrations } from './plan-registrations'
 
 beforeEach(resetTables)
 afterAll(async () => {
@@ -239,7 +239,7 @@ describe('changes after export', () => {
 
   test('a cancellation before export voids the rows and exports nothing', async () => {
     const stayId = await stayWithTwoGuests()
-    await planRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING))
+    await settleRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING))
     await setStay(stayId, { cancelled: true })
 
     const result = await exportEsti(
@@ -260,7 +260,7 @@ describe('changes after export', () => {
     await setApartment(A10_ID, { price: '150.00' })
     const deps = exportDepsAt(NEXT_EVENING, { correctionsInCsv: true })
 
-    const plan = await planRegistrations({ stayId }, deps)
+    const plan = await settleRegistrations({ stayId }, deps)
     expect(plan.ok && plan.value.added).toBe(0)
     expect((await exportEsti({ apartmentId: A10_ID }, deps)).ok).toBe(false)
 
@@ -375,7 +375,7 @@ describe('refusals', () => {
       firstName: '=HYPERLINK("x")',
     })
 
-    const plan = await planRegistrations(
+    const plan = await settleRegistrations(
       { stayId },
       planDepsAt(ARRIVAL_EVENING),
     )
@@ -440,7 +440,7 @@ describe('logs', () => {
       const second = await exported(A10_ID, deps)
       await markEstiBatchSubmitted({ batchId: second.batchId }, deps)
       await setStay(stayId, { cancelled: true })
-      const plan = await planRegistrations({ stayId }, deps)
+      const plan = await settleRegistrations({ stayId }, deps)
       const due = await listCorrectionsDue({ ...deps, correctionsInCsv: false })
       outcomes = [refused, discarded, plan, due]
     })

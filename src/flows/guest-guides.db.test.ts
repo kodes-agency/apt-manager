@@ -24,10 +24,11 @@ import {
 } from './access-flows.test-support'
 import {
   guideStageOf,
-  listGuestGuides,
+  listGuidesForStage,
   loadGuestGuide,
   visibleGuideLinks,
 } from './guest-guides'
+import { loadGuestHomePage } from './load-guest-home'
 
 const NOW = new Date('2027-01-09T10:00:00Z')
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
@@ -57,8 +58,14 @@ async function guide(
   return made.value.id
 }
 
-const slugs = async (stayId: string, held = false, now = NOW) =>
-  (await listGuestGuides({ stayId, held }, depsAt(now))).map((g) => g.slug)
+// The guides the way the guest home page's server function lists them (server/guest/home-work.ts): the stay the home
+// page loaded gives the stage, and the stage gives the list. An unknown stay has no home page and so no guides.
+const slugs = async (stayId: string, held = false, now = NOW) => {
+  const page = await loadGuestHomePage({ stayId, held }, depsAt(now))
+  if (page === null) return []
+  const stage = guideStageOf(page.stay, held, now)
+  return (await listGuidesForStage(db, stage)).map((g) => g.slug)
+}
 
 beforeEach(async () => {
   await resetTables()
@@ -70,7 +77,7 @@ afterAll(async () => {
   await db.$client.end()
 })
 
-describe('listGuestGuides', () => {
+describe('listGuidesForStage', () => {
   test('before check-in: the before guides; after check-in or release: the after guides too', async () => {
     await guide('Area')
     await guide('Wifi', { visibility: 'after_check_in' })

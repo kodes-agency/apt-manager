@@ -141,13 +141,6 @@ async function directionsOf(
   })
 }
 
-export async function loadGuestHome(
-  input: { readonly stayId: string; readonly held: boolean },
-  deps: LoadGuestHomeDeps,
-): Promise<GuestHomeResult | null> {
-  return (await loadGuestHomePage(input, deps))?.result ?? null
-}
-
 /** The home page and the stay it was built from, so the page's other lists need not load the stay again. */
 export interface GuestHomePage {
   readonly result: GuestHomeResult

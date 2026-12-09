@@ -106,17 +106,6 @@ export async function listGuidesForStage(
   return guides.filter((guide) => isGuideVisible(guide, stage)).map(linkOf)
 }
 
-/** The guides the stay sees now, in the owner's order. */
-export async function listGuestGuides(
-  input: { readonly stayId: string; readonly held: boolean },
-  deps: GuestGuidesDeps,
-): Promise<readonly GuestGuideLink[]> {
-  return listGuidesForStage(
-    deps.db,
-    await stageForStay(deps, input.stayId, input.held),
-  )
-}
-
 /** One guide by its address, with the blocks a guest can see; null when the stay may not see it (or it is unknown). */
 export async function loadGuestGuide(
   input: {

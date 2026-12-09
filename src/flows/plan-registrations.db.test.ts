@@ -17,9 +17,9 @@ import {
   rowsOf,
   setApartment,
   setStay,
+  settleRegistrations,
 } from './esti-flows.test-support'
-import { planRegistrations } from './plan-registrations'
-import type { PlanSummary } from './plan-registrations'
+import type { SettleSummary } from './esti-flows.test-support'
 
 beforeEach(resetTables)
 afterAll(async () => {
@@ -27,8 +27,8 @@ afterAll(async () => {
 })
 
 function summary(
-  result: Awaited<ReturnType<typeof planRegistrations>>,
-): PlanSummary {
+  result: Awaited<ReturnType<typeof settleRegistrations>>,
+): SettleSummary {
   if (!result.ok) throw new Error(`plan failed: ${result.error}`)
   return result.value
 }
@@ -40,8 +40,8 @@ describe('one stay', () => {
     const anna = await addConfirmedGuest(stayId, ANNA)
     const deps = planDepsAt(ARRIVAL_EVENING)
 
-    const first = summary(await planRegistrations({ stayId }, deps))
-    const second = summary(await planRegistrations({ stayId }, deps))
+    const first = summary(await settleRegistrations({ stayId }, deps))
+    const second = summary(await settleRegistrations({ stayId }, deps))
 
     expect(first).toMatchObject({ added: 2, voided: 0 })
     const [state] = first.stays
@@ -68,10 +68,10 @@ describe('one stay', () => {
     const stayId = await insertStay()
     await addConfirmedGuest(stayId, IVAN)
     const deps = planDepsAt(ARRIVAL_EVENING)
-    await planRegistrations({ stayId }, deps)
+    await settleRegistrations({ stayId }, deps)
     await setStay(stayId, { departureOn: '2027-01-13' })
 
-    const replanned = summary(await planRegistrations({ stayId }, deps))
+    const replanned = summary(await settleRegistrations({ stayId }, deps))
 
     expect(replanned).toMatchObject({ added: 1, voided: 1 })
     expect((await rowsOf(stayId)).map((r) => [r.action, r.status])).toEqual([
@@ -86,7 +86,7 @@ describe('one stay', () => {
     await setApartment(A10_ID, { price: null })
 
     const noTimes = summary(
-      await planRegistrations(
+      await settleRegistrations(
         { stayId },
         planDepsAt(ARRIVAL_EVENING, { checkInTime: null, checkOutTime: null }),
       ),
@@ -97,7 +97,7 @@ describe('one stay', () => {
     ])
     await setApartment(A10_ID, { price: '100.00' })
     const times = summary(
-      await planRegistrations(
+      await settleRegistrations(
         { stayId },
         planDepsAt(ARRIVAL_EVENING, { checkInTime: null, checkOutTime: null }),
       ),
@@ -115,7 +115,7 @@ describe('one stay', () => {
     await addConfirmedGuest(stayId, IVAN)
 
     const result = summary(
-      await planRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING)),
+      await settleRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING)),
     )
 
     expect(result.stays[0].blockers).toEqual([
@@ -130,7 +130,7 @@ describe('one stay', () => {
     await setApartment(A10_ID, { placeUin: null })
 
     const result = summary(
-      await planRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING)),
+      await settleRegistrations({ stayId }, planDepsAt(ARRIVAL_EVENING)),
     )
 
     expect(result.stays[0].blockers).toEqual([
@@ -140,7 +140,7 @@ describe('one stay', () => {
 
   test('an unknown stay is reported', async () => {
     expect(
-      await planRegistrations(
+      await settleRegistrations(
         { stayId: '019b0000-0000-7000-8000-0000000000ee' },
         planDepsAt(ARRIVAL_EVENING),
       ),
@@ -157,11 +157,11 @@ describe('a window', () => {
       departureOn: '2027-03-03',
     })
     await addConfirmedGuest(later, ANNA)
-    await planRegistrations({ stayId: later }, planDepsAt(ARRIVAL_EVENING))
+    await settleRegistrations({ stayId: later }, planDepsAt(ARRIVAL_EVENING))
     await setStay(later, { departureOn: '2027-03-04' })
 
     const result = summary(
-      await planRegistrations(
+      await settleRegistrations(
         { window: { fromDay: '2027-01-09', toDay: '2027-01-11' } },
         planDepsAt(ARRIVAL_EVENING),
       ),
@@ -175,7 +175,7 @@ describe('a window', () => {
 
   test('an invalid window is refused', async () => {
     expect(
-      await planRegistrations(
+      await settleRegistrations(
         { window: { fromDay: '2027-01-11', toDay: '2027-01-09' } },
         planDepsAt(ARRIVAL_EVENING),
       ),
@@ -194,7 +194,7 @@ describe('concurrency', () => {
       await Promise.all([1, 2, 3, 4].map(() => db.execute(sql`select 1`)))
 
       const results = await Promise.all(
-        [1, 2, 3, 4].map(() => planRegistrations({ stayId }, deps)),
+        [1, 2, 3, 4].map(() => settleRegistrations({ stayId }, deps)),
       )
 
       expect(results.map((r) => summary(r).added).sort()).toEqual([0, 0, 0, 2])

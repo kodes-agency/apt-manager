@@ -17,7 +17,6 @@ import {
   addGuest,
   clearHouseRulesRecord,
   confirmPrivacy,
-  eraseGuestIdentity,
   getCheckIn,
   getOrCreateCheckIn,
   listGuests,
@@ -374,7 +373,7 @@ describe('updateGuest', () => {
       entryMethod: 'typed',
       identity: BG_LEAD,
     })
-    await eraseGuestIdentity(db, saved.id, AT)
+    await purgeStayGuestIdentities(db, checkIn.stayId, AT)
     const result = await updateGuest(
       db,
       cipher,
@@ -470,7 +469,7 @@ describe('check-in status columns', () => {
 })
 
 describe('purge and erasure', () => {
-  test('eraseGuestIdentity empties identity_enc and keeps the non-personal columns', async () => {
+  test('purgeStayGuestIdentities empties identity_enc and keeps the non-personal columns', async () => {
     const checkIn = await newCheckIn()
     const saved = await addGuest(db, cipher, checkIn, {
       isLead: true,
@@ -484,8 +483,8 @@ describe('purge and erasure', () => {
       { stayId: checkIn.stayId, guestId: saved.id },
       { status: 'confirmed' },
     )
-    expect(await eraseGuestIdentity(db, saved.id, AT)).toBe(true)
-    expect(await eraseGuestIdentity(db, saved.id, AT)).toBe(false)
+    expect(await purgeStayGuestIdentities(db, checkIn.stayId, AT)).toBe(1)
+    expect(await purgeStayGuestIdentities(db, checkIn.stayId, AT)).toBe(0)
     expect(await storedIdentity(saved.id)).toBeNull()
     const read = (await listGuests(db, cipher, checkIn.stayId)).at(0)
     expect(read).toMatchObject({
@@ -567,13 +566,13 @@ describe('syncMinorFlags (the stored minor flag follows the arrival day)', () =>
 
   test('leaves purged guests and guests without a birth date alone', async () => {
     const checkIn = await newCheckIn()
-    const purged = await addGuest(db, cipher, checkIn, {
+    await addGuest(db, cipher, checkIn, {
       isLead: false,
       entryMethod: 'typed',
       identity: TURNING_18,
       isMinor: true,
     })
-    await eraseGuestIdentity(db, purged.id, AT)
+    await purgeStayGuestIdentities(db, checkIn.stayId, AT)
     await addGuest(db, cipher, checkIn, {
       isLead: true,
       entryMethod: 'typed',
