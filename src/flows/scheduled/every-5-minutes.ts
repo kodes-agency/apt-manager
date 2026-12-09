@@ -234,9 +234,9 @@ async function alertChecksStep({
  * Delivers what is due; with no alert channel at all the alerts reach nobody, which production must not accept. A run
  * where sends were tried and none got through (a revoked token, a spent quota, a wrong chat id, a vendor outage)
  * fails the step: the run is then not clean, the monitor is not pinged, and the external monitor tells the owner what
- * the channels cannot. One failed run alone does not: the monitor's grace outlasts it. One channel failing while the
- * other delivers is a log line only. While door codes are paused, the door-code alerts are
- * not re-checked, so their repeats wait for the pause to end.
+ * the channels cannot. One failed run alone does not: the monitor's grace outlasts it. One channel failing for an
+ * alert the other already reached, in this run or an earlier one, is a log line only. While door codes are paused,
+ * the door-code alerts are not re-checked, so their repeats wait for the pause to end.
  */
 async function deliverStep({
   services,

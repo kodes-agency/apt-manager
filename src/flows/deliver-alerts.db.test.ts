@@ -469,6 +469,71 @@ describe('deliverAlerts', () => {
       })
     })
 
+    // The retry of a channel that keeps refusing is a log line once the other channel reached the owner, whether that
+    // was in this run or an earlier one.
+    test('a later run that only retries the refused channel of an alert already delivered is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
+
+      await deliverAlerts(deps(T0, fakes))
+      const later = await deliverAlerts(deps(minutesAfter(5), fakes))
+
+      expect(fakes.telegram.sent).toHaveLength(1)
+      expect(later).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('the same holds for an acknowledged alert whose repeats have stopped', async () => {
+      const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
+      await deliverAlerts(deps(T0, fakes))
+      await acknowledgeAlertByOwner(alert.id, {
+        db,
+        now: () => minutesAfter(1),
+      })
+
+      const later = await deliverAlerts(deps(minutesAfter(10), fakes))
+
+      expect(fakes.telegram.sent).toHaveLength(1)
+      expect(later).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('an alert no channel has ever reached still fails every run', async () => {
+      await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'x' })
+      fakes.email.failAlways({ kind: 'rejected', detail: 'x' })
+
+      await deliverAlerts(deps(T0, fakes))
+      const later = await deliverAlerts(deps(minutesAfter(5), fakes))
+
+      expect(later).toMatchObject({ sent: 0, noChannelReached: true })
+    })
+
+    test('a failed repeat of an alert already delivered is "no channel reached": repeats are the pager', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      await deliverAlerts(deps(T0, fakes))
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'x' })
+
+      const repeat = await deliverAlerts(deps(minutesAfter(10), fakes))
+
+      expect(repeat).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: true,
+      })
+    })
+
     test.each(['acknowledged', 'resolved'] as const)(
       'an alert %s during the run is not repeated',
       async (change) => {
