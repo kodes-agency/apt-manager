@@ -8,26 +8,30 @@
 // that Replace revoked meanwhile. Replace commits the rotation first (short transaction), then writes to Beds24 in a
 // second locked transaction that re-checks the new link is still the current one; a failed write is left to the
 // 5-minute write-back. Pass a BookingWriter with a short call budget (SHORT_CALL_BUDGET): the lock is held across it.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import {
   applyReplacePlan,
   getLinkUrl,
   findCurrentLink,
-  linkState,
   lockStayLinks,
+} from '#/modules/guest-links/index.server'
+import {
+  linkState,
   parseGuestOrigin,
   planReplace,
   writeEligibility,
 } from '#/modules/guest-links'
 import type {
   GuestLinksTx,
+  ReplaceApplyError,
+} from '#/modules/guest-links/index.server'
+import type {
   GuestLinkRecord,
   LinkWriteErrorKind,
-  ReplaceApplyError,
   ReplaceError,
   StayForLink,
 } from '#/modules/guest-links'
-import { getStayRecord, setLinkItemId } from '#/modules/stays'
+import { getStayRecord, setLinkItemId } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import { hashToken } from '#/platform/crypto/tokens'

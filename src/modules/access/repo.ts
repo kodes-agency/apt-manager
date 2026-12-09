@@ -29,7 +29,7 @@ import { enumOrNull, readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { AuditDb } from '#/modules/audit'
+import type { AuditDb } from '#/modules/audit/index.server'
 import { applyGrantEvent } from './model/grant-state'
 import type {
   GrantEvent,

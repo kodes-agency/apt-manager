@@ -5,12 +5,13 @@
 import { acknowledgeAlertByOwner } from '#/flows/acknowledge-alert'
 import { isOwnerResolvable, resolveAlertByOwner } from '#/flows/resolve-alert'
 import type { AppServices } from '#/flows/services'
+import { isAdminUrl } from '#/modules/alerts'
 import {
-  isAdminUrl,
   listOpenAlerts,
   listResolvedAlertsSince,
-} from '#/modules/alerts'
-import type { Alert, AlertKind } from '#/modules/alerts'
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { AlertKind } from '#/modules/alerts'
 
 const OPEN_LIMIT = 200
 const RESOLVED_DAYS = 30

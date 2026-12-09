@@ -2,7 +2,7 @@
 // alert rows checked after each run (raise when due, resolve when the cause is gone, the ЕСТИ reminder across DST).
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { recordDelivery } from '#/modules/alerts'
+import { recordDelivery } from '#/modules/alerts/index.server'
 import {
   A11_ID,
   captureLogs,

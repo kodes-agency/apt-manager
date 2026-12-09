@@ -22,7 +22,7 @@
 // answer never depends on this.
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { loadGrantsForStay } from '#/modules/access'
+import { loadGrantsForStay } from '#/modules/access/index.server'
 import { createJobLease } from '#/platform/jobs/lease'
 import { LEASE_SECONDS } from '#/platform/jobs/run-job'
 import { logError, logInfo } from '#/platform/log'

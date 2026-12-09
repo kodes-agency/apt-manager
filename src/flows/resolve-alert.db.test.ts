@@ -2,7 +2,8 @@
 // (final admin review ADM-1): the alert row, its audit entry, the refusals, and which alerts the departure closes.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { ALERT_KINDS, recordDelivery } from '#/modules/alerts'
+import { ALERT_KINDS } from '#/modules/alerts'
+import { recordDelivery } from '#/modules/alerts/index.server'
 import { newId } from '#/shared/ids'
 import { auditRows, db, insertStay } from './access-flows.test-support'
 import {

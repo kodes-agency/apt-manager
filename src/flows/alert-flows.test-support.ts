@@ -3,9 +3,15 @@
 // test support (same throwaway database, cipher and stay inserts). Test support only; nothing in the app imports it.
 import { sql } from 'drizzle-orm'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
-import { buildAlert, findAlert, raiseAlert } from '#/modules/alerts'
-import type { Alert, AlertSubject, StayRef } from '#/modules/alerts'
-import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
+import { buildAlert } from '#/modules/alerts'
+import { findAlert, raiseAlert } from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { AlertSubject, StayRef } from '#/modules/alerts'
+import {
+  addGuest,
+  getOrCreateCheckIn,
+  updateGuest,
+} from '#/modules/check-in/index.server'
 import type { Identity } from '#/modules/check-in'
 import { newId } from '#/shared/ids'
 import { cipher, db } from './access-flows.test-support'

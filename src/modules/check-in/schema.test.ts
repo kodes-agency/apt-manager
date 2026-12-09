@@ -5,7 +5,7 @@ import {
   CITIZENSHIP_GROUPS,
   GUEST_ENTRY_METHODS,
   GUEST_STATUSES,
-} from './index'
+} from './model/code-lists'
 
 describe('check-in status lists', () => {
   test('the citizenship groups are the shared list, so the CHECK and the rules cannot drift', () => {
@@ -13,7 +13,7 @@ describe('check-in status lists', () => {
     expect(CITIZENSHIP_GROUPS).toEqual(['bg', 'eea_ch', 'oecd', 'other'])
   })
 
-  test('the index re-exports the schema lists', () => {
+  test('the lists the CHECK constraints are built from', () => {
     expect(CHECK_IN_STATUSES).toEqual(['not_started', 'completed', 'released'])
     expect(GUEST_STATUSES).toEqual(['draft', 'confirmed'])
     expect(GUEST_ENTRY_METHODS).toEqual(['typed', 'scanned', 'owner'])

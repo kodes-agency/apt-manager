@@ -2,7 +2,7 @@
 // never a second item, failures stored as fixed kinds and retried, the cut-over, and the per-stay try-lock.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FakeBookingSource } from '#/integrations/fakes/booking-source'
-import { lockStayLinks } from '#/modules/guest-links'
+import { lockStayLinks } from '#/modules/guest-links/index.server'
 import type { BookingSnapshot } from '#/modules/stays'
 import { applyBooking } from './apply-booking'
 import {

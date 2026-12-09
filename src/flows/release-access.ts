@@ -2,13 +2,13 @@
 // check-in. The check-in becomes `released` (only from not_started) and the release is audited, in one transaction.
 // The door code then follows the normal rules (architecture 7.3: a released stay wants its code now); the caller runs
 // the reconciler right after. The optional note stays in `check_in.released_note`; it is never logged or audited.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import {
   getCheckIn,
   getOrCreateCheckIn,
   markCheckInReleased,
-} from '#/modules/check-in'
-import { getStayRecord } from '#/modules/stays'
+} from '#/modules/check-in/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

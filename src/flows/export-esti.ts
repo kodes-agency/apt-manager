@@ -3,13 +3,12 @@
 // batch for one place (NEW rows first), hand it to the RegistrationChannel and return the file to the caller. The
 // file is never stored. All in one transaction with the audit entry: a refusal by the channel rolls everything
 // back, so no batch is left without its file and no row is marked exported that no file carries.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import { buildExportBatches, isRowHashCurrent } from '#/modules/registration'
 import {
-  buildExportBatches,
   createExportBatch,
-  isRowHashCurrent,
   listPendingRegistrations,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import type {
   ActionCounts,
   ChannelErrorKind,
@@ -18,8 +17,8 @@ import type {
   ExportableRow,
   PlanApartment,
   RegistrationChannel,
-  RegistrationRecord,
 } from '#/modules/registration'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import type { AppDb } from '#/platform/db/client'
 import { logError, logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'

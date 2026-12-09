@@ -15,7 +15,7 @@ import {
   unpublishGuide,
   updateBlock,
   updateGuide,
-} from '#/modules/guides'
+} from '#/modules/guides/index.server'
 import type {
   Bilingual,
   BlockIssue,
@@ -24,9 +24,9 @@ import type {
   GuideIssue,
   GuideStatus,
   GuideVisibility,
-  MoveDirection,
 } from '#/modules/guides'
-import { listApartments } from '#/modules/stays'
+import type { MoveDirection } from '#/modules/guides/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 import type { ApartmentOption } from './access-points-work'
 
 export interface GuideListItem {

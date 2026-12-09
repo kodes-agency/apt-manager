@@ -1,14 +1,14 @@
 // What the door-code flows share: the stay as the access rules see it (effective times, check-in status, short id),
 // the stays the reconciler must look at, and the apartment code for audit rows. Reads only; no network.
 import type { AccessSettings, AccessStay, GrantRules } from '#/modules/access'
-import { getCheckIn } from '#/modules/check-in'
+import { getCheckIn } from '#/modules/check-in/index.server'
 import type { CheckInStatus } from '#/modules/check-in'
+import { effectiveStayTimes } from '#/modules/stays'
 import {
-  effectiveStayTimes,
   getStayRecord,
   listApartments,
   listStaysInWindow,
-} from '#/modules/stays'
+} from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

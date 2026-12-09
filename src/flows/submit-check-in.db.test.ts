@@ -3,7 +3,7 @@
 // comes back (codes, never values) and what is audited.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listGuests } from '#/modules/check-in'
+import { listGuests } from '#/modules/check-in/index.server'
 import {
   BG_LEAD,
   DE_ADULT,

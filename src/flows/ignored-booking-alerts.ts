@@ -5,8 +5,8 @@
 // One alert per booking: this replaces the old one-shot `unknown_room` alert of the webhook and pull. The events keep
 // no room id, so the alert's room is null (the owner opens the booking by its id).
 import type { BookingIgnoredReason } from '#/modules/alerts'
-import { listIgnoredBookings } from '#/modules/stays'
-import type { AlertedIgnoreReason } from '#/modules/stays'
+import { listIgnoredBookings } from '#/modules/stays/index.server'
+import type { AlertedIgnoreReason } from '#/modules/stays/index.server'
 import { raiseAlertsFrom } from './raise-alerts'
 import type {
   BookingIgnoredFact,

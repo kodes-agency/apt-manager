@@ -4,12 +4,10 @@
 import { and, count, desc, eq, gte, isNull, sql } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
 import { PROBLEM_CATEGORIES } from './model/code-lists'
+import type { ProblemCategory, ProblemStatus } from './model/code-lists'
 import { problemReport } from './schema'
-import type { PROBLEM_REPORT_STATUSES } from './model/code-lists'
 
 export type ProblemsDb = AppDb
-export type ProblemCategory = (typeof PROBLEM_CATEGORIES)[number]
-export type ProblemStatus = (typeof PROBLEM_REPORT_STATUSES)[number]
 
 export interface ProblemReport {
   readonly id: string

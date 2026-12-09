@@ -1,5 +1,6 @@
 // The fixed code lists of the alerts module. schema.ts builds its CHECK constraints from them, and the rules and
 // pages read them from here, so a list lives once and the pure door can share it without loading Drizzle.
+
 export const ALERT_SEVERITIES = ['urgent', 'normal'] as const
 // Every kind of alert the app can raise. The catalogue with severities and texts is in alert-kinds.ts.
 export const ALERT_KINDS = [

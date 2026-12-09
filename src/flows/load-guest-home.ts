@@ -3,14 +3,14 @@
 // instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
 // that. Nothing personal: no names, no ID data.
 import type { AccessStay } from '#/modules/access'
+import { codeWindow, guestAccessView } from '#/modules/access'
 import {
-  codeWindow,
-  guestAccessView,
   loadAccessPointContent,
   loadGuestAccessData,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
-import { isWaitingForApartment, listApartments } from '#/modules/stays'
+import { isWaitingForApartment } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'

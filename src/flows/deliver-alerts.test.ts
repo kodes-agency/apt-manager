@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { Alert } from '#/modules/alerts'
+import type { Alert } from '#/modules/alerts/index.server'
 import { attemptNumber, buttonOrigin } from './deliver-alerts'
 
 const CREATED = new Date('2027-01-10T08:00:00Z')

@@ -3,14 +3,14 @@
 // planRegistrationRows and writes its plan, re-planning until nothing is added or voided. Returns, per stay, the
 // blockers (field names and kinds, never a value) for the ЕСТИ page and the arrival-day alert step. The settle
 // helpers are exported so the export and the batch admin flows plan inside their own transaction.
-import { listGuests } from '#/modules/check-in'
-import type { GuestRecord } from '#/modules/check-in'
+import { listGuests } from '#/modules/check-in/index.server'
+import type { GuestRecord } from '#/modules/check-in/index.server'
 import {
   applyRegistrationPlan,
   listPendingRegistrations,
   listStayRegistrations,
-  planRegistrationRows,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
+import { planRegistrationRows } from '#/modules/registration'
 import type {
   ExportableRow,
   HashKey,
@@ -21,11 +21,12 @@ import type {
 } from '#/modules/registration'
 import {
   listApartments,
-  effectiveStayTimes,
   getStayRecord,
   listStaysInWindow,
-} from '#/modules/stays'
-import type { StayRecord, StayTimeSettings, StayWindow } from '#/modules/stays'
+} from '#/modules/stays/index.server'
+import { effectiveStayTimes } from '#/modules/stays'
+import type { StayRecord, StayTimeSettings } from '#/modules/stays'
+import type { StayWindow } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { lockNamedXact } from '#/platform/db/lock-timeout'

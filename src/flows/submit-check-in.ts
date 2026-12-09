@@ -9,29 +9,33 @@
 //   code follows from the reconciler (the caller nudges it when `newlyCompleted`); the chat message is sent by
 //   send-code-message; ЕСТИ rows are planned by the export flow.
 // Problems come back as { field, code } only, never the value submitted. Logs carry ids and kinds only.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import {
   acceptHouseRules,
   addGuest,
-  assessGuest,
-  confirmGuest,
   confirmPrivacy,
   getOrCreateCheckIn,
-  guestCountStatus,
   listGuests,
-  parseIdentity,
   updateGuest,
+} from '#/modules/check-in/index.server'
+import {
+  assessGuest,
+  confirmGuest,
+  guestCountStatus,
+  parseIdentity,
 } from '#/modules/check-in'
 import type {
   CheckInLocale,
-  CheckInRecord,
   CompletionBlocker,
   FieldError,
   FieldWarning,
   GuestCountStatus,
-  GuestRecord,
   Identity,
 } from '#/modules/check-in'
+import type {
+  CheckInRecord,
+  GuestRecord,
+} from '#/modules/check-in/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

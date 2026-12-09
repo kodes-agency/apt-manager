@@ -2,7 +2,7 @@
 // SQL form, the ЕСТИ page, the export and the stay page the TypeScript form, and they must never disagree.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listStayRegistrations } from '#/modules/registration'
+import { listStayRegistrations } from '#/modules/registration/index.server'
 import {
   A10_ID,
   addConfirmedGuest,

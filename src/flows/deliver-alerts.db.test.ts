@@ -5,8 +5,12 @@ import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { createFakeNotifier } from '#/integrations/fakes/notifier'
 import type { FakeNotifier } from '#/integrations/fakes/notifier'
-import { acknowledgeAlert, resolveAlertsByDedupeKey } from '#/modules/alerts'
-import type { Alert, Notifier, NotifyMessage } from '#/modules/alerts'
+import {
+  acknowledgeAlert,
+  resolveAlertsByDedupeKey,
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { Notifier, NotifyMessage } from '#/modules/alerts'
 import { captureLogs, db, insertStay } from './access-flows.test-support'
 import {
   ADMIN_ORIGIN,

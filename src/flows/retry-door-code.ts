@@ -6,9 +6,9 @@ import {
   hasLiveGrant,
   loadGrantsForStay,
   transitionGrant,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type { AccessSettings } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

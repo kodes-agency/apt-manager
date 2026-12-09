@@ -9,15 +9,14 @@
 // step gives up and the stay is reported for the owner's `code_chat_failed` alert, until the owner marks the code as
 // sent by hand (mark-code-sent-by-hand.ts). A changed code is not sent (decision 67); the
 // reconciler's `codeChanges` tells the owner. Never logs the text or a PIN.
+import { chatDecision, codeWindow } from '#/modules/access'
 import {
-  chatDecision,
-  codeWindow,
   listAccessPoints,
   loadAccessPointContent,
   loadGrantsForStay,
   loadReconcilerGrants,
   markChatSent,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type {
   AccessPoint,
   CodeWindow,
@@ -25,7 +24,7 @@ import type {
   GuestMessenger,
   GuestMessengerErrorKind,
 } from '#/modules/access'
-import { getCheckIn } from '#/modules/check-in'
+import { getCheckIn } from '#/modules/check-in/index.server'
 import type { CheckInLocale } from '#/modules/check-in'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'

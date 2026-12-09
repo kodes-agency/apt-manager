@@ -1,5 +1,6 @@
 // The fixed code lists of the access module. schema.ts builds its CHECK constraints from them, and the rules and
 // pages read them from here, so a list lives once and the pure door can share it without loading Drizzle.
+
 export const ACCESS_POINT_KINDS = [
   'apartment_door',
   'building_entrance',

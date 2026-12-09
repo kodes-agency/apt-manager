@@ -4,8 +4,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
-import { createAccessPoint } from '#/modules/access'
-import { listApartments } from '#/modules/stays'
+import { createAccessPoint } from '#/modules/access/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 import { newId } from '#/shared/ids'
 import { A10_ID, auditRows, cipher, db } from './access-flows.test-support'
 import {

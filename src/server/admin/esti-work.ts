@@ -23,16 +23,18 @@ import {
   listBatchRegistrations,
   listOpenBatches,
   listPendingRegistrations,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import type {
   ChannelErrorKind,
   RegistrationAction,
+} from '#/modules/registration'
+import type {
   RegistrationBatchRecord,
   RegistrationRecord,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import { getSettings } from '#/modules/settings'
-import { listApartments } from '#/modules/stays'
-import type { ApartmentRecord } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
+import type { ApartmentRecord } from '#/modules/stays/index.server'
 import { sofiaDateOf } from '#/shared/sofia-time'
 
 const HISTORY_LIMIT = 20

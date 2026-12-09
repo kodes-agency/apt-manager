@@ -6,10 +6,14 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
-import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
+import {
+  addGuest,
+  getOrCreateCheckIn,
+  updateGuest,
+} from '#/modules/check-in/index.server'
 import type { Identity } from '#/modules/check-in'
-import { listStayRegistrations } from '#/modules/registration'
-import type { RegistrationRecord } from '#/modules/registration'
+import { listStayRegistrations } from '#/modules/registration/index.server'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'

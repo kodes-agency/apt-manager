@@ -6,8 +6,9 @@ import { lockNumberedXact } from '#/platform/db/lock-timeout'
 import { readEnum } from '#/platform/db/read-enum'
 import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAudit } from '#/modules/audit'
-import type { AuditDb, AuditDetails } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import type { AuditDb } from '#/modules/audit/index.server'
+import type { AuditDetails } from '#/modules/audit'
 import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -26,6 +27,7 @@ import {
   GUIDE_STATUSES,
   GUIDE_VISIBILITIES,
 } from './model/code-lists'
+import type { GuideStatus } from './model/code-lists'
 import { guide, guideBlock } from './schema'
 
 export type GuidesDb = AuditDb
@@ -41,7 +43,6 @@ const titleSchema = z.object({ en: z.string(), bg: z.string() })
 type GuideRow = typeof guide.$inferSelect
 type BlockRow = typeof guideBlock.$inferSelect
 type GuideField = AuditDetails<'guide_changed'>['fields'][number]
-export type GuideStatus = (typeof GUIDE_STATUSES)[number]
 
 /** A guide without its blocks: the lists (admin and guest) and the access page's links. */
 export interface GuideSummary {

@@ -16,24 +16,26 @@ import {
   checkinMissingUrgentDueAt,
   estiReminderDueAt,
   isDue,
-  hasOpenAlert,
   linkFailureIsUrgent,
   linkUnopenedDueAt,
   needsEstiReminder,
   stayAlertKey,
 } from '#/modules/alerts'
+import { hasOpenAlert } from '#/modules/alerts/index.server'
 import type {
   EstiReminderInput,
   JobName,
   LinkAlertSettings,
 } from '#/modules/alerts'
-import { listAccessPoints } from '#/modules/access'
-import { getCheckIn, guestCountStatus, listGuests } from '#/modules/check-in'
-import type { GuestRecord } from '#/modules/check-in'
-import { findCurrentLink } from '#/modules/guest-links'
-import { listStayRegistrations } from '#/modules/registration'
-import type { RegistrationRecord } from '#/modules/registration'
-import { effectiveStayTimes, listStaysInWindow } from '#/modules/stays'
+import { listAccessPoints } from '#/modules/access/index.server'
+import { getCheckIn, listGuests } from '#/modules/check-in/index.server'
+import { guestCountStatus } from '#/modules/check-in'
+import type { GuestRecord } from '#/modules/check-in/index.server'
+import { findCurrentLink } from '#/modules/guest-links/index.server'
+import { listStayRegistrations } from '#/modules/registration/index.server'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
+import { effectiveStayTimes } from '#/modules/stays'
+import { listStaysInWindow } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { logError } from '#/platform/log'

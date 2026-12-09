@@ -6,12 +6,12 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
 import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import type { AccessProvider, AccessSettings, Grant } from '#/modules/access'
-import { loadGrantsForStay } from '#/modules/access'
+import { loadGrantsForStay } from '#/modules/access/index.server'
 import {
   getOrCreateCheckIn,
   markCheckInCompleted,
   markCheckInReleased,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'

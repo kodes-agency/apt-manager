@@ -7,27 +7,29 @@
 import {
   codePointsFor,
   codeWindow,
-  applyDiffActions,
-  cryptoPinRandom,
   isLiveStatus,
-  listAccessPoints,
-  loadGrantsForNewCode,
   newDoorCode,
   planGrant,
   takenPinsOn,
 } from '#/modules/access'
+import {
+  applyDiffActions,
+  cryptoPinRandom,
+  listAccessPoints,
+  loadGrantsForNewCode,
+} from '#/modules/access/index.server'
 import type {
   AccessPoint,
   AccessSettings,
   AccessStay,
-  ApplyFailure,
   CodeWindow,
   DiffAction,
   Grant,
   NewGrant,
   PinRandom,
 } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
+import type { ApplyFailure } from '#/modules/access/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

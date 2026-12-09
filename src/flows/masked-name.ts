@@ -1,7 +1,7 @@
 // The guest's name as the admin shows it outside the audited register: the first name and the last name's initial
 // ("Ivan P."). Shared by the stay page, the ЕСТИ corrections and the batch rows, so the owner sees the same short name
 // everywhere. Never logged.
-import { listGuests } from '#/modules/check-in'
+import { listGuests } from '#/modules/check-in/index.server'
 import type { Identity } from '#/modules/check-in'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

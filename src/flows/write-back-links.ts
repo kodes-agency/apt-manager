@@ -11,18 +11,17 @@
 // only.
 import {
   findCurrentLink,
-  linkFailureSignal,
   listLinksNeedingWrite,
   tryLockStayLinks,
-  writeEligibility,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { linkFailureSignal, writeEligibility } from '#/modules/guest-links'
 import type {
   LinkFailureSignal,
   LinkWriteErrorKind,
   NotEligibleReason,
-  PendingWrite,
 } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import type { PendingWrite } from '#/modules/guest-links/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

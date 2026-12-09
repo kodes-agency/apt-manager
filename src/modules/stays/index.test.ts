@@ -1,33 +1,29 @@
 import { describe, expect, test } from 'vitest'
 import * as stays from './index'
+import * as staysServer from './index.server'
 
 describe('stays public API', () => {
-  test('exposes the rules the flows and the Beds24 adapter need', () => {
+  test('the pure door exposes the rules the flows and the Beds24 adapter need', () => {
     expect(Object.keys(stays).sort()).toEqual([
-      'ALERTED_IGNORE_REASONS',
-      'APARTMENT_ESTI_FIELDS',
       'BEDS24_STATUSES',
-      'DROP_TIME_OVERRIDE_ON_DATE_CHANGE',
-      'IGNORE_CANCELLED_BEFORE_SEEN',
-      'KEEP_LEAD_NAME_WHEN_MISSING',
-      'NEW_STATUS_COUNTS_AS_BOOKED',
-      'NO_SHOW_SOURCES',
-      'NO_SHOW_SUB_STATUS',
-      'PERSONAL_STAY_FIELDS',
-      'STAY_PHASES',
       'bookingSnapshotSchema',
       'channelFromApiSourceId',
+      'decideApply',
+      'effectiveStayTimes',
+      // Server-only, kept on the pure door until the guest check-in work file switches to the server door.
+      'getStayRecord',
+      'isWaitingForApartment',
+      'linkExpiresAt',
+    ])
+  })
+
+  test('the server door exposes the queries and the apartment settings', () => {
+    expect(Object.keys(staysServer).sort()).toEqual([
       'clearLeftEarly',
       'clearOwnerNoShow',
       'clearStayPurge',
       'clearTimeOverride',
-      'decideApply',
-      'effectiveStayTimes',
-      'eventRecordOf',
       'getStayRecord',
-      'isNoShow',
-      'isWaitingForApartment',
-      'linkExpiresAt',
       'listApartments',
       'listIgnoredBookings',
       'listStaysInWindow',
@@ -37,15 +33,10 @@ describe('stays public API', () => {
       'markNoShow',
       'parseApartmentEsti',
       'persistApply',
-      'placeRoom',
       'purgeBeds24EventsBefore',
       'purgeStayPersonalData',
       'setLinkItemId',
       'setTimeOverride',
-      'settingsStayTimes',
-      'stayPhase',
-      'stayRecordOf',
-      'stayStatusOf',
       'updateApartmentEsti',
     ])
   })

@@ -3,7 +3,7 @@
 // refuses a correction the stay no longer asks for.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { updateGuest } from '#/modules/check-in'
+import { updateGuest } from '#/modules/check-in/index.server'
 import {
   discardEstiBatch,
   listCorrectionsDue,

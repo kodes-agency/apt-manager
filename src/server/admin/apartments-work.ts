@@ -3,7 +3,7 @@
 // (`apartment_changed`, field names only) are in the flow.
 import { updateApartmentEstiByOwner } from '#/flows/settings-owner-actions'
 import type { AppServices } from '#/flows/services'
-import { listApartments } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
 
 export interface ApartmentEstiView {
   readonly id: string

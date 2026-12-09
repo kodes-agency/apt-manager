@@ -4,6 +4,7 @@
 // identified by its row id plus its Beds24 booking id (a number). Reasons name the field, never the value.
 import { APARTMENT_CODE_PATTERN, isRowId } from '#/shared/ids'
 import { isCalendarDay } from '#/shared/sofia-time'
+import { DEVICE_ID_PATTERN } from '#/modules/access'
 import { PROBLEM_CATEGORIES } from '#/modules/problems'
 import {
   BATTERY_DEVICES,
@@ -18,8 +19,6 @@ import type { AlertSubject, StayRef, SubjectType } from './alert-subject'
 
 /** An apartment code as the seed has them: `A10`, `A11`. A tight shape, so no name or number string fits. */
 export { APARTMENT_CODE_PATTERN }
-/** A SwitchBot device id: the device's MAC address, 12 upper-case hex digits. */
-export const DEVICE_ID_PATTERN = /^[0-9A-F]{12}$/
 // A Beds24 room or booking id has at most ten digits (the stored subject id of `unknown_room` and `booking_ignored`
 // is the number as text).
 const MAX_BEDS24_ID = 9_999_999_999

@@ -1,7 +1,7 @@
 // The 15-minute Beds24 pull job against a real Postgres and the fake booking source: `sync_failing` raised on a
 // failed pull and resolved by the next good one, owner facts turned into alerts, `last_success` only when it worked.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { lockStayLinks } from '#/modules/guest-links'
+import { lockStayLinks } from '#/modules/guest-links/index.server'
 import { captureLogs, db } from '../access-flows.test-support'
 import { alertRows, openRows } from '../alert-flows.test-support'
 import { SHORT_LOCK_WAIT_MS } from '../beds24-flows.test-support'

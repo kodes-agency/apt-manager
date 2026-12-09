@@ -2,22 +2,23 @@
 // link rules see it, "is this stay's door code protected", the expiry step, and one GUESTLINK write to Beds24 with its
 // bookkeeping. The caller holds lockStayLinks (or tryLockStayLinks) in `tx` before any of the writes here, and passes a
 // BookingWriter with a short call budget (SHORT_CALL_BUDGET): the lock is held for the whole Beds24 call.
-import { isStayCodeProtected, loadGrantsForStay } from '#/modules/access'
+import { isStayCodeProtected } from '#/modules/access'
+import { loadGrantsForStay } from '#/modules/access/index.server'
 import {
   findCurrentLink,
   markWriteFailed,
   markWriteSucceeded,
-  planExpiryUpdate,
   setLinkExpiry,
-  writeErrorKindOf,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { planExpiryUpdate, writeErrorKindOf } from '#/modules/guest-links'
 import type {
   GuestLinkRecord,
   LinkWriteErrorKind,
   StayForLink,
   WriteInstruction,
 } from '#/modules/guest-links'
-import { effectiveStayTimes, setLinkItemId } from '#/modules/stays'
+import { effectiveStayTimes } from '#/modules/stays'
+import { setLinkItemId } from '#/modules/stays/index.server'
 import type {
   BookingSource,
   SourceError,

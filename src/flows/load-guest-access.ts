@@ -3,23 +3,22 @@
 // lockbox code, the instructions) and records the first time each code was shown (`first_shown_at`, which starts its
 // protection). Never logs a code. The first time the lockbox fallback is shown because no code is confirmed, the
 // stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row is written per fallback point shown.
+import { codeWindow, guestAccessView } from '#/modules/access'
 import {
-  codeWindow,
-  guestAccessView,
   loadAccessPointContent,
   loadGuestAccessData,
   markGrantShown,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
+import type { AccessPointContent } from '#/modules/access/index.server'
 import type {
-  AccessPointContent,
   CodeWindow,
   FallbackReason,
   Grant,
   GuestAccessView,
   ShownAccessPoint,
 } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
-import { markFallbackShown } from '#/modules/stays'
+import { recordAudit } from '#/modules/audit/index.server'
+import { markFallbackShown } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

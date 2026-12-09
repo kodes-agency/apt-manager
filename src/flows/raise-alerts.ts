@@ -3,15 +3,13 @@
 // dedupes and upgrades in place) and then resolves the open alerts of the kinds that source owns which it no longer
 // reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone (D4).
 // Logs counts, kinds and fixed reasons only: never a stay's data, a device id that failed its check, or text.
+import { DEVICE_ID_PATTERN } from '#/modules/access'
+import { KEYPAD_DEVICES, buildAlert, dedupeKeyOf } from '#/modules/alerts'
 import {
-  DEVICE_ID_PATTERN,
-  KEYPAD_DEVICES,
-  buildAlert,
-  dedupeKeyOf,
   raiseAlert,
   resolveAlertsByDedupeKey,
   resolveAlertsOfKindsExcept,
-} from '#/modules/alerts'
+} from '#/modules/alerts/index.server'
 import type {
   AlertKind,
   AlertSubject,
@@ -19,14 +17,14 @@ import type {
   JobName,
   KeypadDevice,
   NearStayChange,
-  RaiseOutcome,
   StayRef,
   SyncFailureReason,
 } from '#/modules/alerts'
+import type { RaiseOutcome } from '#/modules/alerts/index.server'
 import type { AccessSignal } from '#/modules/access'
-import { listAccessPoints } from '#/modules/access'
+import { listAccessPoints } from '#/modules/access/index.server'
 import type { LinkFailureSignal } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

@@ -2,7 +2,8 @@
 // the guest, failures are counted per client and block it, and the first and last open are recorded.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { insertLink, issueLink } from '#/modules/guest-links'
+import { insertLink } from '#/modules/guest-links/index.server'
+import { issueLink } from '#/modules/guest-links'
 import { newLinkToken } from '#/platform/crypto/tokens'
 import { createFailureLimiter } from '#/platform/rate-limit'
 import type { FailureLimiter } from '#/platform/rate-limit'

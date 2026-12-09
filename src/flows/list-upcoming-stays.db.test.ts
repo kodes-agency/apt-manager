@@ -3,7 +3,8 @@
 // that the whole list is one query however many stays there are.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import type { AlertSubject } from '#/modules/alerts'
 import {
   A10_ID,

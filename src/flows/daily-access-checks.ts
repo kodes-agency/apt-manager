@@ -7,10 +7,12 @@ import {
   codePointsFor,
   keypadSignals,
   isCleanupDue,
-  listAccessPoints,
-  loadReconcilerGrants,
   planDailyCleanup,
 } from '#/modules/access'
+import {
+  listAccessPoints,
+  loadReconcilerGrants,
+} from '#/modules/access/index.server'
 import type {
   AccessProvider,
   AccessSignal,
@@ -18,7 +20,7 @@ import type {
   ProviderCode,
   ProviderErrorKind,
 } from '#/modules/access'
-import { listStaysInWindow } from '#/modules/stays'
+import { listStaysInWindow } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

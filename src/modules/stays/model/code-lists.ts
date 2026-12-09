@@ -1,5 +1,6 @@
 // The fixed code lists of the stays module. schema.ts builds its CHECK constraints from them, and the rules and
 // pages read them from here, so a list lives once and the pure door can share it without loading Drizzle.
+
 export const STAY_STATUSES = ['pending', 'confirmed', 'cancelled'] as const
 export const STAY_CHANNELS = [
   'airbnb',

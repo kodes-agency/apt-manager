@@ -7,7 +7,7 @@ import {
   getOrCreateCheckIn,
   listGuests,
   markCheckInReleased,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import { editGuest, enterGuest } from './admin-guests'
 import type { AdminGuestsDeps } from './admin-guests'
 import {

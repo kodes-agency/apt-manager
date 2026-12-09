@@ -5,23 +5,23 @@
 // never a create action, a Grant or a key list (they hold PINs).
 import {
   ATTEMPT_FREE_REFUSALS,
-  applyDiffActions,
-  cryptoPinRandom,
   diffGrants,
   isOwnCode,
+  needsKeyList,
+  reconcileWithKeypads,
+} from '#/modules/access'
+import {
+  applyDiffActions,
+  cryptoPinRandom,
   listAccessPoints,
   loadGrantsForStay,
   loadReconcilerGrants,
-  needsKeyList,
-  reconcileWithKeypads,
   transitionGrant,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type {
   AccessProvider,
   AccessSettings,
   AccessSignal,
-  ApplyError,
-  ApplyFailure,
   CopyDeletes,
   DeviceId,
   DiffInput,
@@ -33,6 +33,7 @@ import type {
   ProviderErrorKind,
   ReconcileAction,
 } from '#/modules/access'
+import type { ApplyError, ApplyFailure } from '#/modules/access/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'

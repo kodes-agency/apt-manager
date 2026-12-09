@@ -1,7 +1,7 @@
 // The alerts page's data against a real Postgres: ordering, the 30-day resolved list, links from the subject, the
 // link line left off the body, and acknowledge (mode 1 only gets the button).
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { resolveAlertsByDedupeKey } from '#/modules/alerts'
+import { resolveAlertsByDedupeKey } from '#/modules/alerts/index.server'
 import { db } from '#/flows/access-flows.test-support'
 import {
   fakeStayRef,

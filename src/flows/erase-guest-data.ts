@@ -6,10 +6,10 @@
 // - When the stay is already past its retention (or a cancelled/no-show stay with nothing reported is past its grace,
 //   decision 102) nothing needs keeping, so the stay is purged in full now rather than at the next daily run.
 // Always one `guest_data_erased` audit row (scope owner_request, guestCount = identities erased). Logs ids and counts.
-import { recordAudit } from '#/modules/audit'
-import { clearHouseRulesRecord } from '#/modules/check-in'
-import { eraseStayReportTexts } from '#/modules/problems'
-import { getStayRecord } from '#/modules/stays'
+import { recordAudit } from '#/modules/audit/index.server'
+import { clearHouseRulesRecord } from '#/modules/check-in/index.server'
+import { eraseStayReportTexts } from '#/modules/problems/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'

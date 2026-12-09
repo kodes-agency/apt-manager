@@ -1,5 +1,6 @@
 // The fixed code lists of the registration module. schema.ts builds its CHECK constraints from them, and the rules and
 // pages read them from here, so a list lives once and the pure door can share it without loading Drizzle.
+
 export const REGISTRATION_ACTIONS = ['NEW', 'UPD', 'DEL'] as const
 export const REGISTRATION_STATUSES = [
   'pending',
