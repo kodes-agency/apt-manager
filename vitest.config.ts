@@ -13,6 +13,9 @@ export default defineConfig({
     ],
     exclude: ['src/**/*.db.test.ts', 'scripts/**/*.db.test.ts'],
     environment: 'node',
+    // Coverage instrumentation slows the scanner's image loops (src/modules/mrz) several times over, so a test that
+    // takes 2 s plainly can pass 5 s there; the plain run keeps Vitest's 5 s.
+    testTimeout: process.env.COVERAGE === undefined ? 5_000 : 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts', 'src/**/*.tsx'],
