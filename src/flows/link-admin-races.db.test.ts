@@ -211,5 +211,5 @@ describe('the stay lock held too long', () => {
     expect(replaced).toEqual({ ok: false, error: 'busy' })
     expect(await linksOf(stayId)).toEqual(before)
     expect(source.calls()).toEqual([])
-  }, 20_000)
+  })
 })

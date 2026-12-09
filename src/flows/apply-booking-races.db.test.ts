@@ -290,7 +290,7 @@ describe('waiting for the stay lock', () => {
       applyDeps(),
     )
     expect(retried).toMatchObject({ kind: 'applied', link: 'revoked' })
-  }, 20_000)
+  })
 
   test('an apply that waits less than the timeout goes ahead once the lock is free', async () => {
     const bookingId = newBookingId()

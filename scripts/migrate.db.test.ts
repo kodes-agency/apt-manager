@@ -56,8 +56,9 @@ describe('scripts/migrate.mjs', () => {
     const result = await migrateScript()
     expect(result.code).toBe(0)
     expect(result.stdout).toMatch(/Migrations applied/)
-  }, 20_000)
+  })
 
+  // 30 s, above the 20 s default: the script waits out its own 10 s lock timeout and starts a process first.
   test('fails after its lock timeout (10 s) instead of waiting behind a held lock', async () => {
     const lock = await holdMigrationsTable()
     try {

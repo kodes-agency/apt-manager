@@ -13,5 +13,9 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['test/support/db-global-setup.ts'],
     fileParallelism: false,
+    // Real Postgres work on a machine that may be busy with other runs: a test gets 20 s and a hook (database creation,
+    // reset) 30 s. A test needing more says so on its own and why.
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
   },
 })
