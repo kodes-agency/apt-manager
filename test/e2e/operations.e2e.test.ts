@@ -92,6 +92,14 @@ describe('the request id', () => {
   })
 })
 
+describe('the server timing', () => {
+  test('every answer says how long the server took, as the total only', async () => {
+    const answer = await fetch(`${url}/healthz`)
+
+    expect(answer.headers.get('server-timing')).toMatch(/^total;dur=\d+\.\d$/)
+  })
+})
+
 describe('a refused configuration', () => {
   test('stops the server at start, names the variable and never echoes its value', async () => {
     const badUrl = 'http://admin.example.test'
