@@ -244,6 +244,76 @@ describe('keyRingFromEnv', () => {
     expect(cipher.decrypt(where, stored)).toBe('x')
   })
 
+  const KEY_V2_HEX = 'cd'.repeat(32)
+
+  test('reads every DATA_KEY_V<n> and encrypts with DATA_KEY_CURRENT', () => {
+    const fromEnv = keyRingFromEnv({
+      DATA_KEY_V1: KEY_HEX,
+      DATA_KEY_V2: KEY_V2_HEX,
+      DATA_KEY_CURRENT: 'v2',
+    })
+    expect(fromEnv.current).toBe('v2')
+    expect(Object.keys(fromEnv.keys).sort()).toEqual(['v1', 'v2'])
+    expect(createFieldCipher(fromEnv).encrypt(where, 'x')).toMatch(/^v2\./)
+  })
+
+  test('the current key defaults to v1, also when more keys are set', () => {
+    const fromEnv = keyRingFromEnv({
+      DATA_KEY_V1: KEY_HEX,
+      DATA_KEY_V2: KEY_V2_HEX,
+    })
+    expect(fromEnv.current).toBe('v1')
+  })
+
+  test('rotation: values written with v1 still decrypt once v2 is current, and new writes use v2', () => {
+    const before = createFieldCipher(keyRingFromEnv({ DATA_KEY_V1: KEY_HEX }))
+    const stored = before.encrypt(where, 'Maria Ivanova')
+    expect(stored).toMatch(/^v1\./)
+
+    const after = createFieldCipher(
+      keyRingFromEnv({
+        DATA_KEY_V1: KEY_HEX,
+        DATA_KEY_V2: KEY_V2_HEX,
+        DATA_KEY_CURRENT: 'v2',
+      }),
+    )
+    expect(after.decrypt(where, stored)).toBe('Maria Ivanova')
+    const written = after.encrypt(where, 'Maria Ivanova')
+    expect(written).toMatch(/^v2\./)
+    expect(after.decrypt(where, written)).toBe('Maria Ivanova')
+    // The old deployment (v1 only) cannot read the new value: rolling back after the first v2 write needs v2 kept.
+    expect(() => before.decrypt(where, written)).toThrow(/unknown key id/)
+  })
+
+  test('refuses a current key that is not set, naming the variable only', () => {
+    expect(() =>
+      keyRingFromEnv({ DATA_KEY_V1: KEY_HEX, DATA_KEY_CURRENT: 'v2' }),
+    ).toThrow(/DATA_KEY_CURRENT.*DATA_KEY_V2/)
+    expect(() =>
+      keyRingFromEnv({ DATA_KEY_V1: KEY_HEX, DATA_KEY_CURRENT: 'latest' }),
+    ).toThrow(/DATA_KEY_CURRENT/)
+  })
+
+  test('refuses an extra key that is not 64 hex characters, without echoing it', () => {
+    const bad = 'zz'.repeat(32)
+    expect(() =>
+      keyRingFromEnv({ DATA_KEY_V1: KEY_HEX, DATA_KEY_V2: bad }),
+    ).toThrow(/DATA_KEY_V2/)
+    expect(() =>
+      keyRingFromEnv({ DATA_KEY_V1: KEY_HEX, DATA_KEY_V2: bad }),
+    ).not.toThrow(/zzzz/)
+  })
+
+  test('ignores variables that only look similar', () => {
+    const fromEnv = keyRingFromEnv({
+      DATA_KEY_V1: KEY_HEX,
+      DATA_KEY_V0: 'nope',
+      DATA_KEY_VX: 'nope',
+      DATA_KEY_V2_OLD: 'nope',
+    })
+    expect(Object.keys(fromEnv.keys)).toEqual(['v1'])
+  })
+
   test('refuses a key that is not 64 hex characters, without echoing it', () => {
     for (const bad of ['ab'.repeat(16), 'zz'.repeat(32), '']) {
       expect(() => keyRingFromEnv({ DATA_KEY_V1: bad })).toThrow(/DATA_KEY_V1/)

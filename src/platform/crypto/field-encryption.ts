@@ -210,13 +210,42 @@ export function decryptJson<T>(
   return parsed.data
 }
 
-/** The key ring from the environment: today only DATA_KEY_V1 (64 hex characters), which is also the current key. */
-export function keyRingFromEnv(env: { readonly DATA_KEY_V1: string }): KeyRing {
-  if (!DATA_KEY_HEX.test(env.DATA_KEY_V1)) {
+/** The variables the key ring reads: DATA_KEY_V1 (required), more DATA_KEY_V<n> and DATA_KEY_CURRENT (optional). */
+export interface KeyEnv {
+  readonly DATA_KEY_V1: string
+  readonly DATA_KEY_CURRENT?: string | undefined
+  readonly [name: string]: string | undefined
+}
+
+const DATA_KEY_VARIABLE = /^DATA_KEY_V([1-9]\d*)$/
+
+/**
+ * The key ring from the environment: every DATA_KEY_V<n> (64 hex characters each) is a key `v<n>`, and
+ * DATA_KEY_CURRENT (default `v1`) names the one that encrypts new values. Stored values name their own key, so a
+ * rotation is: add DATA_KEY_V2, deploy, then set DATA_KEY_CURRENT=v2. Keep every key that still has values (or a hash,
+ * see rowHashKeyFromEnv). Errors name the variable, never its value.
+ */
+export function keyRingFromEnv(env: KeyEnv): KeyRing {
+  const keys: Record<string, Uint8Array> = {}
+  for (const [name, value] of Object.entries(env)) {
+    const match = DATA_KEY_VARIABLE.exec(name)
+    if (match === null || value === undefined) continue
+    if (!DATA_KEY_HEX.test(value)) {
+      throw new Error(`${name}: invalid (must be 64 hex characters)`)
+    }
+    keys[`v${match[1]}`] = Buffer.from(value, 'hex')
+  }
+  if (!('v1' in keys)) {
     throw new Error('DATA_KEY_V1: invalid (must be 64 hex characters)')
   }
-  return Object.freeze({
-    current: 'v1',
-    keys: Object.freeze({ v1: Buffer.from(env.DATA_KEY_V1, 'hex') }),
-  })
+  const current = env.DATA_KEY_CURRENT ?? 'v1'
+  if (!KEY_ID.test(current)) {
+    throw new Error('DATA_KEY_CURRENT: invalid (must look like v2)')
+  }
+  if (!(current in keys)) {
+    throw new Error(
+      `DATA_KEY_CURRENT: names ${current}, but DATA_KEY_${current.toUpperCase()} is not set`,
+    )
+  }
+  return Object.freeze({ current, keys: Object.freeze(keys) })
 }
