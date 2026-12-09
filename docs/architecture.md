@@ -936,8 +936,9 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   from the booked check-out date.
 - **Guests entered but never completed** (decision 92) are purged on the normal schedule.
 - **Judged again under the lock** (decision 159): the listing only picks candidates. Each stay is purged in its own transaction,
-  under its check-in lock (the one a reinstatement takes), and is read and judged again there. A stay reinstated since the
-  listing keeps its data.
+  under its check-in lock (the one a reinstatement takes), and is read again there with its row locked (`FOR UPDATE`, after
+  the check-in lock) and judged again. A stay reinstated since the listing, or with a no-show cleared (a write that takes no
+  check-in lock), keeps its data, also when that write is still in flight: the purge waits for it and reads the result.
 - **Erase guest data now** (decision 101): an action in the stay detail (`erase-guest-data` flow,
   logged in the audit log). During retention it keeps only the fields the ЕСТИ register duty
   requires and erases the rest (problem-report texts and owner notes, photos later, house-rules records). The stay page

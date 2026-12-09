@@ -23,6 +23,7 @@ import {
   resetTables,
   stayRow,
 } from './check-in-flows.test-support'
+import { waitForLockWaiter } from '../../test/support/advisory-waiters'
 import { purgeExpired } from './purge-expired'
 import type { PurgeExpiredDeps, PurgeStepReport } from './purge-expired'
 import {
@@ -285,6 +286,49 @@ describe('stay personal data', () => {
     expect(
       (await auditRows()).filter((r) => r.action === 'guest_data_erased'),
     ).toEqual([])
+  })
+
+  test('a no-show cleared while the purge is judging the stay keeps its data', async () => {
+    const noShowAt = new Date('2027-01-11T10:00:00Z')
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    await db.execute(
+      sql`update stay set no_show_at = ${noShowAt.toISOString()}, no_show_by = 'owner' where id = ${stayId}`,
+    )
+    // The owner's "Undo did not arrive" (or a Beds24 change) has cleared the no-show but not committed yet: it holds
+    // the stay row and takes no check-in lock.
+    let commitClear = (): void => undefined
+    const clearCommitted = new Promise<void>((resolve) => {
+      commitClear = resolve
+    })
+    let clearWritten = (): void => undefined
+    const written = new Promise<void>((resolve) => {
+      clearWritten = resolve
+    })
+    const clearing = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`update stay set no_show_at = null, no_show_by = null where id = ${stayId}`,
+      )
+      clearWritten()
+      await clearCommitted
+    })
+    await written
+
+    const purging = purgeExpired(depsAt(daysAfter(noShowAt, 7)))
+    await waitForLockWaiter(db, 'the stay row')
+    commitClear()
+    await clearing
+    const result = await purging
+
+    expect(step(result.steps, 'stay_personal_data')?.counts).toMatchObject({
+      staysPurged: 0,
+      failedStays: 0,
+    })
+    expect((await stayRow(stayId))?.purged_at).toBeNull()
+    expect((await stayRow(stayId))?.lead_name_enc).not.toBeNull()
+    expect(
+      (await guestRows(stayId)).find((g) => g.id === leadId)?.identity_enc,
+    ).not.toBeNull()
   })
 
   test('a second run is a no-op: same state, zero counts, no second audit row', async () => {
