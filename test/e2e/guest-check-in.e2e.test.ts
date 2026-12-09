@@ -529,6 +529,25 @@ describe('the whole path in English', () => {
     await v.context.close()
   })
 
+  test('on a phone the tab bar gives way during check-in and Exit leads back home', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await start(page)
+    await shows(labelled(page, 'Citizenship'))
+    await expect
+      .poll(() => page.locator('.ui-shell__nav').isVisible())
+      .toBe(false)
+    const exit = page.getByRole('link', { name: 'Exit', exact: true })
+    await shows(exit)
+    await settled(page)
+    await exit.click()
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/s/${token}`)
+    await shows(page.locator('.ui-shell__nav'))
+    await expectClean(v)
+    await v.context.close()
+  })
+
   test('Save guest names the fields that need attention and moves focus to the list', async () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)

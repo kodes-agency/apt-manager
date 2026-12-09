@@ -118,6 +118,14 @@ async function shoot(page: Page, name: string): Promise<void> {
   })
 }
 
+/** Running animations have finished: a sheet still sliding in would be read as half-drawn. */
+async function settled(page: Page): Promise<void> {
+  // allSettled: an animation cancelled part-way (a transition interrupted by the next state) rejects `finished`.
+  await page.evaluate(() =>
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
+  )
+}
+
 /** The checks every page of this file passes at every width. */
 async function expectClean(v: Visit, name: string): Promise<void> {
   await shoot(v.page, name)
@@ -239,6 +247,45 @@ describe('layout', () => {
       await expectClean(v, `layout-security-${width}`)
       await v.context.close()
     }
+  })
+})
+
+describe('the More sheet on a phone', () => {
+  test('opens from the tab bar, closes on Escape with focus back on the button, and leads to a page', async () => {
+    const v = await visit('/admin', 320)
+    const nav = v.page.getByRole('navigation', { name: 'Admin' })
+    const more = nav.getByRole('button', { name: 'More' })
+    const guides = nav.getByRole('link', { name: /^Guides/ })
+    expect(await more.getAttribute('aria-expanded')).toBe('false')
+    expect(await guides.isVisible()).toBe(false)
+
+    await more.click()
+    await expect.poll(() => more.getAttribute('aria-expanded')).toBe('true')
+    for (const name of ['Guides', 'Settings', 'Security']) {
+      await expect
+        .poll(() =>
+          nav.getByRole('link', { name: new RegExp(`^${name}`) }).isVisible(),
+        )
+        .toBe(true)
+    }
+    await settled(v.page)
+    await expectClean(v, 'more-sheet-open-320')
+
+    await v.page.keyboard.press('Escape')
+    await expect.poll(() => more.getAttribute('aria-expanded')).toBe('false')
+    expect(
+      await v.page.evaluate(() =>
+        document.activeElement?.classList.contains('ui-shell__more-button'),
+      ),
+    ).toBe(true)
+
+    await more.click()
+    await guides.click()
+    await expect
+      .poll(() => new URL(v.page.url()).pathname)
+      .toBe('/admin/guides')
+    await expect.poll(() => more.getAttribute('aria-expanded')).toBe('false')
+    await v.context.close()
   })
 })
 
