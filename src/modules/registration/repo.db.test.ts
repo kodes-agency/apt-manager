@@ -17,6 +17,7 @@ import type { PlanInput, RegistrationPlan } from './model/plan-rows'
 import type { PlanApartment, PlanGuest, PlanStay } from './model/types'
 import {
   applyRegistrationPlan,
+  clearRowHashesOfPurgedStays,
   createExportBatch,
   discardBatch,
   hasReportedRegistrations,
@@ -474,6 +475,26 @@ describe('purge', () => {
     expect(
       (await listStayRegistrations(db, fixture.stay.id))[0]?.estiRegistrationId,
     ).toBeNull()
+  })
+
+  test('clearRowHashesOfPurgedStays clears the rows of purged stays only', async () => {
+    const purged = await makeStayWithGuests(A10.id, [BG_IDENTITY, DE_IDENTITY])
+    const kept = await makeStayWithGuests(A11.id)
+    await planAndApply(purged)
+    await planAndApply(kept)
+    await db.execute(
+      sql`update stay set purged_at = ${LATER.toISOString()} where id = ${purged.stay.id}`,
+    )
+
+    expect(await clearRowHashesOfPurgedStays(db)).toBe(2)
+    expect(await clearRowHashesOfPurgedStays(db)).toBe(0)
+
+    expect(
+      (await listStayRegistrations(db, purged.stay.id)).map((r) => r.rowHash),
+    ).toEqual([null, null])
+    expect((await listStayRegistrations(db, kept.stay.id))[0]?.rowHash).toMatch(
+      /^[0-9a-f]{64}$/,
+    )
   })
 })
 

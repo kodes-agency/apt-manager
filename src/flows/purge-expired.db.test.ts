@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { listAudit } from '#/modules/audit/index.server'
 import {
+  A10_ID,
   BG_LEAD,
   DE_ADULT,
   NOW,
@@ -295,8 +296,8 @@ describe('stay personal data', () => {
     await db.execute(
       sql`update stay set no_show_at = ${noShowAt.toISOString()}, no_show_by = 'owner' where id = ${stayId}`,
     )
-    // The owner's "Undo did not arrive" (or a Beds24 change) has cleared the no-show but not committed yet: it holds
-    // the stay row and takes no check-in lock.
+    // A write has cleared the no-show but not committed yet: it holds the stay row and took no check-in lock. (The
+    // owner's "Undo did not arrive" and a Beds24 clear do take it now; this stands for any stay write that does not.)
     let commitClear = (): void => undefined
     const clearCommitted = new Promise<void>((resolve) => {
       commitClear = resolve
@@ -329,6 +330,52 @@ describe('stay personal data', () => {
     expect(
       (await guestRows(stayId)).find((g) => g.id === leadId)?.identity_enc,
     ).not.toBeNull()
+  })
+
+  // The ЕСТИ plan voids a row (locking it) and inserts its replacement, whose key on the stay row only needs a key-share
+  // lock. The purge locks the stay row without blocking that, so neither is aborted, and the replacement, inserted
+  // after the purge's row-hash statement began, is cleared once every stay is done.
+  test('a registration plan that voids a row and inserts its replacement meanwhile: both finish, no row hash is left', async () => {
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    const regId = await insertRegistration(stayId, leadId, 'pending')
+    let insertNow = (): void => undefined
+    const mayInsert = new Promise<void>((resolve) => {
+      insertNow = resolve
+    })
+    let voided = (): void => undefined
+    const isVoided = new Promise<void>((resolve) => {
+      voided = resolve
+    })
+    const planning = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`update registration set status = 'void', void_reason = 'values_changed' where id = ${regId}`,
+      )
+      voided()
+      await mayInsert
+      await tx.execute(sql`
+        insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
+        values (gen_random_uuid()::text, ${stayId}, ${leadId}, ${A10_ID}, '123456', gen_random_uuid()::text, 'NEW', 'pending', ${'h'.repeat(64)})`)
+    })
+    await isVoided
+
+    const purging = purgeExpired(depsAt(AFTER_RETENTION))
+    await waitForLockWaiter(db, 'the voided registration row')
+    insertNow()
+    await planning
+    const result = await purging
+
+    expect(step(result.steps, 'stay_personal_data')).toMatchObject({
+      status: 'done',
+      counts: { staysPurged: 1, failedStays: 0 },
+    })
+    expect(
+      (
+        await db.execute(
+          sql`select count(*)::int as n from registration where stay_id = ${stayId} and row_hash is not null`,
+        )
+      ).rows,
+    ).toEqual([{ n: 0 }])
   })
 
   test('a second run is a no-op: same state, zero counts, no second audit row', async () => {

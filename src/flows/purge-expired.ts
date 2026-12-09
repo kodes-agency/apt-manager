@@ -23,6 +23,7 @@ import { purgeLinksExpiredBefore } from '#/modules/guest-links/index.server'
 import { purgeReportTextsDepartedBy } from '#/modules/problems/index.server'
 import { purgeResolvedAlertsBefore } from '#/modules/alerts/index.server'
 import {
+  clearRowHashesOfPurgedStays,
   hasReportedRegistrations,
   purgeRowHashes,
 } from '#/modules/registration/index.server'
@@ -210,7 +211,9 @@ async function purgeOneStay(
     await lockStayCheckIn(tx, listed.id)
     // The row lock, after the check-in lock (the same order as every other writer that takes both): a Beds24 change
     // other than a reinstatement or a no-show clear (new dates, a cancellation) takes no check-in lock, so without
-    // it the change could commit between this read and the purge's own write to the row.
+    // it the change could commit between this read and the purge's own write to the row. `FOR NO KEY UPDATE` blocks
+    // every such write but lets the ЕСТИ plan insert a row referring to the stay, so a plan that holds a registration
+    // row the purge then waits for is not deadlocked; that new row is cleared by the sweep after the loop.
     const stay = await getStayRecordForUpdate(tx, deps.cipher, listed.id, {
       decryptName: false,
     })
@@ -274,7 +277,10 @@ async function purgeStays(
       totals = { ...totals, failedStays: totals.failedStays + 1 }
     }
   }
-  return totals
+  // A registration row inserted while its stay was being purged keeps its hash, and the loop does not come back to a
+  // purged stay: one sweep over every purged stay clears what is left.
+  const swept = await clearRowHashesOfPurgedStays(deps.db)
+  return { ...totals, rowHashesCleared: totals.rowHashesCleared + swept }
 }
 
 // --- Steps ------------------------------------------------------------------------------------------------------
