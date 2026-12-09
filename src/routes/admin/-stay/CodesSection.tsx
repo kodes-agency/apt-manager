@@ -16,7 +16,9 @@ import type { GrantView, StayDetail } from '#/server/admin/stays-work'
 import { Button, Card, Cluster, Dialog, Text, formatSofiaDateTime } from '#/ui'
 import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
+import { newCodeWords, revokeCodeWords } from './door-code-words'
 import { ReadyMessage } from './ReadyMessage'
+import { useDoorCodesPaused } from './use-door-codes-paused'
 
 const GRANT_WORDS: Readonly<Record<GrantView['status'], string>> = {
   planned: 'Planned',
@@ -122,6 +124,7 @@ export function CodesSection({
   readonly accessConfigured: boolean
 }) {
   const action = useAdminAction({ refresh: true })
+  const isPaused = useDoorCodesPaused()
   const [revoking, setRevoking] = useState<GrantView | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [message, setMessage] = useState<Message | null>(null)
@@ -240,7 +243,7 @@ export function CodesSection({
         onClose={() => setRevoking(null)}
         tone="danger"
         title="Revoke this code now?"
-        description="The code is removed from the keypad on the next five-minute run and is not made again. A guest who still relies on it can no longer open the door. If no other held code is left, the held guest link stops working too."
+        description={revokeCodeWords(isPaused)}
         actions={
           <>
             <Button variant="quiet" onClick={() => setRevoking(null)}>
@@ -257,7 +260,7 @@ export function CodesSection({
         onClose={() => setIsNewOpen(false)}
         tone="danger"
         title="Make a new door code?"
-        description="The current code is removed, even one the guest has seen, and a new code is made and sent in the platform chat once the keypad confirms it. Use it when the code or the guest link may have leaked."
+        description={newCodeWords(isPaused)}
         actions={
           <>
             <Button variant="quiet" onClick={() => setIsNewOpen(false)}>
