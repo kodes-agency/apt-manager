@@ -507,6 +507,28 @@ describe('the whole path in English', () => {
     await v.context.close()
   })
 
+  test('a draft started on another phone opens on the card, with the privacy notice above it', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const first = await visit(`/s/${token}/check-in?lang=en`, 320)
+    await fillForeignCard(first.page, FAKE_DE)
+    await waitForDraftSaved(first.page)
+    await first.context.close()
+
+    // A second browser context is a second phone: nothing of the first screen was ever shown here.
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await hasValue(labelled(page, 'First name'), FAKE_DE.firstName)
+    await hasCount(page.getByRole('button', { name: 'Start', exact: true }), 0)
+    await shows(
+      page.getByRole('heading', { level: 3, name: 'How we use your data' }),
+    )
+    expect(await noticeBeforeCitizenship(page)).toBe(true)
+    await shot(page, 'check-in-en-320-resumed-draft')
+    await expectAxeClean(page)
+    await expectClean(v)
+    await v.context.close()
+  })
+
   test('Save guest names the fields that need attention and moves focus to the list', async () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)

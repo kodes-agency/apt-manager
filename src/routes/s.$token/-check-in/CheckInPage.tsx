@@ -62,8 +62,11 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
     (guest) => guest.isLead && !guest.purged,
   )
   const [step, setStep] = useState(lead?.status === 'confirmed' ? 1 : 0)
-  // A guest who comes back to a draft has read the first screen already and goes straight to the card.
-  const [hasStarted, setHasStarted] = useState(lead !== undefined)
+  // A guest who comes back to a draft goes straight to the card. The draft may have been started on another phone,
+  // so this one may never have shown the first screen: the card then carries the short privacy notice itself
+  // (GDPR Art. 13, before anything is typed here).
+  const [isResumed] = useState(lead !== undefined)
+  const [hasStarted, setHasStarted] = useState(isResumed)
   const stepHeading = useRef<HTMLDivElement>(null)
   const isFirstRender = useRef(true)
 
@@ -165,6 +168,7 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
           {...stepProps}
           lead={lead}
           hasStarted={hasStarted}
+          isResumed={isResumed}
           onStart={() => setHasStarted(true)}
           onSaved={() => void refresh().then(next)}
           onNext={next}
@@ -240,6 +244,8 @@ interface LeadStepProps {
   readonly form: CheckInFormView
   readonly lead: CheckInFormView['checkIn']['guests'][number] | undefined
   readonly hasStarted: boolean
+  /** The draft was there when the page opened: the first screen was skipped, so the card shows the short notice. */
+  readonly isResumed: boolean
   readonly onStart: () => void
   readonly onSaved: () => void
   readonly onNext: () => void
@@ -256,6 +262,7 @@ function LeadStep({
   form,
   lead,
   hasStarted,
+  isResumed,
   onStart,
   onSaved,
   onNext,
@@ -307,6 +314,7 @@ function LeadStep({
   return (
     <Stack gap="lg">
       <Text>{t('leadLede')}</Text>
+      {isResumed ? <PrivacyNotice /> : null}
       <DraftCard
         token={token}
         form={form}
