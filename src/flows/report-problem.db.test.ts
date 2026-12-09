@@ -76,9 +76,12 @@ describe('reportProblem', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       category: 'water',
-      message: TEXT,
+      message: null,
       status: 'open',
     })
+    // The guest's words are stored encrypted only.
+    expect(String(rows[0]?.message_enc)).toMatch(/^v1\./)
+    expect(JSON.stringify(rows[0])).not.toContain(TEXT)
     const alerts = await alertRows()
     expect(alerts).toHaveLength(1)
     expect(alerts[0]).toMatchObject({

@@ -83,15 +83,12 @@ function postGuest(
   })
 }
 
-function getGuest(
+/** A GET server function (the owner's pages still read by GET), called with no input. */
+function getFn(
   name: string,
-  linkToken: string,
   headers: Record<string, string>,
 ): Promise<Response> {
-  const payload = encodeURIComponent(tokenPayload(linkToken))
-  return fetch(`${fnUrl(name)}?payload=${payload}`, {
-    headers: { ...baseHeaders(), ...headers },
-  })
+  return fetch(fnUrl(name), { headers: { ...baseHeaders(), ...headers } })
 }
 
 afterAll(async () => {
@@ -105,9 +102,9 @@ describe('CSRF without Sec-Fetch-Site (older Safari)', () => {
     expect(await response.text()).not.toBe(CSRF_REFUSAL)
   })
 
-  test('a guest page GET carrying its same-origin Referer gets through', async () => {
+  test('a guest read carrying only its same-origin Referer gets through', async () => {
     // Guest pages send Referrer-Policy: same-origin, so their own calls carry this.
-    const response = await getGuest('getGuestShell', liveToken, {
+    const response = await postGuest('getGuestShell', liveToken, {
       referer: `${origin}/s/${liveToken}`,
     })
     expect(response.status).toBe(200)
@@ -119,17 +116,20 @@ describe('CSRF without Sec-Fetch-Site (older Safari)', () => {
       origin: 'https://evil.example',
     })
     expect(post.status).toBe(403)
-    const get = await getGuest('getGuestShell', liveToken, {
+    const read = await postGuest('getGuestShell', liveToken, {
       referer: 'https://evil.example/page',
     })
-    expect(get.status).toBe(403)
+    expect(read.status).toBe(403)
   })
 
   test('a call with no signal at all is refused, GET included', async () => {
     expect(
       (await postGuest('submitCheckInForm', UNKNOWN_TOKEN, {})).status,
     ).toBe(403)
-    expect((await getGuest('getGuestShell', liveToken, {})).status).toBe(403)
+    expect((await postGuest('getGuestShell', liveToken, {})).status).toBe(403)
+    const get = await getFn('getOwnerStatus', {})
+    expect(get.status).toBe(403)
+    expect(await get.text()).toBe(CSRF_REFUSAL)
   })
 })
 

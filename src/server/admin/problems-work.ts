@@ -36,7 +36,9 @@ export async function openProblemText(
   services: AppServices,
   reportId: string,
 ): Promise<ProblemTextAnswer> {
-  const read = await readProblemText(services.db, { reportId })
+  const read = await readProblemText(services.db, services.cipher, {
+    reportId,
+  })
   return read.ok ? { kind: 'ok', ...read.value } : { kind: 'not_found' }
 }
 
@@ -46,7 +48,7 @@ export async function resolveProblemFromAdmin(
   services: AppServices,
   input: { readonly reportId: string; readonly ownerNote?: string },
 ): Promise<ResolveProblemOutcome> {
-  const result = await resolveProblemByOwner(services.db, {
+  const result = await resolveProblemByOwner(services.db, services.cipher, {
     reportId: input.reportId,
     ownerNote: input.ownerNote ?? null,
     now: services.now(),

@@ -26,7 +26,7 @@ export type GuestProblemsAnswer =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'ok'; readonly view: GuestProblemsView }
 
-export const getGuestProblems = createServerFn({ method: 'GET' })
+export const getGuestProblems = createServerFn({ method: 'POST' })
   .validator(guestTokenInput)
   .handler(async ({ data }): Promise<GuestProblemsAnswer> => {
     const services = getServices()

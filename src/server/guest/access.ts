@@ -9,7 +9,7 @@ import { guestTokenInput, openLinkForRequest } from './open-link'
 
 const NOT_FOUND = 404
 
-export const getGuestAccess = createServerFn({ method: 'GET' })
+export const getGuestAccess = createServerFn({ method: 'POST' })
   .validator(guestTokenInput)
   .handler(async ({ data }): Promise<GuestAccessAnswer> => {
     const services = getServices()

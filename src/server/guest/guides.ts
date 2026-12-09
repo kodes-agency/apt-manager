@@ -13,7 +13,7 @@ import { guestTokenInput, openLinkForRequest } from './open-link'
 const NOT_FOUND = 404
 const MAX_SLUG_INPUT = 100
 
-export const getGuestGuide = createServerFn({ method: 'GET' })
+export const getGuestGuide = createServerFn({ method: 'POST' })
   .validator(guestTokenInput.extend({ slug: z.string().max(MAX_SLUG_INPUT) }))
   .handler(async ({ data }): Promise<GuestGuideAnswer> => {
     const services = getServices()

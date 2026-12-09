@@ -64,7 +64,7 @@ const formInput = guestTokenInput.extend({
 })
 
 /** The form: field rules, countries, house rules and the guests entered so far (names only). */
-export const getCheckInForm = createServerFn({ method: 'GET' })
+export const getCheckInForm = createServerFn({ method: 'POST' })
   .validator(formInput)
   .handler(({ data }) =>
     withStay(data.token, (services, stayId) =>

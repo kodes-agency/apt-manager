@@ -23,7 +23,10 @@ const CLIENT_ADDRESS_HEADER = 'x-real-ip'
 // Longer than any token (43 characters) but short, so a huge path is refused before anything else.
 const MAX_TOKEN_LENGTH = 64
 
-/** The input every guest server function starts with; extend it for more fields. */
+/**
+ * The input every guest server function starts with; extend it for more fields. Guest functions are POST, reads
+ * included: a GET carries its input in the URL query, and a URL with the token would land in every proxy's HTTP log.
+ */
 export const guestTokenInput = z.object({
   token: z.string().max(MAX_TOKEN_LENGTH),
 })
