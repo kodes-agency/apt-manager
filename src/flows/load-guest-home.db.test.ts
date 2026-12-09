@@ -87,7 +87,7 @@ describe('loadGuestHomePage', () => {
       checkInAt: CHECK_IN.toISOString(),
     })
     expect(home.directions).toEqual([
-      { name: 'Entrance', instructions: ENTRANCE },
+      { name: 'Entrance', label: null, instructions: ENTRANCE },
     ])
     expect(home.apartmentName).toEqual(expect.any(String))
     expect(JSON.stringify(home)).not.toContain('7319')
@@ -154,7 +154,7 @@ describe('loadGuestHomePage', () => {
 
     for (const home of [before, checkedIn]) {
       expect(home.directions).toEqual([
-        { name: 'Keypad entrance', instructions: ENTRANCE },
+        { name: 'Keypad entrance', label: null, instructions: ENTRANCE },
       ])
       expect(JSON.stringify(home)).not.toContain('4826')
     }

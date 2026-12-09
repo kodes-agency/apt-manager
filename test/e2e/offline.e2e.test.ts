@@ -185,6 +185,43 @@ describe.each([
     await page.context().close()
   })
 
+  /** Asks the worker to save this page again, as the page does itself (src/pwa/save-for-offline.ts). */
+  function askToSave(page: Page, fresh: boolean): Promise<unknown> {
+    return page.evaluate(async (isFresh) => {
+      const { active } = await navigator.serviceWorker.ready
+      return new Promise<unknown>((resolve) => {
+        navigator.serviceWorker.addEventListener('message', (event) =>
+          resolve(event.data),
+        )
+        active?.postMessage({
+          type: 'save-page',
+          id: 'again',
+          fresh: isFresh,
+          assets: [],
+        })
+      })
+    }, fresh)
+  }
+
+  test('a save marked fresh replaces a copy saved a moment ago; a plain one keeps it', async () => {
+    const connection = await openConnection()
+    const { page, savedCopy } = await visitOnce(connection)
+
+    expect(await askToSave(page, false)).toMatchObject({ saved: true })
+    expect(await savedRender(page)).toBe(savedCopy)
+
+    expect(await askToSave(page, true)).toMatchObject({ saved: true })
+    const freshCopy = await savedRender(page)
+    expect(freshCopy).not.toBeNull()
+    expect(freshCopy).not.toBe(savedCopy)
+
+    connection.cut()
+    await page.reload()
+    await page.getByText(SAVED_COPY).waitFor()
+    expect(await renderedAt(page)).toBe(freshCopy)
+    await page.context().close()
+  })
+
   test('a page the server says is gone (a replaced link) is no longer kept', async () => {
     const connection = await openConnection()
     const { page } = await visitOnce(connection)

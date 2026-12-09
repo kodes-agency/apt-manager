@@ -5,6 +5,7 @@ type Item = Parameters<typeof waitsForCode>[0]['items'][number]
 const item = (code: Item['code'], isFallback = false): Item => ({
   accessPointId: isFallback ? 'ap-lockbox' : 'ap-door',
   name: 'Door',
+  label: null,
   isFallback,
   instructions: null,
   code,

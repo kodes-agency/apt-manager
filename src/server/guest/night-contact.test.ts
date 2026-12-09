@@ -11,6 +11,7 @@ function item(over: Partial<GuestAccessItem>): GuestAccessItem {
   return {
     accessPointId: 'p1',
     name: 'Apartment door',
+    label: null,
     isFallback: false,
     instructions: null,
     code: { kind: 'after_check_in' },

@@ -47,7 +47,7 @@ function waitForReply(id: string): Promise<boolean> {
   )
 }
 
-async function askWorkerToSave(): Promise<boolean> {
+async function askWorkerToSave(fresh: boolean): Promise<boolean> {
   try {
     await navigator.serviceWorker.register(WORKER_URL, { scope: '/' })
     const registration = await Promise.race([
@@ -60,6 +60,7 @@ async function askWorkerToSave(): Promise<boolean> {
     registration.active.postMessage({
       type: 'save-page',
       id,
+      fresh,
       assets: loadedAssets(),
     })
     return await reply
@@ -80,16 +81,26 @@ export function isSavedCopy(): boolean {
   return document.querySelector('meta[name="saved-copy"]') !== null
 }
 
+export interface SaveOptions {
+  /**
+   * What the page shows has changed since it loaded (a door code or the backup code appeared). The worker then
+   * replaces a copy it saved a moment ago, which it otherwise keeps as fresh enough.
+   */
+  readonly fresh?: boolean
+}
+
 /**
  * Saves this page for offline use. A saved copy shown without a connection is not saved again.
  * Asks the browser to keep the saved pages (Safari otherwise may clear them after 7 days without a visit).
  */
-export async function saveForOffline(): Promise<OfflineSaveResult> {
+export async function saveForOffline(
+  options: SaveOptions = {},
+): Promise<OfflineSaveResult> {
   if (isSavedCopy()) return 'offline-copy'
   if (!('serviceWorker' in navigator) || !('caches' in window))
     return 'unsupported'
   askToKeepSavedPages()
-  return (await askWorkerToSave()) ? 'saved' : 'failed'
+  return (await askWorkerToSave(options.fresh === true)) ? 'saved' : 'failed'
 }
 
 function askToKeepSavedPages(): void {

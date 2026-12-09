@@ -1,8 +1,8 @@
 // The guest access page: the door code in large, high-contrast digits (decision 99), entrance instructions, the
 // "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
-// saves itself on the phone (public/sw.js) so the code and the night contact show without a connection.
-import { useEffect, useState } from 'react'
-import { saveForOffline } from '#/pwa/save-for-offline'
+// saves itself on the phone (public/sw.js) so the code and the night contact show without a connection, and saves
+// itself again when a code appears while it is open (offline-save.ts).
+import { accessPointTitle } from '#/modules/access'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import type { GuestAccessItem, GuestAccessScreen } from '#/server/guest/access'
 import {
@@ -21,6 +21,7 @@ import { accessMessages } from './access-messages'
 import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
 import { HostContact } from './HostContact'
+import { useOfflineSave } from './offline-save'
 import { usePreparingRefresh } from './preparing-refresh'
 
 const BACKUP_ID = 'backup-code'
@@ -33,10 +34,7 @@ interface AccessPageProps {
 
 export function AccessPage({ token, lang, view }: AccessPageProps) {
   const t = useT(accessMessages)
-  const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
-  useEffect(() => {
-    void saveForOffline().then(setSaved)
-  }, [])
+  const saved = useOfflineSave(view)
   usePreparingRefresh(token, view)
   const main = view.items.filter((item) => !item.isFallback)
   const backup = view.items.filter((item) => item.isFallback)
@@ -152,7 +150,8 @@ function AccessItem({
 }) {
   const t = useT(accessMessages)
   const locale = useLocale()
-  const { code, name } = item
+  const { code } = item
+  const name = accessPointTitle(item, locale)
   const instructions = item.instructions?.[locale]
   const text = instructions ? (
     <p className="ui-text guest-text">{instructions}</p>

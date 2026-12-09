@@ -92,6 +92,13 @@
       "when": 1796826252266,
       "tag": "0012_alert_kind_door_codes_paused",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796827884590,
+      "tag": "0013_access_point_label",
+      "breakpoints": true
     }
   ]
 }

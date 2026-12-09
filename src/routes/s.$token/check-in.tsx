@@ -3,7 +3,7 @@
 // page, whatever the reason. The layout has opened the link already: a dead link stops there and this loader makes no
 // call of its own, so one page load counts as one failure for the limiter (decision 121), as on the other pages.
 import { createFileRoute } from '@tanstack/react-router'
-import { z } from 'zod'
+import * as z from 'zod/mini'
 import { getCheckInForm } from '#/server/guest/check-in'
 import type { FormOutcome } from '#/server/guest/check-in'
 import { isLocale } from '#/ui'
@@ -12,7 +12,10 @@ import { LicencesLink } from './-check-in/scanner/LicencesLink'
 import { guestPageTitle } from './-guest/page-titles'
 import './-check-in/check-in.css'
 
-const searchSchema = z.object({ lang: z.string().max(8).optional() })
+// zod/mini, not zod: this schema is in the bundle every page loads, and the mini build is a fraction of the size.
+const searchSchema = z.object({
+  lang: z.optional(z.string().check(z.maxLength(8))),
+})
 const UNAVAILABLE: FormOutcome = { kind: 'unavailable' }
 
 export const Route = createFileRoute('/s/$token/check-in')({

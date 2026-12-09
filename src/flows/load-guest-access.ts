@@ -43,6 +43,8 @@ export type GuestCode =
 export interface GuestAccessItem {
   readonly accessPointId: string
   readonly name: string
+  /** The name in both languages; the page shows it with accessPointTitle, falling back to `name`. */
+  readonly label: AccessPointContent['label']
   readonly isFallback: boolean
   readonly instructions: AccessPointContent['instructions']
   readonly code: GuestCode
@@ -193,6 +195,7 @@ export async function loadGuestAccess(
       return {
         accessPointId: item.accessPointId,
         name: content?.name ?? '',
+        label: content?.label ?? null,
         isFallback: item.isFallback,
         instructions: content?.instructions ?? null,
         code: codeOf(item, content, grants),

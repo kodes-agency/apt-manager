@@ -83,6 +83,7 @@ export const GUEST_FIELDS = [
 export const ACCESS_POINT_FIELDS = [
   'apartment_id',
   'name',
+  'label',
   'kind',
   'method',
   'provider',

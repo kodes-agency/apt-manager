@@ -40,6 +40,7 @@ import type {
 import type { DiffAction } from './model/diff'
 import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from './model/pin'
 import type { NewGrant } from './model/plan-grant'
+import type { AccessPointLabel } from './model/label'
 import type { AccessPoint, Grant, GrantStatus } from './model/types'
 import { PROVIDER_ERROR_KINDS } from './provider'
 import type { ProviderErrorKind } from './provider'
@@ -73,6 +74,7 @@ const pinSchema = z
   .max(PIN_MAX_LENGTH)
 const staticCodeSchema = z.string().min(1)
 const instructionsSchema = z.object({ en: z.string(), bg: z.string() })
+const labelSchema = z.object({ en: z.string(), bg: z.string() })
 
 /** Statuses the reconciler still has work for, whatever the end time. */
 const OPEN_STATUSES: readonly GrantStatus[] = [
@@ -408,6 +410,8 @@ export async function loadGuestAccessData(
 
 export interface AccessPointContent {
   readonly name: string
+  /** The name in both languages; null = `name` on every page (accessPointTitle). */
+  readonly label: AccessPointLabel | null
   /** The lockbox or other static code, decrypted. */
   readonly staticCode: string | null
   readonly instructions: { readonly en: string; readonly bg: string } | null
@@ -435,6 +439,15 @@ function readInstructions(row: PointRow): AccessPointContent['instructions'] {
   return null
 }
 
+/** A stored label the app cannot read is logged (the point id only) and treated as none: the name shows instead. */
+function readLabel(row: PointRow): AccessPointLabel | null {
+  if (row.label === null) return null
+  const parsed = labelSchema.safeParse(row.label)
+  if (parsed.success) return parsed.data
+  logError('access_label_invalid', null, { accessPointId: row.id })
+  return null
+}
+
 /** What the guest page shows for the access points it picked: name, decrypted static code and the instructions. */
 export async function loadAccessPointContent(
   db: AccessDb,
@@ -451,6 +464,7 @@ export async function loadAccessPointContent(
       row.id,
       {
         name: row.name,
+        label: readLabel(row),
         staticCode: readStaticCode(cipher, row),
         instructions: readInstructions(row),
         guideId: row.guideId,

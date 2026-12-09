@@ -19,7 +19,8 @@
 //   server, decision 74).
 //
 // The first visit loads its files before this worker exists, so the page asks it to save the page and its built
-// files (message { type: 'save-page' }; src/pwa/save-for-offline.ts). A saved copy is shown with a
+// files (message { type: 'save-page' }; src/pwa/save-for-offline.ts). The page asks again, with `fresh: true`, when
+// what it shows changes while it is open (a door code arrives): that save replaces a copy saved a moment ago. A saved copy is shown with a
 // <meta name="saved-copy"> marker, so the page can say it may be out of date.
 //
 // The cache names never change: renaming them would delete every saved page at once, door codes included.
@@ -313,14 +314,18 @@ worker.addEventListener('fetch', (event) => {
 /**
  * Saves the sender's own page (never a URL from the message), unless the navigation that loaded it has just done
  * so, and never over a newer copy. Then the built files it lists; one that fails does not undo the page.
+ * `fresh`: what the page shows has changed since it loaded (a door code or the backup code appeared), so a copy
+ * saved a moment ago is out of date and is replaced.
  * @param {URL} page
+ * @param {boolean} fresh
  * @returns {Promise<boolean>} whether a copy of the page is saved
  */
-async function savePageItself(page) {
+async function savePageItself(page, fresh) {
   const pages = await caches.open(PAGES)
   const key = pageKey(page)
   const existing = await pages.match(key, { ignoreVary: true })
-  if (existing && Date.now() - madeAt(existing) < RECENT_MS) return true
+  if (!fresh && existing && Date.now() - madeAt(existing) < RECENT_MS)
+    return true
   const response = await fetch(page, { cache: 'no-cache' })
   if (!isStorable(response)) return false
   const current = await pages.match(key, { ignoreVary: true })
@@ -333,9 +338,10 @@ async function savePageItself(page) {
 /**
  * @param {URL} page
  * @param {URL[]} assets
+ * @param {boolean} fresh
  */
-async function savePage(page, assets) {
-  if (!(await savePageItself(page))) return false
+async function savePage(page, assets, fresh) {
+  if (!(await savePageItself(page, fresh))) return false
   const savedAssets = await caches.open(ASSETS)
   await Promise.allSettled(
     assets.map(async (asset) => {
@@ -366,5 +372,6 @@ worker.addEventListener('message', (event) => {
     .map((asset) => new URL(asset, self.location.origin))
     .filter(isAsset)
     .slice(0, MAX_ASSETS_PER_SAVE)
-  event.waitUntil(savePage(page, assets).then(reply, () => reply(false)))
+  const fresh = data.fresh === true
+  event.waitUntil(savePage(page, assets, fresh).then(reply, () => reply(false)))
 })

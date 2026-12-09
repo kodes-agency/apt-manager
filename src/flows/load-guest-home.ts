@@ -36,6 +36,8 @@ export interface LoadGuestHomeDeps {
 
 export interface HomeDirection {
   readonly name: string
+  /** The name in both languages; the page shows it with accessPointTitle, falling back to `name`. */
+  readonly label: { readonly en: string; readonly bg: string } | null
   readonly instructions: { readonly en: string; readonly bg: string }
 }
 
@@ -136,7 +138,13 @@ async function directionsOf(
   return ids.flatMap((id) => {
     const content = contents.get(id)
     return content?.instructions
-      ? [{ name: content.name, instructions: content.instructions }]
+      ? [
+          {
+            name: content.name,
+            label: content.label,
+            instructions: content.instructions,
+          },
+        ]
       : []
   })
 }

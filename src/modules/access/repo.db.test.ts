@@ -830,6 +830,7 @@ describe('access points and the guest page read', () => {
 
     expect(content.get(lockbox)).toEqual({
       name: 'Lockbox',
+      label: null,
       staticCode: '4711',
       instructions: { en: 'Behind the gate', bg: 'Зад портата' },
       guideId: null,
