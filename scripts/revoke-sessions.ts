@@ -7,8 +7,8 @@
 // For Railway, use the Postgres service's public URL with ?sslmode=no-verify. Without --yes nothing is deleted.
 // Prints the number of sessions deleted and nothing else.
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { z } from 'zod'
 import * as authSchema from '#/platform/db/auth-schema'
+import { scriptDatabaseUrl } from '#/platform/env'
 
 const CONFIRM_FLAG = '--yes'
 
@@ -18,12 +18,7 @@ async function main(): Promise<void> {
       `This deletes every owner session. Run it again with ${CONFIRM_FLAG} to go ahead.`,
     )
   }
-  const databaseUrl = z
-    .string()
-    .regex(/^postgres(ql)?:\/\//)
-    .parse(process.env.DATABASE_URL, {
-      error: () => 'Set DATABASE_URL to the postgres:// URL of the database',
-    })
+  const databaseUrl = scriptDatabaseUrl(process.env.DATABASE_URL)
   const db = drizzle(databaseUrl, { schema: authSchema })
   try {
     const deleted = await db

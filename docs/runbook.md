@@ -6,8 +6,9 @@ Why things work as they do: [architecture.md](architecture.md).
 
 **Reaching the production database from a laptop.** The app uses Railway's private network, which a laptop cannot reach. Take
 the Postgres service's **public** URL from Railway and add `?sslmode=no-verify` (Railway's certificate is self-signed; the
-connection is still encrypted). Use it as `DATABASE_URL` for the scripts below, and for `psql`. Close the public
-proxy again when you are done if you opened it for this.
+connection is still encrypted). Use it as `DATABASE_URL` for the scripts below, and for `psql`. The scripts refuse a URL
+that is neither local nor Railway-private and has no such `sslmode`, so the password and the data never cross the internet
+in the clear. Close the public proxy again when you are done if you opened it for this.
 
 What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-alert-means) · [deploy settings](#deploy-settings-that-live-only-in-railway)
 · [a deploy, rollback and a failed migration](#what-happens-on-a-deploy) · [a red monitor or a stale job](#a-monitor-is-red-or-a-job-is-stale)
@@ -197,8 +198,10 @@ The data keys encrypt guest ID data, door PINs, the lockbox code, problem texts 
 2. In Railway, add `DATA_KEY_V2` with it. Keep `DATA_KEY_V1` exactly as it is. Deploy and check `/healthz` answers `ok`.
 3. Set `DATA_KEY_CURRENT=v2` and deploy. New and rewritten values now use `v2`.
 4. Re-encrypt the old values: `railway run --environment <env> pnpm data:re-encrypt --yes`, with `DATABASE_URL` set to the
-   Postgres public URL. It works in batches, prints counts only and is safe to run again. Repeat until it reports 0
-   unreadable values and no `v1` under "Values by key now". It also encrypts problem texts written before migration 0014.
+   Postgres public URL with `?sslmode=no-verify` added (the script refuses it without). It works in batches, prints counts
+   only and is safe to run again. Repeat until it reports 0 unreadable values and no `v1` under "Values by key now". It
+   also encrypts problem texts written before migration 0014. A `malformed` count there is a stored value that is not
+   ciphertext at all (a bug wrote it); the script never prints it, so find the row with `psql` and fix it by hand.
    **Do not remove or change `DATA_KEY_V1` even then.** The start still requires it, the ЕСТИ row hashes come from it (step
    5), and old backups still need it until they expire.
 5. The ЕСТИ row hashes use a key derived from `DATA_KEY_V1`, never from the current key, so the rotation changes no hash. If

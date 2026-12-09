@@ -2,7 +2,8 @@
 // open, and the open is recorded. Every refusal gives the guest the same answer, so a guessed token cannot be told
 // from a real but dead one; refusals are counted per client address and block it for a while (decision 121). The
 // block refuses only tokens that would not open anyway: a live link is a 256-bit secret, so refusing it gains
-// nothing and would lock out a guest behind a shared address.
+// nothing and would lock out a guest behind a shared address. So a blocked address still costs a lookup per request;
+// a second, much higher cap counts those lookups, so it cannot keep the database busy without end.
 import {
   findLinkByTokenHash,
   recordLinkOpen,
@@ -26,10 +27,25 @@ export const GUEST_LINK_LIMITS = {
   maxKeys: 10_000,
 } as const
 
+/**
+ * The cap on token lookups from a blocked address, live links included: 300 in 10 minutes, then every token is
+ * refused without a lookup for 10 minutes. A guest's pages make a few calls per screen and poll at most twice a minute,
+ * so only a script reaches it. An address that is not blocked is not counted here: its refusals block it soon enough.
+ */
+export const GUEST_LINK_LOOKUP_LIMITS = {
+  maxFailures: 300,
+  windowMs: 10 * 60_000,
+  blockMs: 10 * 60_000,
+  maxKeys: 10_000,
+} as const
+
 export interface OpenGuestLinkDeps {
   readonly db: GuestLinksDb
   readonly now: () => Date
+  /** Counts refusals (`GUEST_LINK_LIMITS`). */
   readonly limiter: FailureLimiter
+  /** Counts lookups from a blocked address, each one an event (`GUEST_LINK_LOOKUP_LIMITS`). */
+  readonly lookupLimiter: FailureLimiter
 }
 
 export interface OpenGuestLinkInput {
@@ -56,21 +72,24 @@ export async function openGuestLink(
 ): Promise<OpenGuestLinkOutcome> {
   const now = deps.now()
   const clientKey = input.clientKey ?? NO_ADDRESS_KEY
-  const link = TOKEN_PATTERN.test(input.token)
-    ? await findLinkByTokenHash(deps.db, hashToken(input.token))
-    : null
-  const resolved = resolveLink(link, now)
-  if (!resolved.ok || link === null) {
-    // A blocked address gets the same answer for unknown, dead and malformed tokens alike.
-    if (deps.limiter.isBlocked(clientKey, now)) {
-      logInfo('guest_link_blocked')
+  if (!TOKEN_PATTERN.test(input.token)) {
+    return refuse('unknown', clientKey, deps, now)
+  }
+  if (deps.limiter.isBlocked(clientKey, now)) {
+    if (deps.lookupLimiter.isBlocked(clientKey, now)) {
       return { kind: 'rate_limited' }
     }
-    deps.limiter.recordFailure(clientKey, now)
-    logInfo('guest_link_refused', {
-      reason: resolved.ok ? 'unknown' : resolved.error,
-    })
-    return { kind: 'unavailable' }
+    countBlockedLookup(clientKey, deps, now)
+  }
+  const link = await findLinkByTokenHash(deps.db, hashToken(input.token))
+  const resolved = resolveLink(link, now)
+  if (!resolved.ok || link === null) {
+    return refuse(
+      resolved.ok ? 'unknown' : resolved.error,
+      clientKey,
+      deps,
+      now,
+    )
   }
   await recordLinkOpen(deps.db, link, now)
   return {
@@ -79,4 +98,32 @@ export async function openGuestLink(
     linkId: link.id,
     held: resolved.value.held,
   }
+}
+
+function countBlockedLookup(
+  clientKey: string,
+  deps: OpenGuestLinkDeps,
+  now: Date,
+): void {
+  deps.lookupLimiter.recordFailure(clientKey, now)
+  // Logged once, when the cap is reached; the requests after it are refused without a line each.
+  if (deps.lookupLimiter.isBlocked(clientKey, now)) {
+    logInfo('guest_link_lookups_capped')
+  }
+}
+
+function refuse(
+  reason: string,
+  clientKey: string,
+  deps: OpenGuestLinkDeps,
+  now: Date,
+): OpenGuestLinkOutcome {
+  // A blocked address gets the same answer for unknown, dead and malformed tokens alike.
+  if (deps.limiter.isBlocked(clientKey, now)) {
+    logInfo('guest_link_blocked')
+    return { kind: 'rate_limited' }
+  }
+  deps.limiter.recordFailure(clientKey, now)
+  logInfo('guest_link_refused', { reason })
+  return { kind: 'unavailable' }
 }

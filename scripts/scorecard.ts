@@ -9,17 +9,15 @@
 // host it reads from is printed first, never the user or password.
 import { config } from 'dotenv'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { z } from 'zod'
 import { loadV1Scorecard } from '#/flows/v1-scorecard'
 import { createPool } from '#/platform/db/client'
+import { scriptDatabaseUrl } from '#/platform/env'
 import { sofiaDateOf } from '#/shared/sofia-time'
 import { formatScorecard } from './scorecard-format'
 
 async function main(): Promise<void> {
   config({ path: ['.env.local', '.env'], quiet: true })
-  const url = z.url().parse(process.env.DATABASE_URL, {
-    error: () => 'Set DATABASE_URL to the database to read',
-  })
+  const url = scriptDatabaseUrl(process.env.DATABASE_URL)
   const pool = createPool(url)
   try {
     const now = new Date()

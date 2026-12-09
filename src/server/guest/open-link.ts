@@ -3,7 +3,11 @@
 // scanner cannot spread its guesses over several endpoints.
 import { getRequestHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
-import { GUEST_LINK_LIMITS, openGuestLink } from '#/flows/open-guest-link'
+import {
+  GUEST_LINK_LIMITS,
+  GUEST_LINK_LOOKUP_LIMITS,
+  openGuestLink,
+} from '#/flows/open-guest-link'
 import type { OpenGuestLinkOutcome } from '#/flows/open-guest-link'
 import type { AppServices } from '#/flows/services'
 import { createFailureLimiter } from '#/platform/rate-limit'
@@ -12,10 +16,16 @@ import type { FailureLimiter } from '#/platform/rate-limit'
 // Made on first use, not at import: pages import `guestTokenInput` from this file, so nothing here may run when the
 // browser loads it (a module-level call would keep the server-only imports in the page bundle).
 let limiter: FailureLimiter | undefined
+let lookupLimiter: FailureLimiter | undefined
 
 function guestLinkLimiter(): FailureLimiter {
   limiter ??= createFailureLimiter(GUEST_LINK_LIMITS)
   return limiter
+}
+
+function guestLinkLookupLimiter(): FailureLimiter {
+  lookupLimiter ??= createFailureLimiter(GUEST_LINK_LOOKUP_LIMITS)
+  return lookupLimiter
 }
 
 // Railway's edge puts the client address here (the owner sign-in limits key on it too).
@@ -43,6 +53,11 @@ export function openLinkForRequest(
 ): Promise<OpenGuestLinkOutcome> {
   return openGuestLink(
     { token, clientKey: clientAddress() },
-    { db: services.db, now: services.now, limiter: guestLinkLimiter() },
+    {
+      db: services.db,
+      now: services.now,
+      limiter: guestLinkLimiter(),
+      lookupLimiter: guestLinkLookupLimiter(),
+    },
   )
 }

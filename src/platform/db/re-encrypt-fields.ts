@@ -205,13 +205,19 @@ async function movePlaintextProblemTexts(deps: ReEncryptDeps): Promise<number> {
   }
 }
 
+/** Counted under this name: a value that does not start with a key id, whatever it holds. */
+const MALFORMED_GROUP = 'malformed'
+
 async function countValuesByKey(
   db: AppDb,
 ): Promise<Readonly<Record<string, number>>> {
   const byKey: Record<string, number> = {}
   for (const { table, column } of ENCRYPTED_FIELDS) {
+    // Only a key id is ever reported: a value that is not ciphertext (plain text written by a bug, say) would
+    // otherwise print its own text up to the first dot.
     const found = await db.execute(sql`
-      select split_part(${id(column)}, '.', 1) as key_id, count(*)::int as n from ${id(table)}
+      select case when ${id(column)} ~ '^v[1-9][0-9]*\.' then split_part(${id(column)}, '.', 1)
+        else ${MALFORMED_GROUP} end as key_id, count(*)::int as n from ${id(table)}
       where ${id(column)} is not null group by 1`)
     for (const row of found.rows) {
       const keyId = String(row.key_id)

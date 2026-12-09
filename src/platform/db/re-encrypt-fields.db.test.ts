@@ -180,6 +180,19 @@ describe('reEncryptFields', () => {
     expect(report.valuesByKey).toEqual({ v2: 9 })
   })
 
+  test('a stored value that is not ciphertext is counted as malformed, never by its own text', async () => {
+    const stayId = await insertStay({ leadName: LEAD_NAME })
+    const notCiphertext = 'Made Up Guest 1.5'
+    await db.execute(
+      sql`update stay set lead_name_enc = ${notCiphertext} where id = ${stayId}`,
+    )
+
+    const report = await run()
+
+    expect(report.valuesByKey).toEqual({ malformed: 1 })
+    expect(JSON.stringify(report)).not.toContain('Made Up')
+  })
+
   test('a value that cannot be read is counted and left as it is, and the rest go on', async () => {
     const good = await insertStay({ leadName: LEAD_NAME })
     const moved = await insertStay({ leadName: null })
