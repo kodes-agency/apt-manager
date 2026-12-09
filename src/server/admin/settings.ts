@@ -21,6 +21,11 @@ const MAX_VALUE_LENGTH = 200
 const MAX_KEYS = 30
 const MAX_RULES_LENGTH = 20_000
 
+const formValue = z.union([z.string().max(MAX_VALUE_LENGTH), z.boolean()])
+const formValues = z
+  .record(z.string().max(MAX_KEY_LENGTH), formValue)
+  .refine((values) => Object.keys(values).length <= MAX_KEYS)
+
 const ruleTitle = z.string().max(MAX_RULE_TITLE)
 const ruleDetail = z.string().max(MAX_RULE_DETAIL)
 const ruleHighlight = z.strictObject({
@@ -38,15 +43,12 @@ export const saveSettingsFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(
     z.object({
-      values: z
-        .record(
-          z.string().max(MAX_KEY_LENGTH),
-          z.union([z.string().max(MAX_VALUE_LENGTH), z.boolean()]),
-        )
-        .refine((values) => Object.keys(values).length <= MAX_KEYS),
+      values: formValues,
+      // What the page loaded. Optional: a page from before this check has no field, and its save goes unchecked.
+      loaded: formValues.optional(),
     }),
   )
-  .handler(({ data }) => saveSettings(getServices(), data.values))
+  .handler(({ data }) => saveSettings(getServices(), data.values, data.loaded))
 
 export const saveHouseRulesFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
@@ -55,6 +57,8 @@ export const saveHouseRulesFn = createServerFn({ method: 'POST' })
       en: z.string().max(MAX_RULES_LENGTH),
       bg: z.string().max(MAX_RULES_LENGTH),
       highlights: z.array(ruleHighlight).max(MAX_RULE_HIGHLIGHTS),
+      // The version the page loaded. Optional: a page from before this check has no field, and its save goes unchecked.
+      expectedVersion: z.number().int().nullable().optional(),
     }),
   )
   .handler(({ data }) => saveHouseRulesFromAdmin(getServices(), data))

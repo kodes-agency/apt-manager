@@ -12,6 +12,7 @@ import {
   refused,
   wordsFor,
 } from './action-result'
+import { CHANGED_ELSEWHERE_MESSAGE } from '#/shared/changed-elsewhere'
 
 type FlowError = 'busy' | 'not_found' | 'not_owner_mark'
 
@@ -23,6 +24,10 @@ describe('wordsFor', () => {
     )
     expect(wordsFor<FlowError>('busy', own)).toBe(BUSY_MESSAGE)
     expect(wordsFor<FlowError>('not_found', own)).toBe(NOT_FOUND_MESSAGE)
+  })
+
+  test('a save over something saved again since says to reload', () => {
+    expect(wordsFor('changed_elsewhere')).toBe(CHANGED_ELSEWHERE_MESSAGE)
   })
 
   test('an action may say a shared code in its own words', () => {

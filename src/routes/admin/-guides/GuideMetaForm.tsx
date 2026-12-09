@@ -4,6 +4,10 @@ import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { GUIDE_CATEGORIES } from '#/modules/guides'
+import {
+  CHANGED_ELSEWHERE,
+  CHANGED_ELSEWHERE_MESSAGE,
+} from '#/shared/changed-elsewhere'
 import { saveGuideFn } from '#/server/admin/guides'
 import type { ApartmentOption } from '#/server/admin/access-points-work'
 import type { GuideEditorView } from '#/server/admin/guides-work'
@@ -29,6 +33,7 @@ interface Props {
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   unknown_apartment: 'That apartment is not known.',
   not_found: 'This guide no longer exists.',
+  [CHANGED_ELSEWHERE]: CHANGED_ELSEWHERE_MESSAGE,
   busy: 'Another save of the guidebook is still running. Nothing was saved: try again in a moment.',
 }
 
@@ -55,7 +60,11 @@ export function GuideMetaForm({ guide, apartments, onSaved, onCancel }: Props) {
     }
     void run(async () => {
       const saved = await saveGuideFn({
-        data: { guideId: guide?.id ?? null, values },
+        data: {
+          guideId: guide?.id ?? null,
+          values,
+          loadedUpdatedAt: guide?.updatedAt,
+        },
       })
       if (!saved.ok) {
         setIssues(saved.issues)

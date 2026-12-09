@@ -61,6 +61,7 @@ export function BlockList({ guideId, blocks }: Props) {
             guideId={guideId}
             blockId={null}
             block={null}
+            loadedUpdatedAt={null}
             onDone={() => setEditing(null)}
           />
         </Card>

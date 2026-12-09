@@ -7,4 +7,4 @@ export {
   saveHouseRules,
   setSetting,
 } from './repo'
-export type { SettingError, SettingsDb } from './repo'
+export type { SaveHouseRulesOptions, SettingError, SettingsDb } from './repo'

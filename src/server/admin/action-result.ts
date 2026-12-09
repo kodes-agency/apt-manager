@@ -6,6 +6,7 @@
 
 import type { ReadyMessages } from '#/flows/link-admin'
 import type { Pause, PauseSource, Pauses } from '#/flows/scheduled/pauses'
+import { CHANGED_ELSEWHERE_MESSAGE } from '#/shared/changed-elsewhere'
 import { FIELD_SPECS } from './settings-fields'
 
 export type ActionResult =
@@ -43,6 +44,7 @@ const COMMON_ERRORS = {
   stay_not_found: NOT_FOUND_MESSAGE,
   conflict:
     'Something else changed this stay at the same moment. Reload the page and try again.',
+  changed_elsewhere: CHANGED_ELSEWHERE_MESSAGE,
 } as const satisfies Readonly<Record<string, string>>
 
 export type CommonError = keyof typeof COMMON_ERRORS

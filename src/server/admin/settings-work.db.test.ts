@@ -144,6 +144,79 @@ describe('saveSettings', () => {
     expect(saved.ok).toBe(false)
     expect(await audit()).toEqual([])
   })
+
+  describe('a form that was loaded before another save', () => {
+    const KEYS = ['stay.check_in_time', 'stay.check_out_time'] as const
+
+    beforeEach(async () => {
+      await saveSettings(services(), {
+        'stay.check_in_time': '14:00',
+        'stay.check_out_time': '10:00',
+      })
+      await db.execute(sql`truncate audit_log`)
+    })
+
+    async function loadedValues(): Promise<Record<string, string | boolean>> {
+      const fields = (await loadSettingsView(services())).groups.flatMap(
+        (g) => g.fields,
+      )
+      return Object.fromEntries(
+        KEYS.map((key) => [
+          key,
+          fields.find((f) => f.key === key)?.value ?? '',
+        ]),
+      )
+    }
+
+    test('is refused whole and writes nothing it sent', async () => {
+      const loadedByBoth = await loadedValues()
+      const first = await saveSettings(
+        services(),
+        { ...loadedByBoth, 'stay.check_in_time': '15:30' },
+        loadedByBoth,
+      )
+
+      const stale = await saveSettings(
+        services(),
+        { ...loadedByBoth, 'stay.check_out_time': '11:00' },
+        loadedByBoth,
+      )
+
+      expect(first).toEqual({ ok: true, changed: 1 })
+      expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
+      const after = await loadedValues()
+      expect(after).toEqual({ ...loadedByBoth, 'stay.check_in_time': '15:30' })
+      expect((await audit()).map((r) => r.subject_id)).toEqual([
+        'stay.check_in_time',
+      ])
+    })
+
+    test('saves once it was loaded again', async () => {
+      const loadedByBoth = await loadedValues()
+      await saveSettings(
+        services(),
+        { ...loadedByBoth, 'stay.check_in_time': '15:30' },
+        loadedByBoth,
+      )
+
+      const reloaded = await loadedValues()
+      const saved = await saveSettings(
+        services(),
+        { ...reloaded, 'stay.check_out_time': '11:00' },
+        reloaded,
+      )
+
+      expect(saved).toEqual({ ok: true, changed: 1 })
+    })
+
+    test('without what it loaded (a page from before the check) saves as before', async () => {
+      const saved = await saveSettings(services(), {
+        'stay.check_in_time': '15:30',
+      })
+
+      expect(saved).toEqual({ ok: true, changed: 1 })
+    })
+  })
 })
 
 describe('house rules', () => {
@@ -242,6 +315,73 @@ describe('house rules', () => {
       message: 'Give every highlighted rule a title in both languages.',
     })
     expect((await loadSettingsView(services())).houseRules.version).toBeNull()
+  })
+
+  describe('a save from a page loaded before another save', () => {
+    const text = { en: 'No parties.', bg: 'Без партита.' }
+
+    test('is refused, keeps the newer rules and does not raise the version', async () => {
+      await saveHouseRulesFromAdmin(services(), { ...text, highlights: [] })
+      const loaded = (await loadSettingsView(services())).houseRules
+      await saveHouseRulesFromAdmin(services(), {
+        en: 'No parties or pets.',
+        bg: 'Без партита и животни.',
+        highlights: [],
+        expectedVersion: loaded.version,
+      })
+
+      const stale = await saveHouseRulesFromAdmin(services(), {
+        en: 'Quiet after 22:00.',
+        bg: 'Тишина след 22:00.',
+        highlights: [],
+        expectedVersion: loaded.version,
+      })
+
+      expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
+      expect((await loadSettingsView(services())).houseRules).toMatchObject({
+        version: 2,
+        en: 'No parties or pets.',
+      })
+      expect(
+        (await audit()).filter((r) => r.subject_id === 'checkin.house_rules'),
+      ).toHaveLength(2)
+    })
+
+    test('a page loaded before the first save is refused once rules exist', async () => {
+      await saveHouseRulesFromAdmin(services(), { ...text, highlights: [] })
+
+      const stale = await saveHouseRulesFromAdmin(services(), {
+        en: 'Other.',
+        bg: 'Друго.',
+        highlights: [],
+        expectedVersion: null,
+      })
+
+      expect(stale).toMatchObject({ ok: false, kind: 'changed_elsewhere' })
+    })
+
+    test('the current version saves, and a page from before the check saves too', async () => {
+      const first = await saveHouseRulesFromAdmin(services(), {
+        ...text,
+        highlights: [],
+        expectedVersion: null,
+      })
+      const second = await saveHouseRulesFromAdmin(services(), {
+        en: 'No parties or pets.',
+        bg: 'Без партита и животни.',
+        highlights: [],
+        expectedVersion: 1,
+      })
+      const third = await saveHouseRulesFromAdmin(services(), {
+        en: 'Quiet hours.',
+        bg: 'Тихи часове.',
+        highlights: [],
+      })
+
+      expect(first).toEqual({ ok: true, version: 1, changed: true })
+      expect(second).toEqual({ ok: true, version: 2, changed: true })
+      expect(third).toEqual({ ok: true, version: 3, changed: true })
+    })
   })
 })
 

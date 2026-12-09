@@ -46,7 +46,9 @@ export function HouseRulesForm({ rules }: { readonly rules: HouseRulesView }) {
       detail,
     }))
     void run(async () => {
-      const outcome = await saveHouseRulesFn({ data: { en, bg, highlights } })
+      const outcome = await saveHouseRulesFn({
+        data: { en, bg, highlights, expectedVersion: rules.version },
+      })
       if (!outcome.ok) return { tone: 'danger', text: outcome.message }
       await router.invalidate()
       return {
