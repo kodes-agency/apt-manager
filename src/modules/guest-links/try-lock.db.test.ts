@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, describe, expect, inject, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../../test/support/advisory-waiters'
 import { lockStayLinks, tryLockStayLinks } from './repo'
 
 const db = drizzle(inject('databaseUrl'))
@@ -70,18 +71,25 @@ describe('tryLockStayLinks', () => {
     const isLocked = new Promise<void>((resolve) => {
       locked = resolve
     })
+    let release: () => void = () => undefined
+    const mayFinish = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const holder = db.transaction(async (tx) => {
       expect(await tryLockStayLinks(tx, stayId)).toBe(true)
       locked()
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await mayFinish
       events.push('try-lock done')
     })
     await isLocked
-    await db.transaction(async (tx) => {
+    const waiter = db.transaction(async (tx) => {
       await lockStayLinks(tx, stayId)
       events.push('lock taken')
     })
-    await holder
+    // Let go only once the second transaction is seen waiting, so it cannot have got in first by luck.
+    await waitForAdvisoryLockWaiter(db, 'the stay lock')
+    release()
+    await Promise.all([holder, waiter])
     expect(events).toEqual(['try-lock done', 'lock taken'])
   })
 })
