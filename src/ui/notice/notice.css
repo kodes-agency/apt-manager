@@ -3,9 +3,12 @@
 .ui-notice {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: var(--space-sm);
+  /* The sides and the icon column stop growing with large text past their default size (see --space-gutter in
+     tokens.css); the words take the room. */
+  gap: var(--space-sm) min(var(--space-sm), max(5vw, 12px));
   align-items: start;
-  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-sm);
+  padding: var(--space-sm) min(var(--space-md), max(5vw, 16px)) var(--space-sm)
+    min(var(--space-sm), max(5vw, 12px));
   border: 1px solid var(--notice-edge);
   border-radius: var(--radius-control);
   background: var(--notice-tint);
@@ -42,8 +45,8 @@
 .ui-notice__icon {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: min(2rem, max(10vw, 32px));
+  height: min(2rem, max(10vw, 32px));
   border-radius: 50%;
   background: var(--paper-raised);
   color: var(--notice-ink);
@@ -51,8 +54,8 @@
 }
 
 .ui-notice__icon .ui-icon {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: min(1.25rem, max(6.25vw, 20px));
+  height: min(1.25rem, max(6.25vw, 20px));
 }
 
 .ui-notice__body {

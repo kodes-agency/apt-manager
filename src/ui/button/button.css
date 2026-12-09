@@ -5,7 +5,10 @@
   display: inline-grid;
   place-items: center;
   min-height: 2.75rem;
-  padding: var(--space-xs) var(--space-lg);
+  /* Side padding gives its room to the label as the phone's text grows: at default text it is the token (24px),
+     each px the token gains comes off, down to a floor. At 200% text on a 320 px phone the label then breaks
+     between words, not a letter per line (decision 99; WCAG 1.4.4, 1.4.10). */
+  padding: var(--space-xs) max(12px, calc(2 * 24px - var(--space-lg)));
   border: 1.5px solid transparent;
   border-radius: var(--radius-pill);
   font-family: var(--font-sans);
@@ -54,13 +57,13 @@
 
 .ui-button--sm {
   min-height: 2.75rem; /* still a full touch target */
-  padding-inline: var(--space-md);
+  padding-inline: max(8px, calc(2 * 16px - var(--space-md)));
   font-size: var(--text-xs);
 }
 
 .ui-button--lg {
   min-height: 3.25rem;
-  padding-inline: var(--space-xl);
+  padding-inline: max(16px, calc(2 * 36px - var(--space-xl)));
   font-size: var(--text-base);
 }
 

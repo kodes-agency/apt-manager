@@ -7,16 +7,18 @@
   border-radius: var(--radius-sheet);
 }
 
+/* The sides stop growing with large text past their default size (see --space-gutter in tokens.css). */
 .ui-card--pad-sm {
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) min(var(--space-md), max(5vw, 16px));
 }
 
 .ui-card--pad-md {
-  padding: var(--space-lg) var(--space-lg) var(--space-lg);
+  padding: var(--space-lg) min(var(--space-lg), max(5vw, 24px));
 }
 
 .ui-card--pad-lg {
-  padding: var(--space-xl) clamp(var(--space-lg), 4vw, var(--space-2xl));
+  padding: var(--space-xl)
+    min(clamp(var(--space-lg), 4vw, var(--space-2xl)), max(5vw, 24px));
 }
 
 .ui-card--sheet {
