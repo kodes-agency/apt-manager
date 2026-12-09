@@ -1,5 +1,7 @@
-# Weekly update pull requests, grouped so a week's updates arrive as one pull request per ecosystem. Dependencies are
-# pinned to exact versions in package.json, so each update is a deliberate change that CI checks before it merges.
+# Weekly update pull requests, grouped so a week's updates arrive in few pull requests per ecosystem. Minor and patch
+# updates share one group; major updates get their own, so one breaking major release (a new Start, Vite or Nitro) turns
+# only its own pull request red and does not hold back the safe updates. Dependencies are pinned to exact versions in
+# package.json, so each update is a deliberate change that CI checks before it merges.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -7,13 +9,21 @@ updates:
     schedule:
       interval: weekly
     groups:
-      npm-dependencies:
+      npm-minor-and-patch:
         patterns: ['*']
+        update-types: [minor, patch]
+      npm-major:
+        patterns: ['*']
+        update-types: [major]
     open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns: ['*']
+        update-types: [minor, patch]
+      github-actions-major:
+        patterns: ['*']
+        update-types: [major]
