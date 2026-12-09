@@ -212,7 +212,15 @@ async function hasValue(locator: Locator, value: string): Promise<void> {
     .toBe(value)
 }
 
+/** Running animations have finished: a dialog still fading in would be read as low contrast. */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished)),
+  )
+}
+
 async function expectAxeClean(page: Page): Promise<void> {
+  await settled(page)
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   const summary = results.violations.map(
     (violation) =>
@@ -253,17 +261,30 @@ async function tabTo(page: Page, target: string): Promise<void> {
   throw new Error(`Tab never reached ${target}`)
 }
 
+/** Past the "Before you start" screen, when it is showing (a new check-in opens on it). */
+async function start(page: Page, name = 'Start'): Promise<void> {
+  const button = page.getByRole('button', { name, exact: true })
+  if ((await button.count()) > 0) await button.click()
+}
+
+/** From a card's first screen (about the guest) to its document screen. */
+async function toDocument(page: Page, name = 'Continue'): Promise<void> {
+  await page.locator('form').getByRole('button', { name, exact: true }).click()
+}
+
 /** Fills the foreign adult card (group eea_ch) the way a guest would, tabbing out of each field. */
 async function fillForeignCard(
   page: Page,
   person: typeof FAKE_DE,
   country = 'DE',
 ): Promise<void> {
+  await start(page)
   await labelled(page, 'Citizenship').selectOption(country)
   await labelled(page, 'First name').fill(person.firstName)
   await labelled(page, 'Last name').fill(person.lastName)
   await labelled(page, 'Date of birth').fill(person.birthDate)
   await chooseSex(page, 'Male')
+  await toDocument(page)
   await labelled(page, 'Document type').selectOption('PAS')
   await labelled(page, 'Document number').fill(person.documentNumber)
   await labelled(page, 'Date of issue').fill(person.documentIssuedOn)
@@ -300,22 +321,33 @@ describe('the whole path in English', () => {
         page.getByRole('heading', { level: 1, name: 'Online check-in' }),
       )
       await shows(page.getByText('Guests in the booking: 2 adults'))
-      // The privacy notice comes before the first field, readable without opening anything (GDPR Art. 13).
+      // The short privacy notice is on the first screen, readable without opening anything, and no field is on
+      // that screen: nothing can be typed before it has been shown (GDPR Art. 13).
       const notice = page.getByRole('heading', {
         level: 3,
         name: 'How we use your data',
       })
       await shows(notice)
       await shows(page.getByText(/The controller is „Ел енд Ди“ ООД/))
-      expect(await noticeBeforeCitizenship(page)).toBe(true)
-      await page.getByText(/^The full notice/).click()
+      await hasCount(page.getByLabel('Citizenship'), 0)
+      await shot(page, `${tag}-1-start`)
+      await expectAxeClean(page)
+      // The full notice opens from it: the complete text, what is kept (one card per kind of data) and the rights.
+      await page.getByRole('button', { name: 'Read the full notice' }).click()
+      const full = page.getByRole('dialog', { name: 'Privacy notice' })
       await shows(
-        page.getByRole('region', {
+        full.getByRole('list', {
           name: 'What we keep, why, on what basis and for how long',
         }),
       )
-      await shot(page, `${tag}-1-start`)
+      await shows(full.getByText(/Tourism Act, Art. 116/))
+      await shows(full.getByText(/Our processors are Railway/))
+      await shows(full.getByText(/Commission for Personal Data Protection/))
+      await shows(full.getByText('Kept: 90 days after check-out'))
       await expectAxeClean(page)
+      await shot(page, `${tag}-1b-full-notice`)
+      await full.getByRole('button', { name: 'Back to check-in' }).click()
+      await start(page)
 
       // Citizenship first: nothing else is asked before it.
       await hasCount(page.getByLabel('First name'), 0)
@@ -333,6 +365,7 @@ describe('the whole path in English', () => {
       await page.reload()
       await hydrated(page)
       await hasValue(labelled(page, 'First name'), FAKE_DE.firstName)
+      await toDocument(page)
       await hasValue(labelled(page, 'Document number'), FAKE_DE.documentNumber)
 
       await page.getByRole('button', { name: 'Save guest' }).click()
@@ -359,7 +392,18 @@ describe('the whole path in English', () => {
       await shows(
         page.getByRole('heading', { level: 2, name: 'Tell the other guests' }),
       )
-      await hasCount(page.getByText(/The controller is/), 0)
+      await expect
+        .poll(
+          () =>
+            page
+              .getByText(/The controller is/)
+              .first()
+              .isVisible(),
+          {
+            timeout: SHOW_MS,
+          },
+        )
+        .toBe(false)
       await shot(page, `${tag}-5-privacy`)
       await expectAxeClean(page)
       await page
@@ -465,8 +509,10 @@ describe('the whole path in English', () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)
     const { page } = v
+    await start(page)
     await labelled(page, 'Citizenship').selectOption('DE')
     await labelled(page, 'First name').fill('Testa')
+    await toDocument(page)
     await page.getByRole('button', { name: 'Save guest' }).click()
     const summary = page.getByText('Please check these fields:')
     await shows(summary)
@@ -474,7 +520,7 @@ describe('the whole path in English', () => {
     await shows(page.getByText('This is needed.').first())
     await shot(page, 'check-in-en-320-errors')
     await expectAxeClean(page)
-    // The radio field's link lands on its first radio (GST-3).
+    // The radio field's link opens the screen it is on and lands on its first radio (GST-3).
     await page.getByRole('link', { name: 'Sex as in the document' }).click()
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.id ?? ''))
@@ -494,6 +540,25 @@ describe('a Bulgarian citizen in Bulgarian', () => {
       await shows(
         page.getByRole('heading', { level: 1, name: 'Онлайн настаняване' }),
       )
+      // The start screen and the full notice in Bulgarian, where the words run longer.
+      await shows(
+        page.getByRole('heading', { level: 2, name: 'Преди да започнете' }),
+      )
+      await shot(page, `${tag}-0-start`)
+      await expectAxeClean(page)
+      await page
+        .getByRole('button', { name: 'Прочетете пълното уведомление' })
+        .click()
+      const full = page.getByRole('dialog', {
+        name: 'Уведомление за поверителност',
+      })
+      await shows(full.getByText(/Обработващи данни са Railway/))
+      await expectAxeClean(page)
+      await shot(page, `${tag}-0b-full-notice`)
+      await full
+        .getByRole('button', { name: 'Назад към регистрацията' })
+        .click()
+      await start(page, 'Започнете')
       await labelled(page, 'Гражданство').selectOption('BG')
       await shows(page.getByLabel('Бащино име'))
       await shows(page.getByLabel('ЕГН'))
@@ -503,9 +568,6 @@ describe('a Bulgarian citizen in Bulgarian', () => {
       await labelled(page, 'Дата на раждане').fill(FAKE_BG.birthDate)
       await chooseSex(page, 'Мъж')
       await labelled(page, 'ЕГН').fill(FAKE_BG.egn)
-      await labelled(page, 'Вид документ').selectOption('ICA')
-      await labelled(page, 'Номер на документа').fill(FAKE_BG.documentNumber)
-      await labelled(page, 'Дата на издаване').fill(FAKE_BG.documentIssuedOn)
       await page.getByLabel('Бащино име').focus()
       await labelled(page, 'Фамилия').focus()
       await shows(page.getByText('Това ЕГН изглежда сгрешено. Проверете го.'))
@@ -513,6 +575,13 @@ describe('a Bulgarian citizen in Bulgarian', () => {
         page.getByText('Оставили сте това празно. Проверете документа.'),
       )
       await shot(page, `${tag}-1-warnings`)
+      await expectAxeClean(page)
+
+      await toDocument(page, 'Напред')
+      await labelled(page, 'Вид документ').selectOption('ICA')
+      await labelled(page, 'Номер на документа').fill(FAKE_BG.documentNumber)
+      await labelled(page, 'Дата на издаване').fill(FAKE_BG.documentIssuedOn)
+      await shot(page, `${tag}-1b-document`)
       await expectAxeClean(page)
 
       await page.getByRole('button', { name: 'Запази госта' }).click()
@@ -528,6 +597,7 @@ describe('a Bulgarian citizen in Bulgarian', () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=bg`, 320)
     const { page } = v
+    await start(page, 'Започнете')
     await labelled(page, 'Гражданство').selectOption('BG')
     await labelled(page, 'Собствено име').fill('Test')
     await labelled(page, 'Фамилия').focus()
@@ -550,6 +620,7 @@ describe('a minor', () => {
     await labelled(page, 'Last name').fill('Beispiel')
     await labelled(page, 'Date of birth').fill(born)
     await chooseSex(page, 'Male')
+    await toDocument(page)
     await shows(page.getByText(/Not needed for a guest under 18/))
     // A type chosen and cleared again takes the suggested issuing country with it (GR-4).
     await labelled(page, 'Document type').selectOption('PAS')
@@ -608,6 +679,7 @@ describe('keyboard', () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)
     const { page } = v
+    await start(page)
     await tabTo(page, 'citizenship')
     await page.keyboard.type('Germany')
     await hasValue(labelled(page, 'Citizenship'), 'DE')
@@ -621,13 +693,16 @@ describe('keyboard', () => {
     await page.keyboard.type('05051990')
     await tabTo(page, 'sex')
     await page.keyboard.press('Space')
+    await hasValue(labelled(page, 'Date of birth'), '1990-05-05')
+    await tabTo(page, 'Continue')
+    await page.keyboard.press('Enter')
+    // The new screen's title has focus, so the next Tab reaches its first field.
     await tabTo(page, 'documentType')
     await page.keyboard.type('Passport')
     await tabTo(page, 'documentNumber')
     await page.keyboard.type(FAKE_DE.documentNumber)
     await tabTo(page, 'documentIssuedOn')
     await page.keyboard.type('03032021')
-    await hasValue(labelled(page, 'Date of birth'), '1990-05-05')
     await hasValue(labelled(page, 'Date of issue'), '2021-03-03')
     await hasValue(labelled(page, 'Issuing country'), 'DE')
     await tabTo(page, 'Save guest')
@@ -649,6 +724,216 @@ describe('keyboard', () => {
         page.evaluate(() => document.activeElement?.textContent.trim() ?? ''),
       )
       .toBe('Other guests')
+    await v.context.close()
+  })
+})
+
+// Made-up rules: three forbidden, as on most stays, then more of both kinds to fill the list.
+const SIGNS = [
+  {
+    sign: 'smoking',
+    kind: 'forbidden',
+    title: { en: 'No smoking inside', bg: 'Не се пуши вътре' },
+    detail: {
+      en: 'Not in the apartment or on the stairs. The balcony is fine.',
+      bg: 'Нито в апартамента, нито на стълбите. На балкона може.',
+    },
+  },
+  {
+    sign: 'party',
+    kind: 'forbidden',
+    title: { en: 'No parties', bg: 'Без партита' },
+    detail: {
+      en: 'No events or loud music. Quiet from 22:00 to 08:00.',
+      bg: 'Без събирания и силна музика. Тишина от 22:00 до 08:00.',
+    },
+  },
+  {
+    sign: 'shoes',
+    kind: 'forbidden',
+    title: { en: 'No shoes inside', bg: 'Без обувки вътре' },
+    detail: {
+      en: 'Please leave them by the door. Slippers are in the hall.',
+      bg: 'Оставете ги до вратата. В коридора има чехли.',
+    },
+  },
+  {
+    sign: 'pets',
+    kind: 'forbidden',
+    title: { en: 'No pets', bg: 'Без домашни любимци' },
+    detail: { en: '', bg: '' },
+  },
+  {
+    sign: 'flame',
+    kind: 'forbidden',
+    title: { en: 'No candles', bg: 'Без свещи' },
+    detail: { en: 'Or any open flame.', bg: 'Нито открит огън.' },
+  },
+  {
+    sign: 'quiet',
+    kind: 'asked',
+    title: { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' },
+    detail: { en: '', bg: '' },
+  },
+  {
+    sign: 'rubbish',
+    kind: 'asked',
+    title: { en: 'Sort the rubbish', bg: 'Разделяйте отпадъците' },
+    detail: { en: 'The bins are in the yard.', bg: 'Кофите са в двора.' },
+  },
+  {
+    sign: 'key',
+    kind: 'asked',
+    title: { en: 'Leave the keys inside', bg: 'Оставете ключовете вътре' },
+    detail: { en: 'When you check out.', bg: 'Когато си тръгвате.' },
+  },
+] as const
+const SIGNS_VERSION = 5
+
+const WORDS = {
+  en: {
+    start: 'Start',
+    male: 'Male',
+    next: 'Continue',
+    save: 'Save guest',
+    guests: 'Other guests',
+    rules: 'House rules',
+    full: 'Read the full rules',
+    version: `Version ${SIGNS_VERSION}`,
+    close: 'Back to check-in',
+    accept: 'I have read the house rules and I accept them',
+    lastParagraph: 'Please leave the keys inside.',
+  },
+  bg: {
+    start: 'Започнете',
+    male: 'Мъж',
+    next: 'Напред',
+    save: 'Запази госта',
+    guests: 'Други гости',
+    rules: 'Правила за дома',
+    full: 'Прочетете всички правила',
+    version: `Версия ${SIGNS_VERSION}`,
+    close: 'Назад към регистрацията',
+    accept: 'Прочетох правилата за дома и ги приемам',
+    lastParagraph: 'Моля, оставете ключовете вътре.',
+  },
+} as const
+
+const KIND_WORDS = {
+  en: { forbidden: 'Not allowed', asked: 'Please' },
+  bg: { forbidden: 'Не е позволено', asked: 'Молим' },
+} as const
+
+async function putRules(value: unknown): Promise<void> {
+  await db.execute(sql`
+    update setting set value = ${JSON.stringify(value)}::jsonb where key = 'checkin.house_rules'`)
+}
+
+/** Fills the lead guest's card by field name (the same in both languages) and stops on the house rules step. */
+async function reachRules(page: Page, lang: 'en' | 'bg'): Promise<void> {
+  const w = WORDS[lang]
+  await start(page, w.start)
+  await page.locator('select[name="citizenship"]').selectOption('DE')
+  await page.locator('input[name="firstName"]').fill(FAKE_DE.firstName)
+  await page.locator('input[name="lastName"]').fill(FAKE_DE.lastName)
+  await page.locator('input[name="birthDate"]').fill(FAKE_DE.birthDate)
+  await chooseSex(page, w.male)
+  await toDocument(page, w.next)
+  await page.locator('select[name="documentType"]').selectOption('PAS')
+  await page
+    .locator('input[name="documentNumber"]')
+    .fill(FAKE_DE.documentNumber)
+  await page
+    .locator('input[name="documentIssuedOn"]')
+    .fill(FAKE_DE.documentIssuedOn)
+  await page.getByRole('button', { name: w.save }).click()
+  await shows(page.getByRole('heading', { level: 2, name: w.guests }))
+  await page.getByRole('button', { name: w.next }).click()
+  await shows(page.getByRole('heading', { level: 2, name: w.rules }))
+}
+
+describe('house rules shown as signs', () => {
+  afterAll(() => putRules(RULES))
+
+  test.each([
+    [1, 320, 'en'],
+    [3, 320, 'en'],
+    [3, 320, 'bg'],
+    [3, 1440, 'en'],
+    [8, 320, 'bg'],
+    [8, 1440, 'en'],
+  ] as const)(
+    '%i picked out, at %i px in %s: each a sign with its title, the full text one tap away, and accepted as that version',
+    async (count, width, lang) => {
+      const signs = SIGNS.slice(0, count)
+      await putRules({ ...RULES, version: SIGNS_VERSION, highlights: signs })
+      const { token, stayId } = await stayWithLink({ numAdult: 1 })
+      const v = await visit(`/s/${token}/check-in?lang=${lang}`, width)
+      const { page } = v
+      const w = WORDS[lang]
+      const tag = `rules-signs-${count}-${lang}-${width}`
+      await reachRules(page, lang)
+
+      // One item per rule, in the owner's order, with the detail line when there is one.
+      const list = page.getByRole('list', { name: w.rules })
+      await hasCount(list.getByRole('listitem'), count)
+      for (const rule of signs) {
+        await shows(list.getByText(rule.title[lang], { exact: true }))
+        if (rule.detail[lang] !== '')
+          await shows(list.getByText(rule.detail[lang], { exact: true }))
+      }
+      // The sign is a picture: a screen reader hears in words whether a rule forbids or asks.
+      const heard = await list.getByRole('listitem').allTextContents()
+      expect(heard.map((text) => text.split(':')[0])).toEqual(
+        signs.map((rule) => KIND_WORDS[lang][rule.kind]),
+      )
+      await shows(page.getByText(w.version))
+      // The full text stays out of sight until asked for.
+      expect(await page.getByText(w.lastParagraph).first().isVisible()).toBe(
+        false,
+      )
+      await shot(page, `${tag}-1-step`)
+      await expectAxeClean(page)
+      await noSidewaysScroll(page)
+
+      await page.getByRole('button', { name: w.full }).click()
+      const full = page.getByRole('dialog', { name: w.rules })
+      await shows(full.getByText(w.lastParagraph))
+      await shows(full.getByText(w.version))
+      await expectAxeClean(page)
+      await shot(page, `${tag}-2-full`)
+      await full.getByRole('button', { name: w.close }).click()
+      await hasCount(page.getByRole('dialog'), 0)
+
+      // Accepting records the version that carries these signs.
+      await page.getByLabel(w.accept).check()
+      await page.getByRole('button', { name: w.next }).click()
+      await expect
+        .poll(
+          async () =>
+            (
+              await db.execute<{ version: number | null }>(
+                sql`select house_rules_version as version from check_in where stay_id = ${stayId}`,
+              )
+            ).rows[0]?.version ?? null,
+          { timeout: SHOW_MS },
+        )
+        .toBe(SIGNS_VERSION)
+      await expectClean(v)
+      await v.context.close()
+    },
+  )
+
+  test('with none picked out the full text shows as before, with no link to it', async () => {
+    await putRules({ ...RULES, highlights: [] })
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await reachRules(page, 'en')
+
+    await shows(page.getByText(WORDS.en.lastParagraph))
+    await hasCount(page.getByRole('list', { name: 'House rules' }), 0)
+    await hasCount(page.getByRole('button', { name: WORDS.en.full }), 0)
     await v.context.close()
   })
 })

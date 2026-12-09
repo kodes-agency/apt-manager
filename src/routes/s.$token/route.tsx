@@ -4,6 +4,7 @@
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { getGuestShell } from '#/server/guest/shell'
 import {
+  Icon,
   LanguageSwitch,
   PageShell,
   isLocale,
@@ -69,13 +70,16 @@ function GuestLayout() {
         shell.kind === 'ok' ? (
           <>
             <GuestLink to="/s/$token" token={token} lang={lang}>
-              {t('navHome')}
+              <Icon name="home" />
+              <span>{t('navHome')}</span>
             </GuestLink>
             <GuestLink to="/s/$token/check-in" token={token} lang={lang}>
-              {t('navCheckIn')}
+              <Icon name="id" />
+              <span>{t('navCheckIn')}</span>
             </GuestLink>
             <GuestLink to="/s/$token/access" token={token} lang={lang}>
-              {t('navAccess')}
+              <Icon name="key" />
+              <span>{t('navAccess')}</span>
             </GuestLink>
           </>
         ) : undefined

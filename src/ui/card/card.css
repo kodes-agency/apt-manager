@@ -1,4 +1,4 @@
-/* Cards: paper on paper. */
+/* Cards: plaster on limestone, softly rounded. */
 
 .ui-card {
   display: grid;
@@ -22,28 +22,14 @@
 .ui-card--sheet {
   position: relative;
   background: var(--paper-raised);
-  border: 1px solid oklch(88% 0.025 78 / 0.9);
+  border: 1px solid var(--paper-rule);
   box-shadow: var(--shadow-sheet);
 }
 
-/* The sheet's top edge catches the light, as a trimmed page does. */
-.ui-card--sheet::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: linear-gradient(
-    90deg,
-    var(--ribbon) 0 2.5rem,
-    transparent 2.5rem
-  );
-}
-
+/* A quieter well for supporting content (directions, notes). */
 .ui-card--inset {
-  background: var(--paper-sunk);
-  border: 1px solid var(--paper-rule);
-  box-shadow: 0 1px 3px oklch(35% 0.04 60 / 0.1) inset;
+  background: var(--accent-tint);
+  border: 1px solid transparent;
 }
 
 .ui-card--plain {

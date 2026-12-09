@@ -4,8 +4,15 @@
 // the key and the schema's message, never the value. Also the house rules editor and a read-only list of which
 // outside services this deployment has set up (names only, no keys or addresses).
 import type { AppServices } from '#/flows/services'
-import { getSettings, saveHouseRules, setSetting } from '#/modules/settings'
-import type { SettingKey } from '#/modules/settings'
+import {
+  MAX_RULE_DETAIL,
+  MAX_RULE_HIGHLIGHTS,
+  MAX_RULE_TITLE,
+  getSettings,
+  saveHouseRules,
+  setSetting,
+} from '#/modules/settings'
+import type { RuleHighlight, SettingKey } from '#/modules/settings'
 import {
   EDITABLE_KEYS,
   FIELD_SPECS,
@@ -42,6 +49,14 @@ export interface HouseRulesView {
   readonly version: number | null
   readonly en: string
   readonly bg: string
+  /** The rules shown to guests as signs, in the owner's order. */
+  readonly highlights: readonly RuleHighlight[]
+  /** How many rules may be highlighted, and how long a title and a detail line may be. */
+  readonly limits: {
+    readonly rules: number
+    readonly title: number
+    readonly detail: number
+  }
 }
 
 export interface ConnectionView {
@@ -117,6 +132,12 @@ export async function loadSettingsView(
       version: rules?.version ?? null,
       en: rules?.text.en ?? '',
       bg: rules?.text.bg ?? '',
+      highlights: rules?.highlights ?? [],
+      limits: {
+        rules: MAX_RULE_HIGHLIGHTS,
+        title: MAX_RULE_TITLE,
+        detail: MAX_RULE_DETAIL,
+      },
     },
     connections: connectionsOf(services),
   }
@@ -191,17 +212,65 @@ export type SaveHouseRulesOutcome =
   | { readonly ok: true; readonly version: number; readonly changed: boolean }
   | { readonly ok: false; readonly message: string }
 
+export type { RuleHighlight }
+
+export interface HouseRulesInput {
+  readonly en: string
+  readonly bg: string
+  readonly highlights: readonly RuleHighlight[]
+}
+
+/** Titles and details without the spaces around them, as they will be stored. */
+function tidy(rule: RuleHighlight): RuleHighlight {
+  return {
+    sign: rule.sign,
+    kind: rule.kind,
+    title: { en: rule.title.en.trim(), bg: rule.title.bg.trim() },
+    detail: { en: rule.detail.en.trim(), bg: rule.detail.bg.trim() },
+  }
+}
+
+function isSameRule(a: RuleHighlight, b: RuleHighlight): boolean {
+  return (
+    a.sign === b.sign &&
+    a.kind === b.kind &&
+    a.title.en === b.title.en &&
+    a.title.bg === b.title.bg &&
+    a.detail.en === b.detail.en &&
+    a.detail.bg === b.detail.bg
+  )
+}
+
+function isSameList(
+  a: readonly RuleHighlight[],
+  b: readonly RuleHighlight[],
+): boolean {
+  return a.length === b.length && a.every((rule, i) => isSameRule(rule, b[i]))
+}
+
 export async function saveHouseRulesFromAdmin(
   services: AppServices,
-  text: { readonly en: string; readonly bg: string },
+  input: HouseRulesInput,
 ): Promise<SaveHouseRulesOutcome> {
+  const text = { en: input.en, bg: input.bg }
+  const highlights = input.highlights.map(tidy)
   const current = (await getSettings(services.db, ['checkin.house_rules']))[
     'checkin.house_rules'
   ]
-  if (current?.text.en === text.en && current.text.bg === text.bg) {
+  if (
+    current?.text.en === text.en &&
+    current.text.bg === text.bg &&
+    isSameList(current.highlights, highlights)
+  ) {
     return { ok: true, version: current.version, changed: false }
   }
-  const saved = await saveHouseRules(services.db, text, 'owner')
+  if (highlights.some((rule) => rule.title.en === '' || rule.title.bg === '')) {
+    return {
+      ok: false,
+      message: 'Give every highlighted rule a title in both languages.',
+    }
+  }
+  const saved = await saveHouseRules(services.db, { text, highlights }, 'owner')
   if (!saved.ok) {
     return { ok: false, message: 'Write the rules in both languages.' }
   }

@@ -1,6 +1,6 @@
 // /licences: the open-source notices for what the guest pages ship, linked from the check-in page footer. The document
 // scanner runs tesseract.js (Apache-2.0) with the Doubango MRZ model (BSD-3-Clause) and the `mrz` parser (MIT); the
-// pages are set in Alegreya and Alegreya Sans (SIL Open Font License 1.1). The OCR engine's WebAssembly has
+// pages are set in Manrope and Cormorant Garamond (SIL Open Font License 1.1). The OCR engine's WebAssembly has
 // Leptonica and its image libraries compiled in, and tesseract.js bundles a few small libraries (MR-5). The full Apache
 // texts are served with the OCR files (public/ocr), every other licence text from public/notices; the short licences
 // of the scanner's own parts are printed here in full, as they ask.
@@ -236,20 +236,20 @@ const BUNDLED: readonly Notice[] = [
 
 const FONTS: readonly Notice[] = [
   {
-    name: 'Alegreya',
-    version: '@fontsource-variable/alegreya 5.3.1',
+    name: 'Manrope',
+    version: '@fontsource-variable/manrope 5.3.2',
     licence: 'SIL Open Font License 1.1',
     copyright:
-      'Copyright 2011 The Alegreya Project Authors (https://github.com/huertatipografica/Alegreya)',
-    href: '/notices/OFL-alegreya.txt',
+      'Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope)',
+    href: '/notices/OFL-manrope.txt',
   },
   {
-    name: 'Alegreya Sans',
-    version: '@fontsource/alegreya-sans 5.3.1',
+    name: 'Cormorant Garamond',
+    version: '@fontsource-variable/cormorant-garamond 5.3.1',
     licence: 'SIL Open Font License 1.1',
     copyright:
-      'Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)',
-    href: '/notices/OFL-alegreya-sans.txt',
+      'Copyright 2015 The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant)',
+    href: '/notices/OFL-cormorant-garamond.txt',
   },
 ]
 

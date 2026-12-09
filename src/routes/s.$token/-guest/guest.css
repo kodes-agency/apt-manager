@@ -1,43 +1,4 @@
-/* The guest pages' own rules (shell navigation, the home and access pages). Tokens and components: src/ui. */
-
-/* --- Navigation under the masthead: three index tabs ------------------------------------------------- */
-
-.ui-shell--guest .ui-shell__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs) var(--space-md);
-  justify-content: center;
-  padding-top: var(--space-md);
-}
-
-.ui-shell--guest .ui-shell__nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding-inline: var(--space-2xs);
-  border-bottom: 2px solid transparent;
-  color: var(--ink-soft);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-decoration: none;
-}
-
-.ui-shell--guest .ui-shell__nav a:hover {
-  color: var(--ink);
-  border-bottom-color: var(--paper-edge);
-}
-
-.ui-shell--guest .ui-shell__nav a:active {
-  color: var(--accent-strong);
-}
-
-.ui-shell--guest .ui-shell__nav a[aria-current='page'] {
-  color: var(--ink);
-  font-weight: 800;
-  border-bottom-color: var(--accent);
-}
+/* The guest pages' own rules (the home and access pages). Tokens, components and the tab bar: src/ui. */
 
 /* --- Text that comes from the owner's settings: keep its line breaks --------------------------------- */
 

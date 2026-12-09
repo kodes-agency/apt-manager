@@ -73,7 +73,7 @@
 }
 
 .ui-facts--grid .ui-facts__value {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-xl);
   font-weight: 700;
   line-height: var(--leading-tight);

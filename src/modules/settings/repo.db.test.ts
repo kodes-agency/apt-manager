@@ -254,20 +254,33 @@ describe('setSetting', () => {
 
 describe('saveHouseRules', () => {
   test('first save is version 1, each later save adds one', async () => {
-    const first = await saveHouseRules(db, rules, 'owner')
-    const second = await saveHouseRules(db, rules, 'owner')
+    const first = await saveHouseRules(
+      db,
+      { text: rules, highlights: [] },
+      'owner',
+    )
+    const second = await saveHouseRules(
+      db,
+      { text: rules, highlights: [] },
+      'owner',
+    )
 
     expect(first).toEqual({ ok: true, value: { version: 1 } })
     expect(second).toEqual({ ok: true, value: { version: 2 } })
     expect(await getSetting(db, 'checkin.house_rules')).toEqual({
       version: 2,
       text: rules,
+      highlights: [],
     })
   })
 
   test('several first saves at once get versions 1 to n, none twice', async () => {
     const saves = Array.from({ length: 6 }, (_, i) =>
-      saveHouseRules(db, { en: `Rules ${i}`, bg: `Правила ${i}` }, 'owner'),
+      saveHouseRules(
+        db,
+        { text: { en: `Rules ${i}`, bg: `Правила ${i}` }, highlights: [] },
+        'owner',
+      ),
     )
 
     const results = await Promise.all(saves)
@@ -280,21 +293,29 @@ describe('saveHouseRules', () => {
   })
 
   test('audits as a change of the house rules key, without the text', async () => {
-    await saveHouseRules(db, rules, 'owner')
+    await saveHouseRules(db, { text: rules, highlights: [] }, 'owner')
     const [row] = await listAudit(db, { limit: 1 })
     expect(row.details).toEqual({ key: 'checkin.house_rules' })
   })
 
   test('refuses blank text (spaces only) and saves nothing', async () => {
-    const result = await saveHouseRules(db, { en: '   ', bg: ' ' }, 'owner')
+    const result = await saveHouseRules(
+      db,
+      { text: { en: '   ', bg: ' ' }, highlights: [] },
+      'owner',
+    )
 
     expect(result.ok).toBe(false)
     expect(await db.select().from(setting)).toEqual([])
   })
 
   test('refuses empty text and keeps the old version', async () => {
-    await saveHouseRules(db, rules, 'owner')
-    const result = await saveHouseRules(db, { en: '', bg: 'x' }, 'owner')
+    await saveHouseRules(db, { text: rules, highlights: [] }, 'owner')
+    const result = await saveHouseRules(
+      db,
+      { text: { en: '', bg: 'x' }, highlights: [] },
+      'owner',
+    )
 
     expect(result.ok).toBe(false)
     const [stored] = await db

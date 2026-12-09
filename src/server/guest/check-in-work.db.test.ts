@@ -89,7 +89,8 @@ describe('loadCheckInForm', () => {
       numChild: 1,
     })
     expect(form.today).toBe('2027-01-09')
-    expect(form.houseRules).toEqual(RULES)
+    // Rules saved before the signs existed carry none.
+    expect(form.houseRules).toEqual({ ...RULES, highlights: [] })
     expect(form.rules.bg.fields.egn).toBe('required')
     expect(form.rules.eea_ch.fields.egn).toBe('not_asked')
     expect(form.countries).toContainEqual({ code: 'BG', group: 'bg' })
@@ -102,6 +103,29 @@ describe('loadCheckInForm', () => {
     await putSetting('checkin.scan_enabled', false)
     expect((await formOf(await insertStay())).scanEnabled).toBe(false)
     await putSetting('checkin.scan_enabled', true)
+  })
+
+  test('carries the rules the owner picked out as signs, in their order', async () => {
+    const highlights = [
+      {
+        sign: 'smoking',
+        kind: 'forbidden',
+        title: { en: 'No smoking inside', bg: 'Не се пуши вътре' },
+        detail: { en: 'The balcony is fine.', bg: '' },
+      },
+      {
+        sign: 'quiet',
+        kind: 'asked',
+        title: { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' },
+        detail: { en: '', bg: '' },
+      },
+    ]
+    await putSetting('checkin.house_rules', { ...RULES, highlights })
+
+    const form = await formOf(await insertStay())
+
+    expect(form.houseRules).toEqual({ ...RULES, highlights })
+    await putSetting('checkin.house_rules', RULES)
   })
 
   test('has no house rules while the owner has written none', async () => {

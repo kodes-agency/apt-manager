@@ -1,0 +1,147 @@
+/* House rules as signs (RuleSign, RuleList). */
+
+.ui-rule-sign {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-rule-sign--sm {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.ui-rule-sign--forbidden {
+  background: var(--danger-tint);
+}
+
+.ui-rule-sign--asked {
+  background: var(--accent-tint);
+}
+
+.ui-rule-sign__ring {
+  stroke-width: 2;
+}
+
+.ui-rule-sign--forbidden .ui-rule-sign__ring,
+.ui-rule-sign__bar {
+  stroke: var(--danger);
+}
+
+.ui-rule-sign--asked .ui-rule-sign__ring {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.ui-rule-sign__bar {
+  stroke-width: 2;
+}
+
+.ui-rule-sign__halo {
+  stroke: var(--danger-tint);
+  stroke-width: 5;
+}
+
+.ui-rule-sign__picture {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.ui-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-rules__text {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.ui-rules__title {
+  font-weight: 700;
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.ui-rules__detail {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Rows: one sheet with a hairline between rules. */
+.ui-rules--rows {
+  padding-inline: var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-raised);
+}
+
+.ui-rules--rows .ui-rules__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  align-items: center;
+  padding-block: var(--space-sm);
+}
+
+.ui-rules--rows .ui-rules__item + .ui-rules__item {
+  border-top: 1px solid var(--paper-rule);
+}
+
+/* Beside the sign while there is room; under large text the words drop below it. */
+.ui-rules--rows .ui-rules__text {
+  flex: 1 1 7rem;
+}
+
+/* With room, each rule becomes a tile; the tiles share the width whatever their number. */
+@media (min-width: 40rem) {
+  .ui-rules--rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--space-sm);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .ui-rules--rows .ui-rules__item,
+  .ui-rules--rows .ui-rules__item + .ui-rules__item {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    padding: var(--space-md);
+    border: 1px solid var(--paper-rule);
+    border-radius: var(--radius-sheet);
+    background: var(--paper-raised);
+  }
+
+  .ui-rules--rows .ui-rules__text {
+    flex: none;
+  }
+}
+
+/* Compact: signs with their titles, as many to a row as fit. */
+.ui-rules--compact {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+  gap: var(--space-sm) var(--space-xs);
+}
+
+.ui-rules--compact .ui-rules__item {
+  display: grid;
+  gap: var(--space-2xs);
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+}
+
+.ui-rules--compact .ui-rules__title {
+  font-size: var(--text-2xs);
+}

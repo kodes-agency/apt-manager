@@ -16,6 +16,17 @@ export type IconName =
   | 'close'
   | 'arrow'
   | 'chevron'
+  | 'home'
+  | 'id'
+  | 'bed'
+  | 'bell'
+  | 'tool'
+  | 'shield'
+  | 'book'
+  | 'gear'
+  | 'lock'
+  | 'more'
+  | 'exit'
 
 const PATHS: Readonly<Record<IconName, ReactNode>> = {
   info: (
@@ -76,6 +87,71 @@ const PATHS: Readonly<Record<IconName, ReactNode>> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
   arrow: <path d="M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5" />,
   chevron: <path d="M6.5 9.5 12 15l5.5-5.5" />,
+  home: (
+    <>
+      <path d="M4 11.2 12 4l8 7.2" />
+      <path d="M6.2 9.6V20h11.6V9.6M10 20v-5.5h4V20" />
+    </>
+  ),
+  id: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.2" />
+      <circle cx="9" cy="11" r="2" />
+      <path d="M6 15.5c.6-1.4 1.7-2 3-2s2.4.6 3 2M14.5 10h3.5M14.5 13.5h3.5" />
+    </>
+  ),
+  bed: (
+    <>
+      <path d="M3.5 18.5V6M3.5 15.5h17v3M20.5 15.5v-2.8a2.7 2.7 0 0 0-2.7-2.7H11v5.5" />
+      <circle cx="7.2" cy="11.8" r="1.7" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z" />
+      <path d="M10.3 20.5a1.9 1.9 0 0 0 3.4 0M12 3.5v2" />
+    </>
+  ),
+  tool: (
+    <path d="M14.2 6.3a4 4 0 0 1 4.9-1.4l-2.6 2.6.9 2.1 2.1.9 2.6-2.6a4 4 0 0 1-5.5 4.6L8.5 20.6a2 2 0 0 1-2.9-2.9l8.1-8.1a4 4 0 0 1 .5-3.3z" />
+  ),
+  shield: (
+    <>
+      <path d="M12 3.5 19 6v5.6c0 4.2-2.8 7.3-7 8.9-4.2-1.6-7-4.7-7-8.9V6z" />
+      <path d="M9 12l2.2 2.2L15.2 10" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M5 4.5h9.5A3.5 3.5 0 0 1 18 8v11.5H8.5A3.5 3.5 0 0 1 5 16z" />
+      <path d="M5 16a3.5 3.5 0 0 1 3.5-3.5H18M9 8.5h5" />
+    </>
+  ),
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5.5" y="10.5" width="13" height="9.5" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v2" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="18.5" cy="12" r="1.2" />
+    </>
+  ),
+  exit: (
+    <>
+      <path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4" />
+      <path d="M10 12h9.5M16 8.5l3.5 3.5-3.5 3.5" />
+    </>
+  ),
 }
 
 interface IconProps {

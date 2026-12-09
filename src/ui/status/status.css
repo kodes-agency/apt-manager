@@ -1,4 +1,4 @@
-/* Status pills: a stamp in the ledger's margin. */
+/* Status pills. */
 
 .ui-pill {
   display: inline-flex;
@@ -57,13 +57,12 @@
   --pill-edge: var(--danger-edge);
 }
 
-/* Needs attention: a gilt flag that is meant to be seen first. */
+/* Needs attention: a brass-edged flag that is meant to be seen first. */
 .ui-pill--attention {
   --pill-ink: var(--ink);
   --pill-tint: var(--warning-tint);
   --pill-edge: var(--ribbon);
   border-width: 1.5px;
-  box-shadow: 0 1px 0 var(--ribbon);
 }
 
 .ui-pill--attention .ui-icon {

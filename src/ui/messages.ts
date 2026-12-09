@@ -31,6 +31,8 @@ export const uiMessages = defineCatalogue({
     kindEsti: 'ЕСТИ',
     kindAttention: 'Needs attention',
     progress: 'Progress',
+    ruleForbidden: 'Not allowed:',
+    ruleAsked: 'Please:',
   },
   bg: {
     skipToContent: 'Към съдържанието',
@@ -45,6 +47,8 @@ export const uiMessages = defineCatalogue({
     noticeSuccess: 'Готово:',
     noticeWarning: 'Внимание:',
     noticeDanger: 'Проблем:',
+    ruleForbidden: 'Не е позволено:',
+    ruleAsked: 'Молим:',
     stepOf: 'Стъпка {current} от {total}',
     stepDone: 'готово',
     stepCurrent: 'текуща стъпка',

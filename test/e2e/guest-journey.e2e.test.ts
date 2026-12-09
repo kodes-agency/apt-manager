@@ -200,11 +200,16 @@ describe.each(VIEWPORTS)(
       await shot(page, `journey/${tag}-2-check-in-notice`)
       await expectStepClean(home)
 
+      await page.getByRole('button', { name: 'Start', exact: true }).click()
       await page.getByLabel(/^Citizenship/).selectOption('DE')
       await page.getByLabel(/^First name/).fill(LEAD.firstName)
       await page.getByLabel(/^Last name/).fill(LEAD.lastName)
       await page.getByLabel(/^Date of birth/).fill(LEAD.birthDate)
       await page.getByRole('radio', { name: 'Male', exact: true }).check()
+      await page
+        .locator('form')
+        .getByRole('button', { name: 'Continue', exact: true })
+        .click()
       await page.getByLabel(/^Document type/).selectOption('PAS')
       await page.getByLabel(/^Document number/).fill(LEAD.documentNumber)
       await page.getByLabel(/^Date of issue/).fill(LEAD.documentIssuedOn)

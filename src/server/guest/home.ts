@@ -7,6 +7,8 @@ import type { GuestHomeResult } from '#/flows/load-guest-home'
 import { readGuestPageSettings } from '#/flows/guest-settings'
 import { guideStageOf, listGuidesForStage } from '#/flows/guest-guides'
 import type { GuestGuideLink } from '#/flows/guest-guides'
+import { houseRulesOf } from './check-in-work'
+import type { HouseRulesView } from './check-in-work'
 import { guestTokenInput, openLinkForRequest } from './open-link'
 import { canReportProblem } from './problems-work'
 
@@ -21,6 +23,8 @@ export type GuestHomeAnswer =
       readonly guides: readonly GuestGuideLink[]
       /** The page links "Report a problem" (arrival day until the link expires, booked stay). */
       readonly canReportProblem: boolean
+      /** The house rules, when the owner highlighted some and the stay is not over: the home shows their signs. */
+      readonly houseRules: HouseRulesView | null
     }
 
 export const getGuestHome = createServerFn({ method: 'GET' })
@@ -55,10 +59,15 @@ export const getGuestHome = createServerFn({ method: 'GET' })
             guideStageOf(page.stay, opened.held, services.now()),
           )
         : []
+    const rules =
+      result.kind === 'home' && result.home.stage !== 'after_stay'
+        ? await houseRulesOf(services)
+        : null
     return {
       kind: 'ok',
       result,
       guides,
+      houseRules: rules !== null && rules.highlights.length > 0 ? rules : null,
       canReportProblem:
         result.kind === 'home' && (await canReportProblem(services, opened)),
     }

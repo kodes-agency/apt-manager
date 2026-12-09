@@ -1,6 +1,8 @@
 // One guest's card. Citizenship comes first and decides which fields are asked (the table is in the server's form
 // view). Each field is saved on the server as the guest leaves it (a draft); "Save guest" confirms the guest when
 // the server's rules pass. `suggestions` is the seam for the document scanner: values to check, never saved as final.
+// The card shows one short screen at a time (card-parts.ts): about the guest, then the document; after a scan, a
+// list of what was read. It is still one form with one set of values, so nothing is lost between screens.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
@@ -28,6 +30,9 @@ import {
   shownIssues,
 } from './form-model'
 import type { CardField, CardValues, FieldAsk } from './form-model'
+import { CardReview } from './CardReview'
+import { partOfField } from './card-parts'
+import type { CardPart, CardView } from './card-parts'
 import { checkInMessages, issueMessage } from './messages'
 import type { CheckInT } from './messages'
 import type { ScanSuggestions } from './scanner'
@@ -88,6 +93,13 @@ export function GuestCard({
   // Only the Save guest press makes the button busy: a draft saved on blur must not swallow the click that caused it.
   const [isConfirming, setIsConfirming] = useState(false)
   const summary = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState<CardView>(
+    suggestions === undefined ? 'about' : 'review',
+  )
+  const viewTitle = useRef<HTMLDivElement>(null)
+  // A field to focus once its screen is showing (from the list of fields that need attention).
+  const pendingFocus = useRef<string | null>(null)
+  const isFirstView = useRef(true)
   // Scans applied to this card: each one saves the draft, so a reload keeps what the scan filled in.
   const [scans, setScans] = useState(suggestions === undefined ? 0 : 1)
   const saver = useGuestSaver({
@@ -142,11 +154,27 @@ export function GuestCard({
     if (scans > 0) void saveDraft(valuesRef.current)
   }, [scans, saveDraft])
 
-  /** A scan's values replace what the card had; the guest checks each one (they show as touched). */
+  // After a change of screen, keyboard and screen reader users land on the new screen's title, or on the field
+  // they asked for.
+  useEffect(() => {
+    if (isFirstView.current) {
+      isFirstView.current = false
+      return
+    }
+    if (pendingFocus.current === null) {
+      viewTitle.current?.focus()
+      return
+    }
+    document.getElementById(pendingFocus.current)?.focus()
+    pendingFocus.current = null
+  }, [view])
+
+  /** A scan's values replace what the card had; the guest checks them in a list (they show as touched). */
   function applyScan(scanned: ScanSuggestions) {
     update({ ...valuesRef.current, ...scanned })
     setTouched((previous) => new Set([...previous, ...Object.keys(scanned)]))
     setScans((count) => count + 1)
+    setView('review')
   }
   function leave(name: string) {
     setTouched((previous) => new Set(previous).add(name))
@@ -215,6 +243,34 @@ export function GuestCard({
         ? t('hintCyrillic')
         : t('hintLatin')
   const problem = saver.state.problem
+  const aboutTitle = isLead ? t('partAbout') : t('partAboutOther')
+  const title =
+    view === 'review'
+      ? t('partReview')
+      : view === 'about'
+        ? aboutTitle
+        : t('partDocument')
+  const countryName = (code: string) =>
+    countryOptions.find((option) => option.value === code)?.label ?? code
+
+  /** From "about" to the next screen: the document, or back to the list when the card came from a scan. */
+  function continueFromAbout() {
+    if (group === null) {
+      document.getElementById(inputId('citizenship'))?.focus()
+      return
+    }
+    // No save here: leaving the last field for this button already saved the draft.
+    setView(scans > 0 ? 'review' : 'document')
+  }
+  function showField(field: string) {
+    const part: CardPart = partOfField(field)
+    if (view === part) {
+      document.getElementById(inputId(field))?.focus()
+      return
+    }
+    pendingFocus.current = inputId(field)
+    setView(part)
+  }
   const listed = [...new Set(errors.map((issue) => issue.field))]
 
   return (
@@ -231,86 +287,112 @@ export function GuestCard({
           <Notice tone="info">{t('scanSuggested')}</Notice>
         )}
         {form.scanEnabled ? (
-          <ScanPanel today={form.today} onFill={applyScan} />
+          // Kept mounted on every screen (a scan in progress must not be cut off); not shown beside the document.
+          <div hidden={view === 'document'}>
+            <ScanPanel today={form.today} onFill={applyScan} />
+          </div>
         ) : null}
-        <SelectField
-          {...fieldProps('citizenship', t('citizenshipHint'))}
-          label={t('citizenship')}
-          required
-          autoComplete="country-name"
-          placeholder={t('chooseCountry')}
-          options={countryOptions}
-          value={values.citizenship}
-          onChange={(event) => change('citizenship', event.target.value)}
-        />
-        {group === null ? null : (
+        <div ref={viewTitle} tabIndex={-1} className="check-in-part">
+          {title}
+        </div>
+        {view === 'review' ? (
+          <CardReview
+            t={t}
+            values={values}
+            isLead={isLead}
+            isAsked={(field) => ask(field) !== 'hidden'}
+            countryName={countryName}
+            onEdit={setView}
+          />
+        ) : null}
+        {view === 'about' ? (
           <>
-            <TextField
-              {...fieldProps('firstName', nameHint)}
-              label={t('firstName')}
-              required={requiredOf('firstName')}
-              autoComplete="given-name"
-              autoCapitalize="words"
-              value={values.firstName}
-              onChange={(event) => change('firstName', event.target.value)}
+            <SelectField
+              {...fieldProps('citizenship', t('citizenshipHint'))}
+              label={t('citizenship')}
+              required
+              autoComplete="country-name"
+              placeholder={t('chooseCountry')}
+              options={countryOptions}
+              value={values.citizenship}
+              onChange={(event) => change('citizenship', event.target.value)}
             />
-            {ask('middleName') === 'hidden' ? null : (
-              <TextField
-                {...fieldProps(
-                  'middleName',
-                  group === 'bg' ? t('hintMiddleBg') : nameHint,
+            {group === null ? null : (
+              <>
+                <TextField
+                  {...fieldProps('firstName', nameHint)}
+                  label={t('firstName')}
+                  required={requiredOf('firstName')}
+                  autoComplete="given-name"
+                  autoCapitalize="words"
+                  value={values.firstName}
+                  onChange={(event) => change('firstName', event.target.value)}
+                />
+                {ask('middleName') === 'hidden' ? null : (
+                  <TextField
+                    {...fieldProps(
+                      'middleName',
+                      group === 'bg' ? t('hintMiddleBg') : nameHint,
+                    )}
+                    label={t('middleName')}
+                    required={requiredOf('middleName')}
+                    autoCapitalize="words"
+                    value={values.middleName}
+                    onChange={(event) =>
+                      change('middleName', event.target.value)
+                    }
+                  />
                 )}
-                label={t('middleName')}
-                required={requiredOf('middleName')}
-                autoCapitalize="words"
-                value={values.middleName}
-                onChange={(event) => change('middleName', event.target.value)}
-              />
+                <TextField
+                  {...fieldProps('lastName', nameHint)}
+                  label={t('lastName')}
+                  required={requiredOf('lastName')}
+                  autoComplete="family-name"
+                  autoCapitalize="words"
+                  value={values.lastName}
+                  onChange={(event) => change('lastName', event.target.value)}
+                />
+                <DateField
+                  {...fieldProps('birthDate')}
+                  label={t('birthDate')}
+                  required={requiredOf('birthDate')}
+                  autoComplete="bday"
+                  max={form.today}
+                  value={values.birthDate}
+                  onChange={(event) => change('birthDate', event.target.value)}
+                />
+                <RadioGroup
+                  {...messageProps('sex')}
+                  id={inputId('sex')}
+                  name="sex"
+                  label={t('sex')}
+                  required={requiredOf('sex')}
+                  layout="row"
+                  value={values.sex}
+                  onChange={(value) => change('sex', value)}
+                  options={SEX_OPTIONS.map((value) => ({
+                    value,
+                    label: value === 'M' ? t('male') : t('female'),
+                  }))}
+                />
+                {ask('egn') === 'hidden' ? null : (
+                  <TextField
+                    {...fieldProps('egn', t('egnHint'))}
+                    label={t('egn')}
+                    required={requiredOf('egn')}
+                    inputMode="numeric"
+                    maxLength={10}
+                    autoComplete="off"
+                    value={values.egn}
+                    onChange={(event) => change('egn', event.target.value)}
+                  />
+                )}
+              </>
             )}
-            <TextField
-              {...fieldProps('lastName', nameHint)}
-              label={t('lastName')}
-              required={requiredOf('lastName')}
-              autoComplete="family-name"
-              autoCapitalize="words"
-              value={values.lastName}
-              onChange={(event) => change('lastName', event.target.value)}
-            />
-            <DateField
-              {...fieldProps('birthDate')}
-              label={t('birthDate')}
-              required={requiredOf('birthDate')}
-              autoComplete="bday"
-              max={form.today}
-              value={values.birthDate}
-              onChange={(event) => change('birthDate', event.target.value)}
-            />
-            <RadioGroup
-              {...messageProps('sex')}
-              id={inputId('sex')}
-              name="sex"
-              label={t('sex')}
-              required={requiredOf('sex')}
-              layout="row"
-              value={values.sex}
-              onChange={(value) => change('sex', value)}
-              options={SEX_OPTIONS.map((value) => ({
-                value,
-                label: value === 'M' ? t('male') : t('female'),
-              }))}
-            />
-            {ask('egn') === 'hidden' ? null : (
-              <TextField
-                {...fieldProps('egn', t('egnHint'))}
-                label={t('egn')}
-                required={requiredOf('egn')}
-                inputMode="numeric"
-                maxLength={10}
-                autoComplete="off"
-                value={values.egn}
-                onChange={(event) => change('egn', event.target.value)}
-              />
-            )}
+          </>
+        ) : null}
+        {view === 'document' && group !== null ? (
+          <>
             <SelectField
               {...fieldProps(
                 'documentType',
@@ -396,7 +478,7 @@ export function GuestCard({
               </Stack>
             )}
           </>
-        )}
+        ) : null}
         <div ref={summary} tabIndex={-1} className="check-in-summary">
           {attempted && listed.length > 0 ? (
             <Notice tone="danger" title={t('checkFields')}>
@@ -407,7 +489,7 @@ export function GuestCard({
                       href={`#${inputId(field)}`}
                       onClick={(event) => {
                         event.preventDefault()
-                        document.getElementById(inputId(field))?.focus()
+                        showField(field)
                       }}
                     >
                       {labelOf(field, t)}
@@ -430,10 +512,35 @@ export function GuestCard({
               : null}
           </span>
         </Text>
-        <Cluster gap="sm">
-          <Button type="submit" variant="primary" isLoading={isConfirming}>
-            {t('saveGuest')}
-          </Button>
+        <Cluster gap="sm" className="check-in-actions">
+          {view === 'document' ? (
+            <Button
+              variant="quiet"
+              onClick={() => setView(scans > 0 ? 'review' : 'about')}
+            >
+              {t('back')}
+            </Button>
+          ) : null}
+          {/* Two keys, so they are two buttons: one reused element would turn into the submit button during the
+              Continue press, and that same press would then save the guest. */}
+          {view === 'about' ? (
+            <Button
+              key="continue"
+              variant="primary"
+              onClick={continueFromAbout}
+            >
+              {t('continue')}
+            </Button>
+          ) : (
+            <Button
+              key="save"
+              type="submit"
+              variant="primary"
+              isLoading={isConfirming}
+            >
+              {t('saveGuest')}
+            </Button>
+          )}
           {onCancel === undefined ? null : (
             <Button variant="quiet" onClick={onCancel}>
               {t('cancel')}

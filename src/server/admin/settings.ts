@@ -4,6 +4,13 @@ import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
 import {
+  MAX_RULE_DETAIL,
+  MAX_RULE_HIGHLIGHTS,
+  MAX_RULE_TITLE,
+  RULE_KINDS,
+  RULE_SIGNS,
+} from '#/modules/settings'
+import {
   loadSettingsView,
   saveHouseRulesFromAdmin,
   saveSettings,
@@ -13,6 +20,15 @@ const MAX_KEY_LENGTH = 60
 const MAX_VALUE_LENGTH = 200
 const MAX_KEYS = 30
 const MAX_RULES_LENGTH = 20_000
+
+const ruleTitle = z.string().max(MAX_RULE_TITLE)
+const ruleDetail = z.string().max(MAX_RULE_DETAIL)
+const ruleHighlight = z.strictObject({
+  sign: z.enum(RULE_SIGNS),
+  kind: z.enum(RULE_KINDS),
+  title: z.strictObject({ en: ruleTitle, bg: ruleTitle }),
+  detail: z.strictObject({ en: ruleDetail, bg: ruleDetail }),
+})
 
 export const getSettingsView = createServerFn({ method: 'GET' })
   .middleware([adminAuth])
@@ -38,6 +54,7 @@ export const saveHouseRulesFn = createServerFn({ method: 'POST' })
     z.object({
       en: z.string().max(MAX_RULES_LENGTH),
       bg: z.string().max(MAX_RULES_LENGTH),
+      highlights: z.array(ruleHighlight).max(MAX_RULE_HIGHLIGHTS),
     }),
   )
   .handler(({ data }) => saveHouseRulesFromAdmin(getServices(), data))

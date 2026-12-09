@@ -21,13 +21,17 @@ import type {
   HomeNextStep,
   HomeStage,
 } from '#/flows/load-guest-home'
+import type { HouseRulesView } from '#/server/guest/check-in'
 import { GuestLink } from './guest-link'
+import { HouseRulesCard } from './HouseRules'
 import { homeMessages } from './home-messages'
 
 interface HomePageProps {
   readonly token: string
   readonly lang: Locale | undefined
   readonly result: GuestHomeResult
+  /** The house rules to keep in sight, or null (none highlighted, or the stay is over). */
+  readonly houseRules: HouseRulesView | null
 }
 
 const STAGE_KICKERS = {
@@ -37,7 +41,7 @@ const STAGE_KICKERS = {
   after_stay: 'kickerAfter',
 } as const satisfies Record<HomeStage, string>
 
-export function HomePage({ token, lang, result }: HomePageProps) {
+export function HomePage({ token, lang, result, houseRules }: HomePageProps) {
   const t = useT(homeMessages)
   useEffect(() => {
     void saveForOffline()
@@ -71,6 +75,7 @@ export function HomePage({ token, lang, result }: HomePageProps) {
       </Stack>
       <NextStep home={home} token={token} lang={lang} />
       <StayFacts home={home} />
+      {houseRules === null ? null : <HouseRulesCard rules={houseRules} />}
       <Directions directions={home.directions} />
     </Stack>
   )
