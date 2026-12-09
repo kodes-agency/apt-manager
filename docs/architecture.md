@@ -1161,7 +1161,8 @@ SwitchBot, Telegram and Resend use the **staging** credentials: run them as
 (`scripts/record/guard.ts`). Beds24 has one account, the live one, and staging has no Beds24 token, so `record:beds24`
 always reads the **live** account: it refuses to start without `--live-account` and labels its files `live-account`. It is
 read-only by default and never sends a real message; `--probe-message-refusal` adds one message to a booking id that does
-not exist, to record the refusal. `record:switchbot --with-writes` creates and deletes one test code on the first keypad,
+not exist, to record the refusal. `record:switchbot --with-writes` creates and deletes one test code on the first keypad
+(valid for 15 minutes, and deleted on the way out even when a step fails; a warning names it if that delete fails too),
 and `record:telegram` and `record:resend` send short test messages to the staging chat and inbox. `--dry-run` makes the calls and checks but writes nothing. Credentials, chat and booking ids, names and
 tokens are redacted, and a leak check refuses to write anything if one value survives. After a run, `pnpm test`
 (`recordings.contract.test.ts` checks every file has the name of an exchange the suites use) and the contract suites show
