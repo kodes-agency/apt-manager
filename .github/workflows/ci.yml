@@ -21,9 +21,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NODE_VERSION: 22
-
 jobs:
   checks:
     name: Checks and build
@@ -31,19 +28,35 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # pnpm/action-setup reads the version from "packageManager" in package.json.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm lint:deps
       - run: pnpm exec prettier --check .
       - run: pnpm test
+      # Fails when coverage of the unit suite falls below the thresholds in vitest.config.ts.
+      - run: pnpm test:coverage
       - run: pnpm build
+
+  migrations:
+    name: Migration checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      # A schema change must come with its generated migration: generating again must find nothing to write. Checked
+      # with git status, not git diff, because a new migration is an untracked file.
+      - name: Schema and migrations agree
+        run: |
+          pnpm exec drizzle-kit generate --name ci-drift
+          test -z "$(git status --porcelain drizzle)" || { git status --porcelain drizzle; echo "Run pnpm db:generate and commit the migration"; exit 1; }
+      - name: Migration history is consistent
+        run: pnpm exec drizzle-kit check
+      # Advisory: a new advisory in a runtime dependency should not block unrelated work, but it should show up here.
+      - name: Audit runtime dependencies (does not block)
+        run: pnpm audit --prod
+        continue-on-error: true
 
   db:
     name: Database tests
@@ -68,12 +81,7 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm test:db
 
   e2e:
@@ -98,13 +106,19 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # The offline and CSP tests also run in WebKit.
       - run: pnpm exec playwright install --with-deps chromium webkit
       # "pnpm test:e2e" builds first (vite build), then runs the suite against .output.
       - run: pnpm test:e2e
+      # The MRZ reader's read rate on the specimen photos (scripts/bench-mrz.ts); fails below its floor.
+      - run: pnpm bench:mrz
+      # A failed test leaves a screenshot and a trace per open browser context (test/support/failure-artifacts.ts).
+      - name: Upload failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failures
+          path: test-results/e2e-failures
+          if-no-files-found: ignore
+          retention-days: 7

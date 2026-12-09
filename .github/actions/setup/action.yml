@@ -1,0 +1,15 @@
+# The setup every job shares: pnpm (version from "packageManager" in package.json), Node (version from .node-version,
+# the same file Railway and local version managers read) and the locked dependencies. Run actions/checkout first.
+name: Set up the project
+description: Install pnpm, Node and the locked dependencies
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

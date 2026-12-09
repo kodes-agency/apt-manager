@@ -1,3 +1,4 @@
+// @ts-check
 // Hand-written service worker (decision 47; P0.4 check 10). Plain JavaScript, served as /sw.js.
 //
 // Only allowlisted pages are ever saved: guest pages (/s/…, phase 1) and the phase 0 test page. Admin pages show
@@ -22,6 +23,10 @@
 // <meta name="saved-copy"> marker, so the page can say it may be out of date.
 //
 // The cache names never change: renaming them would delete every saved page at once, door codes included.
+// `self` typed as the service worker scope (the checks in tsconfig.sw.json); the cast changes nothing at run time.
+const worker = /** @type {ServiceWorkerGlobalScope} */ (
+  /** @type {unknown} */ (self)
+)
 const PAGES = 'pages'
 const ASSETS = 'assets'
 const SAVEABLE_PATHS = ['/offline-check']
@@ -202,32 +207,38 @@ function withTimeout(promise, ms) {
 }
 
 /**
+ * What a network answer means for the saved copy: save it, forget it (the link is dead) or leave it.
+ * @param {Response} response
+ * @param {string} key
+ * @returns {Promise<unknown> | undefined}
+ */
+function settleSavedCopy(response, key) {
+  if (isStorable(response)) {
+    const copy = response.clone()
+    return caches
+      .open(PAGES)
+      .then((cache) => cache.put(key, stamped(copy)))
+      .then(pruneSavedPages)
+  }
+  if (GONE.has(response.status)) {
+    const entry = STAY_ENTRY_PATH.exec(new URL(key).pathname)
+    if (entry) return forgetStay(entry[1])
+    return caches.open(PAGES).then((cache) => cache.delete(key))
+  }
+  return undefined
+}
+
+/**
  * Saves or forgets the page once the network answers. Called synchronously from the fetch handler, so the copy
  * is taken before the browser reads the body. Saving never delays or breaks the answer: a failed write (storage
  * full) only loses the saved copy.
- * @param {FetchEvent} event
+ * @param {ExtendableEvent} event
  * @param {Promise<Response>} network
  * @param {string} key
  */
 function refreshSavedCopy(event, network, key) {
   event.waitUntil(
-    network
-      .then((response) => {
-        if (isStorable(response)) {
-          const copy = response.clone()
-          return caches
-            .open(PAGES)
-            .then((cache) => cache.put(key, stamped(copy)))
-            .then(pruneSavedPages)
-        }
-        if (GONE.has(response.status)) {
-          const entry = STAY_ENTRY_PATH.exec(new URL(key).pathname)
-          if (entry) return forgetStay(entry[1])
-          return caches.open(PAGES).then((cache) => cache.delete(key))
-        }
-        return undefined
-      })
-      .catch(() => {}),
+    network.then((response) => settleSavedCopy(response, key)).catch(() => {}),
   )
 }
 
@@ -268,11 +279,11 @@ async function cacheFirst(event) {
   return response
 }
 
-self.addEventListener('install', () => {
-  self.skipWaiting()
+worker.addEventListener('install', () => {
+  void worker.skipWaiting()
 })
 
-self.addEventListener('activate', (event) => {
+worker.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keep = new Set([PAGES, ASSETS])
@@ -280,12 +291,12 @@ self.addEventListener('activate', (event) => {
         if (!keep.has(name)) await caches.delete(name)
       }
       await pruneSavedPages().catch(() => {})
-      await self.clients.claim()
+      await worker.clients.claim()
     })(),
   )
 })
 
-self.addEventListener('fetch', (event) => {
+worker.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET' || request.headers.has('range')) return
   const url = new URL(request.url)
@@ -336,7 +347,7 @@ async function savePage(page, assets) {
   return true
 }
 
-self.addEventListener('message', (event) => {
+worker.addEventListener('message', (event) => {
   const { data, source } = event
   if (typeof data !== 'object' || data === null || data.type !== 'save-page')
     return
@@ -348,7 +359,9 @@ self.addEventListener('message', (event) => {
     reply(false)
     return
   }
-  const assets = (Array.isArray(data.assets) ? data.assets : [])
+  /** @type {unknown[]} */
+  const listed = Array.isArray(data.assets) ? data.assets : []
+  const assets = listed
     .filter((asset) => typeof asset === 'string')
     .map((asset) => new URL(asset, self.location.origin))
     .filter(isAsset)

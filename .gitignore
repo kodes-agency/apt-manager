@@ -20,3 +20,4 @@ coverage/
 
 # spikes
 spikes/beds24-api/stepdown.log
+test-results/

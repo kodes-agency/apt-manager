@@ -242,20 +242,28 @@ describe('clipRange', () => {
     expect([...data]).toEqual([5, 1, 4, 2, 3])
   })
 
-  test('takes a 2.4 M-pixel plane in linear time (well under the sort it replaces)', () => {
-    const random = seeded(11)
-    const data = Float32Array.from({ length: 2_400_000 }, () => random() * 255)
-    // The fastest of three runs each, so a GC pause or a busy machine during one run can't flip the comparison.
-    const fastestMs = (work: () => void): number =>
-      Math.min(
-        ...[0, 1, 2].map(() => {
-          const started = performance.now()
-          work()
-          return performance.now() - started
-        }),
+  // Coverage instrumentation slows the hand-written loop far more than the built-in sort, so the comparison means
+  // nothing there (`pnpm test:coverage` sets COVERAGE); the plain `pnpm test` run still checks it.
+  test.skipIf(process.env.COVERAGE !== undefined)(
+    'takes a 2.4 M-pixel plane in linear time (well under the sort it replaces)',
+    () => {
+      const random = seeded(11)
+      const data = Float32Array.from(
+        { length: 2_400_000 },
+        () => random() * 255,
       )
-    const histogramMs = fastestMs(() => clipRange(data, 0.02))
-    const sortMs = fastestMs(() => sortedClip(data, 0.02))
-    expect(histogramMs).toBeLessThan(sortMs / 3)
-  })
+      // The fastest of three runs each, so a GC pause or a busy machine during one run can't flip the comparison.
+      const fastestMs = (work: () => void): number =>
+        Math.min(
+          ...[0, 1, 2].map(() => {
+            const started = performance.now()
+            work()
+            return performance.now() - started
+          }),
+        )
+      const histogramMs = fastestMs(() => clipRange(data, 0.02))
+      const sortMs = fastestMs(() => sortedClip(data, 0.02))
+      expect(histogramMs).toBeLessThan(sortMs / 3)
+    },
+  )
 })

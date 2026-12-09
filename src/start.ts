@@ -1,6 +1,7 @@
 // App-wide request middleware, outermost first:
 // 1. Security headers on every response the app produces, errors included (Nitro's route rules skip errors), and
-//    Cache-Control: no-store for admin, auth and server functions; private, no-cache for guest pages. It also makes
+//    Cache-Control: no-store for admin, auth, server functions and the check-in pages; private, no-cache for the
+//    other guest pages (the ones the service worker may save). It also makes
 //    a fresh CSP nonce per request and hands it on in the request context: src/router.tsx gives it to the router,
 //    which puts it on every inline script, and the HTML page's Content-Security-Policy allows that nonce only
 //    (src/platform/csp.ts).

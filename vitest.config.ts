@@ -7,5 +7,24 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: ['src/**/*.db.test.ts', 'scripts/**/*.db.test.ts'],
     environment: 'node',
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts', 'src/**/*.tsx'],
+      // Tests, their helpers and the generated route tree are not the app's own logic.
+      exclude: [
+        'src/**/*.test.ts',
+        'src/**/*.test-support.ts',
+        'src/routeTree.gen.ts',
+      ],
+      reporter: ['text-summary', 'json-summary'],
+      // Measured on the unit suite alone (the database and e2e suites cover much more of the flows and repos): 42.45
+      // statements, 42.36 branches, 38.56 functions and 42.32 lines, less one point each. Raise them as tests land.
+      thresholds: {
+        statements: 41,
+        branches: 41,
+        functions: 37,
+        lines: 41,
+      },
+    },
   },
 })
