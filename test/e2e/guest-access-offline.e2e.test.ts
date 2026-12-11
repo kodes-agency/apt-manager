@@ -32,6 +32,9 @@ import {
   path,
   startSuite,
   endSuite,
+  expectAxeClean,
+  shot,
+  WIDTHS,
 } from './guest-home-access.test-support'
 import type { VisitOptions } from './guest-home-access.test-support'
 
@@ -57,6 +60,14 @@ async function seedAfterCheckInGuide(): Promise<{ id: string; slug: string }> {
   if (!(await publishGuide(db, made.value.id, new Date())).ok)
     throw new Error('the guide did not publish')
   return made.value
+}
+
+/** Screenshots at the narrow and wide widths (only when UI_SCREENS_DIR is set). */
+async function shotAtEachWidth(page: Page, name: string): Promise<void> {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: HEIGHT })
+    await shot(page, `${name}-${width}`)
+  }
 }
 
 /** The paths of the pages saved on the phone (the worker's "pages" cache). */
@@ -281,10 +292,14 @@ describe('the whole stay after check-in', () => {
       await expect(
         page.getByText(/Your whole stay is saved on your phone/),
       ).toBeVisible(SAVE_WAIT)
+      await expectAxeClean(page)
+      await shotAtEachWidth(page, 'stay-saved-guide')
       await page.goto(`${server.url}${path(stay, '/access')}`)
       await expect(
         page.getByText(/Your whole stay is saved on your phone/),
       ).toBeVisible(SAVE_WAIT)
+      await expectAxeClean(page)
+      await shotAtEachWidth(page, 'stay-saved-access')
       await context.close()
     } finally {
       await deleteGuide(db, guide.id)
