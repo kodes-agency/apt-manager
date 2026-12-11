@@ -214,3 +214,39 @@ describe('the emergency number 112', () => {
     await context.close()
   })
 })
+
+describe('browser translation', () => {
+  test('leaves the door code, the phone numbers and the apartment name alone, and only those', async () => {
+    const access = await open(path(duringStay, '/access'))
+    const groups = access.page.locator('.ui-door-code__groups').first()
+    await expect(groups).toBeVisible()
+    expect(await groups.getAttribute('translate')).toBe('no')
+    await access.page.getByRole('button', { name: 'Code not working?' }).click()
+    const phone = access.page.getByRole('dialog').getByText(NIGHT_PHONE)
+    expect(await phone.getAttribute('translate')).toBe('no')
+    expect(
+      await access.page
+        .getByRole('dialog')
+        .getByText('112', { exact: true })
+        .getAttribute('translate'),
+    ).toBe('no')
+    // Not whole pages: the words around the data are still translated.
+    const marked = await access.page
+      .locator('[translate="no"]')
+      .evaluateAll((elements) =>
+        elements.map((element) => element.tagName.toLowerCase()),
+      )
+    expect(marked.length).toBeGreaterThan(0)
+    expect(
+      marked.filter((tag) => ['html', 'body', 'main', 'section'].includes(tag)),
+    ).toEqual([])
+    await access.context.close()
+
+    const home = await open(path(duringStay))
+    const name = home.page.locator('.ui-facts__value [translate="no"]')
+    await expect(name).toBeVisible()
+    expect(await name.count()).toBe(1)
+    expect((await name.innerText()).trim()).not.toBe('')
+    await home.context.close()
+  })
+})
