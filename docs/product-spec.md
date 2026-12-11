@@ -188,6 +188,10 @@ Only the fields ЕСТИ requires are asked:
 - Check-in is complete **once the lead guest is confirmed ("Save guest") and the house rules are
   accepted** (decision 81). The door code can then be shown (see 3.4), and the
   guides marked "after check-in" unlock. Guests cannot release access themselves.
+- The finished check-in's main action opens the access page ("Door code and how to get in"); "Back
+  to your stay" comes second. Once the lead guest's card is saved, "Share with your group" opens the
+  phone's share sheet with the check-in link (or copies it), with the warning to share it only with
+  people staying in the apartment, because it opens the stay (decision 168).
 - **Release access without check-in** (owner button): for a guest who will not or cannot check in
   online. Airbnb requires an alternative way in on request. The stay then behaves as if checked in,
   but without ID data. The action is logged with the time and an optional note.
@@ -360,7 +364,9 @@ Rules:
     button that reveals the lockbox code and its instructions, sends the owner an urgent alert and
     is logged. The same screen shows the owner's night contact number (`contact.emergency_phone`).
     The number is saved on the phone with the access page, so it shows without a connection;
-    revealing the lockbox code still needs one (decision 80).
+    revealing the lockbox code still needs one (decision 80). Under the night contact, here and
+    before a code shows, the emergency number 112 is offered as a secondary call link; the report
+    page (3.6) shows it too (decision 168).
   - A SwitchBot hub or keypad that is offline raises an urgent alert. A daily check alerts the
     owner (email) about a low lock or keypad battery before an arrival.
 - **Lockbox:** every guest who sees the lockbox code knows it afterwards. After the check-out of
@@ -685,6 +691,8 @@ or A11 (virtual room 761531), with the owner handling exceptions.
    share of guests entered by scan, typed or entered by the owner, and `pnpm bench:mrz` measures the read rate on public
    specimen documents (the app's own reader in headless Chromium; CI fails below 22 of 24 reads). The first-or-second-try bar
    on the owner's phone is not measurable from the database, because scan attempts are not stored.
+   The scorecard also counts completed check-ins by the page language stored with them (English,
+   Bulgarian, not recorded; decision 168).
 8. **The guest pages are accessible.** They meet WCAG 2.2 AA, tested in phase 1 with the largest text
    size and a screen reader (decision 99).
 
