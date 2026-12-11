@@ -25,6 +25,8 @@ export const guideMessages = defineCatalogue({
     newTab: '(opens in a new tab)',
     savedOffline:
       'This guide is saved on your phone and opens without internet.',
+    staySavedOffline:
+      'Your whole stay is saved on your phone: every guide, your door code and the home page open without internet.',
     accessGuide: 'Read the guide:',
   },
   bg: {
@@ -52,6 +54,8 @@ export const guideMessages = defineCatalogue({
     newTab: '(отваря се в нов раздел)',
     savedOffline:
       'Това упътване е запазено на телефона Ви и се отваря и без интернет.',
+    staySavedOffline:
+      'Целият Ви престой е запазен на телефона Ви: всички упътвания, кодът за вратата и началната страница се отварят без интернет.',
     accessGuide: 'Прочетете упътването:',
   },
 })

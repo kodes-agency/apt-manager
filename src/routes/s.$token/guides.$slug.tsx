@@ -1,5 +1,6 @@
 // One guide of the stay (/s/<token>/guides/<slug>), in the welcome-book design (src/routes/-guides/). The page saves
-// itself on the phone, like home and access (public/sw.js), so a guide opened once reads without a connection.
+// itself on the phone, like home and access (public/sw.js), so a guide opened once reads without a connection; after
+// check-in the home page has saved every open guide already (decision 166), and the line under the guide says so.
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { saveForOffline } from '#/pwa/save-for-offline'
@@ -48,14 +49,23 @@ function SavedGuide({
   useEffect(() => {
     void saveForOffline().then(setSaved)
   }, [])
+  const line = savedLine(saved)
   return (
     <Stack gap="lg">
       <GuideView guide={guide} />
       <p className="guide-saved" role="status">
-        {saved === 'saved' || saved === 'offline-copy' ? t('savedOffline') : ''}
+        {line === null ? '' : t(line)}
       </p>
     </Stack>
   )
+}
+
+/** After check-in the whole stay is saved, so the line says so; before it, only this guide is. */
+function savedLine(
+  saved: OfflineSaveResult | null,
+): 'staySavedOffline' | 'savedOffline' | null {
+  if (saved === 'stay-saved') return 'staySavedOffline'
+  return saved === 'saved' || saved === 'offline-copy' ? 'savedOffline' : null
 }
 
 function NotOpen() {

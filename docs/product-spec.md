@@ -380,7 +380,9 @@ Rules:
   region, and thumbnails are made with `sharp` (decision 78). Videos have a poster image the owner
   uploads or picks from a frame.
 - **Offline:** the guest app can be installed on the phone. After check-in, the guides, photos and
-  door code are saved on the phone. Videos load when played.
+  door code are saved on the phone. Videos load when played. The first visit to the home page after
+  check-in saves the whole stay in the page's language: the home, access and report pages and every
+  guide the guest may read, also the ones never opened (decision 166).
 - **Design:** "Keycard", a quiet boutique-hotel look (decision 48). Limestone and plaster surfaces,
   pine green actions, serif titles over a sans text face, tabs at the bottom edge on a phone, light
   theme only.

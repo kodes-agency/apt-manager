@@ -23,6 +23,16 @@
 // what it shows changes while it is open (a door code arrives): that save replaces a copy saved a moment ago. A saved copy is shown with a
 // <meta name="saved-copy"> marker, so the page can say it may be out of date.
 //
+// The whole stay (decision 166): once the guest is checked in, the home page sends the list of the stay's pages
+// (message { type: 'save-stay' }; src/routes/s.$token/-guest/stay-pages.ts): home, access, report and each guide the
+// stay sees. The worker takes only paths of the sender's own /s/<token> in those shapes (STAY_PAGE_PATH), at most
+// MAX_STAY_PAGES, in the sender's language (its `lang`), and fetches them one at a time like a page saving itself:
+// a copy newer than its refresh age is not fetched again; a copy is replaced only by a storable answer, together
+// with the built files its HTML names (the page never loaded them); a 403/404/410 forgets as a navigation would; a
+// 429, a 5xx or no connection ends the run and deletes nothing. A saved guide the list no longer names (unpublished,
+// hidden) is deleted. The list is kept per stay (the STAYS cache, forgotten with the stay's pages), so a page can
+// tell the guest the whole stay is saved.
+//
 // The cache names never change: renaming them would delete every saved page at once, door codes included.
 // `self` typed as the service worker scope (the checks in tsconfig.sw.json); the cast changes nothing at run time.
 const worker = /** @type {ServiceWorkerGlobalScope} */ (
@@ -49,6 +59,19 @@ const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/
 const RECENT_MS = 60_000
 // Added to a saved copy when it is shown, so the page knows it may be out of date (src/pwa/save-for-offline.ts).
 const SAVED_COPY_MARKER = '<meta name="saved-copy" content="1">'
+// The last stay list of each stay (`/s/<token>` -> { pages, lang }), so the pages can say the whole stay is saved.
+const STAYS = 'stays'
+// What a stay list may name, under the sender's own /s/<token>: its home, access and report pages and its guides.
+const STAY_PAGE_PATH =
+  /^\/s\/[A-Za-z0-9_-]+(?:\/access|\/report|\/guides\/[a-z0-9]+(?:-[a-z0-9]+)*)?$/
+// Each page opens the link on the server (decision 121), so a list is capped (stay-pages.ts has the same number).
+const MAX_STAY_PAGES = 30
+// How old a saved copy may be before a stay list fetches it again: the door code page soon (a code may have been
+// confirmed since), the other pages twice a day (guides rarely change). The page on screen refreshes itself anyway.
+const ACCESS_REFRESH_MS = 15 * 60 * 1000
+const PAGE_REFRESH_MS = 12 * 60 * 60 * 1000
+const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access$/
+const GUIDE_PAGE_PATH = /^\/s\/[^/]+\/guides\/[^/]+$/
 
 /** @param {URL} url */
 function isSaveablePage(url) {
@@ -81,6 +104,7 @@ const STAY_ENTRY_PATH = /^(\/s\/[^/]+)(?:\/access)?\/?$/
 async function forgetStay(stayPath) {
   const cache = await caches.open(PAGES)
   const prefix = `${self.location.origin}${stayPath}`
+  await (await caches.open(STAYS)).delete(prefix)
   await Promise.all(
     (await cache.keys())
       .filter((request) => {
@@ -170,6 +194,26 @@ async function pruneSavedPages() {
         return latest > 0 && now - latest > MAX_COPY_AGE_MS
       })
       .map(({ request }) => cache.delete(request)),
+  )
+  await forgetListsWithoutPages(cache)
+}
+
+/**
+ * Deletes the stay list of every stay with no saved page left (pruned, or saved by an earlier worker), so a list
+ * never outlives its pages. @param {Cache} pages
+ */
+async function forgetListsWithoutPages(pages) {
+  const kept = new Set(
+    (await pages.keys()).map((request) => {
+      const url = new URL(request.url)
+      return `${url.origin}${pageGroup(url.pathname)}`
+    }),
+  )
+  const lists = await caches.open(STAYS)
+  await Promise.all(
+    (await lists.keys())
+      .filter((request) => !kept.has(request.url))
+      .map((request) => lists.delete(request)),
   )
 }
 
@@ -287,7 +331,7 @@ worker.addEventListener('install', () => {
 worker.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([PAGES, ASSETS])
+      const keep = new Set([PAGES, ASSETS, STAYS])
       for (const name of await caches.keys()) {
         if (!keep.has(name)) await caches.delete(name)
       }
@@ -342,6 +386,14 @@ async function savePageItself(page, fresh) {
  */
 async function savePage(page, assets, fresh) {
   if (!(await savePageItself(page, fresh))) return false
+  await saveAssets(assets)
+  return true
+}
+
+/**
+ * Saves the built files not saved yet; one that fails does not undo the others. @param {URL[]} assets
+ */
+async function saveAssets(assets) {
   const savedAssets = await caches.open(ASSETS)
   await Promise.allSettled(
     assets.map(async (asset) => {
@@ -350,17 +402,206 @@ async function savePage(page, assets, fresh) {
       if (isStorable(file)) await savedAssets.put(asset, file)
     }),
   )
+}
+
+/**
+ * The built files a page's HTML names (its scripts, styles, preloaded fonts and route chunks): a page saved without
+ * being opened has loaded none of them, and without its route's chunk it would not start offline.
+ * @param {string} html
+ */
+function assetsIn(html) {
+  const named = html.match(/\/assets\/[^"'\s<>?#]+/g) ?? []
+  return [...new Set(named)]
+    .map((path) => new URL(path, self.location.origin))
+    .filter(isAsset)
+    .slice(0, MAX_ASSETS_PER_SAVE)
+}
+
+/**
+ * The sender's stay (`/s/<token>`) and the language its pages are in (its `lang`, or '' for the browser's own).
+ * @param {URL} page
+ */
+function stayOf(page) {
+  const stay = /^\/s\/[A-Za-z0-9_-]+(?=\/|$)/.exec(page.pathname)
+  const lang = page.searchParams.get('lang')
+  return {
+    stayPath: stay ? stay[0] : null,
+    lang: lang === 'en' || lang === 'bg' ? lang : '',
+  }
+}
+
+/** @param {string} stayPath */
+const stayKey = (stayPath) => `${self.location.origin}${stayPath}`
+
+/**
+ * The stay's last list, if every page on it still has a saved copy: then the whole stay opens offline.
+ * @param {string | null} stayPath
+ */
+async function isStaySaved(stayPath) {
+  if (stayPath === null) return false
+  const list = await (await caches.open(STAYS)).match(stayKey(stayPath))
+  if (!list) return false
+  const { pages } = /** @type {{ pages: string[] }} */ (await list.json())
+  const saved = await caches.open(PAGES)
+  const copies = await Promise.all(
+    pages.map((path) =>
+      saved.match(`${self.location.origin}${path}`, { ignoreVary: true }),
+    ),
+  )
+  return copies.every(Boolean)
+}
+
+/**
+ * The paths of a stay list the worker accepts: the sender's own stay's pages in the known shapes, each once, at most
+ * MAX_STAY_PAGES. Anything else in the message is ignored.
+ * @param {string} stayPath
+ * @param {unknown} listed
+ * @returns {string[]}
+ */
+function stayPagesOf(stayPath, listed) {
+  if (!Array.isArray(listed)) return []
+  const pages = listed.filter(
+    (path) =>
+      typeof path === 'string' &&
+      STAY_PAGE_PATH.test(path) &&
+      pageGroup(path) === stayPath,
+  )
+  return [...new Set(pages)].slice(0, MAX_STAY_PAGES)
+}
+
+/** @param {string} path */
+const refreshAgeOf = (path) =>
+  ACCESS_PAGE_PATH.test(path) ? ACCESS_REFRESH_MS : PAGE_REFRESH_MS
+
+/**
+ * Fetches one page of a stay list unless its saved copy is recent enough, as a page saving itself would. `kept`: a
+ * copy is saved; `dropped`: the page is gone and so is its copy (a guide no longer open); `stop`: the run ends and
+ * nothing more is fetched (a 429, a 5xx, no connection, or the link itself is dead and the stay forgotten).
+ * @param {string} path
+ * @param {string} lang
+ * @param {boolean} languageChanged the saved copies may be in the other language, so none counts as recent
+ * @returns {Promise<'kept' | 'dropped' | 'stop'>}
+ */
+async function saveListedPage(path, lang, languageChanged) {
+  const url = new URL(path, self.location.origin)
+  const key = pageKey(url)
+  const pages = await caches.open(PAGES)
+  const existing = await pages.match(key, { ignoreVary: true })
+  const age = Date.now() - savedAt(existing)
+  if (existing && !languageChanged && age < refreshAgeOf(path)) return 'kept'
+  if (lang) url.searchParams.set('lang', lang)
+  const response = await fetch(url, { cache: 'no-cache' }).catch(() => null)
+  if (response === null) return 'stop'
+  if (isStorable(response)) {
+    const html = await response.clone().text()
+    const current = await pages.match(key, { ignoreVary: true })
+    if (!current || madeAt(current) <= madeAt(response)) {
+      await pages.put(key, stamped(response))
+    }
+    await saveAssets(assetsIn(html))
+    return 'kept'
+  }
+  if (GONE.has(response.status)) {
+    await settleSavedCopy(response, key)
+    return GUIDE_PAGE_PATH.test(path) ? 'dropped' : 'stop'
+  }
+  return 'stop'
+}
+
+/**
+ * Deletes the stay's saved guides that the list no longer names (unpublished, hidden, or no longer open to it).
+ * @param {string} stayPath
+ * @param {string[]} listed
+ */
+async function dropUnlistedGuides(stayPath, listed) {
+  const cache = await caches.open(PAGES)
+  const keep = new Set(listed.map((path) => `${self.location.origin}${path}`))
+  const guides = `${self.location.origin}${stayPath}/guides/`
+  await Promise.all(
+    (await cache.keys())
+      .filter(
+        (request) => request.url.startsWith(guides) && !keep.has(request.url),
+      )
+      .map((request) => cache.delete(request)),
+  )
+}
+
+/**
+ * Saves a stay list one page at a time, so the server sees one page load at a time; true when the whole list is
+ * saved. The list is remembered only then, and only the pages that are still there.
+ * @param {string} stayPath
+ * @param {string[]} pages
+ * @param {string} lang
+ */
+async function saveStay(stayPath, pages, lang) {
+  await dropUnlistedGuides(stayPath, pages)
+  const lists = await caches.open(STAYS)
+  const before = await lists.match(stayKey(stayPath))
+  const previous = before
+    ? /** @type {{ lang?: string }} */ (await before.json())
+    : null
+  const languageChanged = previous !== null && previous.lang !== lang
+  /** @type {string[]} */
+  const kept = []
+  for (const path of pages) {
+    const outcome = await saveListedPage(path, lang, languageChanged)
+    if (outcome === 'stop') return false
+    if (outcome === 'kept') kept.push(path)
+  }
+  await lists.put(
+    stayKey(stayPath),
+    new Response(JSON.stringify({ pages: kept, lang }), {
+      headers: { 'content-type': 'application/json' },
+    }),
+  )
   return true
 }
 
-worker.addEventListener('message', (event) => {
-  const { data, source } = event
-  if (typeof data !== 'object' || data === null || data.type !== 'save-page')
+/**
+ * The stay saves under way, by stay: a second list for the same stay waits for the first rather than fetching too.
+ * @type {Map<string, Promise<boolean>>}
+ */
+const staySaves = new Map()
+
+/**
+ * @param {string} stayPath
+ * @param {string[]} pages
+ * @param {string} lang
+ */
+function saveStayOnce(stayPath, pages, lang) {
+  const running = staySaves.get(stayPath)
+  if (running) return running
+  const run = saveStay(stayPath, pages, lang).finally(() =>
+    staySaves.delete(stayPath),
+  )
+  staySaves.set(stayPath, run)
+  return run
+}
+
+/**
+ * @param {ExtendableMessageEvent} event
+ * @param {URL} page
+ * @param {(saved: boolean) => void} reply
+ */
+function onSaveStay(event, page, reply) {
+  const { stayPath, lang } = stayOf(page)
+  const pages = stayPath ? stayPagesOf(stayPath, event.data.pages) : []
+  if (stayPath === null || !isSaveablePage(page) || pages.length === 0) {
+    reply(false)
     return
-  if (!source || !('url' in source)) return
-  const page = new URL(source.url)
-  const reply = (/** @type {boolean} */ saved) =>
-    source.postMessage({ type: 'save-page-result', id: data.id, saved })
+  }
+  event.waitUntil(
+    saveStayOnce(stayPath, pages, lang).then(reply, () => reply(false)),
+  )
+}
+
+/**
+ * @param {ExtendableMessageEvent} event
+ * @param {URL} page
+ * @param {(saved: boolean, stay?: boolean) => void} reply
+ */
+function onSavePage(event, page, reply) {
+  const { data } = event
   if (!isSaveablePage(page)) {
     reply(false)
     return
@@ -373,5 +614,31 @@ worker.addEventListener('message', (event) => {
     .filter(isAsset)
     .slice(0, MAX_ASSETS_PER_SAVE)
   const fresh = data.fresh === true
-  event.waitUntil(savePage(page, assets, fresh).then(reply, () => reply(false)))
+  event.waitUntil(
+    savePage(page, assets, fresh)
+      .then(async (saved) =>
+        reply(saved, saved && (await isStaySaved(stayOf(page).stayPath))),
+      )
+      .catch(() => reply(false)),
+  )
+}
+
+worker.addEventListener('message', (event) => {
+  const { data, source } = event
+  if (typeof data !== 'object' || data === null) return
+  if (data.type !== 'save-page' && data.type !== 'save-stay') return
+  if (!source || !('url' in source)) return
+  const page = new URL(source.url)
+  const reply = (
+    /** @type {boolean} */ saved,
+    /** @type {boolean} */ stay = false,
+  ) =>
+    source.postMessage({
+      type: `${data.type}-result`,
+      id: data.id,
+      saved,
+      stay,
+    })
+  if (data.type === 'save-stay') onSaveStay(event, page, reply)
+  else onSavePage(event, page, reply)
 })

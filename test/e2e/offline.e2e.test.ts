@@ -265,6 +265,7 @@ describe.each([
       type: 'save-page-result',
       id: 'from-admin',
       saved: false,
+      stay: false,
     })
     expect(
       (await savedEntries(page)).filter((entry) => entry.startsWith('/admin')),

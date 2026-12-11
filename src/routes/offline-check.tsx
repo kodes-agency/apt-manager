@@ -23,6 +23,7 @@ export const Route = createFileRoute('/offline-check')({
 const STATUS: Record<OfflineSaveResult | 'saving', string> = {
   saving: 'Saving on this phone…',
   saved: 'Saved on this phone. Turn on airplane mode and reload.',
+  'stay-saved': 'Saved on this phone. Turn on airplane mode and reload.',
   'offline-copy': 'Could not reach the server: this is the saved copy.',
   failed: 'Could not save this page on this phone.',
   unsupported: 'This browser cannot save pages.',

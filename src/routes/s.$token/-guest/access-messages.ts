@@ -27,6 +27,8 @@ export const accessMessages = defineCatalogue({
       'Take a screenshot, or choose “Add to Home Screen” in your browser menu. Some browsers forget pages, and the door may have no signal.',
     saving: 'Saving this page on your phone…',
     saved: 'This page is saved on your phone and opens without internet.',
+    staySaved:
+      'Your whole stay is saved on your phone: this page, the home page and the guides open without internet.',
     offlineCopy:
       'Slow or no connection: this is the copy saved earlier. The code may have changed since.',
     savedCopyTitle: 'Slow or no connection',
@@ -86,6 +88,8 @@ export const accessMessages = defineCatalogue({
       'Направете екранна снимка или изберете „Добавяне към началния екран“ от менюто на браузъра. Някои браузъри забравят страниците, а пред вратата може да няма сигнал.',
     saving: 'Страницата се запазва на телефона Ви…',
     saved: 'Тази страница е запазена на телефона Ви и се отваря без интернет.',
+    staySaved:
+      'Целият Ви престой е запазен на телефона Ви: тази страница, началната страница и упътванията се отварят без интернет.',
     offlineCopy:
       'Бавна връзка или няма връзка: виждате копието, запазено по-рано. Възможно е кодът да е сменен оттогава.',
     savedCopyTitle: 'Бавна връзка или няма връзка',

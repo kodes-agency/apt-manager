@@ -192,6 +192,7 @@ function AccessItem({
 
 const SAVE_STATUS = {
   saved: 'saved',
+  'stay-saved': 'staySaved',
   'offline-copy': 'offlineCopy',
   failed: 'saveFailed',
   unsupported: 'saveFailed',

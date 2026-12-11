@@ -1,13 +1,25 @@
 // Browser only. Registers the service worker (public/sw.js) and asks it to save this page and its built files, so
 // the page opens again without a connection. The worker saves only allowlisted guest pages, and it saves the
-// page the message comes from, never a URL in the message.
+// page the message comes from, never a URL in the message. After check-in the home page also sends the stay's page
+// list (saveStayForOffline, decision 166); the worker takes from it only pages of the sender's own stay.
 const WORKER_URL = '/sw.js'
 const ASSET_PATH = '/assets/'
 const TIMEOUT_MS = 15_000
 
-/** `offline-copy`: the server could not be reached and this page is the copy saved earlier. */
+/**
+ * `offline-copy`: the server could not be reached and this page is the copy saved earlier. `stay-saved`: this page
+ * is saved, and so is every page of the stay's list (home, access, report, guides), so the whole stay opens offline.
+ */
 export type OfflineSaveResult =
-  'saved' | 'offline-copy' | 'failed' | 'unsupported'
+  'saved' | 'stay-saved' | 'offline-copy' | 'failed' | 'unsupported'
+
+interface WorkerReply {
+  readonly saved: boolean
+  /** The whole stay is saved (save-page replies only). */
+  readonly stay: boolean
+}
+
+const NO_REPLY: WorkerReply = { saved: false, stay: false }
 
 /** The built files this page loaded (scripts, styles); the worker keeps only /assets/* on this origin. */
 function loadedAssets(): Array<string> {
@@ -21,12 +33,24 @@ function timeout<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), TIMEOUT_MS))
 }
 
-function isReplyTo(id: string, data: unknown): data is { saved: unknown } {
+type SaveMessage =
+  | {
+      readonly type: 'save-page'
+      readonly fresh: boolean
+      readonly assets: readonly string[]
+    }
+  | { readonly type: 'save-stay'; readonly pages: readonly string[] }
+
+function isReplyTo(
+  type: SaveMessage['type'],
+  id: string,
+  data: unknown,
+): data is { saved: unknown; stay?: unknown } {
   return (
     typeof data === 'object' &&
     data !== null &&
     'type' in data &&
-    data.type === 'save-page-result' &&
+    data.type === `${type}-result` &&
     'id' in data &&
     data.id === id &&
     'saved' in data
@@ -34,38 +58,40 @@ function isReplyTo(id: string, data: unknown): data is { saved: unknown } {
 }
 
 /** Resolves with the worker's answer to this request (another tab's or an earlier call's answer is ignored). */
-function waitForReply(id: string): Promise<boolean> {
+function waitForReply(
+  type: SaveMessage['type'],
+  id: string,
+): Promise<WorkerReply> {
   let onMessage = (_event: MessageEvent<unknown>) => {}
-  const reply = new Promise<boolean>((resolve) => {
+  const reply = new Promise<WorkerReply>((resolve) => {
     onMessage = (event) => {
-      if (isReplyTo(id, event.data)) resolve(event.data.saved === true)
+      if (isReplyTo(type, id, event.data))
+        resolve({
+          saved: event.data.saved === true,
+          stay: event.data.stay === true,
+        })
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
   })
-  return Promise.race([reply, timeout(false)]).finally(() =>
+  return Promise.race([reply, timeout(NO_REPLY)]).finally(() =>
     navigator.serviceWorker.removeEventListener('message', onMessage),
   )
 }
 
-async function askWorkerToSave(fresh: boolean): Promise<boolean> {
+async function askWorker(message: SaveMessage): Promise<WorkerReply> {
   try {
     await navigator.serviceWorker.register(WORKER_URL, { scope: '/' })
     const registration = await Promise.race([
       navigator.serviceWorker.ready,
       timeout(null),
     ])
-    if (!registration?.active) return false
+    if (!registration?.active) return NO_REPLY
     const id = requestId()
-    const reply = waitForReply(id)
-    registration.active.postMessage({
-      type: 'save-page',
-      id,
-      fresh,
-      assets: loadedAssets(),
-    })
+    const reply = waitForReply(message.type, id)
+    registration.active.postMessage({ ...message, id })
     return await reply
   } catch {
-    return false
+    return NO_REPLY
   }
 }
 
@@ -100,7 +126,26 @@ export async function saveForOffline(
   if (!('serviceWorker' in navigator) || !('caches' in window))
     return 'unsupported'
   askToKeepSavedPages()
-  return (await askWorkerToSave(options.fresh === true)) ? 'saved' : 'failed'
+  const reply = await askWorker({
+    type: 'save-page',
+    fresh: options.fresh === true,
+    assets: loadedAssets(),
+  })
+  if (!reply.saved) return 'failed'
+  return reply.stay ? 'stay-saved' : 'saved'
+}
+
+/**
+ * Asks the worker to save the stay's pages (stay-pages.ts builds the list), one at a time; true when every page is
+ * saved. Nothing is sent for an empty list, from a saved copy shown offline, or where saving is not supported.
+ */
+export async function saveStayForOffline(
+  pages: readonly string[],
+): Promise<boolean> {
+  if (pages.length === 0 || isSavedCopy()) return false
+  if (!('serviceWorker' in navigator) || !('caches' in window)) return false
+  askToKeepSavedPages()
+  return (await askWorker({ type: 'save-stay', pages })).saved
 }
 
 function askToKeepSavedPages(): void {

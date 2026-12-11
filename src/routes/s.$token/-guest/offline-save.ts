@@ -2,8 +2,10 @@
 // and again whenever a door code or the backup code appears while it is open (the 30-second check, or "Code not
 // working?"): those updates reload the page's data without a navigation, which the worker never sees, so without a
 // new save the copy on the phone would still say "being prepared" when the guest is offline at the door.
+// The home page also hands the worker the stay's page list after check-in (useStaySave), so the guides and the access
+// page are on the phone before the guest first opens them.
 import { useEffect, useRef, useState } from 'react'
-import { saveForOffline } from '#/pwa/save-for-offline'
+import { saveForOffline, saveStayForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { accessSignature } from './preparing-refresh'
 
@@ -28,4 +30,17 @@ export function useOfflineSave(
     }
   }, [signature])
   return saved
+}
+
+/**
+ * After check-in, asks the phone to save the rest of the stay too (stay-pages.ts, decision 166). Keyed on the list
+ * itself, so a re-render with the same pages sends nothing; the worker skips pages it saved recently, so a reload
+ * costs no page loads either.
+ */
+export function useStaySave(pages: readonly string[]): void {
+  const key = pages.join('\n')
+  useEffect(() => {
+    if (key === '') return
+    void saveStayForOffline(key.split('\n'))
+  }, [key])
 }

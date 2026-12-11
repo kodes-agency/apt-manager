@@ -1,8 +1,17 @@
 // The guest access page in Chromium against the production build with no connection: the saved copy still shows the
-// code and the night contact (the browser reaches the server through a proxy the test closes).
+// code and the night contact (the browser reaches the server through a proxy the test closes). After check-in a visit
+// to the home page alone saves the whole stay (decision 166): the access page and a guide never opened online show
+// with no connection; a guide no longer open is dropped, and a list naming another stay's pages saves none of them.
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { sql } from 'drizzle-orm'
+import {
+  addBlock,
+  createGuide,
+  deleteGuide,
+  publishGuide,
+  unpublishGuide,
+} from '#/modules/guides/index.server'
 import type { BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -28,6 +37,36 @@ import type { VisitOptions } from './guest-home-access.test-support'
 
 beforeAll(startSuite)
 afterAll(endSuite)
+
+const GUIDE_TITLE = 'Late arrival notes'
+const GUIDE_TEXT = 'The lift is on the left past the mailboxes.'
+
+/** A published shared guide, open once the guest is checked in; deleted by the test that made it. */
+async function seedAfterCheckInGuide(): Promise<{ id: string; slug: string }> {
+  const made = await createGuide(db, {
+    title: { en: GUIDE_TITLE, bg: '' },
+    category: 'building',
+    apartmentId: null,
+    visibility: 'after_check_in',
+    sortOrder: 0,
+  })
+  if (!made.ok) throw new Error('the guide was refused')
+  const block = { type: 'text', content: { body: { en: GUIDE_TEXT, bg: '' } } }
+  if (!(await addBlock(db, made.value.id, block)).ok)
+    throw new Error('the guide block was refused')
+  if (!(await publishGuide(db, made.value.id, new Date())).ok)
+    throw new Error('the guide did not publish')
+  return made.value
+}
+
+/** The paths of the pages saved on the phone (the worker's "pages" cache). */
+function savedPaths(page: Page): Promise<Array<string>> {
+  return page.evaluate(async () =>
+    (await (await caches.open('pages')).keys()).map(
+      (saved) => new URL(saved.url).pathname,
+    ),
+  )
+}
 
 // The browser reaches the server through a small proxy the test can close: no connection, as in airplane mode.
 async function openConnection(): Promise<{
@@ -159,6 +198,148 @@ describe('without a connection', () => {
       .innerText()
     expect(backupDigits.replace(/\s+/g, '')).toBe(LOCKBOX_CODE)
     await context.close()
+  })
+})
+
+describe('the whole stay after check-in', () => {
+  test('a visit to the home page alone saves the access page and a guide never opened, which show with no connection', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    await seedGrant({
+      stayId: stay.stayId,
+      accessPointId: doorPoint,
+      pin: '583920',
+    })
+    const guide = await seedAfterCheckInGuide()
+    try {
+      const connection = await openConnection()
+      const context = await browser.newContext({
+        viewport: { width: 390, height: HEIGHT },
+      })
+      const page = await context.newPage()
+      await page.goto(`${connection.url}${path(stay)}`)
+      await expect
+        .poll(() => savedPaths(page), SAVE_WAIT)
+        .toEqual(
+          expect.arrayContaining([
+            path(stay),
+            path(stay, '/access'),
+            path(stay, `/guides/${guide.slug}`),
+          ]),
+        )
+
+      connection.cut()
+      await page.goto(`${connection.url}${path(stay, `/guides/${guide.slug}`)}`)
+      await expect(
+        page.getByRole('heading', { level: 1, name: GUIDE_TITLE }),
+      ).toBeVisible()
+      await expect(page.getByText(GUIDE_TEXT)).toBeVisible()
+      await page.goto(`${connection.url}${path(stay, '/access')}`)
+      const digits = await page
+        .locator('.ui-door-code__groups')
+        .first()
+        .innerText()
+      expect(digits.replace(/\s+/g, '')).toBe('583920')
+      await context.close()
+    } finally {
+      await deleteGuide(db, guide.id)
+    }
+  })
+
+  test('once the stay is saved, the guide and access pages say so', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    await seedGrant({
+      stayId: stay.stayId,
+      accessPointId: doorPoint,
+      pin: '274615',
+    })
+    const guide = await seedAfterCheckInGuide()
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: HEIGHT },
+      })
+      const page = await context.newPage()
+      await page.goto(`${server.url}${path(stay)}`)
+      // The worker keeps the stay's list once the whole list is saved.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              async () => (await (await caches.open('stays')).keys()).length,
+            ),
+          SAVE_WAIT,
+        )
+        .toBe(1)
+      await page.goto(`${server.url}${path(stay, `/guides/${guide.slug}`)}`)
+      await expect(
+        page.getByText(/Your whole stay is saved on your phone/),
+      ).toBeVisible(SAVE_WAIT)
+      await page.goto(`${server.url}${path(stay, '/access')}`)
+      await expect(
+        page.getByText(/Your whole stay is saved on your phone/),
+      ).toBeVisible(SAVE_WAIT)
+      await context.close()
+    } finally {
+      await deleteGuide(db, guide.id)
+    }
+  })
+
+  test('a guide no longer open is dropped at the next home visit, and another stay is never saved', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    const other = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    const guide = await seedAfterCheckInGuide()
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: HEIGHT },
+      })
+      const page = await context.newPage()
+      await page.goto(`${server.url}${path(stay)}`)
+      const guidePath = path(stay, `/guides/${guide.slug}`)
+      await expect.poll(() => savedPaths(page), SAVE_WAIT).toContain(guidePath)
+
+      // The home page's own list names only its stay; a list with another stay's pages saves none of them.
+      const reply = await page.evaluate(
+        async (pages) => {
+          const { active } = await navigator.serviceWorker.ready
+          return new Promise<unknown>((resolve) => {
+            navigator.serviceWorker.addEventListener('message', (event) =>
+              resolve(event.data),
+            )
+            active?.postMessage({ type: 'save-stay', id: 'other', pages })
+          })
+        },
+        [path(other), path(other, '/access')],
+      )
+      expect(reply).toMatchObject({ type: 'save-stay-result', saved: false })
+      expect(
+        (await savedPaths(page)).filter((saved) => saved.includes(other.token)),
+      ).toEqual([])
+
+      await unpublishGuide(db, guide.id)
+      await page.reload()
+      await expect
+        .poll(() => savedPaths(page), SAVE_WAIT)
+        .not.toContain(guidePath)
+      expect(await savedPaths(page)).toContain(path(stay, '/access'))
+      await context.close()
+    } finally {
+      await deleteGuide(db, guide.id)
+    }
   })
 })
 
