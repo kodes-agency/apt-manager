@@ -36,6 +36,7 @@ import {
   useT,
 } from '#/ui'
 import type { Locale } from '#/ui'
+import { EmergencyNumber } from './EmergencyNumber'
 import { GuestLink } from './guest-link'
 import { OUTBOX_CHANGED, sendEntryWith } from './report-outbox'
 import { CATEGORY_KEYS, reportMessages } from './report-messages'
@@ -127,6 +128,7 @@ export function ReportPage({ token, lang, view }: ReportPageProps) {
           {t('title')}
         </Heading>
         <Lede>{t('lede')}</Lede>
+        <EmergencyNumber />
       </Stack>
       {view.canReport ? (
         <ReportForm token={token} lang={lang} onSent={refresh} />
