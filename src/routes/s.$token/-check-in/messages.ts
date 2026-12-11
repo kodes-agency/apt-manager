@@ -129,6 +129,15 @@ export const checkInMessages = defineCatalogue({
     guestsLater:
       'You can come back to this link later and add the rest. Each guest can have their own arrival date.',
     addGuest: 'Add a guest',
+    shareTitle: 'Share with your group',
+    shareText:
+      'The others can add themselves on their own phones through this same link.',
+    shareWarning:
+      'Share only with people staying with you. The link opens your stay.',
+    shareButton: 'Share the link',
+    shareCopied: 'Link copied. Send it to the people staying with you.',
+    shareFailed:
+      'Could not share. Copy the address from your browser’s address bar.',
     guestNumber: 'Guest {number}',
     guestComplete: 'Saved',
     guestDraft: 'Not finished',
@@ -366,6 +375,16 @@ export const checkInMessages = defineCatalogue({
     guestsLater:
       'Можете да се върнете към тази връзка по-късно и да добавите останалите. Всеки гост може да има своя дата на пристигане.',
     addGuest: 'Добави гост',
+    shareTitle: 'Споделете с групата си',
+    shareText:
+      'Останалите могат да се добавят сами от своите телефони през същата връзка.',
+    shareWarning:
+      'Споделяйте само с хората, които са отседнали с вас. Връзката отваря вашия престой.',
+    shareButton: 'Споделете връзката',
+    shareCopied:
+      'Връзката е копирана. Изпратете я на хората, които са отседнали с вас.',
+    shareFailed:
+      'Не успяхме да споделим. Копирайте адреса от адресната лента на браузъра.',
     guestNumber: 'Гост {number}',
     guestComplete: 'Запазен',
     guestDraft: 'Неприключен',

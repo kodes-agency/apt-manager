@@ -91,6 +91,8 @@ describe('a Bulgarian citizen in Bulgarian', () => {
 
       await page.getByRole('button', { name: 'Запази госта' }).click()
       await shows(page.getByRole('heading', { level: 2, name: 'Други гости' }))
+      await shows(page.getByRole('button', { name: 'Споделете връзката' }))
+      await shows(page.getByText(/Споделяйте само с хората/))
       await shot(page, `${tag}-2-guests`)
       await expectAxeClean(page)
       await expectClean(v)
