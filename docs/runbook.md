@@ -16,6 +16,7 @@ What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-
 · [sign-in problems](#sign-the-owner-out-everywhere-stolen-phone-or-laptop) · [keys and tokens](#renew-the-beds24-or-the-switchbot-token)
 · [alert channels](#set-up-the-telegram-and-email-channels) · [a guest's request](#a-guests-erasure-or-access-request)
 · [a new domain](#change-the-domain) · [pauses](#pause-door-codes-or-guest-messages-on-purpose) · [backups](#restore-from-a-railway-backup)
+· [the evening-before-departure message](#beds24-auto-action-the-evening-before-departure)
 
 ## Where the logs are
 
@@ -281,6 +282,29 @@ completely, then deploy, because the variables are read at start.
   `HEALTHCHECK_PING_URL` to its https ping address.
 - Then open Settings and press "Send a test alert". It sends one fixed message through each channel and says sent, failed or not
   set up for each. The admin header lists whatever production still lacks.
+
+## Beds24 Auto Action: the evening before departure
+
+The guest home shows the check-out card on the departure day (decision 167). The evening before, a Beds24 Auto Action can say
+the same in the platform chat. Set it up once in Beds24 (Settings, Guest Management, Auto Actions): trigger Departure, 1 day
+before, at 18:00; status Confirmed and New; Send Message "Booking API/Smart Email", the same text in the Plain text and HTML
+boxes. Put in your own check-out time and steps where the brackets are. The message names no code, asks for nothing and
+links nothing, so it fits the platform rules. Beds24 sends each Auto Action once per booking, so a late check-out you agree
+later is not in it: the guest page shows the new time.
+
+```text
+Утре е денят на напускане. Моля, освободете апартамента до 11:00 ч.
+Преди да тръгнете: [затворете прозорците, изключете климатика и осветлението, оставете ключовете на масата и затворете вратата след себе си].
+Стъпките са и на страницата на престоя Ви, в раздел „Напускане“.
+Късно напускане: попитайте тук и ще Ви кажем дали е възможно.
+Благодарим Ви, че отседнахте при нас, и приятен път!
+
+Tomorrow is your check-out day. Please leave the apartment by 11:00.
+Before you go: [close the windows, switch off the air conditioning and the lights, leave the keys on the table and pull the door shut behind you].
+The steps are also on your stay page, under "Check-out".
+Late check-out: ask here and we will tell you if it is possible.
+Thank you for staying with us, and have a good journey.
+```
 
 ## A guest's erasure or access request
 
