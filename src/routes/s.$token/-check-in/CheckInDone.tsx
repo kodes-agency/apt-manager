@@ -1,5 +1,7 @@
 // The check-in page once check-in is complete: only names and a "complete" mark show (spec 3.1, 3.2); the other
-// guests can still be added through the link.
+// guests can still be added through the link. The way on is the access page: it shows the door code, or says why
+// the code is not there yet (being prepared, or the apartment being confirmed), so the button names the page and
+// does not promise a code.
 import { Cluster, Heading, Notice, Stack, useT } from '#/ui'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import type { Locale } from '#/ui'
@@ -43,6 +45,14 @@ export function CheckInDone({
         />
       </Stack>
       <Cluster>
+        <GuestLink
+          to="/s/$token/access"
+          token={token}
+          lang={lang}
+          look={{ variant: 'primary' }}
+        >
+          {t('doneToAccess')}
+        </GuestLink>
         <GuestLink
           to="/s/$token"
           token={token}

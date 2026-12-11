@@ -146,11 +146,21 @@ describe('the whole path in English', () => {
       await page.getByRole('button', { name: 'Submit check-in' }).click()
 
       await shows(page.getByText('Check-in complete').first())
-      expect(
-        await page
-          .getByRole('link', { name: 'Back to your stay' })
-          .getAttribute('href'),
-      ).toBe(`/s/${token}?lang=en`)
+      // The way on is the door code's page, as the main action; the stay's home is the second one.
+      const toAccess = page.getByRole('link', {
+        name: 'Door code and how to get in',
+      })
+      expect(await toAccess.getAttribute('href')).toBe(
+        `/s/${token}/access?lang=en`,
+      )
+      expect(await toAccess.getAttribute('class')).toContain(
+        'ui-button--primary',
+      )
+      const toStay = page.getByRole('link', { name: 'Back to your stay' })
+      expect(await toStay.getAttribute('href')).toBe(`/s/${token}?lang=en`)
+      expect(await toStay.getAttribute('class')).toContain(
+        'ui-button--secondary',
+      )
       await shot(page, `${tag}-7-done`)
       await expectAxeClean(page)
       const body = await page.locator('body').innerText()

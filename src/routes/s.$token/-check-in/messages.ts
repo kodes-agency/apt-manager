@@ -210,6 +210,7 @@ export const checkInMessages = defineCatalogue({
     doneTitle: 'Check-in complete',
     doneBody: 'Thank you. Your details are saved and are not shown again.',
     doneGuests: 'Guests saved',
+    doneToAccess: 'Door code and how to get in',
     doneToStay: 'Back to your stay',
     // Problems with a field (server codes)
     err_required: 'This is needed.',
@@ -441,6 +442,7 @@ export const checkInMessages = defineCatalogue({
     doneTitle: 'Настаняването е завършено',
     doneBody: 'Благодарим. Данните ви са запазени и не се показват отново.',
     doneGuests: 'Запазени гости',
+    doneToAccess: 'Кодът за вратата и как да влезете',
     doneToStay: 'Обратно към престоя',
     err_required: 'Това е необходимо.',
     err_not_allowed: 'Това не се иска за вашето гражданство.',
