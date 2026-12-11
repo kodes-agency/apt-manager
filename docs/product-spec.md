@@ -373,7 +373,8 @@ Rules:
   falls back to the other language.
 - **Blocks:** text, steps with a photo, short video, checklist, info card with a copy button (for
   example the Wi-Fi password), and link button (for example "Open in Maps").
-- **Guides:** shared guides (building, entrance, area) plus notes for each apartment. Each guide is
+- **Guides:** shared guides (building, entrance, area) plus notes for each apartment, and check-out
+  guides, listed last; the home page links them on the departure day (decision 167). Each guide is
   marked visible **before** or **after** check-in. Apartment notes appear only once the stay has a
   real apartment. The house rules are shown from the same settings text used at check-in.
 - The block editor is in the admin. Photos and videos are stored in a Railway bucket in the EU

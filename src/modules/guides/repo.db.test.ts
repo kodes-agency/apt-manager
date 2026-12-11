@@ -98,6 +98,16 @@ describe('guides', () => {
     expect(second.ok && second.value.slug).toBe('getting-here-2')
   })
 
+  test('a check-out guide is stored with its category (migration 0015)', async () => {
+    const id = await made({
+      ...shared,
+      title: { en: 'Before you leave', bg: 'Преди да тръгнете' },
+      category: 'check_out',
+      visibility: 'after_check_in',
+    })
+    expect(await getGuide(db, id)).toMatchObject({ category: 'check_out' })
+  })
+
   test('an invalid guide and an unknown apartment are refused', async () => {
     const invalid = await createGuide(db, { ...shared, category: 'garden' })
     expect(invalid).toMatchObject({ ok: false, error: { kind: 'invalid' } })

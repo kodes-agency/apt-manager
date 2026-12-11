@@ -11,6 +11,7 @@ export const CATEGORY_NAMES: Readonly<Record<GuideCategory, string>> = {
   entrance: 'Entrance',
   area: 'Area',
   apartment: 'Apartment notes',
+  check_out: 'Check-out',
 }
 
 export const VISIBILITY_NAMES: Readonly<Record<GuideVisibility, string>> = {
