@@ -1,5 +1,7 @@
 // The guest home: where the stay is, the one next step, the dates, and directions from the first visit (decision
-// 97). A held link or a stay that is no longer booked shows the neutral notice only (spec 3.1, decision 118).
+// 97). A held link or a stay that is no longer booked shows the neutral notice only (spec 3.1, decision 118). On the
+// departure day the next step is check-out, and from the arrival day a quiet line says where to ask for an early
+// check-in or a late check-out (decision 167).
 import { useEffect } from 'react'
 import { accessPointTitle } from '#/modules/access'
 import { saveForOffline } from '#/pwa/save-for-offline'
@@ -24,6 +26,10 @@ import type {
   HomeStage,
 } from '#/server/guest/home'
 import type { HouseRulesView } from '#/server/guest/check-in'
+import type { GuestGuideLink } from '#/server/guest/guides'
+import { AskTheHost } from './AskTheHost'
+import { askQuestionFor } from './ask-question'
+import { CheckOutCard } from './CheckOutCard'
 import { GuestLink } from './guest-link'
 import { HouseRulesCard } from './HouseRules'
 import { homeMessages } from './home-messages'
@@ -34,6 +40,10 @@ interface HomePageProps {
   readonly result: GuestHomeResult
   /** The house rules to keep in sight, or null (none highlighted, or the stay is over). */
   readonly houseRules: HouseRulesView | null
+  /** The check-out guides the stay sees now, for the departure-day card. */
+  readonly checkOutGuides: readonly GuestGuideLink[]
+  /** The report page takes messages now: the way to write to us for a booking without a platform chat. */
+  readonly canWrite: boolean
 }
 
 const STAGE_KICKERS = {
@@ -43,7 +53,14 @@ const STAGE_KICKERS = {
   after_stay: 'kickerAfter',
 } as const satisfies Record<HomeStage, string>
 
-export function HomePage({ token, lang, result, houseRules }: HomePageProps) {
+export function HomePage({
+  token,
+  lang,
+  result,
+  houseRules,
+  checkOutGuides,
+  canWrite,
+}: HomePageProps) {
   const t = useT(homeMessages)
   useEffect(() => {
     void saveForOffline()
@@ -64,7 +81,14 @@ export function HomePage({ token, lang, result, houseRules }: HomePageProps) {
   return (
     <Stack gap="xl">
       <Stack gap="md">
-        <Heading level={1} kicker={t(STAGE_KICKERS[home.stage])}>
+        <Heading
+          level={1}
+          kicker={t(
+            home.nextStep === 'check_out'
+              ? 'kickerDeparture'
+              : STAGE_KICKERS[home.stage],
+          )}
+        >
           {home.apartmentName === null
             ? t('welcome')
             : t('welcomeApartment', { apartment: home.apartmentName })}
@@ -75,8 +99,21 @@ export function HomePage({ token, lang, result, houseRules }: HomePageProps) {
           </Notice>
         ) : null}
       </Stack>
-      <NextStep home={home} token={token} lang={lang} />
-      <StayFacts home={home} />
+      {home.nextStep === 'check_out' ? (
+        <CheckOutCard
+          home={home}
+          guides={checkOutGuides}
+          canWrite={canWrite}
+          token={token}
+          lang={lang}
+        />
+      ) : (
+        <NextStep home={home} token={token} lang={lang} />
+      )}
+      <Stack gap="sm">
+        <StayFacts home={home} />
+        <AskLine home={home} canWrite={canWrite} token={token} lang={lang} />
+      </Stack>
       {houseRules === null ? null : <HouseRulesCard rules={houseRules} />}
       <Directions directions={home.directions} />
     </Stack>
@@ -106,6 +143,32 @@ function StayFacts({ home }: { readonly home: GuestHome }) {
           value: home.apartmentName ?? t('apartmentPending'),
         },
       ]}
+    />
+  )
+}
+
+function AskLine({
+  home,
+  canWrite,
+  token,
+  lang,
+}: {
+  readonly home: GuestHome
+  readonly canWrite: boolean
+  readonly token: string
+  readonly lang: Locale | undefined
+}) {
+  const question = askQuestionFor(home)
+  if (question === null) return null
+  return (
+    <AskTheHost
+      question={question}
+      hasBookingChat={home.hasBookingChat}
+      canWrite={canWrite}
+      token={token}
+      lang={lang}
+      size="sm"
+      tone="soft"
     />
   )
 }
@@ -157,6 +220,7 @@ function NextStep({
       </Card>
     )
   }
+  if (step === 'check_out') return null
   const texts = STEP_TEXTS[step]
   return (
     <Card padding="lg" kicker={t('nextStep')} title={t(texts.title)}>

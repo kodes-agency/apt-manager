@@ -66,6 +66,8 @@ export interface StayOver {
   readonly arrivalOn?: string
   readonly departureOn?: string
   readonly checkOutAt?: Date | null
+  /** The booking channel; Airbnb when not given. */
+  readonly channel?: 'airbnb' | 'booking' | 'vrbo' | 'direct' | 'other'
 }
 
 export async function insertStay(over: StayOver = {}): Promise<{
@@ -81,6 +83,7 @@ export async function insertStay(over: StayOver = {}): Promise<{
     departureOn: over.departureOn,
     checkOutAt: over.checkOutAt ?? null,
     timesOverridden: overridden,
+    channel: over.channel,
   })
 }
 

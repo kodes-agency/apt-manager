@@ -63,6 +63,10 @@ export async function seedStay(
     readonly held?: boolean
     readonly revoked?: boolean
     readonly checkedIn?: boolean
+    /** The booking channel; Airbnb when not given. */
+    readonly channel?: 'airbnb' | 'booking' | 'vrbo' | 'direct' | 'other'
+    /** The owner's check-out time override (the instant); the settings time when not given. */
+    readonly checkOutAt?: Date
   } = { arrivalIn: 0, departureIn: 2 },
 ): Promise<SeededStay> {
   const token = newLinkToken()
@@ -74,6 +78,9 @@ export async function seedStay(
     status,
     arrivalOn: inDays(over.arrivalIn),
     departureOn: inDays(over.departureIn),
+    channel: over.channel,
+    checkOutAt: over.checkOutAt,
+    timesOverridden: over.checkOutAt === undefined ? undefined : true,
   })
   await db.execute(sql`
     insert into guest_link (id, stay_id, token_hash, expires_at, revoke_held, revoked_at, revoke_reason)

@@ -4,6 +4,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   CHECK_IN,
+  CHECK_OUT,
   TIMES,
   cipher,
   completeCheckIn,
@@ -118,6 +119,40 @@ describe('loadGuestHomePage', () => {
     const after = (await homeOf(stay.id, new Date('2027-01-12T10:00:00Z'))).home
     expect(after).toMatchObject({ stage: 'after_stay', nextStep: 'thanks' })
     expect(after.directions).toEqual([])
+  })
+
+  test('on the departure day until check-out time: the check-out step, then thanks (decision 167)', async () => {
+    const stay = await insertStay()
+    await completeCheckIn(stay.id, DAY_BEFORE_NOON)
+
+    const morning = (await homeOf(stay.id, new Date('2027-01-12T06:00:00Z')))
+      .home
+    expect(morning).toMatchObject({
+      stage: 'during_stay',
+      nextStep: 'check_out',
+      checkOutAt: CHECK_OUT.toISOString(),
+      hasBookingChat: true,
+    })
+    const atCheckOut = (await homeOf(stay.id, CHECK_OUT)).home
+    expect(atCheckOut).toMatchObject({ nextStep: 'thanks' })
+  })
+
+  test('a late check-out override keeps the check-out step until the new time', async () => {
+    const late = new Date('2027-01-12T12:00:00Z') // 14:00 Sofia
+    const stay = await insertStay({ checkOutAt: late })
+    await completeCheckIn(stay.id, DAY_BEFORE_NOON)
+
+    const noon = (await homeOf(stay.id, new Date('2027-01-12T10:00:00Z'))).home
+    expect(noon).toMatchObject({
+      nextStep: 'check_out',
+      checkOutAt: late.toISOString(),
+    })
+  })
+
+  test('a direct booking has no booking chat to ask in', async () => {
+    const stay = await insertStay({ channel: 'direct' })
+    const { home } = await homeOf(stay.id, DURING)
+    expect(home.hasBookingChat).toBe(false)
   })
 
   test('a Booking.com stay without an apartment: confirming wording, shared directions, no apartment name', async () => {

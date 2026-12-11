@@ -549,10 +549,11 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
 | 4. Checked in, before arrival | Door code once confirmed ("being prepared" until then), a hint to save it, "after check-in" guides, option to save to the phone. The code also arrives in the platform chat | The reconciler confirms the code and the app sends it in the chat. The owner is alerted if it is not confirmed 24 h before arrival, or if check-in is still missing 24 h before arrival |
 | 5. Arrival day | Entrance instructions and door code. "Code not working?" reveals the lockbox code and shows the night contact number. Otherwise the lockbox code appears only as a fallback, and only to a guest who completed check-in or was released | Urgent alert about 3 h before check-in time if check-in is still missing, repeated until acknowledged. The owner exports ЕСТИ once the guests have arrived and uploads it |
 | 6. During the stay | Phase 1: the platform chat. From phase 2: all guides (also offline); from phase 3: problem report | Alerts the owner |
-| 7. Check-out day | Phase 1: nothing added. From phase 2: the apartment guide with a checklist block, visible after check-in | The code expires at check-out time |
+| 7. Check-out day | Until the check-out time, the home's next step is "Check out by HH:MM" (the stay's effective time) with the check-out guides and where to ask about a late check-out or something left behind: the booking chat on Airbnb and Booking.com, otherwise "write to us" through the report page (decision 167). The evening before, a Beds24 Auto Action gives the time and the steps | The code expires at check-out time |
 | 8. After the stay | Phase 1: nothing added; the link expires | ID data is purged 2 years after check-out |
 
-The guest pages meet WCAG 2.2 AA (decision 99). Phase 1 adds nothing for stages 6 to 8 (decision 85).
+The guest pages meet WCAG 2.2 AA (decision 99). Phase 1 adds nothing for stages 6 to 8 (decision 85), except the
+departure-day card and the "ask about early check-in or late check-out" line on the home page (decision 167).
 
 Variations:
 - **The guest declines online check-in:** the guest says so in the platform chat. The owner taps
@@ -568,8 +569,10 @@ Variations:
   everyone booked is entered (decision 81).
 - **Camera blocked in an in-app browser:** the guest sees "open this page in your browser to scan"
   with a copy-link button, then the typed form (decision 93).
-- **Early check-in or late check-out:** requested in the chat. If the owner agrees, they change the
-  time override and the code is recreated for the new window (decision 100).
+- **Early check-in or late check-out:** requested in the chat. From the arrival day the home page
+  says so in a quiet line ("write to us" for a booking without a platform chat). If the owner
+  agrees, they change the time override and the code is recreated for the new window (decision
+  100), and the departure-day card shows the new time (decision 167).
 - **Same-day booking:** bookings close at the cut-off hour set in Beds24 (*proposal:* 12:00), so the
   link message can arrive before the guest does (decision 87).
 - **Late booking** (arrival within 48 h): the code is created when check-in completes, or right
