@@ -24,6 +24,10 @@
 //   7 The scanner: confirmed guests by how they were entered. The database holds no record of scan attempts, so the
 //     "8 of 10 on the first or second try" bar cannot be read from it: this is the share of guests entered by a
 //     scan, and `pnpm bench:mrz` measures the read rate.
+//   Language (decision 168): completed check-ins by the page language stored on the check-in (`check_in.locale`),
+//     so the owner sees whether the Bulgarian and English words are both used. Only that stored value: the
+//     browser's language is not recorded, and a check-in without one (begun before it was stored, or by the owner)
+//     counts as "not recorded".
 //
 // The flows folder may not import module schemas, so the queries name the tables in SQL; the DB test seeds every
 // table and column they read.
@@ -84,6 +88,10 @@ export interface ScorecardMonth {
   readonly guestsScanned: number
   readonly guestsTyped: number
   readonly guestsEnteredByOwner: number
+  /** Completed check-ins by stored page language. */
+  readonly checkInsEnglish: number
+  readonly checkInsBulgarian: number
+  readonly checkInsNoLanguage: number
 }
 
 export interface ScorecardDeps {
@@ -266,6 +274,26 @@ function corrections(db: AppDb, today: string) {
   )
 }
 
+const languageShape = z.object({
+  month: monthKey,
+  en: count,
+  bg: count,
+  none: count,
+})
+
+function checkInLanguages(db: AppDb, today: string) {
+  return rows(
+    db,
+    sql`with ${arrivedStays(today)}
+    select a.month,
+      count(*) filter (where c.locale = 'en') as en,
+      count(*) filter (where c.locale = 'bg') as bg,
+      count(*) filter (where c.locale is null) as none
+    from arrived a join check_in c on c.stay_id = a.id and c.status = 'completed' group by a.month`,
+    languageShape,
+  )
+}
+
 const EMPTY: ScorecardMonth = {
   month: '',
   stays: 0,
@@ -283,6 +311,9 @@ const EMPTY: ScorecardMonth = {
   guestsScanned: 0,
   guestsTyped: 0,
   guestsEnteredByOwner: 0,
+  checkInsEnglish: 0,
+  checkInsBulgarian: 0,
+  checkInsNoLanguage: 0,
 }
 
 /** The scorecard, one row per month with an arrived stay, oldest first. Reads only, in one read-only transaction. */
@@ -298,6 +329,7 @@ export function loadV1Scorecard(
       const held = await heldCodes(tx, today)
       const guests = await guestFigures(tx, today)
       const fixes = await corrections(tx, today)
+      const languages = await checkInLanguages(tx, today)
       const months = new Map<string, ScorecardMonth>()
       const update = (month: string, change: Partial<ScorecardMonth>) =>
         months.set(month, {
@@ -337,6 +369,13 @@ export function loadV1Scorecard(
       }
       for (const row of fixes) {
         update(row.month, { correctionsPending: row.pending })
+      }
+      for (const row of languages) {
+        update(row.month, {
+          checkInsEnglish: row.en,
+          checkInsBulgarian: row.bg,
+          checkInsNoLanguage: row.none,
+        })
       }
       return [...months.values()].sort((a, b) => a.month.localeCompare(b.month))
     },

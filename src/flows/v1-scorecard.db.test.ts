@@ -1,7 +1,7 @@
 // The v1 scorecard against a real Postgres: seeded stays that are clean, silently locked out, alerted in time, shown
-// the lockbox fallback, given a code for the other apartment or a held code on a door another stay uses, and guests
-// reported to ЕСТИ on time and late. Every count is worked out by hand from the seed. Rows are written with plain SQL
-// (the flows folder may not reach module schemas).
+// the lockbox fallback, given a code for the other apartment or a held code on a door another stay uses, guests
+// reported to ЕСТИ on time and late, and check-ins completed in each page language. Every count is worked out by hand
+// from the seed. Rows are written with plain SQL (the flows folder may not reach module schemas).
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { newId } from '#/shared/ids'
@@ -62,6 +62,13 @@ async function completeCheckIn(
   const id = await checkInOf(stayId)
   await db.execute(sql`update check_in set status = 'completed', completed_by = ${by},
     completed_at = ${iso(at)} where id = ${id}`)
+}
+
+/** The page language the check-in was started in (check_in.locale), as the guest's page stores it. */
+async function setLocale(stayId: string, locale: 'en' | 'bg'): Promise<void> {
+  await db.execute(
+    sql`update check_in set locale = ${locale} where id = ${await checkInOf(stayId)}`,
+  )
 }
 
 async function addGuest(
@@ -188,10 +195,14 @@ async function seedJanuary(): Promise<void> {
     exportedAt: new Date('2027-01-12T07:00:00Z'),
   })
   await ownerAudit('guest_entered', 'guest', byOwner)
+  // Page languages: S1 checked in in English; S2's check-in has none stored (counted as not recorded).
+  await setLocale(one.stayId, 'en')
 
   // S3 to S7: no code, link not opened, no check-in.
   await stayOn('2027-01-14') // S3: silent
   const alerted = await stayOn('2027-01-15') // S4: alerted 51 hours before
+  // S4 started its check-in in Bulgarian but never completed it: not counted by language.
+  await setLocale(alerted, 'bg')
   await alertAbout(
     alerted,
     'checkin_missing',
@@ -220,7 +231,9 @@ async function seedJanuary(): Promise<void> {
   await db.execute(
     sql`update stay set no_show_at = ${iso(NOW)}, no_show_by = 'owner' where id = ${noShow}`,
   )
-  await stayOn('2027-02-25')
+  const notArrived = await stayOn('2027-02-25')
+  await completeCheckIn(notArrived, 'guest', new Date('2027-02-19T10:00:00Z'))
+  await setLocale(notArrived, 'bg')
 }
 
 async function seedFebruary(): Promise<void> {
@@ -260,6 +273,9 @@ async function seedFebruary(): Promise<void> {
     endsAt: '2027-02-10T09:00:00Z',
   })
   await alertAbout(four, 'held_code', new Date('2027-02-08T10:00:00Z'))
+  // A check-in completed in Bulgarian (the stay is still at risk: its link was never opened).
+  await completeCheckIn(one, 'guest', new Date('2027-02-02T10:00:00Z'))
+  await setLocale(one, 'bg')
 }
 
 const PLAIN_MONTH: ScorecardMonth = {
@@ -279,6 +295,9 @@ const PLAIN_MONTH: ScorecardMonth = {
   guestsScanned: 0,
   guestsTyped: 0,
   guestsEnteredByOwner: 0,
+  checkInsEnglish: 0,
+  checkInsBulgarian: 0,
+  checkInsNoLanguage: 0,
 }
 
 beforeAll(resetAlertTables)
@@ -292,7 +311,7 @@ describe('loadV1Scorecard', () => {
     expect(await load()).toEqual([])
   })
 
-  test('counts the whole path, lockouts, codes, ЕСТИ and the scanner per month of arrival', async () => {
+  test('counts the whole path, lockouts, codes, ЕСТИ, the scanner and completed check-ins by page language per month of arrival', async () => {
     await seedJanuary()
     await seedFebruary()
 
@@ -312,6 +331,8 @@ describe('loadV1Scorecard', () => {
         guestsScanned: 1,
         guestsTyped: 1,
         guestsEnteredByOwner: 1,
+        checkInsEnglish: 1,
+        checkInsNoLanguage: 1,
       },
       {
         ...PLAIN_MONTH,
@@ -322,6 +343,7 @@ describe('loadV1Scorecard', () => {
         shownForOtherApartment: 1,
         heldOverlapping: 2,
         heldOverlappingUnreported: 1,
+        checkInsBulgarian: 1,
       },
     ])
   })
