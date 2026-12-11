@@ -3,13 +3,15 @@
 //
 // The browser reaches the server through a small proxy the test controls: `cut` closes it (no connection, as in
 // airplane mode), `down` answers 502 (Railway's edge during a redeploy), `hang` never answers (a dead network that
-// still looks connected), `gone` answers 410 (a replaced link), `no-store` marks every answer no-store.
+// still looks connected), `gone` answers 410 (a replaced link), `no-store` marks every answer no-store. The page head's
+// manifest and favicons are saved with the page: WebKit holds the page's load until its manifest arrives.
 // Playwright's own offline switch breaks pages served by a service worker in WebKit.
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chromium, webkit } from 'playwright'
 import type { Browser, BrowserType, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { HEAD_FILES } from '#/shared/app-icons'
 
 const { url: serverUrl } = inject('server')
 const SAVED = 'Saved on this phone'
@@ -124,6 +126,16 @@ describe.each([
 
     await page.getByText(SAVED_COPY).waitFor()
     expect(await renderedAt(page)).toBe(savedCopy)
+    await page.context().close()
+  })
+
+  test('the manifest and favicons are saved with the page, so a saved page never waits on them', async () => {
+    const connection = await openConnection()
+    const { page } = await visitOnce(connection)
+    expect(await savedEntries(page)).toEqual(
+      expect.arrayContaining([...HEAD_FILES]),
+    )
+    connection.cut()
     await page.context().close()
   })
 

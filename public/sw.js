@@ -14,6 +14,9 @@
 //   MAX_COPY_AGE_MS: a guest on a long stay who only reopens the home page keeps the access page and its door code.
 //   Pruning runs each time a page is saved and when a new version of the worker takes over.
 // - Built files (/assets/*.js, .css, .woff2; names change with every build): cache first.
+// - The files every page head names (the web app manifest and the favicons, HEAD_FILES): saved with each page, then
+//   the saved copy first, refreshed from the network in the background (their names never change). Safari holds a
+//   page's load until its manifest arrives, so a saved page must not wait on the network for it.
 // - Never saved: redirected responses, responses from other origins, and `Cache-Control: no-store`.
 // - Not touched: other paths, other origins, anything but GET, and byte-range requests (videos need 206 from the
 //   server, decision 74).
@@ -43,6 +46,13 @@ const ASSETS = 'assets'
 const SAVEABLE_PATHS = ['/offline-check']
 const SAVEABLE_PREFIXES = ['/s/']
 const ASSET_PATH = /^\/assets\/[^/]+\.(?:js|css|woff2)$/
+// Must match HEAD_FILES in src/shared/app-icons.ts (src/platform/service-worker-lists.test.ts compares them).
+const HEAD_FILES = [
+  '/manifest.webmanifest',
+  '/icons/favicon.svg',
+  '/icons/favicon-32.png',
+  '/icons/apple-touch-icon.png',
+]
 const MAX_ASSETS_PER_SAVE = 60
 const NETWORK_TIMEOUT_MS = 4000
 const GONE = new Set([403, 404, 410])
@@ -86,6 +96,13 @@ function isSaveablePage(url) {
 /** @param {URL} url */
 function isAsset(url) {
   return url.origin === self.location.origin && ASSET_PATH.test(url.pathname)
+}
+
+/** @param {URL} url */
+function isHeadFile(url) {
+  return (
+    url.origin === self.location.origin && HEAD_FILES.includes(url.pathname)
+  )
 }
 
 /** One saved copy per page, whatever its query string. @param {URL} url */
@@ -352,8 +369,34 @@ worker.addEventListener('fetch', (event) => {
     event.respondWith(networkFirst(network, key))
   } else if (isAsset(url)) {
     event.respondWith(cacheFirst(event))
+  } else if (isHeadFile(url)) {
+    const network = fetch(request)
+    const key = pageKey(url)
+    // The copy is taken here, before the page reads the body; a slow or failed refresh only keeps the old copy.
+    event.waitUntil(
+      withTimeout(network, NETWORK_TIMEOUT_MS)
+        .then((response) => {
+          if (!isStorable(response)) return undefined
+          const copy = response.clone()
+          return caches.open(ASSETS).then((cache) => cache.put(key, copy))
+        })
+        .catch(() => {}),
+    )
+    event.respondWith(savedFirst(network, key))
   }
 })
+
+/**
+ * The saved copy of a head file at once, else the network's answer.
+ * @param {Promise<Response>} network
+ * @param {string} key
+ */
+async function savedFirst(network, key) {
+  const saved = await (
+    await caches.open(ASSETS)
+  ).match(key, { ignoreVary: true })
+  return saved ?? network
+}
 
 /**
  * Saves the sender's own page (never a URL from the message), unless the navigation that loaded it has just done
@@ -386,7 +429,10 @@ async function savePageItself(page, fresh) {
  */
 async function savePage(page, assets, fresh) {
   if (!(await savePageItself(page, fresh))) return false
-  await saveAssets(assets)
+  const headFiles = HEAD_FILES.map(
+    (path) => new URL(path, self.location.origin),
+  )
+  await saveAssets([...assets, ...headFiles])
   return true
 }
 

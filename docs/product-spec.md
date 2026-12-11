@@ -379,7 +379,8 @@ Rules:
 - The block editor is in the admin. Photos and videos are stored in a Railway bucket in the EU
   region, and thumbnails are made with `sharp` (decision 78). Videos have a poster image the owner
   uploads or picks from a frame.
-- **Offline:** the guest app can be installed on the phone. After check-in, the guides, photos and
+- **Offline:** the guest app can be installed on the phone ("Add to Home Screen"; a web app
+  manifest and Keycard icons, and the installed app opens the guest's own link). After check-in, the guides, photos and
   door code are saved on the phone. Videos load when played. The first visit to the home page after
   check-in saves the whole stay in the page's language: the home, access and report pages and every
   guide the guest may read, also the ones never opened (decision 166).

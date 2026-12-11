@@ -3,6 +3,7 @@
 // refuses to save must not be sent as "may be saved" by the server, and the other way round.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { HEAD_FILES } from '#/shared/app-icons'
 import {
   CHECK_IN_PATH,
   SAVEABLE_PATHS,
@@ -12,14 +13,19 @@ import {
 
 const workerSource = readFileSync('public/sw.js', 'utf8')
 
-/** The text of `const NAME = <value>` in the worker (a one-line array or regular expression literal). */
+/**
+ * The text of `const NAME = <value>` in the worker: an array literal (over several lines when Prettier wraps it) or a
+ * one-line regular expression literal.
+ */
 function constantOf(name: string): string {
-  const match = new RegExp(`^const ${name} = (.+)$`, 'm').exec(workerSource)
+  const match = new RegExp(`^const ${name} = (\\[[^\\]]*\\]|.+)$`, 'm').exec(
+    workerSource,
+  )
   if (!match?.[1]) throw new Error(`public/sw.js has no "const ${name} = ..."`)
   return match[1]
 }
 
-/** The strings in a one-line array literal such as `['/s/']`. */
+/** The strings in an array literal such as `['/s/']`. */
 function stringsOf(name: string): string[] {
   return [...constantOf(name).matchAll(/'([^']*)'/g)].map((match) => match[1])
 }
@@ -59,4 +65,8 @@ describe('public/sw.js and security-headers.ts', () => {
       )
     },
   )
+
+  test('keep the files every page head names', () => {
+    expect(stringsOf('HEAD_FILES')).toEqual([...HEAD_FILES])
+  })
 })
