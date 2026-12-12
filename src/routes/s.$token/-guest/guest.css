@@ -52,6 +52,33 @@
   overflow-wrap: anywhere;
 }
 
+/* The emergency number 112 under the night contact and on the report page (EmergencyNumber.tsx): set apart by a rule,
+   quieter than the night contact, with the number itself bold so it reads at a glance. In this sheet, not one the
+   component imports, so the page the phone saves for offline use has it. */
+.guest-emergency {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--paper-rule);
+}
+
+.guest-emergency__text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.guest-emergency__number {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
+}
+
 .guest-save-status {
   margin: 0;
   color: var(--ink-soft);

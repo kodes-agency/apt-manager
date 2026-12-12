@@ -169,7 +169,9 @@ function AccessItem({
           />
         ) : (
           <Card title={name}>
-            <p className="guest-plain-code">{digits}</p>
+            <p className="guest-plain-code" translate="no">
+              {digits}
+            </p>
           </Card>
         )}
         {text}

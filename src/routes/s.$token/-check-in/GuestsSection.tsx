@@ -1,6 +1,6 @@
 // The guests of the stay: names and a "saved" mark only, never ID data (spec 3.1, 3.2). Another guest can be added
 // now or later through the link, each with their own arrival day (decision 81). Saved guests are not edited here:
-// corrections go through the host.
+// corrections go through the host. Once the lead guest is saved, the link can be shared with the others.
 import { useState } from 'react'
 import { Button, Cluster, Notice, Stack, StatusPill, Text, useT } from '#/ui'
 import type { CheckInFormView } from '#/server/guest/check-in'
@@ -8,6 +8,7 @@ import { DraftCard } from './DraftCard'
 import { displayName } from './form-model'
 import { checkInMessages } from './messages'
 import { PrivacyNotice } from './PrivacyNotice'
+import { ShareWithGroup } from './ShareWithGroup'
 import type { Refreshed } from './check-in-steps'
 
 interface GuestsSectionProps {
@@ -30,6 +31,9 @@ export function GuestsSection({
   const [hasRefreshFailed, setHasRefreshFailed] = useState(false)
   const { guests, counts } = form.checkIn
   const shown = guests.filter((guest) => !guest.purged)
+  const isLeadSaved = shown.some(
+    (guest) => guest.isLead && guest.status === 'confirmed',
+  )
 
   // Back to the list, read again; if the read fails the list says so (it may be behind).
   async function closeCard() {
@@ -124,6 +128,7 @@ export function GuestsSection({
           {t('addGuest')}
         </Button>
       </Cluster>
+      {isLeadSaved ? <ShareWithGroup token={token} /> : null}
     </Stack>
   )
 }

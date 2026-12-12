@@ -1,7 +1,8 @@
 // The door code (decision 99): very large, high-contrast digits grouped for reading ("482 915"), read out digit by
 // digit by screen readers, a copy button and the times it works. The digits are shown to sighted readers and
 // hidden from screen readers, which get the spelled-out text instead: a generic element's aria-label is ignored
-// by several screen readers (ARIA 1.2 forbids naming it), so plain hidden text is the reliable way.
+// by several screen readers (ARIA 1.2 forbids naming it), so plain hidden text is the reliable way. The digits are
+// marked translate="no": a browser's page translation would otherwise reformat or reword them.
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '../button/Button'
@@ -68,6 +69,7 @@ export function DoorCode({
         <span
           className="ui-door-code__groups"
           aria-hidden="true"
+          translate="no"
           data-long={digits.length >= LONG_CODE || undefined}
         >
           {groupDigits(digits).map((group, index) => (

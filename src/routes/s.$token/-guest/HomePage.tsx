@@ -140,7 +140,13 @@ function StayFacts({ home }: { readonly home: GuestHome }) {
         },
         {
           term: t('apartment'),
-          value: home.apartmentName ?? t('apartmentPending'),
+          // The apartment's name is a name: page translation must leave it as it is.
+          value:
+            home.apartmentName === null ? (
+              t('apartmentPending')
+            ) : (
+              <span translate="no">{home.apartmentName}</span>
+            ),
         },
       ]}
     />

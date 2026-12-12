@@ -11,6 +11,7 @@ function block(month: ScorecardMonth): string {
     `  3 Wrong code      shown for another apartment ${month.shownForOtherApartment} (target 0); held on a door another stay uses ${month.heldOverlapping}, never alerted ${month.heldOverlappingUnreported} (target 0)`,
     `  4 ЕСТИ on time    ${share(month.guestsExportedOnTime, month.guests)} guests exported by the end of arrival day; corrections pending ${month.correctionsPending}`,
     `  7 Scanner         ${share(month.guestsScanned, month.guests)} guests entered by scan (typed ${month.guestsTyped}, by the owner ${month.guestsEnteredByOwner}); the read rate is \`pnpm bench:mrz\``,
+    `  - Language        completed check-ins by page language: English ${month.checkInsEnglish}, Bulgarian ${month.checkInsBulgarian}, not recorded ${month.checkInsNoLanguage}`,
   ].join('\n')
 }
 

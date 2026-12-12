@@ -19,6 +19,9 @@ const JANUARY: ScorecardMonth = {
   guestsScanned: 1,
   guestsTyped: 1,
   guestsEnteredByOwner: 1,
+  checkInsEnglish: 4,
+  checkInsBulgarian: 2,
+  checkInsNoLanguage: 1,
 }
 
 describe('formatScorecard', () => {
@@ -30,6 +33,9 @@ describe('formatScorecard', () => {
     expect(text).toContain('never alerted 1')
     expect(text).toContain('2 of 3 guests exported')
     expect(text).toContain('1 of 3 guests entered by scan')
+    expect(text).toContain(
+      'completed check-ins by page language: English 4, Bulgarian 2, not recorded 1',
+    )
   })
 
   test('says so when no stay has arrived', () => {

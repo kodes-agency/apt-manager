@@ -18,6 +18,8 @@ import {
 import { loadLiveScanner } from '#/modules/mrz'
 import type { CameraProblem, FlowDocument, ScanResult } from '#/modules/mrz'
 import type { ScanSuggestions } from '../scanner'
+import { copyLink } from '../share-link'
+import type { CopyOutcome } from '../share-link'
 import type { LiveScannerView, ScannerModule } from './LiveScannerView'
 import { DocumentGlyph } from './DocumentGlyph'
 import { scannerMessages } from './messages'
@@ -270,14 +272,9 @@ function ProblemView({
 }
 
 function CopyLink({ t }: { readonly t: ScannerT }) {
-  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const [copied, setCopied] = useState<'idle' | CopyOutcome>('idle')
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-      setCopied('copied')
-    } catch {
-      setCopied('failed')
-    }
+    setCopied(await copyLink(navigator, window.location.href))
   }
   return (
     <span className="scan-panel__copy">

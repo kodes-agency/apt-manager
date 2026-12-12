@@ -4,6 +4,7 @@
 // The Bulgarian path, a late guest, dead links, keyboard and the step in the address are in
 // guest-check-in-variants.e2e.test.ts; the house rules signs in guest-check-in-rules.e2e.test.ts.
 import { sql } from 'drizzle-orm'
+import type { BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { hydrated, settled } from '../support/page-helpers'
 import {
@@ -33,6 +34,28 @@ import { BOOKING_ID_START } from '../support/e2e-booking-ids'
 
 beforeAll(() => startSuite(BOOKING_ID_START.guestCheckIn))
 afterAll(endSuite)
+
+/**
+ * "Share the link" in a browser without a share sheet: the link to the check-in page is copied, without the
+ * language, and the page says so.
+ */
+async function shareByCopy(
+  page: Page,
+  context: BrowserContext,
+  token: string,
+): Promise<void> {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'share', { value: undefined }),
+  )
+  await page.getByRole('button', { name: 'Share the link' }).click()
+  await shows(
+    page.getByText('Link copied. Send it to the people staying with you.'),
+  )
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(new URL(copied).pathname).toBe(`/s/${token}/check-in`)
+  expect(new URL(copied).search).toBe('')
+}
 
 describe('the whole path in English', () => {
   test.each([320, 1440])(
@@ -85,6 +108,8 @@ describe('the whole path in English', () => {
 
       await fillForeignCard(page, FAKE_DE)
       await waitForDraftSaved(page)
+      // Nothing to share before the lead guest's card is saved.
+      await hasCount(page.getByRole('button', { name: 'Share the link' }), 0)
       await shot(page, `${tag}-2-card`)
       await expectAxeClean(page)
 
@@ -98,6 +123,12 @@ describe('the whole path in English', () => {
       await page.getByRole('button', { name: 'Save guest' }).click()
       await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
       await shows(page.getByText('Guests missing: 1'))
+      await shows(
+        page.getByText(
+          'Share only with people staying with you. The link opens your stay.',
+        ),
+      )
+      await shareByCopy(v.page, v.context, token)
       await shot(page, `${tag}-3-guests`)
       await expectAxeClean(page)
 
@@ -146,11 +177,21 @@ describe('the whole path in English', () => {
       await page.getByRole('button', { name: 'Submit check-in' }).click()
 
       await shows(page.getByText('Check-in complete').first())
-      expect(
-        await page
-          .getByRole('link', { name: 'Back to your stay' })
-          .getAttribute('href'),
-      ).toBe(`/s/${token}?lang=en`)
+      // The way on is the door code's page, as the main action; the stay's home is the second one.
+      const toAccess = page.getByRole('link', {
+        name: 'Door code and how to get in',
+      })
+      expect(await toAccess.getAttribute('href')).toBe(
+        `/s/${token}/access?lang=en`,
+      )
+      expect(await toAccess.getAttribute('class')).toContain(
+        'ui-button--primary',
+      )
+      const toStay = page.getByRole('link', { name: 'Back to your stay' })
+      expect(await toStay.getAttribute('href')).toBe(`/s/${token}?lang=en`)
+      expect(await toStay.getAttribute('class')).toContain(
+        'ui-button--secondary',
+      )
       await shot(page, `${tag}-7-done`)
       await expectAxeClean(page)
       const body = await page.locator('body').innerText()

@@ -1,11 +1,12 @@
-// "Code not working?" (spec 3.4, decision 80). The dialog is part of the page, so the night contact is in the saved
-// copy and shows without a connection. Telling the host (which also shows the backup code) needs one; without it
+// "Code not working?" (spec 3.4, decision 80). The dialog is part of the page, so the night contact and 112 are in the
+// saved copy and show without a connection. Telling the host (which also shows the backup code) needs one; without it
 // the guest is pointed at the number.
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { pressCodeNotWorkingFn } from '#/server/guest/access'
 import { Button, Dialog, LinkButton, Notice, Stack, useT } from '#/ui'
 import { accessMessages } from './access-messages'
+import { EmergencyNumber } from './EmergencyNumber'
 import { dialable } from './phone'
 import { useReportOpen } from './report-window'
 import type { ReportWindow } from './report-window'
@@ -112,7 +113,9 @@ export function CodeNotWorking({
           ) : (
             <Stack gap="sm">
               <p className="ui-kicker">{t('phoneLabel')}</p>
-              <p className="guest-phone">{emergencyPhone}</p>
+              <p className="guest-phone" translate="no">
+                {emergencyPhone}
+              </p>
               <div>
                 <LinkButton
                   href={`tel:${dialable(emergencyPhone)}`}
@@ -124,6 +127,7 @@ export function CodeNotWorking({
               </div>
             </Stack>
           )}
+          <EmergencyNumber />
           {canReport && !isDone ? (
             <div>
               <Button
