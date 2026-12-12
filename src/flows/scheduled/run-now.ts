@@ -7,7 +7,7 @@
 // reconcile and delivery steps under that lease and nothing else: holding it is the one way never to overlap them.
 // Two reconcilers at once could plan or create the same keypad code twice; two deliveries could send one alert twice.
 // The per-stay lock would not help: the reconciler diffs every stay at once, not one stay.
-// - Lease held: the job is running now and does the same work in this run or the next one (5 minutes). Skip, logged.
+// - A busy first attempt gets one delayed retry. The scheduled job remains the fallback.
 // - Cost: a job tick that starts while this holds the lease (a few seconds) is skipped (`job_skipped`); the next tick
 //   runs 5 minutes later.
 // - SwitchBot's daily call limit: every call is counted as in the job (the step uses `access.openRun()` and
@@ -139,7 +139,23 @@ export async function reconcileAfterCheckIn(
   stayId: string,
   startLater: StartLater = startAfterResponse,
 ): Promise<NowOutcome> {
-  const outcome = await reconcileNow(services, stayId, 'check_in_completed')
+  return reconcileChange(services, stayId, startLater, 'check_in_completed')
+}
+
+type Change = 'check_in_completed' | 'booking_applied' | 'owner_action'
+async function reconcileChange(
+  services: AppServices,
+  stayId: string,
+  startLater: StartLater,
+  reason: Change,
+  retry = true,
+): Promise<NowOutcome> {
+  const outcome = await reconcileNow(services, stayId, reason)
+  if (outcome === 'lease_held' && retry)
+    startLater(
+      () => reconcileChange(services, stayId, startLater, reason, false),
+      DELIVER_RETRY_MS,
+    )
   if (
     outcome === 'done' &&
     (await codeAwaitingConfirmation(services, stayId))
@@ -150,6 +166,29 @@ export async function reconcileAfterCheckIn(
     )
   }
   return outcome
+}
+
+// Reuse scheduled steps and their existing lease, cutover, pause and daily budget rules.
+// Run them sequentially so they never compete with each other for the lease.
+export async function afterBookingChange(
+  services: AppServices,
+  stayId: string,
+  startLater: StartLater,
+): Promise<void> {
+  if (services.bookingSource && services.beds24WritesEnabled) {
+    const write = () =>
+      stepUnderJobLease(services, 'write-back-links', 'booking_applied')
+    if ((await write()) === 'lease_held') startLater(write, DELIVER_RETRY_MS)
+  }
+  if (services.access)
+    await reconcileChange(services, stayId, startLater, 'booking_applied')
+}
+
+export function afterOwnerChange(services: AppServices, stayId: string): void {
+  if (services.access)
+    startAfterResponse(() =>
+      reconcileChange(services, stayId, startAfterResponse, 'owner_action'),
+    )
 }
 
 async function reconcileNow(

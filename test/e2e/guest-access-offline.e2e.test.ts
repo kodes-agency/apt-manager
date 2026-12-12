@@ -129,12 +129,12 @@ describe('without a connection', () => {
       connection.cut()
       for (const expiry of ['1', null]) {
         await page.evaluate(
-          async ({ url, expiry }) => {
+          async ({ url: address, expiry: deadline }) => {
             const cache = await caches.open('pages')
             const headers = new Headers({ 'Content-Type': 'text/html' })
-            if (expiry) headers.set('x-access-until', expiry)
+            if (deadline) headers.set('x-access-until', deadline)
             await cache.put(
-              url,
+              address,
               new Response('old access content', { headers }),
             )
           },

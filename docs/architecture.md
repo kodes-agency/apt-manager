@@ -600,6 +600,12 @@ Errors log `errorName` and a short stack of file paths and function names (no me
 | Room changed (761531 → A10/A11, A10 ↔ A11) | Codes follow the real room: old room's code revoked or held, new room's code planned; ЕСТИ: DEL for the old place and NEW for the new one if exported, otherwise void + NEW (**assumption**) |
 | Cancelled → confirmed | Stay confirmed; new link. A stay whose personal data was purged takes its lead name and OTA reference back only here: any other message leaves a purged stay's lead name and OTA reference empty (the pull re-applies readable bookings while an unreadable one holds its cursor). The reinstatement also reopens the check-in, including the privacy confirmation, and takes the stay's check-in lock before the stay row, the same order as the purge |
 
+After a webhook applies a change, the response queues link write-back and access reconciliation.
+Only the booking ID is required in the authenticated signal. The API read supplies all booking data.
+Successful owner actions that affect access also queue reconciliation. These steps reuse the frequent
+job lease, write switches, cutover and device call budget. If the lease is busy the first attempt gets
+one retry after 30 seconds. The regular job remains the fallback after a restart.
+
 **Link write-back** (after apply, retried every 5 minutes): `writeGuestLink` adds the `GUESTLINK`
 info item, or updates the existing one by id so there is never a second one. With no stored item id it
 reads the booking first and updates a `GUESTLINK` item already there (an earlier create may have landed
@@ -1004,7 +1010,7 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 There is a Railway environment `staging` as well, for rehearsals and for recording vendor replies (below): door-code prefix
 `aptm-s-` and no Beds24 token. Its owner login may be password-only (`OWNER_SECOND_FACTOR=off`) only while it has no
 SwitchBot or Beds24 keys; with its own SwitchBot keys (the keypad test) it asks for the authenticator app, as production
-does. Both environments deploy from the same `master`.
+does. Staging follows `release/guest-v1`. Production follows `master`. Each has its own CI gate.
 
 **Environment safety.** Railway injects `RAILWAY_ENVIRONMENT_NAME` (`production` or `staging`) into every running
 service; nobody sets it, and a copied or reset variable block cannot drop it. It is absent locally, in CI and in the
@@ -1105,8 +1111,8 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
   a hash cannot be re-made without the guest's ID data and a changed hash would send a false correction to ЕСТИ. Before
   `DATA_KEY_V1` could ever be retired, run `scripts/print-row-hash-key.ts --yes` and pin the printed value in
   `ROW_HASH_KEY` (a secret as strong as the key itself). The step-by-step version is in [runbook.md](runbook.md).
-- **CI (P0.4 check 11):** `.github/workflows/ci.yml` runs once per commit, on pushes to `master` and on pull
-  requests (not on every branch push, so the same commit is not tested two or three times). Commits that only change
+- **CI (P0.4 check 11):** `.github/workflows/ci.yml` runs on pushes to `master` and `release/guest-v1` and on pull
+  requests. The release branch and proposed merge have separate checks. Commits that only change
   `docs/` skip it. No secrets and no deploy; every job uses the
   shared set-up in `.github/actions/setup` (pnpm from `packageManager`, Node from `.node-version`, frozen install). The
   jobs:

@@ -9,6 +9,8 @@
 // it is the only record of a body the phase-1 parser refuses. The recorder copies the request only once the secret is
 // accepted, so an unauthenticated body is never copied or read. Remove it (and the table and the overview counter)
 // after P0.2.
+import { afterBookingChange } from './scheduled/run-now'
+import type { StartLater } from './scheduled/run-now'
 import { raiseBeds24OwnerAlerts } from './beds24-owner-alerts'
 import { readSyncSettings } from './flow-settings'
 import type { SyncSettings } from './flow-settings'
@@ -24,6 +26,7 @@ export type { Beds24WebhookResult }
 export async function receiveBeds24Webhook(
   request: Request,
   services: AppServices,
+  startLater?: StartLater,
 ): Promise<Beds24WebhookResult> {
   const recorder = services.webhookRecorder ?? null
   const copy = recorder?.copyIfAuthorized(request) ?? null
@@ -56,6 +59,11 @@ export async function receiveBeds24Webhook(
               ),
           },
     onApplied: async (outcome, snapshot) => {
+      if (outcome.kind === 'applied' && startLater) {
+        startLater(() =>
+          afterBookingChange(services, outcome.stayId, startLater),
+        )
+      }
       const facts = ownerFactsOf(snapshot, outcome)
       if (facts.length === 0) return
       const { linkFailureUrgentHours } = await settings()

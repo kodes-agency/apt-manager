@@ -295,8 +295,12 @@ describe('check 7: CSRF', () => {
       })
     expect((await post('wrong-secret')).status).toBe(401)
     expect((await post(webhookSecret)).status).toBe(200)
-    // A body that is not a booking is refused by the parser (400), not by CSRF (403).
-    expect((await post(webhookSecret, { booking: { id: 1 } })).status).toBe(400)
+    // Only the ID is trusted as a lookup key. Other fields come from the API.
+    expect((await post(webhookSecret, { booking: { id: 1 } })).status).toBe(200)
+    expect((await post(webhookSecret, { booking: { id: -1 } })).status).toBe(
+      400,
+    )
+    expect((await post(webhookSecret, { booking: {} })).status).toBe(400)
   })
 })
 

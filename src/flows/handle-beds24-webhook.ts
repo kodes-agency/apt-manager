@@ -10,7 +10,8 @@
 // retry worker. `accepted` covers a message applied, already recorded, stale, ignored, or not applied (the booking is
 // gone or does not map, or there is no reader); `retry_later` a read back, an apply (or the settings read before it) that failed or
 // lost a race.
-import type { BookingSnapshot, BookingSource } from '#/modules/stays'
+import type { AppServices } from './services'
+import type { BookingSnapshot } from '#/modules/stays'
 import { logError, logInfo } from '#/platform/log'
 import { applyBooking } from './apply-booking'
 import type {
@@ -20,7 +21,7 @@ import type {
 } from './apply-booking'
 
 export interface HandleWebhookDeps extends Omit<ApplyBookingDeps, 'settings'> {
-  readonly source: Pick<BookingSource, 'parseWebhook'>
+  readonly source: AppServices['webhookParser']
   /**
    * The apply settings, or a loader the route passes so they are read per request, and only once the secret and
    * the body were accepted (an unauthenticated caller causes no database read).

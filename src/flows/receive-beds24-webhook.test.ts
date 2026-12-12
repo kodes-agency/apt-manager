@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import {
   WEBHOOK_SECRET_HEADER,
   createBeds24WebhookRecorder,
-  parseBeds24Webhook,
+  parseBookingSignal,
 } from '#/integrations/beds24'
 import { receiveBeds24Webhook } from './receive-beds24-webhook'
 import type { AppServices } from './services'
@@ -50,7 +50,7 @@ function setUp() {
   const services = {
     db,
     webhookParser: {
-      parseWebhook: (request: Request) => parseBeds24Webhook(request, SECRET),
+      parseWebhook: (request: Request) => parseBookingSignal(request, SECRET),
     },
     webhookRecorder: createBeds24WebhookRecorder({ secret: SECRET, save }),
     bookingSource: null,

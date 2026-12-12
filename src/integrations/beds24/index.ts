@@ -9,7 +9,7 @@ export type {
 } from './booking-source'
 export { createBeds24GuestMessenger } from './send-guest-message'
 export type { Beds24GuestMessengerConfig } from './send-guest-message'
-export { parseBeds24Webhook } from './parse-webhook'
+export { parseBeds24Webhook, parseBookingSignal } from './parse-webhook'
 export { createBeds24WebhookRecorder } from './record-webhook'
 export type {
   Beds24WebhookRecorder,

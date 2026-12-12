@@ -4,7 +4,7 @@
 import type { AccessProvider, GuestMessenger } from '#/modules/access'
 import type { Notifier } from '#/modules/alerts'
 import type { HashKey, RegistrationChannel } from '#/modules/registration'
-import type { BookingSource } from '#/modules/stays'
+import type { BookingSource, WebhookError } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import type { Result } from '#/shared/result'
@@ -54,7 +54,11 @@ export interface AppServices {
   /** `GUEST_ORIGIN`, or null when unset. */
   readonly guestOrigin: string | null
   /** Checks the webhook secret and parses the body; needs only `BEDS24_WEBHOOK_SECRET`, so it is always there. */
-  readonly webhookParser: Pick<BookingSource, 'parseWebhook'>
+  readonly webhookParser: {
+    parseWebhook: (
+      request: Request,
+    ) => Promise<Result<{ bookingId: number }, WebhookError>>
+  }
   /** The phase-0 webhook recorder; left out, nothing is recorded. Removed with its table after P0.2. */
   readonly webhookRecorder?: WebhookRecorder | null
   /** The Beds24 API for one property (`beds24.property_id`, read per run); null without `BEDS24_REFRESH_TOKEN`. */

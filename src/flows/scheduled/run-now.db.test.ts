@@ -162,6 +162,23 @@ describe('reconcileAfterCheckIn', () => {
     expect(held.delays()).toEqual([])
   })
 
+  test('retries a busy check-in once and still confirms a new code', async () => {
+    const stayId = await checkedInStay()
+    const t = testServices(NOW)
+    const held = heldLater()
+    const lease = createJobLease(db)
+    await lease.take(EVERY_5_MINUTES, OTHER_HOLDER, 600)
+    expect(await reconcileAfterCheckIn(t.services, stayId, held.later)).toBe(
+      'lease_held',
+    )
+    expect(held.delays()).toEqual([DELIVER_RETRY_MS])
+    await lease.release(EVERY_5_MINUTES, OTHER_HOLDER)
+    expect(await held.runAll()).toEqual(['done'])
+    expect(held.delays()).toEqual([CONFIRM_FOLLOW_UP_MS])
+    expect(await held.runAll()).toEqual(['done'])
+    expect(await grantStatuses(stayId)).toEqual(['confirmed'])
+  })
+
   test('skips while the 5-minute job holds its lease: the job does it', async () => {
     const stayId = await checkedInStay()
     await createJobLease(db).take(EVERY_5_MINUTES, OTHER_HOLDER, 600)

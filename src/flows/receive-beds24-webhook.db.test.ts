@@ -10,6 +10,7 @@ import {
   WEBHOOK_SECRET,
   bookingSnapshot,
   putSetting,
+  putStayTimes,
   resetJobTables,
   stayIdOfBooking,
   testServices,
@@ -57,6 +58,31 @@ function setUp(
 }
 
 describe('receiveBeds24Webhook', () => {
+  test('a same-day booking queues one link write after a successful apply and none for a duplicate', async () => {
+    await putStayTimes()
+    await putSetting('links.cutover_on', '2027-01-03')
+    const t = testServices(NOW, { access: null })
+    const booking = bookingSnapshot({ arrival: '2027-01-03' })
+    t.source.seed(booking)
+    const work: Array<() => Promise<unknown>> = []
+    const send = () =>
+      receiveBeds24Webhook(
+        t.source.webhookRequest(booking.bookingId, WEBHOOK_SECRET),
+        t.services,
+        (task) => work.push(task),
+      )
+    expect(await send()).toEqual({ kind: 'accepted' })
+    expect(await send()).toEqual({ kind: 'accepted' })
+    expect(work).toHaveLength(1)
+    expect(t.source.calls().map((c) => c.method)).not.toContain(
+      'writeGuestLink',
+    )
+    await work[0]()
+    expect(
+      t.source.calls().filter((c) => c.method === 'writeGuestLink'),
+    ).toHaveLength(1)
+  })
+
   test('a wrong secret is unauthorized, applies nothing and records no summary', async () => {
     const { booking, send, record } = setUp()
     expect(await send('wrong')).toEqual({ kind: 'unauthorized' })

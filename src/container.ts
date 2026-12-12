@@ -12,7 +12,7 @@ import {
   createBeds24GuestMessenger,
   createBeds24WebhookRecorder,
   createPostgresTokenStore,
-  parseBeds24Webhook,
+  parseBookingSignal,
 } from '#/integrations/beds24'
 import type {
   Beds24CallBudget,
@@ -138,7 +138,7 @@ export function buildServices(
     adminOrigin: config.adminOrigin,
     guestOrigin: config.guestOrigin,
     webhookParser: {
-      parseWebhook: (request) => parseBeds24Webhook(request, webhookSecret),
+      parseWebhook: (request) => parseBookingSignal(request, webhookSecret),
     },
     // Phase 0 (P0.2): remove with the recorder, its table and the overview counter once P0.2 is confirmed.
     webhookRecorder: createBeds24WebhookRecorder({

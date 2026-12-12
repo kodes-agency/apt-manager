@@ -83,7 +83,7 @@ Railway CLI's `railway environment config --json` shows what Railway holds (`env
 
 | Setting | Must be | Why |
 |---|---|---|
-| Source | The GitHub repository, branch `master`, for both environments | Both deploy from the same branch |
+| Source | Staging follows `release/guest-v1`. Production follows `master` | Test the candidate before merging |
 | Wait for CI | On | A red CI run blocks the deploy. A commit with no run (docs only) is skipped |
 | Builder | Railpack, with Node 24 from `.node-version` and pnpm from `packageManager` | Confirm the Node version in the build log |
 | Pre-deploy command | `pnpm db:migrate` | Applies new migrations before the new container takes traffic. If it fails, the deploy stops and the old container keeps serving |
@@ -98,10 +98,19 @@ Railway CLI's `railway environment config --json` shows what Railway holds (`env
 
 Variables are in [architecture.md, section 8](architecture.md#8-environments-secrets-ci).
 
-**Staging before the next deploy.** The app now refuses to start with `OWNER_SECOND_FACTOR=off` while `SWITCHBOT_TOKEN` or
-`BEDS24_REFRESH_TOKEN` is set, in any environment. Staging has its own SwitchBot keys, so before the next deploy either remove
-`OWNER_SECOND_FACTOR` from staging (the authenticator set up for its owner account still works) or remove the SwitchBot
-variables from it. Otherwise the new container refuses to start and Railway keeps the old one.
+**Staging configuration.** The app now refuses to start with `OWNER_SECOND_FACTOR=off` while `SWITCHBOT_TOKEN` or
+`BEDS24_REFRESH_TOKEN` is set, in any environment. Keep second factor enabled in staging. Rehearse on isolated test data and use a fake provider for automated tests.
+Check for active stays before changing any automation or touching a device.
+
+## Release verification
+
+Run the constraint preflight against the target database. Check a current backup exists, CI is green,
+and the staging source and deployment SHA match the candidate. Verify readiness, a normal owner login
+and the next scheduled run. Check the migration ledger and validate the CHECK constraints still marked
+NOT VALID, including guide_category_check after 0015. Migration 0016 keeps both sets of report fields
+empty on erasure during a rolling deploy. Keep all data keys and use a fallback build that understands
+the encrypted columns and checkout guides. Prefer fixing forward after new-format writes.
+Treat promotion to master as a separate approval.
 
 ## What happens on a deploy
 

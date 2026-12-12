@@ -96,6 +96,24 @@ export async function readWebhookJson(
   }
 }
 
+// The route reads the authoritative booking back from Beds24. Changes to unrelated
+// webhook fields must not delay a same-day arrival until the scheduled pull.
+export async function parseBookingSignal(
+  request: Request,
+  secret: string,
+): Promise<Result<{ bookingId: number }, WebhookError>> {
+  if (!isAuthorized(request.headers.get(WEBHOOK_SECRET_HEADER), secret))
+    return err(webhookError('unauthorized', 'Missing or wrong webhook secret'))
+  const body = await readWebhookJson(request)
+  if (!body.ok) return body
+  const parsed = z
+    .object({ booking: z.object({ id: z.number().int().positive() }) })
+    .safeParse(body.value)
+  return parsed.success
+    ? ok({ bookingId: parsed.data.booking.id })
+    : err(INVALID_BODY)
+}
+
 export async function parseBeds24Webhook(
   request: Request,
   secret: string,

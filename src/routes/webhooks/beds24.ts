@@ -3,6 +3,7 @@
 // handlers from the browser bundle). The flow says what happened; this route alone turns that into HTTP. Answers
 // carry no details; a 500 makes Beds24 retry (decision 65).
 import { createFileRoute } from '@tanstack/react-router'
+import { startAfterResponse } from '#/flows/scheduled/run-now'
 import { getServices } from '#/container'
 import { receiveBeds24Webhook } from '#/flows/receive-beds24-webhook'
 import type { Beds24WebhookResult } from '#/flows/receive-beds24-webhook'
@@ -28,7 +29,13 @@ export const Route = createFileRoute('/webhooks/beds24')({
   server: {
     handlers: {
       POST: async ({ request }) =>
-        answer(await receiveBeds24Webhook(request, getServices())),
+        answer(
+          await receiveBeds24Webhook(
+            request,
+            getServices(),
+            startAfterResponse,
+          ),
+        ),
     },
   },
 })

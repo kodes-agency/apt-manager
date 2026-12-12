@@ -294,10 +294,11 @@ async function finishCleanRun(services: AppServices): Promise<Finish> {
 }
 
 /** The steps a guest action may start at once (src/flows/scheduled/run-now.ts). */
-export type NowStep = 'reconcile-access' | 'deliver-alerts'
+export type NowStep = 'reconcile-access' | 'deliver-alerts' | 'write-back-links'
 const NOW_STEPS: Readonly<Record<NowStep, (r: Run) => Promise<StepStatus>>> = {
   'reconcile-access': reconcileStep,
   'deliver-alerts': deliverStep,
+  'write-back-links': writeBackStep,
 }
 
 /**
