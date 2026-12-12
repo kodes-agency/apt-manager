@@ -80,7 +80,7 @@ function savedPaths(page: Page): Promise<Array<string>> {
 }
 
 // The browser reaches the server through a small proxy the test can close: no connection, as in airplane mode.
-async function openConnection(): Promise<{
+async function openConnection(holdGuideScript?: () => Promise<void>): Promise<{
   readonly url: string
   readonly cut: () => void
 }> {
@@ -89,8 +89,16 @@ async function openConnection(): Promise<{
       new URL(incoming.url ?? '/', server.url),
       { method: incoming.method, headers: incoming.headers },
       (reply) => {
-        outgoing.writeHead(reply.statusCode ?? 502, reply.headers)
-        reply.pipe(outgoing)
+        const send = () => {
+          outgoing.writeHead(reply.statusCode ?? 502, reply.headers)
+          reply.pipe(outgoing)
+        }
+        if (
+          holdGuideScript &&
+          incoming.url?.startsWith('/assets/guides._slug-')
+        ) {
+          void holdGuideScript().then(send)
+        } else send()
       },
     )
     upstream.on('error', () => outgoing.destroy())
@@ -268,13 +276,28 @@ describe('the whole stay after check-in', () => {
       pin: '583920',
     })
     const guide = await seedAfterCheckInGuide()
+    let releaseScript: () => void = () => undefined
+    const script = new Promise<void>((resolve) => {
+      releaseScript = resolve
+    })
+    let waitingForScript = false
     try {
-      const connection = await openConnection()
+      const connection = await openConnection(() => {
+        waitingForScript = true
+        return script
+      })
       const context = await browser.newContext({
         viewport: { width: 390, height: HEIGHT },
       })
       const page = await context.newPage()
       await page.goto(`${connection.url}${path(stay)}`)
+      // Interrupting the connection as soon as the guide appears in the cache
+      // must not strand its route script on the network.
+      await expect.poll(() => waitingForScript, SAVE_WAIT).toBe(true)
+      expect(await savedPaths(page)).not.toContain(
+        path(stay, `/guides/${guide.slug}`),
+      )
+      releaseScript()
       await expect
         .poll(() => savedPaths(page), SAVE_WAIT)
         .toEqual(
@@ -299,6 +322,7 @@ describe('the whole stay after check-in', () => {
       expect(digits.replace(/\s+/g, '')).toBe('583920')
       await context.close()
     } finally {
+      releaseScript()
       await deleteGuide(db, guide.id)
     }
   })

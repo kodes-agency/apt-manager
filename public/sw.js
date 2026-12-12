@@ -463,16 +463,25 @@ async function savePage(page, assets, fresh) {
 }
 
 /**
- * Saves the built files not saved yet; one that fails does not undo the others. @param {URL[]} assets
+ * Saves missing files independently. A missing script or stylesheet prevents
+ * a prefetched route from working offline. Fonts and icons can fall back.
+ * @param {URL[]} assets
  */
 async function saveAssets(assets) {
   const savedAssets = await caches.open(ASSETS)
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     assets.map(async (asset) => {
-      if (await savedAssets.match(asset)) return
+      if (await savedAssets.match(asset, { ignoreVary: true })) return true
       const file = await fetch(asset)
-      if (isStorable(file)) await savedAssets.put(asset, file)
+      if (!isStorable(file)) return false
+      await savedAssets.put(asset, file)
+      return true
     }),
+  )
+  return results.every(
+    (result, i) =>
+      !/\.(js|css)$/.test(assets[i].pathname) ||
+      (result.status === 'fulfilled' && result.value),
   )
 }
 
@@ -558,7 +567,10 @@ async function saveListedPage(path, lang, languageChanged) {
   const pages = await caches.open(PAGES)
   const existing = await usableCopy(pages, key)
   const age = Date.now() - savedAt(existing)
-  if (existing && !languageChanged && age < refreshAgeOf(path)) return 'kept'
+  if (existing && !languageChanged && age < refreshAgeOf(path)) {
+    // Repair an interrupted save from an earlier worker before counting it.
+    if (await saveAssets(assetsIn(await existing.text()))) return 'kept'
+  }
   if (lang) url.searchParams.set('lang', lang)
   const response = await fetch(url, { cache: 'no-cache' }).catch(() => null)
   if (response === null) return 'stop'
@@ -568,11 +580,13 @@ async function saveListedPage(path, lang, languageChanged) {
   }
   if (isStorable(response)) {
     const html = await response.clone().text()
+    // Publish the HTML last. Losing the connection mid-save must leave the
+    // last working copy intact, never a new page without its route chunk.
+    if (!(await saveAssets(assetsIn(html)))) return 'stop'
     const current = await pages.match(key, { ignoreVary: true })
     if (!current || madeAt(current) <= madeAt(response)) {
       await pages.put(key, stamped(response))
     }
-    await saveAssets(assetsIn(html))
     return 'kept'
   }
   if (GONE.has(response.status)) {
