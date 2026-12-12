@@ -8,12 +8,18 @@ import {
 import appCss from '../styles.css?url'
 import { htmlLangOf } from './-html-lang'
 import { PROPERTY_BRAND } from '#/shared/brand'
+import { ICON_FILES, THEME_COLOUR, WEB_MANIFEST_PATH } from '#/shared/app-icons'
 // The two font files every page needs first (src/ui/styles/fonts.css): Manrope Latin for the text (digits and
 // punctuation are in it, so Bulgarian pages need it too), and Cormorant Garamond Latin for the property's name in the
 // header and the Latin titles. Preloaded, so the title is drawn once in its own face instead of in Georgia and then
 // again, a shift of the whole page below it.
 import textFont from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
 import titleFont from '@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-wght-normal.woff2?url'
+
+// The web app manifest and icons (src/shared/app-icons.ts), on every page. The manifest has no start_url, scope or id:
+// every guest address holds the guest's own token, so a fixed start address would open a page without it. With none,
+// Android Chrome and iOS Safari open the page that was added to the home screen, token included (decision 169; the
+// full reasoning is in scripts/icons.ts). The browser bar takes the page's limestone.
 
 export const Route = createRootRoute({
   head: () => ({
@@ -28,8 +34,18 @@ export const Route = createRootRoute({
       {
         title: PROPERTY_BRAND,
       },
+      { name: 'theme-color', content: THEME_COLOUR },
     ],
     links: [
+      { rel: 'manifest', href: WEB_MANIFEST_PATH },
+      { rel: 'icon', href: ICON_FILES.favicon, type: 'image/svg+xml' },
+      {
+        rel: 'icon',
+        href: ICON_FILES.favicon32,
+        type: 'image/png',
+        sizes: '32x32',
+      },
+      { rel: 'apple-touch-icon', href: ICON_FILES.appleTouch },
       {
         rel: 'preload',
         href: textFont,
