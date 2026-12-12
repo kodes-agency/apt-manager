@@ -28,7 +28,9 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-body);
   font-kerning: normal;
-  text-rendering: optimizeLegibility;
+  /* Keep fractional glyph widths. Rounding each letter on Linux shifts
+     whole lines when Manrope replaces the system font. */
+  text-rendering: geometricPrecision;
   -webkit-font-smoothing: antialiased;
 }
 
