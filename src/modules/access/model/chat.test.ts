@@ -10,7 +10,7 @@ import {
   makePoint,
   makeStay,
 } from './test-fixtures.test-support'
-import { chatDecision } from './chat'
+import { chatDecision, hasPlatformChat } from './chat'
 import type { AccessStay, Grant } from './types'
 import type { StayChannel } from '#/modules/stays'
 
@@ -248,5 +248,17 @@ describe('only codes the stay still wants go out in the chat', () => {
         now: NOW,
       }),
     ).toBe('not_wanted')
+  })
+})
+
+describe('hasPlatformChat', () => {
+  test.each([
+    ['airbnb', true],
+    ['booking', true],
+    ['vrbo', false],
+    ['direct', false],
+    ['other', false],
+  ] as const)('%s: %s', (channel: StayChannel, expected) => {
+    expect(hasPlatformChat(channel)).toBe(expected)
   })
 })

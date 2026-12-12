@@ -36,6 +36,10 @@ function GuestHomeRoute() {
         lang={lang}
         result={answer.result}
         houseRules={answer.houseRules}
+        checkOutGuides={answer.guides.filter(
+          (guide) => guide.category === 'check_out',
+        )}
+        canWrite={answer.canReportProblem}
       />
       {answer.canReportProblem ? (
         <ReportProblemLink token={token} lang={lang} />

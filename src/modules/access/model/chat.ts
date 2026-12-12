@@ -29,6 +29,11 @@ export const PLATFORM_CHAT_CHANNELS: readonly StayChannel[] = [
   'booking',
 ]
 
+/** Whether a booking's channel has that platform chat; the guest home words "ask in the chat" by it (decision 167). */
+export function hasPlatformChat(channel: StayChannel): boolean {
+  return PLATFORM_CHAT_CHANNELS.includes(channel)
+}
+
 export interface ChatInput {
   readonly grant: Grant
   /** Every grant of the stay, any status (to spot an earlier code already sent). */
@@ -81,7 +86,7 @@ export function chatDecision(input: ChatInput): ChatDecision {
   if (grant.status !== 'confirmed') return 'not_confirmed'
   if (now.getTime() >= grant.endsAt.getTime()) return 'ended'
   if (input.stay.checkInStatus !== 'completed') return 'check_in_not_complete'
-  if (!PLATFORM_CHAT_CHANNELS.includes(input.channel)) return 'not_wanted'
+  if (!hasPlatformChat(input.channel)) return 'not_wanted'
   if (!stillWanted(input)) return 'not_wanted'
   const byId = new Map(input.stayGrants.map((g) => [g.id, g]))
   const replaced = byId.get(grant.replacesGrantId ?? '')

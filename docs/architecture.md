@@ -113,7 +113,7 @@ apt-manager/
 │   │   ├── api/auth/$.ts         (built) Better Auth endpoints, only those in platform/auth/http-allowlist.ts
 │   │   ├── s.$token/             Guest app, one stay per link (page parts in `-check-in/` and `-guest/`)
 │   │   │   ├── route.tsx         (built) Resolves the token; layout, language switch, navigation
-│   │   │   ├── index.tsx         (built) Home: the next step for this stage of the stay; after check-in it asks the
+│   │   │   ├── index.tsx         (built) Home: departure card on check-out day (decision 167). after check-in it asks the
 │   │   │   │                     phone to save the whole stay for offline use (`-guest/stay-pages.ts`, decision 169)
 │   │   │   ├── check-in.tsx      (built) Guests (lead guest first, others added later), house rules, privacy notice, the live document scan (`-check-in/scanner/`)
 │   │   │   ├── access.tsx        (built) Door code, "code not working?" with night contact number, lockbox fallback, entrance instructions
@@ -986,7 +986,9 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   `after_check_in` once check-in is completed or access released. A held, cancelled or no-show stay sees none. A
   guide not open yet answers 404 with a plain "not available" page.
 - **Guest pages:** the home page lists the open guides by category in the guest's language (English when the
-  Bulgarian text is empty, marked `lang="en"`); the access page links the guide an access point names. A guide page
+  Bulgarian text is empty, marked `lang="en"`), check-out guides last; on the departure day its check-out card links
+  them too (`flows/load-guest-home.ts` `isDepartureDay`, decision 167); the access page links the guide an access
+  point names. A guide page
   saves itself for offline like home and access (`sw.js` already keeps every `/s/` page network-first); after check-in
   the home page has every open guide saved already, and drops a saved guide that is no longer open (decision 169). A link
   button opens in a new tab with `rel="noopener noreferrer"`; the copy button uses the clipboard API and says

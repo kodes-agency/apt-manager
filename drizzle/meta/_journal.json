@@ -106,6 +106,13 @@
       "when": 1796828322505,
       "tag": "0014_problem_report_encrypted_text",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796976565207,
+      "tag": "0015_guide_category_check_out",
+      "breakpoints": true
     }
   ]
 }

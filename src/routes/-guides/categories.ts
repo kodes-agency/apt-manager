@@ -6,4 +6,5 @@ export const CATEGORY_LABELS = {
   entrance: 'categoryEntrance',
   area: 'categoryArea',
   apartment: 'categoryApartment',
+  check_out: 'categoryCheckOut',
 } as const satisfies Record<GuideCategory, string>

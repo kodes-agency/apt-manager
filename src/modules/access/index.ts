@@ -49,6 +49,6 @@ export type {
   ShownAccessPoint,
 } from './model/show'
 export { guestAccessView } from './model/show'
-export { chatDecision } from './model/chat'
+export { chatDecision, hasPlatformChat } from './model/chat'
 export type { AccessPointLabel } from './model/label'
 export { accessPointTitle } from './model/label'
