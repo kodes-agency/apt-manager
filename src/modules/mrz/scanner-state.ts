@@ -9,7 +9,7 @@ export type ScanHint =
   | Hint
   | 'starting'
   | 'preparing'
-  | 'confirm'
+  | 'detail'
   | 'manual'
   | 'manualFailed'
   | 'failed'
@@ -45,6 +45,7 @@ export interface ScannerStatus {
   /** The flow's first step for the chosen document. */
   readonly begin: (doc: FlowDocument) => void
   readonly advance: (event: FlowEvent) => void
+  readonly onPassportPage: () => boolean
   readonly onCodeLineStep: () => boolean
   /** A check that stays true until the next end(): late work of an earlier session drops itself with it. */
   readonly session: () => () => boolean
@@ -70,6 +71,7 @@ export function createScannerStatus(
     advance: (event) => {
       flow = nextFlow(flow, event)
     },
+    onPassportPage: () => flow.step === 'page',
     onCodeLineStep: () => flow.step === 'back' || flow.step === 'page',
     session: () => {
       const id = sessionId

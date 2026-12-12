@@ -12,6 +12,7 @@ import type {
   ScannerState,
   loadLiveScanner,
 } from '#/modules/mrz'
+import { DocumentGlyph } from './DocumentGlyph'
 import { hintText } from './hint-text'
 import { scannerMessages } from './messages'
 
@@ -118,12 +119,16 @@ export function LiveScannerView({
   }, [scanner, doc, today])
 
   const hint = hintText(t, state, doc)
+  const canShoot = state.canShutter || state.canRetry
+  const done = state.step === 'done'
+  const rows = doc === 'passport' ? t('pageLines') : t('cardLines')
   return (
     <dialog
       ref={dialogRef}
       className="scan-camera"
       data-shape={doc === 'passport' ? 'page' : 'card'}
       aria-label={t('cameraTitle')}
+      aria-describedby="scan-rows"
     >
       <video
         ref={videoRef}
@@ -143,18 +148,18 @@ export function LiveScannerView({
         <span className="scan-camera__corner scan-camera__corner--tr" />
         <span className="scan-camera__corner scan-camera__corner--bl" />
         <span className="scan-camera__corner scan-camera__corner--br" />
-        <span className="scan-camera__zone">
-          {'<<< '}
-          {t('codeLines')}
-          {' <<<'}
-        </span>
+        <span className="scan-camera__zone" />
         <span className="scan-camera__done">
           <Icon name="check" />
         </span>
       </div>
+      <p className="scan-camera__rows" id="scan-rows">
+        {rows}
+      </p>
       <header className="scan-camera__top">
         <p className="scan-camera__step">
-          {doc === 'passport' ? t('stepPage') : t('stepBack')}
+          <DocumentGlyph doc={doc} />
+          <strong>{doc === 'passport' ? t('stepPage') : t('stepBack')}</strong>
         </p>
         <button
           type="button"
@@ -174,7 +179,7 @@ export function LiveScannerView({
         {hint.text}
       </p>
       <footer className="scan-camera__bottom">
-        {state.torch === 'none' ? null : (
+        {state.torch === 'none' || !canShoot ? null : (
           <button
             type="button"
             className="scan-camera__icon-button"
@@ -187,24 +192,36 @@ export function LiveScannerView({
             </svg>
           </button>
         )}
-        {state.canShutter ? (
+        {!done && (
           <button
             type="button"
-            className="scan-camera__pill"
-            onClick={() => controls.current?.shutter()}
+            className="scan-camera__shutter"
+            aria-label={canShoot ? undefined : hint.text}
+            aria-disabled={!canShoot}
+            aria-busy={!canShoot}
+            onClick={() => {
+              if (canShoot) controls.current?.shutter()
+            }}
           >
-            {t('shutter')}
+            <span className="scan-camera__disc" aria-hidden="true">
+              {canShoot && (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              )}
+            </span>
+            <span className="scan-camera__caption">
+              {state.canRetry ? t('retry') : t('shutter')}
+            </span>
           </button>
-        ) : null}
-        {state.canRetry ? (
-          <button
-            type="button"
-            className="scan-camera__pill"
-            onClick={() => controls.current?.retry()}
-          >
-            {t('retry')}
-          </button>
-        ) : null}
+        )}
       </footer>
     </dialog>
   )

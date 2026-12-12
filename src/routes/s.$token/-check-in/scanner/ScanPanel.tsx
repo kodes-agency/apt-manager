@@ -6,6 +6,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import {
   Button,
+  Icon,
   Notice,
   RadioGroup,
   Stack,
@@ -18,6 +19,7 @@ import { loadLiveScanner } from '#/modules/mrz'
 import type { CameraProblem, FlowDocument, ScanResult } from '#/modules/mrz'
 import type { ScanSuggestions } from '../scanner'
 import type { LiveScannerView, ScannerModule } from './LiveScannerView'
+import { DocumentGlyph } from './DocumentGlyph'
 import { scannerMessages } from './messages'
 import type { ScannerT } from './messages'
 import { scanFillOf } from './scan-fill'
@@ -227,52 +229,10 @@ function DocumentChoice({
               {loading === choice.doc ? t('loading') : choice.hint}
             </span>
           </span>
+          <Icon name="chevron" />
         </button>
       ))}
     </div>
-  )
-}
-
-/** A card or a passport page with its code lines at the bottom. */
-function DocumentGlyph({ doc }: { readonly doc: FlowDocument }) {
-  const isPage = doc === 'passport'
-  return (
-    <svg
-      className="scan-choice__glyph"
-      viewBox="0 0 64 44"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect
-        className="scan-choice__paper"
-        x="2"
-        y={isPage ? 1 : 4}
-        width="60"
-        height={isPage ? 42 : 37}
-        rx={isPage ? 2 : 5}
-      />
-      {(isPage ? [31, 36] : [25, 30, 35]).map((y) => (
-        <rect
-          key={y}
-          className="scan-choice__mrz"
-          x="7"
-          y={y}
-          width="50"
-          height="2.4"
-          rx="1"
-        />
-      ))}
-      {isPage ? (
-        <rect
-          className="scan-choice__photo"
-          x="7"
-          y="6"
-          width="14"
-          height="18"
-          rx="1"
-        />
-      ) : null}
-    </svg>
   )
 }
 

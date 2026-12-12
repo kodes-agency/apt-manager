@@ -1,5 +1,6 @@
 // The rear camera inside the page (getUserMedia): start it, copy the area under the guide frame, switch the torch,
 // stop it. Frames are only drawn into canvases in memory: nothing is recorded, kept or uploaded. Browser-only.
+import { guideToVideo } from './guide'
 import type { Rect, Size } from './guide'
 
 // The highest resolution the camera offers, up to 4K: phones that cannot focus close (recent iPhone Pro main cameras)
@@ -187,4 +188,68 @@ export function grabRegion(
       height,
     )
   return canvas
+}
+
+/** One optional still from the existing camera. No flash, upload or persistent file.
+ * If still capture is unavailable, the caller already has the native video frame.
+ */
+export async function captureDetail(
+  track: MediaStreamTrack,
+  box: {
+    readonly guide: { left: number; top: number; width: number; height: number }
+    readonly viewport: Size
+  },
+  margin: number,
+  minimumWidth: number,
+  isCurrent: () => boolean,
+): Promise<HTMLCanvasElement | null> {
+  if (
+    typeof ImageCapture === 'undefined' ||
+    typeof createImageBitmap === 'undefined'
+  )
+    return null
+  let bitmap: ImageBitmap | undefined
+  try {
+    const camera = new ImageCapture(track)
+    // Some browsers implement still capture without capability discovery.
+    const capabilities =
+      typeof camera.getPhotoCapabilities === 'function'
+        ? await camera.getPhotoCapabilities().catch(() => undefined)
+        : undefined
+    if (!isCurrent()) return null
+    const width = capabilities?.imageWidth?.max
+    const blob = await camera.takePhoto({
+      fillLightMode: 'off',
+      ...(width && width > 0 ? { imageWidth: width } : {}),
+    })
+    if (!isCurrent()) return null
+    bitmap = await createImageBitmap(blob)
+    if (!isCurrent()) return null
+    const region = guideToVideo(box.guide, box.viewport, bitmap, margin)
+    if (region.width <= minimumWidth || region.height < 2) return null
+    const canvas = document.createElement('canvas')
+    // Cap the working copy even on cameras with very large stills.
+    const scale = Math.min(1, 3200 / region.width)
+    canvas.width = Math.round(region.width * scale)
+    canvas.height = Math.round(region.height * scale)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(
+      bitmap,
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    )
+    return canvas
+  } catch {
+    // A track may only support video, or be closed while taking the still.
+    return null
+  } finally {
+    bitmap?.close()
+  }
 }

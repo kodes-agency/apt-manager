@@ -1,23 +1,18 @@
-// The live scanner: the camera opens in the page, the guide frame and hints lead the guest, and the code lines are
-// captured by themselves once they read (the back of an ID card, or the photo page of a passport). Nothing else is
-// read; the date of issue is worked out from the expiry date in the code lines. Frames are drawn into canvases in
-// memory, read, and wiped; nothing is uploaded or kept. The screen (React) gives the video element and where the
-// guide frame is, and renders the state this reports. Browser-only.
-//
-// This file puts the scanner together and holds its life (start, capture, close). The state, the flow's step and the
-// session are in scanner-state.ts, the camera in scanner-camera.ts, the reader's loading and watchdog in
-// scanner-reader.ts, and the reads themselves in scanner-reads.ts.
+// The camera preview provides guidance only. The guest explicitly takes a
+// photo before the scanner loads OCR or reads any text.
+import { takePhoto } from './detail'
+import { releaseCanvas } from './image'
+import { mrzHint } from './guide'
+import { lookAtFrame } from './live'
+import { readPhoto } from './scanner-reads'
 import { cameraUnavailable } from './camera'
 import type { CameraProblem } from './camera'
 import type { FlowDocument } from './flow'
 import { createScannerCamera } from './scanner-camera'
 import type { GuideBox, ScannerCamera } from './scanner-camera'
-import { createScannerReader } from './scanner-reader'
-import type { ScannerReader } from './scanner-reader'
-import { codeLineLoop, createLoopRunner, manualCapture } from './scanner-reads'
-import type { ReadSteps } from './scanner-reads'
+import { createScannerReader, LOAD_WATCHDOG_MS } from './scanner-reader'
 import { IDLE_STATE, createScannerStatus } from './scanner-state'
-import type { ScannerState, ScannerStatus } from './scanner-state'
+import type { ScanHint, ScannerState, ScannerStatus } from './scanner-state'
 import { scanResultOf } from './scan-result'
 import type { ScanResult } from './scan-result'
 import type { IsoDate, ParsedMrz } from './types'
@@ -55,20 +50,15 @@ export interface LiveScanner {
   start: (doc: FlowDocument) => Promise<void>
   /** Stop everything: the camera goes off and late work is dropped. Safe to call more than once. */
   close: () => void
-  /** The "take the photo now" button: the full read of the current frame. */
+  /** Capture one guided photo, including when retaking a failed shot. */
   shutter: () => void
-  retry: () => void
   toggleTorch: () => void
 }
 
 /** What a reading gives the form, or null when it cannot be turned into a result. */
-function resultOf(
-  reading: ParsedMrz,
-  today: IsoDate,
-  nameAgreed: boolean,
-): ScanResult | null {
+function resultOf(reading: ParsedMrz, today: IsoDate): ScanResult | null {
   try {
-    return scanResultOf(reading, { today, nameAgreed })
+    return scanResultOf(reading, { today, nameAgreed: false })
   } catch {
     return null
   }
@@ -82,15 +72,13 @@ function buzz(): void {
 interface StartParts {
   readonly status: ScannerStatus
   readonly camera: ScannerCamera
-  readonly reader: ScannerReader
   readonly close: () => void
   readonly fail: (problem: CameraProblem | 'stopped') => void
 }
 
-/** Open the camera for `doc` and start reading; a camera that cannot start (or stops later) closes the scanner. */
+/** Open the camera for `doc` and enable the shutter; a camera that cannot start (or stops later) closes the scanner. */
 async function startScanner(
-  { status, camera, reader, close, fail }: StartParts,
-  startReading: () => void,
+  { status, camera, close, fail }: StartParts,
   doc: FlowDocument,
 ): Promise<void> {
   close()
@@ -101,8 +89,6 @@ async function startScanner(
   }
   const isWanted = status.session()
   status.set({ ...IDLE_STATE, step: 'starting', doc })
-  // The reader loads while the guest answers the camera prompt.
-  reader.prepare().catch(() => undefined)
   const started = await camera.open(isWanted)
   if (started === null) return
   if (typeof started === 'string') {
@@ -115,33 +101,103 @@ async function startScanner(
   status.begin(doc)
   status.set({
     step: 'scanning',
-    hint: reader.isReady() ? 'find' : 'preparing',
+    hint: 'find',
+    canShutter: true,
     torch: started.hasTorch ? 'off' : 'none',
   })
-  startReading()
 }
 
 export function createLiveScanner(options: LiveScannerOptions): LiveScanner {
   const status = createScannerStatus(options.onState)
   const camera = createScannerCamera(options.video, options.guideBox)
-  const reader = createScannerReader((progress) =>
-    status.set({ hint: 'preparing', progress }),
-  )
-  const loops = createLoopRunner(() =>
-    status.set({ hint: 'failed', canRetry: true, canShutter: false }),
-  )
-  const steps: ReadSteps = {
-    reader,
-    grabFrame: camera.grabFrame,
-    setState: status.set,
-    capture,
-  }
-  const readLoop = (isCurrent: () => boolean) => codeLineLoop(steps, isCurrent)
+  let active: HTMLCanvasElement | null = null
+  let busy = false
+  let timer: ReturnType<typeof setTimeout> | undefined
 
-  function capture(reading: ParsedMrz, nameAgreed: boolean): boolean {
-    const result = resultOf(reading, options.today, nameAgreed)
+  // Sample a small preview for positioning only. Do not gate the shutter
+  // on detection, as faint strips may be legible only in the full photo.
+  function preview() {
+    if (!status.onCodeLineStep() || busy) return
+    const frame = camera.grabFrame(500)
+    if (frame) {
+      const look = lookAtFrame(frame)
+      releaseCanvas(frame)
+      const guidance = mrzHint({
+        ...look,
+        band: look.geometry,
+        lineCount: look.band?.lineCount,
+        failedReads: 0,
+      })
+      // A three-row ID can look sharp and level in a passport guide.
+      // Keep the shutter available, but don't signal a correctly framed page.
+      const hint =
+        guidance === 'read' &&
+        status.onPassportPage() &&
+        look.band?.lineCount === 3
+          ? 'find'
+          : guidance
+      status.set({
+        hint,
+        guide: hint === 'read' ? 'ready' : 'searching',
+      })
+    }
+    timer = setTimeout(preview, 500)
+  }
+
+  function retake(hint: ScanHint) {
+    status.set({
+      hint,
+      canRetry: true,
+      canShutter: false,
+      guide: 'searching',
+      progress: null,
+    })
+    timer = setTimeout(preview, 3500)
+  }
+
+  async function shutter() {
+    if (busy || !status.onCodeLineStep()) return
+    clearTimeout(timer)
+    busy = true
+    const current = status.session()
+    let pending = true
+    const reader = createScannerReader((progress) => {
+      if (current() && pending) status.set({ hint: 'preparing', progress })
+    })
+    let photo: HTMLCanvasElement | null = null
+    try {
+      status.set({ hint: 'detail', canRetry: false, canShutter: false })
+      const snapshot = camera.grabFrame()
+      if (!snapshot) return retake('manualFailed')
+      photo = await takePhoto(snapshot, camera.detailFrame, current)
+      if (!current()) return
+      if (!photo) return retake('manualFailed')
+      active = photo
+      status.set({ hint: 'preparing', progress: null })
+      await reader.guarded(reader.prepare(), LOAD_WATCHDOG_MS)
+      if (!current()) return
+      status.set({ hint: 'manual', progress: null })
+      const { reading, hint } = await reader.guarded(
+        readPhoto(photo, () => current() && pending),
+      )
+      if (!current()) return
+      if (!reading) return retake(hint)
+      if (!capture(reading)) retake('manualFailed')
+    } catch {
+      if (current()) retake('failed')
+    } finally {
+      pending = false
+      if (photo) releaseCanvas(photo)
+      if (current()) {
+        busy = false
+        active = null
+      }
+    }
+  }
+
+  function capture(reading: ParsedMrz): boolean {
+    const result = resultOf(reading, options.today)
     if (result === null) return false
-    loops.stop()
     buzz()
     status.advance({ type: 'mrzRead', format: reading.format })
     status.set(CAPTURED)
@@ -156,7 +212,11 @@ export function createLiveScanner(options: LiveScannerOptions): LiveScanner {
 
   function close(): void {
     status.end()
-    loops.stop()
+    if (active) releaseCanvas(active)
+    active = null
+    clearTimeout(timer)
+    timer = undefined
+    busy = false
     camera.close()
   }
 
@@ -166,25 +226,13 @@ export function createLiveScanner(options: LiveScannerOptions): LiveScanner {
   }
 
   return {
-    start: (doc) =>
-      startScanner(
-        { status, camera, reader, close, fail },
-        () => loops.start(readLoop),
-        doc,
-      ),
+    start: async (doc) => {
+      await startScanner({ status, camera, close, fail }, doc)
+      if (status.onCodeLineStep() && timer === undefined) preview()
+    },
     close,
     shutter: () => {
-      const isWanted = status.session()
-      void manualCapture(steps, {
-        stillHere: () => isWanted() && status.onCodeLineStep(),
-        stopLoop: loops.stop,
-        restartLoop: () => loops.start(readLoop),
-      })
-    },
-    retry: () => {
-      if (!status.onCodeLineStep()) return
-      status.set({ hint: 'preparing', canRetry: false })
-      loops.start(readLoop)
+      void shutter()
     },
     toggleTorch: () => {
       void camera.toggleTorch().then((torch) => {

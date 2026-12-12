@@ -2,6 +2,7 @@
 // copied into for every frame (wiped when the camera closes). Browser-only.
 import {
   cameraProblem,
+  captureDetail,
   grabRegion,
   setTorch,
   startCamera,
@@ -36,8 +37,11 @@ export interface ScannerCamera {
     isWanted: () => boolean,
   ) => Promise<Camera | CameraProblem | null>
   readonly isOpen: () => boolean
-  /** The area under the guide in the current video frame (in the shared frame canvas), or null before the video runs. */
-  readonly grabFrame: () => HTMLCanvasElement | null
+  readonly detailFrame: (
+    isCurrent: () => boolean,
+  ) => Promise<HTMLCanvasElement | null>
+  /** A new guide crop owned by the caller. */
+  readonly grabFrame: (maxWidth?: number) => HTMLCanvasElement | null
   /** Switch the torch: what the torch button shows now, or null with no camera open. */
   readonly toggleTorch: () => Promise<'on' | 'off' | 'none' | null>
   readonly close: () => void
@@ -66,7 +70,7 @@ export function createScannerCamera(
     }
   }
 
-  function grabFrame(): HTMLCanvasElement | null {
+  function grabFrame(maxWidth?: number): HTMLCanvasElement | null {
     const box = guideBox()
     if (!video.videoWidth || box === null) return null
     const region = guideToVideo(
@@ -75,9 +79,28 @@ export function createScannerCamera(
       { width: video.videoWidth, height: video.videoHeight },
       GUIDE_MARGIN,
     )
-    return region.width > 1 && region.height > 1
-      ? grabRegion(video, region, frameCanvas)
-      : null
+    if (region.width <= 1 || region.height <= 1) return null
+    if (!maxWidth) return grabRegion(video, region, frameCanvas)
+    const preview = document.createElement('canvas')
+    preview.width = Math.min(region.width, maxWidth)
+    preview.height = Math.max(
+      1,
+      Math.round((region.height * preview.width) / region.width),
+    )
+    preview
+      .getContext('2d', { willReadFrequently: true })
+      ?.drawImage(
+        video,
+        region.x,
+        region.y,
+        region.width,
+        region.height,
+        0,
+        0,
+        preview.width,
+        preview.height,
+      )
+    return preview
   }
 
   async function toggleTorch() {
@@ -99,5 +122,24 @@ export function createScannerCamera(
     releaseCanvas(frameCanvas)
   }
 
-  return { open, isOpen: () => camera !== null, grabFrame, toggleTorch, close }
+  async function detailFrame(isCurrent: () => boolean) {
+    const box = guideBox()
+    if (!camera || !box || !isCurrent()) return null
+    return captureDetail(
+      camera.track,
+      box,
+      GUIDE_MARGIN,
+      frameCanvas.width,
+      isCurrent,
+    )
+  }
+
+  return {
+    detailFrame,
+    open,
+    isOpen: () => camera !== null,
+    grabFrame,
+    toggleTorch,
+    close,
+  }
 }

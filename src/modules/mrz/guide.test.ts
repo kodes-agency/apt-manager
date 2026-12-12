@@ -200,3 +200,22 @@ describe('guideToVideo', () => {
     expect(Number.isInteger(rect.x) && Number.isInteger(rect.width)).toBe(true)
   })
 })
+
+test('two long rows need more space in the preview and on retake', () => {
+  const page = {
+    brightness: 150,
+    glare: 0,
+    band: geometry({ fill: 0.73 }),
+    lineCount: 2,
+    failedReads: 0,
+  }
+  expect(mrzHint(page)).toBe('pageCloser')
+  expect(mrzHint({ ...page, failedReads: GUIDE_LIMITS.failedReadsHint })).toBe(
+    'pageCloser',
+  )
+  expect(mrzHint({ ...page, lineCount: 3 })).toBe('read')
+  expect(mrzHint({ ...page, band: geometry({ fill: 0.83 }) })).toBe('read')
+  expect(
+    mrzHint({ ...page, band: geometry({ fill: 0.73, clipped: true }) }),
+  ).toBe('further')
+})

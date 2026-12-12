@@ -159,3 +159,12 @@ describe('runStages', () => {
     expect(log.built).toEqual(['none found', 'still none'])
   })
 })
+
+test('cancellation stops further OCR passes', async () => {
+  const { stage, log, io } = harness()
+  await runStages([stage('one', [miss('a'), miss('b')])], {
+    ...io,
+    current: () => log.ran.length === 0,
+  })
+  expect(log.ran).toEqual(['a'])
+})

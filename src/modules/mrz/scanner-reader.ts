@@ -16,12 +16,10 @@ export class TimeoutError extends Error {
 }
 
 export interface ScannerReader {
-  /** True once both parts have loaded, until a read hangs. */
-  readonly isReady: () => boolean
   /** Load both parts (a no-op for a part already loaded). */
   readonly prepare: () => Promise<void>
   /**
-   * OCR work with a watchdog: work that hangs throws away the OCR worker and throws a TimeoutError (the loop fails
+   * OCR work with a watchdog: work that hangs throws away the OCR worker and throws a TimeoutError (the read fails
    * and Retry shows). After a timeout the hung work may still hold its canvas.
    */
   readonly guarded: <T>(work: Promise<T>, ms?: number) => Promise<T>
@@ -56,5 +54,5 @@ export function createScannerReader(
     return result
   }
 
-  return { isReady: () => ready, prepare, guarded }
+  return { prepare, guarded }
 }

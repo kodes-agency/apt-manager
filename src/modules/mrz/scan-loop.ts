@@ -49,6 +49,7 @@ export interface ScanIo<TPlan, TAttempt, TReading extends Reading> {
     plan: TPlan,
   ) => Promise<{ result: TReading | null; attempt: TAttempt }>
   readonly now: () => number
+  readonly current?: () => boolean
   readonly limits?: ScanLimits
 }
 
@@ -64,12 +65,18 @@ export interface ScanOutcome<TAttempt, TReading extends Reading> {
  */
 export async function runStages<TPlan, TAttempt, TReading extends Reading>(
   stages: ReadonlyArray<() => readonly TPlan[]>,
-  { run, now, limits = SCAN_LIMITS }: ScanIo<TPlan, TAttempt, TReading>,
+  {
+    run,
+    now,
+    current,
+    limits = SCAN_LIMITS,
+  }: ScanIo<TPlan, TAttempt, TReading>,
 ): Promise<ScanOutcome<TAttempt, TReading>> {
   const started = now()
   let attempts: TAttempt[] = []
   let best: TReading | null = null
   const hasBudget = (): boolean =>
+    (current?.() ?? true) &&
     withinBudget(
       { passes: attempts.length, elapsedMs: now() - started },
       limits,

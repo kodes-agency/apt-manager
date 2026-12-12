@@ -67,6 +67,7 @@ export interface AnalysisLevel {
 
 export interface LocateOptions {
   readonly diagonal?: boolean
+  readonly faint?: boolean
 }
 
 /** PCA ellipse of a connected component: centre, orientation (radians, -90..90°), length and thickness. */
@@ -350,10 +351,10 @@ function sameBand(a: Band, b: Band): boolean {
 }
 
 /** Best band first; drop lower-scoring bands that sit on top of a better one. */
-function rankBands(bands: readonly Band[]): Band[] {
+function rankBands<T extends Band>(bands: readonly T[]): T[] {
   return [...bands]
     .sort((a, b) => b.score - a.score)
-    .reduce<Band[]>(
+    .reduce<T[]>(
       (kept, band) =>
         kept.some((other) => sameBand(other, band)) ? kept : [...kept, band],
       [],
@@ -361,9 +362,12 @@ function rankBands(bands: readonly Band[]): Band[] {
 }
 
 /** Bands of near-horizontal MRZ lines in a black-hat plane. */
-function horizontalBands(strokes: Plane): Band[] {
-  const edges = sobelXAbs(strokes)
-  const mask = binarize(edges, otsuThreshold(edges))
+function horizontalBands(strokes: Plane, faint = false): Band[] {
+  const edges = faint ? strokes : sobelXAbs(strokes)
+  // Soft edges sometimes merge two rows into one. Thresholding the ink
+  // itself preserves the gap and avoids depending on a steep gradient.
+  const threshold = otsuThreshold(edges)
+  const mask = binarize(edges, faint ? Math.round(threshold * 1.2) : threshold)
   return CLOSING_WIDTHS.flatMap((size) => {
     const blobs = lineBlobs(labelComponents(closeRows(mask, size)))
     return chainsFrom(blobs).map((chain) => bandOf(chain, blobs))
@@ -427,7 +431,7 @@ function rotatedBands(strokes: Plane, angle: number): Band[] {
  */
 export function locateMrz(
   image: RgbaImage,
-  { diagonal = false }: LocateOptions = {},
+  { diagonal = false, faint = false }: LocateOptions = {},
 ): Band[] {
   const strokes = blackhat(
     inkPlane(image.data, image.width, image.height),
@@ -437,8 +441,8 @@ export function locateMrz(
   const bands = diagonal
     ? DIAGONALS.flatMap((angle) => rotatedBands(strokes, angle))
     : [
-        ...horizontalBands(strokes),
-        ...horizontalBands(transpose(strokes)).map(untransposed),
+        ...horizontalBands(strokes, faint),
+        ...horizontalBands(transpose(strokes), faint).map(untransposed),
       ]
   const strokeMask = binarize(strokes, otsuThreshold(strokes))
   return rankBands(bands)
@@ -446,22 +450,34 @@ export function locateMrz(
     .map((band) => withOrientationHint(band, strokeMask))
 }
 
+interface PhotoBand extends Band {
+  /** The text itself, excluding the extra space for OCR. */
+  readonly print: LocatedBand
+}
+
 /**
  * Map a band from analysis coordinates to photo coordinates (`toSource` photo pixels per analysis pixel) and add a
  * quiet-zone margin around the lines, so line ends cut short by the localisation are not lost.
  */
-export function toPhotoBand(band: Band, toSource: number): Band {
+export function toPhotoBand(band: Band, toSource: number): PhotoBand {
   const length =
     band.length * (1 + 2 * MARGIN.alongFraction) +
     2 * MARGIN.along * band.charHeight
   const height = band.height + 2 * MARGIN.across * band.charHeight
-  return Object.freeze({
-    ...band,
+  const print = {
     cx: band.cx * toSource,
     cy: band.cy * toSource,
+    length: band.length * toSource,
+    height: band.height * toSource,
+    charHeight: band.charHeight * toSource,
+    angle: band.angle,
+  }
+  return Object.freeze({
+    ...band,
+    ...print,
+    print,
     length: length * toSource,
     height: height * toSource,
-    charHeight: band.charHeight * toSource,
     pitch: band.pitch * toSource,
     score: band.score * toSource,
   })
@@ -474,7 +490,7 @@ export function toPhotoBand(band: Band, toSource: number): Band {
 export function locateInPhoto(
   levels: readonly AnalysisLevel[],
   options: LocateOptions = {},
-): Band[] {
+): PhotoBand[] {
   return rankBands(
     levels.flatMap(({ image, toSource }) =>
       locateMrz(image, options).map((band) => toPhotoBand(band, toSource)),

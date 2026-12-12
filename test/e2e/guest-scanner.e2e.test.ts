@@ -376,16 +376,63 @@ describe('scanning a Bulgarian ID card', () => {
         `${tag}-1-panel`,
         page.getByRole('heading', { name: 'Scan your document' }),
       )
+      for (const choice of await page.locator('.scan-choice__text').all()) {
+        const box = await choice.boundingBox()
+        expect(box?.width).toBeGreaterThan(100)
+      }
       await expectAxeClean(page)
 
       await page.getByRole('button', { name: /^ID card/ }).click()
       const cameraScreen = page.getByRole('dialog', { name: 'Document camera' })
       await shows(cameraScreen)
+      await shows(cameraScreen.getByText('Back of the ID card'))
+      await shows(cameraScreen.getByText('3 rows with <<<'))
+      await shows(cameraScreen.locator('.scan-camera__zone'))
       await shows(
         page.locator('.scan-camera__guide[data-state="ready"]'),
         SCAN_MS,
       )
       await shot(page, `${tag}-2-camera`)
+      expect(await page.getByText('Filled in from your document').count()).toBe(
+        0,
+      )
+      expect(
+        await page.evaluate(() =>
+          performance
+            .getEntriesByType('resource')
+            .some((entry) => entry.name.includes('/ocr/')),
+        ),
+      ).toBe(false)
+      if (camera === 'portrait') {
+        // A completely dark native still must prompt a retake even while
+        // the preview shows a readable card. The next tap uses the snapshot.
+        await page.evaluate(() => {
+          Object.defineProperty(window, 'ImageCapture', {
+            configurable: true,
+            value: class {
+              takePhoto() {
+                const canvas = document.createElement('canvas')
+                canvas.width = 1440
+                canvas.height = 2560
+                canvas.getContext('2d')?.fillRect(0, 0, 1440, 2560)
+                return new Promise((resolve) =>
+                  canvas.toBlob(resolve, 'image/jpeg'),
+                )
+              }
+            },
+          })
+        })
+      }
+      await cameraScreen.getByRole('button', { name: 'Take photo' }).click()
+      if (camera === 'portrait') {
+        await shows(cameraScreen.getByText(/Too dark/), SCAN_MS)
+        await shot(page, 'scanner-retake')
+        expect(await cameraIsOff(page)).toBe(false)
+        await page.evaluate(() =>
+          Object.defineProperty(window, 'ImageCapture', { value: undefined }),
+        )
+        await cameraScreen.getByRole('button', { name: 'Retake photo' }).click()
+      }
 
       await shows(page.getByText('Filled in from your document'), SCAN_MS)
       expect(await cameraTracksOpened(page)).toBeGreaterThan(0)
@@ -427,6 +474,61 @@ describe('scanning a Bulgarian ID card', () => {
   )
 })
 
+test('passport guide keeps instructions and shutter outside the page on small screens', async () => {
+  const browser = browsers.get('portrait')
+  if (!browser) throw new Error('no browser')
+  const token = await stayWithLink()
+  const opened = await visit(browser, `/s/${token}/check-in?lang=bg`, {
+    width: 320,
+    height: 568,
+  })
+  const { page } = opened
+  await start(page, 'Започнете')
+  await page.getByRole('button', { name: /^Паспорт/ }).click()
+  const dialog = page.getByRole('dialog')
+  await shows(dialog.getByText('2 реда с <<<'))
+  await shows(dialog.getByRole('button', { name: 'Снимайте' }))
+  // The fake camera shows a three-row card in the two-row passport frame.
+  // Keep the shutter available without giving a green ready signal.
+  await shows(dialog.getByText('Подравнете двата реда под снимката в паспорта'))
+  expect(
+    await dialog.locator('.scan-camera__guide').getAttribute('data-state'),
+  ).toBe('searching')
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await shot(page, `scanner-passport-${width}`)
+    const guide = await dialog.locator('.scan-camera__guide').boundingBox()
+    if (!guide) throw new Error('Missing passport guide')
+    for (const name of ['step', 'hint', 'rows', 'shutter', 'icon-button']) {
+      const box = await dialog
+        .locator('.scan-camera__' + name)
+        .first()
+        .boundingBox()
+      if (!box) throw new Error('Missing ' + name)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+      expect(box.y + box.height).toBeLessThanOrEqual(height)
+      expect(
+        box.x + box.width <= guide.x ||
+          box.x >= guide.x + guide.width ||
+          box.y + box.height <= guide.y ||
+          box.y >= guide.y + guide.height,
+        name,
+      ).toBe(true)
+    }
+  }
+  await expectAxeClean(page)
+  await dialog.getByRole('button', { name: 'Затворете камерата' }).click()
+  await expect.poll(() => cameraIsOff(page)).toBe(true)
+  await expectClean(opened)
+  await opened.context.close()
+})
+
 describe('after a scan, a citizenship that does not ask the ЕГН or the father name', () => {
   // The scan filled fields the new group does not ask. They are hidden, so they must not be sent either, or
   // the server would refuse them and the guest could not save. (One specimen only, so the second document of a
@@ -444,6 +546,7 @@ describe('after a scan, a citizenship that does not ask the ЕГН or the father
       const { page } = opened
       await start(page)
       await page.getByRole('button', { name: /^ID card/ }).click()
+      await page.getByRole('button', { name: 'Take photo' }).click()
       await shows(page.getByText('Filled in from your document'), SCAN_MS)
       await reads(page, 'ЕГН', '9508010133')
 

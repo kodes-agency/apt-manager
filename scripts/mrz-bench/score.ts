@@ -1,8 +1,20 @@
 // The scoring of the MRZ read-rate benchmark (bench-mrz.ts): what counts as a correct read, a misread and a wrong
 // date of issue, and the floor the rate must stay above. Pure, so it is unit tested without a browser.
 
-/** What one run of the app's reader gave for one photo; null when it found nothing that looks like code lines. */
-export interface Reading {
+/** Compare every strip field used for check-in, including those without a check digit. */
+interface StripFields {
+  readonly format: string
+  readonly firstName: string | null
+  readonly birthDate: string | null
+  readonly expirationDate: string | null
+  readonly nationality: string | null
+  readonly issuingState: string | null
+  readonly documentCode: string | null
+  readonly sex: string | null
+  readonly personalNumber: string | null
+}
+
+export interface Reading extends StripFields {
   /** Every check digit that covers data passed. */
   readonly valid: boolean
   readonly documentNumber: string | null
@@ -13,7 +25,7 @@ export interface Reading {
 }
 
 /** What the document really says, worked out by hand from the specimen image. */
-export interface Expected {
+export interface Expected extends StripFields {
   readonly documentNumber: string
   readonly lastName: string
   /** The date of issue the app should work out, or null where it must offer none (no rule, or not needed). */
@@ -37,14 +49,23 @@ export const MEASURED_READ_RATE = 1
 export const READ_RATE_MARGIN = 2 / 24
 export const MIN_READ_RATE = MEASURED_READ_RATE - READ_RATE_MARGIN
 
-/** A read is only right when the check digits pass and the document number and surname are the document's. */
+/** A read is only right when the check digits pass and every scored field matches. */
 export function judge(reading: Reading | null, expected: Expected): Outcome {
   if (reading === null || !reading.valid) {
     return { verdict: 'unread', wrongDate: false }
   }
   const right =
     reading.documentNumber === expected.documentNumber &&
-    reading.lastName === expected.lastName
+    reading.lastName === expected.lastName &&
+    reading.firstName === expected.firstName &&
+    reading.format === expected.format &&
+    reading.birthDate === expected.birthDate &&
+    reading.expirationDate === expected.expirationDate &&
+    reading.nationality === expected.nationality &&
+    reading.issuingState === expected.issuingState &&
+    reading.documentCode === expected.documentCode &&
+    reading.sex === expected.sex &&
+    reading.personalNumber === expected.personalNumber
   const offered = reading.issueDates.length > 0
   const wrongDate =
     offered &&
@@ -92,7 +113,7 @@ export function failures(
   }
   if (summary.misread > 0) {
     problems.push(
-      `${summary.misread} read(s) passed the check digits but gave the wrong document`,
+      `${summary.misread} read(s) passed the check digits but gave incorrect fields`,
     )
   }
   if (summary.wrongDates > 0) {

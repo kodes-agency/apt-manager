@@ -8,7 +8,10 @@ import type { Expected } from './score'
 const DIR = 'test/fixtures/specimens'
 
 export interface Specimen {
+  readonly pageTop?: number
+  readonly sha256?: string
   readonly name: string
+  readonly passport?: boolean
   readonly path: string
   readonly expected: Expected
 }
@@ -20,6 +23,15 @@ export const SPECIMENS: readonly Specimen[] = [
     path: `${DIR}/bg-id-2024-back.jpg`,
     expected: {
       documentNumber: 'AA0000000',
+      format: 'TD1',
+      firstName: 'SLAVINA GEORGIEVA',
+      birthDate: '950801',
+      expirationDate: '340617',
+      nationality: 'BGR',
+      issuingState: 'BGR',
+      documentCode: 'ID',
+      sex: 'female',
+      personalNumber: '9508010133',
       lastName: 'IVANOVA',
       issueDate: '2024-06-17',
     },
@@ -30,6 +42,15 @@ export const SPECIMENS: readonly Specimen[] = [
     path: `${DIR}/bg-id-2010-back.png`,
     expected: {
       documentNumber: '600000000',
+      format: 'TD1',
+      firstName: 'MARITSA RADNEVA',
+      birthDate: '850801',
+      expirationDate: '190801',
+      nationality: 'BGR',
+      issuingState: 'BGR',
+      documentCode: 'ID',
+      sex: 'female',
+      personalNumber: '8508010133',
       lastName: 'IVANOVA',
       issueDate: '2009-08-01',
     },
@@ -37,9 +58,19 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     // File:Bulgaria_passport_data_page_sample.jpg, marked ОБРАЗЕЦ, number 300000000.
     name: 'BG passport 2010',
+    passport: true,
     path: `${DIR}/bg-passport-2010-data-page.jpg`,
     expected: {
       documentNumber: '300000000',
+      format: 'TD3',
+      firstName: 'MARITSA RADNEVA',
+      birthDate: '850801',
+      expirationDate: '150320',
+      nationality: 'BGR',
+      issuingState: 'BGR',
+      documentCode: 'P',
+      sex: 'female',
+      personalNumber: '8508010133',
       lastName: 'IVANOVA',
       issueDate: '2010-03-20',
     },
@@ -51,6 +82,15 @@ export const SPECIMENS: readonly Specimen[] = [
     path: `${DIR}/de-id-2010-back.jpg`,
     expected: {
       documentNumber: 'T22000129',
+      format: 'TD1',
+      firstName: 'ERIKA',
+      birthDate: '640812',
+      expirationDate: '201031',
+      nationality: 'D',
+      issuingState: 'D',
+      documentCode: 'ID',
+      sex: 'nonspecified',
+      personalNumber: null,
       lastName: 'MUSTERMANN',
       issueDate: null,
     },
@@ -102,3 +142,34 @@ export const VARIANTS: readonly Variant[] = [
     offsetY: 0.2,
   },
 ]
+
+/** A steady camera frame under the guide, in video pixels. */
+export interface LiveVariant extends Variant {
+  readonly stillWidth?: number
+  readonly frameWidth: number
+  readonly ratio: number
+}
+
+export function liveVariants(passport: boolean): LiveVariant[] {
+  const cases: readonly [number, number, number, number][] = [
+    // Frame width, share occupied by the document, rotation, blur in pixels.
+    [480, 0.86, 0, 0.8],
+    [720, 0.8, 4, 1.4],
+    [400, 0.73, 0, 0.5],
+    [900, 0.7, -6, 1.65],
+    [1080, 0.85, 180, 2],
+    [720, 0.99, 0, 0.4],
+    [640, 0.65, 2, 1.15],
+    [1280, 0.92, 12, 1],
+    [720, 0.82, 0, 1.6],
+    [540, 0.9, -3, 1.1],
+  ]
+  return cases.map(([frameWidth, scale, angleDeg, blurPx]) => ({
+    name: `${frameWidth}px, ${scale * 100}%, ${angleDeg}°, blur ${blurPx}`,
+    frameWidth,
+    scale,
+    angleDeg,
+    blurPx,
+    ratio: passport ? 1.42 : 1.586,
+  }))
+}

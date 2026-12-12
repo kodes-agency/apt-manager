@@ -4,13 +4,22 @@ import type { Expected, Outcome, Reading } from './score'
 
 const EXPECTED: Expected = {
   documentNumber: 'AA0000000',
+  format: 'TD1',
+  firstName: 'SLAVINA GEORGIEVA',
+  birthDate: '950801',
+  expirationDate: '340617',
+  nationality: 'BGR',
+  issuingState: 'BGR',
+  documentCode: 'ID',
+  sex: 'female',
+  personalNumber: '9508010133',
+
   lastName: 'IVANOVA',
   issueDate: '2024-06-17',
 }
 const reading = (over: Partial<Reading> = {}): Reading => ({
   valid: true,
-  documentNumber: 'AA0000000',
-  lastName: 'IVANOVA',
+  ...EXPECTED,
   issueStatus: 'deduced',
   issueDates: ['2024-06-17'],
   ...over,
@@ -42,6 +51,25 @@ describe('judge', () => {
       'misread',
     )
   })
+
+  test.each([
+    'firstName',
+    'format',
+    'birthDate',
+    'expirationDate',
+    'nationality',
+    'issuingState',
+    'documentCode',
+    'sex',
+    'personalNumber',
+  ])(
+    'a different %s is a misread even with a matching surname and number',
+    (field) => {
+      expect(judge(reading({ [field]: 'different' }), EXPECTED).verdict).toBe(
+        'misread',
+      )
+    },
+  )
 
   test('flags a date of issue that is not the real one', () => {
     expect(
