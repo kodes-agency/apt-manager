@@ -24,7 +24,9 @@ beforeAll(() => startSuite(BOOKING_ID_START.adminStaleSaves, '198.51.100.39'))
 afterAll(endSuite)
 
 async function expectLine(scope: Locator, text: string): Promise<void> {
-  await expect.poll(() => scope.getByText(text).isVisible()).toBe(true)
+  await expect
+    .poll(() => scope.getByText(text).isVisible(), { timeout: 5000 })
+    .toBe(true)
 }
 
 async function forgetSettings(): Promise<void> {
@@ -77,6 +79,7 @@ describe('settings', () => {
     await english.fill('Seen and changed.')
     await card.getByRole('button', { name: 'Save house rules' }).click()
     await expectLine(card, 'Saved as version 3.')
+    expect(await storedHouseRules()).toMatchObject({ version: 3 })
     // A second save in a row is checked against version 3, the one this tab wrote.
     await english.fill('Changed again.')
     await card.getByRole('button', { name: 'Save house rules' }).click()

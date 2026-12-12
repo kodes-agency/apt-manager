@@ -8,6 +8,7 @@ export {
   eraseStayReportTexts,
   findReportByClientId,
   getProblemReport,
+  listGuestReportHistory,
   listStayReports,
   purgeReportTextsDepartedBy,
   resolveProblemReport,

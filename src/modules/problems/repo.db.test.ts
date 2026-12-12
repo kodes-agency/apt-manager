@@ -258,6 +258,29 @@ describe('the text at rest', () => {
     })
   })
 
+  test('an earlier server erasing only the plaintext also clears both encrypted fields', async () => {
+    const stayId = await insertStay()
+    const { report } = await createProblemReport(db, cipher, draft(stayId))
+    await resolveProblemReport(db, cipher, {
+      id: report.id,
+      ownerNote: 'Done',
+      at: T0,
+    })
+    await db.execute(
+      sql`update problem_report set message = null, owner_note = null, purged_at = now() where id = ${report.id}`,
+    )
+    expect(await storedText(report.id)).toEqual({
+      message: null,
+      owner_note: null,
+      message_enc: null,
+      owner_note_enc: null,
+    })
+    expect(await getProblemReport(db, cipher, report.id)).toMatchObject({
+      message: null,
+      ownerNote: null,
+    })
+  })
+
   test('the purge clears the encrypted text and a plaintext one alike', async () => {
     const stayId = await insertStay('2027-01-12')
     const { report } = await createProblemReport(db, cipher, draft(stayId))

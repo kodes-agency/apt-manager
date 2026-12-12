@@ -23,10 +23,15 @@ import { scriptDatabaseUrl } from '#/platform/env'
 
 const CONFIRM_FLAG = '--yes'
 
-function summary(report: ReEncryptReport): string {
+function summary(
+  report: ReEncryptReport,
+  keysInUse: readonly string[],
+): string {
   const keys = Object.entries(report.valuesByKey)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([keyId, n]) => `${keyId} ${n}`)
+    .map(
+      ([keyId, n]) => `${keysInUse.includes(keyId) ? keyId : 'malformed'} ${n}`,
+    )
   return [
     `Plaintext problem texts encrypted: ${report.plaintextMoved}`,
     ...report.fields.map(
@@ -59,7 +64,7 @@ async function main(): Promise<void> {
       cipher: createFieldCipher(ring),
       currentKeyId: ring.current,
     })
-    process.stdout.write(`${summary(report)}\n`)
+    process.stdout.write(`${summary(report, Object.keys(ring.keys))}\n`)
     if (report.fields.some((f) => f.unreadable > 0)) {
       throw new Error(
         'some values could not be decrypted (a missing key, or a damaged value); they were left as they are',

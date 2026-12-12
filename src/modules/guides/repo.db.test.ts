@@ -47,6 +47,25 @@ async function made(value: unknown = shared): Promise<string> {
   return result.value.id
 }
 
+test('the guide version advances even when a previous write is ahead of the clock', async () => {
+  const id = await made()
+  const previous = new Date('2100-01-01T00:00:00.000Z')
+  await db.execute(
+    sql`update guide set updated_at = ${previous} where id = ${id}`,
+  )
+  const result = await updateGuide(
+    db,
+    id,
+    { ...shared, sortOrder: 2 },
+    { expectedUpdatedAt: previous },
+  )
+  if (!result.ok) throw new Error(result.error.kind)
+  expect(result.value.updatedAt.getTime()).toBeGreaterThan(previous.getTime())
+  expect(
+    await updateGuide(db, id, shared, { expectedUpdatedAt: previous }),
+  ).toMatchObject({ ok: false, error: { kind: 'changed_elsewhere' } })
+})
+
 async function auditRows() {
   const rows = await db.execute(
     sql`select action, subject_type, subject_id, details from audit_log order by at, id`,

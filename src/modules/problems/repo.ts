@@ -182,6 +182,25 @@ export async function countStayReportsSince(
   return row?.n ?? 0
 }
 
+// Guest history needs neither the message nor the private owner note.
+export async function listGuestReportHistory(db: ProblemsDb, stayId: string) {
+  const { id, category, status, createdAt, resolvedAt } = problemReport
+  const rows = await db
+    .select({ id, category, status, createdAt, resolvedAt })
+    .from(problemReport)
+    .where(eq(problemReport.stayId, stayId))
+    .orderBy(desc(createdAt), desc(id))
+  return rows.map((row) => {
+    if (!isCategory(row.category)) throw new Error('Unexpected report category')
+    return {
+      ...row,
+      category: row.category,
+      status:
+        row.status === 'resolved' ? ('resolved' as const) : ('open' as const),
+    }
+  })
+}
+
 /** The stay's reports, newest first. */
 export async function listStayReports(
   db: ProblemsDb,

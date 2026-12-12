@@ -30,6 +30,7 @@ function page(over: Partial<GuestAccessPage>): GuestAccessPage {
     reportWindow: null,
     isCheckedIn: false,
     isAfterCheckOut: false,
+    accessUntil: new Date('2027-01-02T10:00:00Z'),
     window: null,
     ...over,
   }

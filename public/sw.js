@@ -80,7 +80,29 @@ const MAX_STAY_PAGES = 30
 // confirmed since), the other pages twice a day (guides rarely change). The page on screen refreshes itself anyway.
 const ACCESS_REFRESH_MS = 15 * 60 * 1000
 const PAGE_REFRESH_MS = 12 * 60 * 60 * 1000
-const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access$/
+const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/
+
+// Access HTML contains both rendered digits and serialized loader data. Discard the whole
+// response at checkout, including old copies that predate the server deadline header.
+/** @param {string} key @param {Response} response */
+function expiredAccess(key, response) {
+  if (!ACCESS_PAGE_PATH.test(new URL(key).pathname)) return false
+  const deadline = Number(response.headers.get('x-access-until'))
+  return (
+    !Number.isFinite(deadline) ||
+    deadline <= Math.max(Date.now(), madeAt(response))
+  )
+}
+
+/** @param {Cache} cache @param {string} key */
+async function usableCopy(cache, key) {
+  const copy = await cache.match(key, { ignoreVary: true })
+  if (copy && expiredAccess(key, copy)) {
+    await cache.delete(key, { ignoreVary: true })
+    return undefined
+  }
+  return copy
+}
 const GUIDE_PAGE_PATH = /^\/s\/[^/]+\/guides\/[^/]+$/
 
 /** @param {URL} url */
@@ -189,7 +211,7 @@ async function pruneSavedPages() {
   const saved = await Promise.all(
     (await cache.keys()).map(async (request) => {
       const { pathname } = new URL(request.url)
-      const at = savedAt(await cache.match(request, { ignoreVary: true }))
+      const at = savedAt(await usableCopy(cache, request.url))
       return {
         request,
         at,
@@ -275,6 +297,10 @@ function withTimeout(promise, ms) {
  * @returns {Promise<unknown> | undefined}
  */
 function settleSavedCopy(response, key) {
+  if (response.ok && expiredAccess(key, response))
+    return caches
+      .open(PAGES)
+      .then((cache) => cache.delete(key, { ignoreVary: true }))
   if (isStorable(response)) {
     const copy = response.clone()
     return caches
@@ -310,11 +336,7 @@ function refreshSavedCopy(event, network, key) {
  */
 async function networkFirst(network, key) {
   const savedCopy = async () => {
-    const saved = await (
-      await caches.open(PAGES)
-    ).match(key, {
-      ignoreVary: true,
-    })
+    const saved = await usableCopy(await caches.open(PAGES), key)
     return saved ? markSavedCopy(saved) : undefined
   }
   try {
@@ -410,10 +432,14 @@ async function savedFirst(network, key) {
 async function savePageItself(page, fresh) {
   const pages = await caches.open(PAGES)
   const key = pageKey(page)
-  const existing = await pages.match(key, { ignoreVary: true })
+  const existing = await usableCopy(pages, key)
   if (!fresh && existing && Date.now() - madeAt(existing) < RECENT_MS)
     return true
   const response = await fetch(page, { cache: 'no-cache' })
+  if (response.ok && expiredAccess(key, response)) {
+    await pages.delete(key, { ignoreVary: true })
+    return false
+  }
   if (!isStorable(response)) return false
   const current = await pages.match(key, { ignoreVary: true })
   if (!current || madeAt(current) <= madeAt(response)) {
@@ -490,9 +516,7 @@ async function isStaySaved(stayPath) {
   const { pages } = /** @type {{ pages: string[] }} */ (await list.json())
   const saved = await caches.open(PAGES)
   const copies = await Promise.all(
-    pages.map((path) =>
-      saved.match(`${self.location.origin}${path}`, { ignoreVary: true }),
-    ),
+    pages.map((path) => usableCopy(saved, `${self.location.origin}${path}`)),
   )
   return copies.every(Boolean)
 }
@@ -532,12 +556,16 @@ async function saveListedPage(path, lang, languageChanged) {
   const url = new URL(path, self.location.origin)
   const key = pageKey(url)
   const pages = await caches.open(PAGES)
-  const existing = await pages.match(key, { ignoreVary: true })
+  const existing = await usableCopy(pages, key)
   const age = Date.now() - savedAt(existing)
   if (existing && !languageChanged && age < refreshAgeOf(path)) return 'kept'
   if (lang) url.searchParams.set('lang', lang)
   const response = await fetch(url, { cache: 'no-cache' }).catch(() => null)
   if (response === null) return 'stop'
+  if (response.ok && expiredAccess(key, response)) {
+    await pages.delete(key, { ignoreVary: true })
+    return 'dropped'
+  }
   if (isStorable(response)) {
     const html = await response.clone().text()
     const current = await pages.match(key, { ignoreVary: true })

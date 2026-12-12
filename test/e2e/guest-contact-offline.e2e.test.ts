@@ -455,7 +455,10 @@ describe('the saved door-code page on the phone', () => {
           const headers = new Headers()
           if (dateAt !== null)
             headers.set('date', new Date(dateAt).toUTCString())
-          if (stampAt !== null) headers.set('x-saved-at', String(stampAt))
+          if (stampAt !== null) {
+            headers.set('x-saved-at', String(stampAt))
+            headers.set('x-access-until', String(days(-1)))
+          }
           return cache.put(
             `${location.origin}${file}`,
             new Response('<html></html>', { headers }),
@@ -498,7 +501,7 @@ describe('the saved door-code page on the phone', () => {
     expect(entries).not.toContain(overHome)
     expect(entries).not.toContain(overAccess)
     expect(entries).not.toContain(dateLies)
-    expect(entries).toContain(legacyFresh)
+    expect(entries).not.toContain(legacyFresh)
     expect(entries).toContain(longHome)
     expect(entries).toContain(longAccess)
     expect(entries).toContain(path(duringStay, '/access'))

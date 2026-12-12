@@ -4,6 +4,7 @@
 // A successful chat send also protects the PIN. Never logs a code. The first time the lockbox fallback is shown
 // because no code is confirmed, the stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row
 // is written per fallback point shown.
+import { addDays, sofiaWallTime } from '#/shared/sofia-time'
 import { codeWindow, guestAccessView, wasShown } from '#/modules/access'
 import {
   loadAccessPointContent,
@@ -66,6 +67,8 @@ export interface GuestAccessPage {
   readonly isCheckedIn: boolean
   /** The stay is over: the page shows no code and does not promise one after check-in. */
   readonly isAfterCheckOut: boolean
+  /** Effective check-out, or the end of the Sofia departure day when times are unset. */
+  readonly accessUntil: Date
   /** The stay's code window (shown as "valid from ... until ..."); null when times are not set. */
   readonly window: CodeWindow | null
 }
@@ -211,6 +214,9 @@ export async function loadGuestAccess(
       view.kind === 'access' && view.canReportCodeNotWorking,
     reportWindow: view.kind === 'access' ? view.reportWindow : null,
     window: window.ok ? window.value : null,
+    accessUntil: window.ok
+      ? window.value.endsAt
+      : sofiaWallTime(addDays(stay.departureOn, 1), '00:00'),
     isAfterCheckOut: view.kind === 'access' && view.isAfterCheckOut,
     isCheckedIn:
       stay.checkInStatus === 'completed' || stay.checkInStatus === 'released',

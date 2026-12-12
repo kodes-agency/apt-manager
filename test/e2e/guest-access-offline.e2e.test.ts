@@ -108,6 +108,49 @@ async function openConnection(): Promise<{
 }
 
 describe('without a connection', () => {
+  test('checkout hides codes on resume and a stale or unversioned offline page cannot replay them', async () => {
+    const connection = await openConnection()
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      const url = connection.url + path(duringStay, '/access')
+      const reply = await page.goto(url)
+      const until = Number(reply?.headers()['x-access-until'])
+      expect(until).toBeGreaterThan(Date.now())
+      await expect(
+        page.getByText(/saved on your phone and opens/i),
+      ).toBeVisible({ timeout: 20000 })
+      await expect(page.locator('.ui-door-code').first()).toBeVisible()
+      await page.clock.setFixedTime(new Date(until))
+      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+      await expect
+        .poll(() => page.locator('.ui-door-code, .guest-plain-code').count())
+        .toBe(0)
+      connection.cut()
+      for (const expiry of ['1', null]) {
+        await page.evaluate(
+          async ({ url, expiry }) => {
+            const cache = await caches.open('pages')
+            const headers = new Headers({ 'Content-Type': 'text/html' })
+            if (expiry) headers.set('x-access-until', expiry)
+            await cache.put(
+              url,
+              new Response('old access content', { headers }),
+            )
+          },
+          { url, expiry },
+        )
+        const offlineTab = await context.newPage()
+        await expect(offlineTab.goto(url)).rejects.toThrow()
+        await offlineTab.close()
+        expect(await savedPaths(page)).not.toContain(new URL(url).pathname)
+      }
+    } finally {
+      connection.cut()
+      await context.close()
+    }
+  })
+
   test('the saved access page still shows the code and, in "Code not working?", the night contact', async () => {
     const connection = await openConnection()
     const context = await browser.newContext({

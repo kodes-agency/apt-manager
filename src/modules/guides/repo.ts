@@ -462,7 +462,12 @@ export async function updateGuide(
           : await freeSlug(tx, input.title.en, id)
       const [saved] = await tx
         .update(guide)
-        .set({ ...columnsOf(input), slug })
+        .set({
+          ...columnsOf(input),
+          slug,
+          // The version sent to a browser has millisecond precision. Advance it even for two writes in one tick.
+          updatedAt: sql`greatest(clock_timestamp(), ${guide.updatedAt} + interval '1 millisecond')`,
+        })
         .where(eq(guide.id, id))
         .returning({ updatedAt: guide.updatedAt })
       await audit(tx, id, { action: 'guide_changed', fields: [first, ...rest] })
@@ -612,7 +617,11 @@ export async function updateBlock(
       return err({ kind: 'changed_elsewhere' } as const)
     await tx
       .update(guideBlock)
-      .set({ type: parsed.value.type, content: parsed.value.content })
+      .set({
+        type: parsed.value.type,
+        content: parsed.value.content,
+        updatedAt: sql`greatest(clock_timestamp(), ${guideBlock.updatedAt} + interval '1 millisecond')`,
+      })
       .where(eq(guideBlock.id, blockId))
     await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
     return ok({ changed: true })

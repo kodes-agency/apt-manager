@@ -16,6 +16,10 @@ export const Route = createFileRoute('/s/$token/access')({
     context.shell.kind === 'ok'
       ? getGuestAccess({ data: { token: params.token } })
       : UNAVAILABLE,
+  headers: ({ loaderData }) =>
+    loaderData?.kind === 'ok'
+      ? { 'x-access-until': String(loaderData.view.accessUntil.getTime()) }
+      : undefined,
   head: ({ match }) => guestPageHead('access', match.context.shell),
   component: GuestAccessRoute,
 })

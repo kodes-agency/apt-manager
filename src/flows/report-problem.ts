@@ -21,7 +21,7 @@ import {
   countStayReportsSince,
   createProblemReport,
   findReportByClientId,
-  listStayReports,
+  listGuestReportHistory,
 } from '#/modules/problems/index.server'
 import type { ProblemCategory, ProblemReportInput } from '#/modules/problems'
 import type { ProblemReport } from '#/modules/problems/index.server'
@@ -73,7 +73,9 @@ export type ReportProblemOutcome =
   /** The stay's report lock stayed taken past its wait: nothing saved; the phone keeps the report and sends it later. */
   | { readonly kind: 'busy' }
 
-export function guestProblemView(report: ProblemReport): GuestProblemView {
+export function guestProblemView(
+  report: Pick<ProblemReport, keyof GuestProblemView>,
+): GuestProblemView {
   return {
     id: report.id,
     category: report.category,
@@ -223,6 +225,6 @@ export async function loadGuestProblems(
   deps: Pick<ReportProblemDeps, 'db' | 'cipher' | 'now'>,
 ): Promise<GuestProblemsView> {
   const canReport = await isProblemReportingOpen(input, deps)
-  const reports = await listStayReports(deps.db, deps.cipher, input.stayId)
+  const reports = await listGuestReportHistory(deps.db, input.stayId)
   return { canReport, reports: reports.map(guestProblemView) }
 }

@@ -182,7 +182,7 @@ describe('reEncryptFields', () => {
 
   test('a stored value that is not ciphertext is counted as malformed, never by its own text', async () => {
     const stayId = await insertStay({ leadName: LEAD_NAME })
-    const notCiphertext = 'Made Up Guest 1.5'
+    const notCiphertext = 'v1Made Up Guest 1.5'
     await db.execute(
       sql`update stay set lead_name_enc = ${notCiphertext} where id = ${stayId}`,
     )
