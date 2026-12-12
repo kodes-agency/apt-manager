@@ -28,7 +28,10 @@ import type {
   LinkAlertSettings,
 } from '#/modules/alerts'
 import { listAccessPoints } from '#/modules/access/index.server'
-import { getCheckIn, listGuests } from '#/modules/check-in/index.server'
+import {
+  getCheckIn,
+  listGuestReminderFacts,
+} from '#/modules/check-in/index.server'
 import { guestCountStatus } from '#/modules/check-in'
 import type { GuestRecord } from '#/modules/check-in/index.server'
 import { findCurrentLink } from '#/modules/guest-links/index.server'
@@ -45,6 +48,8 @@ import {
   compareDays,
   isCalendarDay,
   sofiaDateOf,
+  sofiaTimeOf,
+  sofiaWallTime,
 } from '#/shared/sofia-time'
 import {
   readStateEntry,
@@ -338,15 +343,44 @@ export function countGuestsNotSubmitted(
   return new Set([...waiting, ...unplanned]).size
 }
 
+// Keep the seven-day limit for each guest. A later arrival uses the same Sofia check-in
+// time on their own day, including when the clocks change during the stay.
 async function estiReminderInput(
   deps: RunAlertChecksDeps,
   stay: StayRecord,
+  checkInAt: Date | null,
+  now: Date,
 ): Promise<EstiReminderInput> {
-  const guests = await listGuests(deps.db, deps.cipher, stay.id)
-  const rows = await listStayRegistrations(deps.db, stay.id)
+  const today = sofiaDateOf(now)
+  const since = addDays(today, -ESTI_REMINDER_LOOKBACK_DAYS)
+  const recent = (at: Date) => {
+    const day = sofiaDateOf(at)
+    return day >= since && day <= today
+  }
+  const [guests, rows] = await Promise.all([
+    listGuestReminderFacts(deps.db, stay.id),
+    listStayRegistrations(deps.db, stay.id),
+  ])
+  const due = guests.filter((g) => {
+    const day =
+      g.arrivalOn && g.arrivalOn > stay.arrivalOn ? g.arrivalOn : stay.arrivalOn
+    if (!recent(g.createdAt) && day < since) return false
+    const checkIn = checkInAt && sofiaWallTime(day, sofiaTimeOf(checkInAt))
+    return isDue(
+      estiReminderDueAt(day, deps.settings.estiReminderTime, checkIn),
+      now,
+    )
+  })
+  const dueIds = new Set(due.map((g) => g.id))
+  const relevant = rows.filter(
+    (row) =>
+      dueIds.has(row.guestId) ||
+      (row.action !== 'NEW' && recent(row.createdAt)),
+  )
   return {
-    guestsNotSubmitted: countGuestsNotSubmitted(guests, rows),
-    guestsMissing: guestCountStatus(guests, stay).missing > 0,
+    guestsNotSubmitted: countGuestsNotSubmitted(due, relevant),
+    guestsMissing:
+      stay.arrivalOn >= since && guestCountStatus(guests, stay).missing > 0,
   }
 }
 
@@ -363,12 +397,6 @@ async function estiFacts(
   const today = sofiaDateOf(now)
   if (compareDays(stay.arrivalOn, today) > 0) return []
   if (
-    compareDays(stay.arrivalOn, addDays(today, -ESTI_REMINDER_LOOKBACK_DAYS)) <
-    0
-  ) {
-    return []
-  }
-  if (
     !isDue(
       estiReminderDueAt(
         stay.arrivalOn,
@@ -380,7 +408,7 @@ async function estiFacts(
   ) {
     return []
   }
-  const input = await estiReminderInput(deps, stay)
+  const input = await estiReminderInput(deps, stay, checkInAt, now)
   return needsEstiReminder(input)
     ? [{ kind: 'esti_reminder', stayId: stay.id, ...input }]
     : []

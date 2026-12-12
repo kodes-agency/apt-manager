@@ -250,7 +250,10 @@ setting can switch scanning off (`checkin.scan_enabled`).
 - *Assumption:* the average nightly price comes from a per-apartment default in settings, which can
   be overridden per stay. The owner decides the price source before the Beds24 invite code is
   created (question 8). *Assumption:* the tourist-package flag is always "no".
-- The owner uploads the file in the ЕСТИ portal, then marks the batch **submitted** in the admin.
+- The ЕСТИ page shows each guest’s masked name, progress and any reason the guest cannot be exported.
+  For a guest already entered in the portal, confirm **Registered by hand** before exporting.
+- The owner uploads the file in the ЕСТИ portal, then confirms **Mark submitted** in the admin.
+  **Undo submission** reopens the same batch in the app. It has no effect on the portal.
 - **Corrections:** new dates or corrected guest data give `UPD` rows. A room move gives `DEL` for
   the old place and `NEW` for the new one (*assumption* until ЕСТИ support answers question 24). A
   cancellation or a no-show gives `DEL` rows.
@@ -266,7 +269,7 @@ setting can switch scanning off (`checkin.scan_enabled`).
   Sofia time on the arrival day (`esti.reminder_time`), or at the stay's check-in time if that is
   earlier (decision 126), the owner is reminded of any stay whose
   guests are not yet in a submitted batch, including stays that show "guests missing" and released
-  stays with no guests entered. ЕСТИ
+  stays with no guests entered. A guest who joins later gets a separate seven-day reminder window. ЕСТИ
   night counts also feed the municipal tourist tax (Local Taxes Act, 2022 text), so accuracy
   matters.
 - **Later:** automatic submission through RegiX. That needs an application to МИДТ (formerly МЕУ)
@@ -284,7 +287,7 @@ personal use is within SwitchBot's API terms (the terms forbid commercial use; s
 |---|---|---|
 | A10 apartment door | Provider code (SwitchBot) | A unique code for the stay |
 | A11 apartment door | Provider code (SwitchBot) | A unique code for the stay |
-| Building entrance | **Unknown yet**: instructions or a static code | Text and photos, or a code from settings |
+| Building entrance | A touchscreen intercom with one fixed code for all guests (decision 166); shown after check-in, never after check-out | The code from settings, with text and photos |
 | Lockbox | Static code | **Fallback only**, shown from the arrival day to a guest who completed check-in or was released |
 
 The three methods are **provider code** (created through an API), **static code** (typed in by the
@@ -342,7 +345,7 @@ Rules:
   access page shows "your code has changed" the next time it is opened online. A cancellation
   revokes the code. An extension is a date change of the existing Beds24 booking (owner routine);
   a follow-on booking as a separate booking is not supported (decision 95).
-- **Protected codes:** if the code was already shown and the stay is near, nothing is revoked
+- **Protected codes:** if the guest saw the code on the access page or received it in the booking chat and the stay is near, nothing is revoked
   automatically, neither the code nor the guest link. The owner gets an urgent alert and decides.
   *Assumption:* "near" means from check-in time − 48 hours until check-out
   (`access.protect_hours`). If a held code's window overlaps another stay on the same door, the
@@ -429,7 +432,7 @@ kept in the owner's password manager (decision 84).
 | Link | Not created · written to Beds24 · sent (only once question 14 is answered) · opened by the guest |
 | Check-in | Not started · guests missing · complete (lead guest done) · released without check-in |
 | Door code | Not due · pending · confirmed · failed (fallback shown) · waiting for an apartment · held · revoke unverified |
-| ЕСТИ | Waiting for check-in · data missing (released) · waiting for an apartment · ready · exported · submitted · correction due |
+| ЕСТИ | Waiting for check-in · data missing (released) · waiting for an apartment · blocked · ready · exported · submitted · correction due |
 
 How the app learns that Beds24 actually **sent** the message is an open question (14). Until it is
 answered, the admin shows "written" and "opened", not "sent". "Guests missing" and "waiting for an

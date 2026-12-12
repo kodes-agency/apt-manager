@@ -358,6 +358,8 @@ describe('with door codes paused, no answer promises a keypad change on the next
     expect(saved.message).not.toMatch(NEXT_RUN)
     expect(cleared.ok).toBe(true)
     expectPausedWording(cleared.message)
+    expect(saved.message).toContain('send the new code')
+    expect(cleared.message).toContain('send the new code')
     expect(cleared.message).not.toMatch(/Door codes and ЕСТИ rows follow/)
   })
 

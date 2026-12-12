@@ -117,6 +117,9 @@ function instantOf(day: string | null, time: string | null): Instant {
   return sofiaWallTime(day, time)
 }
 
+const CODE_CHANGE_NOTE =
+  'If the guest already has a code and it changes, send the new code in the booking chat once the keypad confirms it.'
+
 export async function setTimeOverrideAction(
   services: AppServices,
   stayId: string,
@@ -143,11 +146,11 @@ export async function setTimeOverrideAction(
       }),
     )
   const paused = doorCodesPausedNote(await readPauses(services))
-  return done(
+  const next =
     paused === null
-      ? `The new times are saved. The door code is recreated for them on the next ${FREQUENT_RUN}.`
-      : `The new times are saved. ${paused} The first ${FREQUENT_RUN} after that recreates the door code for them.`,
-  )
+      ? `The next ${FREQUENT_RUN} updates the door code.`
+      : `${paused} The first ${FREQUENT_RUN} after that updates the door code.`
+  return done(`The new times are saved. ${next} ${CODE_CHANGE_NOTE}`)
 }
 
 export async function clearTimeOverrideAction(
@@ -160,7 +163,7 @@ export async function clearTimeOverrideAction(
   )
   return result.ok
     ? done(
-        `Back to the usual check-in and check-out times.${await afterStayChange(services)}`,
+        `Back to the usual check-in and check-out times.${await afterStayChange(services)} ${CODE_CHANGE_NOTE}`,
       )
     : refused(wordsFor(result.error))
 }

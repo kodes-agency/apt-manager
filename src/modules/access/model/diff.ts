@@ -14,7 +14,7 @@ import type {
 import { planGrant, takenPinsOn } from './plan-grant'
 import type { NewGrant } from './plan-grant'
 import type { AccessSignal } from './signals'
-import { unconfirmedAlertAt } from './timing'
+import { unconfirmedAlertAt, windowMatches } from './timing'
 import { isLiveStatus } from './types'
 import type { Grant } from './types'
 
@@ -106,7 +106,10 @@ function unconfirmedSignals(
     const created = input.grants
       .filter(
         (g) =>
-          keyOf(g.stayId, g.accessPointId) === key && isLiveStatus(g.status),
+          keyOf(g.stayId, g.accessPointId) === key &&
+          isLiveStatus(g.status) &&
+          !g.revokeHeld &&
+          windowMatches(g, d.window, input.now),
       )
       .map((g) => g.createdAt.getTime())
     const firstCreatedAt = new Date(

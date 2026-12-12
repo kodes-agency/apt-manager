@@ -1,6 +1,7 @@
 // The reconciler against a real Postgres and the fake keypad: whole scenarios over several runs, with failures in
 // the middle, and the stored grant rows checked after each run. The race and outage scenarios are in
 // reconcile-access-sending.db.test.ts and reconcile-access-environment.db.test.ts.
+import { markChatSent } from '#/modules/access/index.server'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   FAKE_PROVIDER_ERRORS,
@@ -327,31 +328,41 @@ describe('reconcileAccess', () => {
     })
   })
 
-  test('a later check-out while the guest is inside: the shown code is held and a new code is made for the new window', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const provider = keypads(DEV_A10)
-    await reconcileAccess(depsAt(provider, DAY_BEFORE))
-    await reconcileAccess(depsAt(provider, minutesAfter(DAY_BEFORE, 5)))
-    const old = await onlyGrant(stay.id)
-    const inside = new Date('2027-01-11T10:00:00Z')
-    await markShown(old.id, CHECK_IN)
-    const lateCheckOut = new Date('2027-01-12T12:00:00Z')
-    await updateStay(stay.id, { checkOutAt: lateCheckOut })
+  test.each(['chat', 'page'])(
+    'a later check-out holds the PIN given by %s and alerts the owner about the replacement',
+    async (via) => {
+      await insertPoint()
+      const stay = await insertStay()
+      const provider = keypads(DEV_A10)
+      await reconcileAccess(depsAt(provider, DAY_BEFORE))
+      await reconcileAccess(depsAt(provider, minutesAfter(DAY_BEFORE, 5)))
+      const old = await onlyGrant(stay.id)
+      const inside = new Date('2027-01-11T10:00:00Z')
+      if (via === 'chat') await markChatSent(db, old.id, CHECK_IN)
+      else await markShown(old.id, CHECK_IN)
+      const lateCheckOut = new Date('2027-01-12T12:00:00Z')
+      await updateStay(stay.id, { checkOutAt: lateCheckOut })
 
-    const result = await reconcileAccess(depsAt(provider, inside))
+      const result = await reconcileAccess(depsAt(provider, inside))
 
-    const grants = await grantsOf(stay.id)
-    const kept = grants.find((g) => g.id === old.id)
-    const replacement = grants.find((g) => g.id !== old.id)
-    expect(kept).toMatchObject({ status: 'confirmed', revokeHeld: true })
-    expect(replacement).toMatchObject({
-      status: 'creating',
-      replacesGrantId: old.id,
-      endsAt: lateCheckOut,
-    })
-    expect(result.signals.some((s) => s.kind === 'held_code')).toBe(true)
-  })
+      expect(result.codeChanges).toEqual([
+        { stayId: stay.id, replacedGrantId: old.id, urgent: true },
+      ])
+      expect(result.signals.some((s) => s.kind === 'code_unconfirmed')).toBe(
+        false,
+      )
+      const grants = await grantsOf(stay.id)
+      const kept = grants.find((g) => g.id === old.id)
+      const replacement = grants.find((g) => g.id !== old.id)
+      expect(kept).toMatchObject({ status: 'confirmed', revokeHeld: true })
+      expect(replacement).toMatchObject({
+        status: 'creating',
+        replacesGrantId: old.id,
+        endsAt: lateCheckOut,
+      })
+      expect(result.signals.some((s) => s.kind === 'held_code')).toBe(true)
+    },
+  )
 
   test('the keypad lists our code name with another PIN: not confirmed, a code_unconfirmed fact', async () => {
     await insertPoint()

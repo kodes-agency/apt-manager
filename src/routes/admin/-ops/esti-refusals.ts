@@ -21,6 +21,7 @@ type RefusalOf<TFn extends (...args: never[]) => unknown> =
 
 export const BATCH_REFUSALS = {
   busy: ESTI_BUSY,
+  not_submitted: 'This batch is already open.',
   already_submitted: 'This batch was already marked submitted.',
   discarded: 'This batch was already discarded.',
   not_found: 'This batch no longer exists.',
@@ -33,7 +34,9 @@ export const CORRECTION_REFUSALS = {
   busy: ESTI_BUSY,
   out_of_date:
     'The stay changed since this list was made. The list is updated: check the new row.',
-  not_found: 'This correction no longer exists.',
+  not_found: 'This registration no longer exists.',
+  not_a_pending_registration:
+    'This guest is no longer waiting for registration.',
   not_a_pending_correction: 'This correction was already done.',
 } as const satisfies Record<RefusalOf<typeof correctionDoneFn>, string>
 

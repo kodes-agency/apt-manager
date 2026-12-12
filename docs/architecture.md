@@ -714,10 +714,10 @@ Settings keys and defaults: [data-model.md, Settings](data-model.md#settings-and
 | Guest sees the code | Check-in completed (lead guest confirmed, house rules accepted; decisions 81, 89) or released, and code confirmed. "Confirmed" means listed in the keypad's key list: necessary, not proof that the keypad accepts it. No arrival-day gate, so the phone keeps it offline |
 | Directions before check-in | Access points have `show_from` = `always`, `after_check_in` or `arrival_day`. Directions and entrance instructions use `always`, so the guest sees them from the first visit (decision 97). Any code on an access point shows only after check-in |
 | Access page | Network-first: online, it always fetches the current code; offline, it shows the cached one. A "your code has changed" banner shows when the code differs from the one the phone last saw. A hint suggests saving the code. The code is also sent in the platform chat through Beds24 once check-in is complete and the code is confirmed (decision 94; mechanism tested in P0.2) |
-| Not confirmed in time | Urgent alert at the later of arrival − `access.alert_hours` and first create + `access.late_alert_minutes`. "Arrival" is the check-in time, and "first create" is when the grant row was created (provisional, phase 1.1 question 13). This is separate from the late-booking delay for link and check-in alerts (7.5) |
+| Not confirmed in time | Urgent alert at the later of arrival − `access.alert_hours` and first create + `access.late_alert_minutes`. "Arrival" is the check-in time, and "first create" is when the current grant row was created. A replacement gets its own grace period. This is separate from the late-booking delay for link and check-in alerts (7.5) |
 | Fallback | Still not confirmed: the lockbox code shows from the arrival day (Sofia time) to guests who completed check-in or were released, until check-out, plus urgent alert. A Booking.com stay still unplaced (no apartment) shows "we are confirming your apartment; the host will message you", with no code and no lockbox code (decision 82). Right after a check-in, a code still planned or being created (or no code at all yet, when the reconcile has not reached the stay) holds the lockbox back for 3 minutes (`FRESH_CHECK_IN_GRACE_MINUTES`): the run-now reconcile creates it at once and one follow-up about a minute later confirms it, while the page shows "being prepared" and re-checks every 30 seconds |
 | "Code not working?" | From the arrival day, inside the code window: shows the lockbox code and instructions, urgent alert, audit entry. The screen also shows the night contact number (`contact.emergency_phone`), saved on the phone with the access page so it shows offline; revealing the lockbox code still needs a connection (decision 80). From the arrival day the access page also shows the night contact as a call link, and a line about writing to the host in the booking chat, when no door code shows yet (before check-in, or while the code is prepared); before the arrival day nothing is added. A blocked address (decision 121) gets a 429 with `Retry-After: 900` from the guest layout, a dead link a 404 |
-| Protected code | Already shown, and now is between check-in − `access.protect_hours` and check-out. Never revoked automatically: held together with the guest link, urgent alert with a "Revoke now" button (revokes both). Only if its window overlaps another confirmed stay on that door does the alert repeat until resolved and get pinned at the top of "needs attention". A "Revoke now" the owner pressed is not planned again by the reconciler |
+| Protected code | Shown on the access page or sent in booking chat, and now between check-in − `access.protect_hours` and check-out. Never revoked automatically: held together with the guest link, urgent alert with a "Revoke now" button (revokes both). Only if its window overlaps another confirmed stay on that door does the alert repeat until resolved and get pinned at the top of "needs attention". A "Revoke now" the owner pressed is not planned again by the reconciler |
 | Code name | `<prefix><stay short id>-<n>`. The stay short id is the Beds24 booking id written in base 36; it is worked out when needed (`stayShortId` in `src/shared/ids.ts`), never stored (decision 104). The prefix comes from `ACCESS_CODE_PREFIX` per environment (production `aptm-p-`, local `aptm-d-`). Only names with this environment's prefix are touched; the owner's manual codes and phase 0 test codes (`spike-`) never are |
 | PIN | Random digits, length from settings (API allows 6–12), unique among live codes on that keypad, no trivial patterns. A grant that replaces a shown one (`replaces_grant_id`) reuses its PIN: always on the other door; on the same door only if P0.1 step 14 shows a listed PIN can be reused |
 | PIN changed after it was shown | Owner alert with a ready chat message (urgent if within the protection window); the access page banner |
@@ -772,8 +772,10 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 
 ### 7.4 ЕСТИ export
 
-1. The ЕСТИ page lists pending rows per apartment, with blockers: unassigned room, ЕСТИ place id
-   missing. "Guests missing" is not a blocker: the guests already confirmed are exported.
+1. The ЕСТИ page lists pending rows per apartment and each guest’s registration state and masked name.
+   The page explains blockers such as a missing place ID, night price, times or guest details. An unreadable
+   ID blocks only that guest. Other confirmed guests can still be exported. The stay page checks the same
+   rules without writing registration rows.
 2. Export one apartment at a time (one file per place, **assumption**). The flow decrypts the
    identities; the `esti-csv` channel writes semicolon-delimited UTF-8 with a header row,
    date-time columns as `DD.MM.YYYY HH:MI`, `BirthDate` as `DD.MM.YYYY`, and
@@ -787,8 +789,11 @@ grant and plans a new one with a new name, reusing the PIN where possible.
    makes no UPD for a stay already exported; only a change to the stay's own values does (decision 107). The
    `row_hash` is an HMAC with a key derived from `DATA_KEY_V1` by HKDF (`registration.row_hash`; decision 103). The file goes
    to the browser and is never stored.
-4. The owner uploads it in the ЕСТИ portal, then clicks **Mark submitted**, or **Discard batch**
-   (rows go back to pending).
+4. After the portal accepts the upload, the owner confirms **Mark submitted**. **Undo submission** restores
+   the same batch to exported and leaves the portal untouched. **Discard batch** returns its rows to pending.
+   For an entry already made by hand, the owner can confirm **Registered by hand** on a pending NEW row
+   from the guest’s arrival day. The row becomes `done_in_portal` without a batch and retains its snapshot
+   for future corrections. Each action and its audit row share a transaction.
 5. Values from the stay: floor 3, room A10 or A11. Each row uses the guest's own arrival and
    departure dates (decision 81), which default to the stay's check-in and check-out times. **Assumptions:**
    registration date = check-in time; tourist package = no; average night price = the stay's
@@ -885,7 +890,8 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   it links to Settings. Both are keyed per stay (`<kind>:<stay id>`), owned by the `time_checks` source, and clear when
   the cause is fixed or the stay is cancelled, checked in or departed.
 - **ЕСТИ reminder** (normal): from `esti.reminder_time` (20:00 Sofia) on the arrival day, or from the stay's check-in
-  time on the arrival day when that is earlier, while guests are not in a submitted batch (7-day look-back). The month
+  time when that is earlier. The seven-day window follows each guest’s own arrival or later entry and starts again
+  for a new correction. Guests registered by hand count as submitted. The month
   lock (data for a month locks 7 days after its end, research/esti-2026-update.md) has no alert of its own yet.
 - **No personal data in alerts:** the stay's short id, apartment, dates, category and an admin
   link only. A unit test checks every alert kind. Alert subjects and audit details accept only

@@ -1,5 +1,6 @@
 // The ЕСТИ page's work against a real Postgres: waiting rows per apartment, the export with its exact file bytes,
 // batch actions, corrections due, and no personal value in the page data or in the log.
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   A10_ID,
@@ -9,10 +10,12 @@ import {
   IVAN,
   PERSONAL_VALUES,
   addConfirmedGuest,
+  auditActions,
   captureLogs,
   db,
   insertStay,
   resetTables,
+  setApartment,
   setStay,
 } from '#/flows/esti-flows.test-support'
 import {
@@ -29,6 +32,8 @@ import {
   exportForOwner,
   loadEstiPage,
   markSubmittedForOwner,
+  undoSubmittedForOwner,
+  registeredByHandForOwner,
 } from './esti-work'
 import type { EstiOwnerDeps, ExportOutcome } from './esti-work'
 
@@ -64,6 +69,62 @@ describe('loadEstiPage', () => {
     expect(view.openBatches).toEqual([])
     expect(view.corrections).toEqual([])
     expect(view.correctionsInCsv).toBe(false)
+  })
+
+  test('shows each blocked guest and the missing price, and explains why no file was made', async () => {
+    const stayId = await insertStay()
+    await setApartment(A10_ID, { price: null })
+    await addConfirmedGuest(stayId, IVAN)
+    await addConfirmedGuest(stayId, ANNA)
+    const deps = ownerDeps()
+    const page = await loadEstiPage(deps)
+    expect(page.guests).toMatchObject([
+      {
+        stayId,
+        apartmentCode: 'A10',
+        guestName: 'Иван Т.',
+        state: 'blocked',
+        reason: 'price_missing',
+      },
+      {
+        stayId,
+        apartmentCode: 'A10',
+        state: 'blocked',
+        reason: 'price_missing',
+      },
+    ])
+    expect(page.apartments[0].blocked).toBe(2)
+    expect(await exportForOwner(deps, A10_ID)).toEqual({
+      kind: 'blocked',
+      blocked: 2,
+    })
+    expect(await exportForOwner(deps, A11_ID)).toMatchObject({
+      kind: 'nothing_to_export',
+    })
+  })
+
+  test('one unreadable ID leaves the other guest exportable, including on the same stay', async () => {
+    const stayId = await insertStay()
+    const id = await addConfirmedGuest(stayId, IVAN)
+    await addConfirmedGuest(stayId, ANNA)
+    const deps = ownerDeps()
+    await loadEstiPage(deps)
+    await db.execute(
+      sql`update guest set identity_enc = 'unreadable' where id = ${id}`,
+    )
+    const page = await loadEstiPage(deps)
+    expect(page.guests).toMatchObject([
+      { state: 'blocked', reason: 'identity_unreadable', guestName: null },
+      { state: 'ready' },
+    ])
+    const file = await fileOf(deps, A10_ID)
+    expect(file).toMatchObject({ rowCount: 1, blocked: 1 })
+    expect(file.body).toContain(ANNA.firstName)
+    expect(file.body).not.toContain(IVAN.firstName)
+    expect((await loadEstiPage(deps)).guests.map((g) => g.state)).toEqual([
+      'blocked',
+      'exported',
+    ])
   })
 
   test('counts the waiting rows per apartment', async () => {
@@ -175,6 +236,76 @@ describe('exportForOwner', () => {
     expect(file.body).toContain(';')
     expect(file).toMatchObject({ rowCount: 2, newRows: 2, updRows: 0 })
     expect(file.filename).toMatch(/^esti-A10-2027-01-10-.*\.csv$/)
+  })
+
+  test('undo restores the original open batch, never a second file', async () => {
+    const stayId = await insertStay()
+    await addConfirmedGuest(stayId, IVAN)
+    const deps = ownerDeps()
+    await fileOf(deps, A10_ID)
+    const [batch] = (await loadEstiPage(deps)).openBatches
+    expect((await undoSubmittedForOwner(deps.services, batch.id)).ok).toBe(
+      false,
+    )
+    await markSubmittedForOwner(deps.services, batch.id)
+    expect((await loadEstiPage(deps)).guests[0].state).toBe('submitted')
+    expect(await undoSubmittedForOwner(deps.services, batch.id)).toEqual({
+      ok: true,
+    })
+    const after = await loadEstiPage(deps)
+    expect(after.openBatches).toEqual([batch])
+    expect(after.history).toEqual([])
+    expect(after.guests[0].state).toBe('exported')
+    expect(await exportForOwner(deps, A10_ID)).toMatchObject({
+      kind: 'nothing_to_export',
+    })
+    expect(await auditActions()).toEqual([
+      'esti_exported',
+      'esti_batch_marked_submitted',
+      'esti_batch_reopened',
+    ])
+    await discardForOwner(deps.services, batch.id)
+    expect((await undoSubmittedForOwner(deps.services, batch.id)).ok).toBe(
+      false,
+    )
+  })
+
+  test('a guest registered by hand stays out of the CSV and later changes still need correction', async () => {
+    const stayId = await insertStay()
+    await addConfirmedGuest(stayId, IVAN)
+    await addConfirmedGuest(stayId, ANNA)
+    const deps = ownerDeps()
+    const [guest] = (await loadEstiPage(deps)).guests
+    const input = { stayId, registrationId: guest.manualRegistrationId ?? '' }
+    expect(await registeredByHandForOwner(deps, input)).toEqual({ ok: true })
+    expect((await registeredByHandForOwner(deps, input)).ok).toBe(false)
+    expect(await auditActions()).toEqual(['esti_registered_by_hand'])
+    const page = await loadEstiPage(deps)
+    expect(page.guests[0]).toMatchObject({
+      state: 'done_in_portal',
+      manualRegistrationId: null,
+    })
+    expect(page.openBatches).toEqual([])
+    const file = await fileOf(deps, A10_ID)
+    expect(file.rowCount).toBe(1)
+    expect(file.body).not.toContain(IVAN.firstName)
+    await setStay(stayId, { departureOn: '2027-01-13' })
+    expect((await loadEstiPage(deps)).corrections).toHaveLength(2)
+  })
+
+  test('a stale row cannot be marked registered by hand', async () => {
+    const stayId = await insertStay()
+    await addConfirmedGuest(stayId, IVAN)
+    const deps = ownerDeps()
+    const [guest] = (await loadEstiPage(deps)).guests
+    await setStay(stayId, { departureOn: '2027-01-13' })
+    const input = { stayId, registrationId: guest.manualRegistrationId ?? '' }
+    expect(await registeredByHandForOwner(deps, input)).toEqual({
+      ok: false,
+      reason: 'out_of_date',
+    })
+    expect(await auditActions()).toEqual([])
+    expect((await fileOf(deps, A10_ID)).rowCount).toBe(1)
   })
 
   test('lists the new batch as open, then marks it submitted into the history', async () => {

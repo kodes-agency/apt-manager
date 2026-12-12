@@ -8,6 +8,8 @@ export {
   getCheckIn,
   getOrCreateCheckIn,
   listGuests,
+  listGuestReminderFacts,
+  listRegistrationGuests,
   markCheckInCompleted,
   markCheckInReleased,
   purgeStayGuestIdentities,
@@ -15,4 +17,4 @@ export {
   syncMinorFlags,
   updateGuest,
 } from './repo'
-export type { CheckInRecord, GuestRecord } from './repo'
+export type { CheckInRecord, GuestRecord, RegistrationGuest } from './repo'

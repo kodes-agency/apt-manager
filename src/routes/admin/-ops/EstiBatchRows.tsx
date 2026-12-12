@@ -19,7 +19,7 @@ const ACTION_WORDS: Readonly<Record<BatchRowItem['action'], string>> = {
 function RowIdForm({ row }: { readonly row: BatchRowItem }) {
   const router = useRouter()
   const { isBusy, line, run } = useAdminAction()
-  const name = row.guestName ?? 'a guest whose data is erased'
+  const name = row.guestName ?? 'a guest whose name is unavailable'
   const save = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const value = new FormData(event.currentTarget).get('estiId')

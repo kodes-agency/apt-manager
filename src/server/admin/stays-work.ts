@@ -72,6 +72,7 @@ export async function loadStayPage(
     cipher: services.cipher,
     now: services.now,
     stayTimes: settings.stayTimes,
+    rowHashKey: services.rowHashKey,
     accessConfigured: services.access !== null,
   })
   if (detail === null) return { kind: 'not_found' }

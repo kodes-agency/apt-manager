@@ -24,6 +24,7 @@ import type {
 import type { CitizenshipGroup } from '#/shared/countries'
 import type { AppDb } from '#/platform/db/client'
 import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
+import { logError } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import type {
   CheckInLocale,
@@ -289,12 +290,61 @@ export async function listGuests(
   cipher: FieldCipher,
   stayId: string,
 ): Promise<readonly GuestRecord[]> {
-  const rows = await db
+  return (await guestRows(db, stayId)).map((row) => toGuest(cipher, row))
+}
+
+function guestRows(db: CheckInDb, stayId: string) {
+  return db
     .select()
     .from(guest)
     .where(eq(guest.stayId, stayId))
     .orderBy(asc(guest.position), asc(guest.id))
-  return rows.map((row) => toGuest(cipher, row))
+}
+
+// Reminders only need dates and counts. They can still run when one encrypted identity is damaged.
+export async function listGuestReminderFacts(db: CheckInDb, stayId: string) {
+  const rows = await db
+    .select({
+      id: guest.id,
+      status: guest.status,
+      arrivalOn: guest.arrivalOn,
+      createdAt: guest.createdAt,
+      purgedAt: guest.purgedAt,
+    })
+    .from(guest)
+    .where(eq(guest.stayId, stayId))
+  return rows.map((row) => ({
+    ...row,
+    status: readEnum(GUEST_STATUSES, row.status, 'guest.status'),
+  }))
+}
+
+export interface RegistrationGuest extends GuestRecord {
+  readonly identityUnreadable: boolean
+}
+
+/** Only for registration and masked admin views. A damaged ID must never be treated as a purge or an editable blank. */
+export async function listRegistrationGuests(
+  db: CheckInDb,
+  cipher: FieldCipher,
+  stayId: string,
+): Promise<readonly RegistrationGuest[]> {
+  const rows = await guestRows(db, stayId)
+  return rows.map((row) => {
+    try {
+      return { ...toGuest(cipher, row), identityUnreadable: false }
+    } catch (error) {
+      if (!(error instanceof IdentityDecryptionError)) throw error
+      logError('registration_identity_unreadable', error, {
+        stayId,
+        reason: error.reason,
+      })
+      return {
+        ...toGuest(cipher, { ...row, identityEnc: null }),
+        identityUnreadable: true,
+      }
+    }
+  })
 }
 
 /**

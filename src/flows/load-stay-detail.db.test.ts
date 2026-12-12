@@ -45,6 +45,7 @@ const deps = {
   now: () => NOW,
   stayTimes: TIMES,
   accessConfigured: true,
+  rowHashKey: new Uint8Array(32).fill(9),
 }
 /** The made-up guest addConfirmedGuest stores (alert test support). */
 const GUEST_SECRETS = [
@@ -137,6 +138,24 @@ describe('the stay', () => {
 })
 
 describe('guests', () => {
+  test('a missing night price blocks the stay without planning rows on a read', async () => {
+    const stay = await insertStay()
+    await addConfirmedGuest(stay.id)
+    const detail = await loaded(stay.id)
+    expect(detail.statuses.esti).toMatchObject({
+      value: 'blocked',
+      reason: 'price_missing',
+      tone: 'problem',
+    })
+    expect(detail.statuses.attention).toContain('esti_blocked')
+    await db.execute(sql`update apartment set esti_avg_night_price = 100`)
+    const ready = await loaded(stay.id)
+    expect(ready.statuses.esti.value).toBe('ready')
+    expect((await db.execute(sql`select id from registration`)).rows).toEqual(
+      [],
+    )
+  })
+
   test('show a first name and an initial only; no ID field is in the view', async () => {
     const stay = await insertStay()
     await completeCheckIn(stay.id, NOW)
@@ -335,6 +354,7 @@ describe('owner actions and attention on the stay detail', () => {
   })
 
   test('a departed stay with guests never entered keeps that, and its open alert, in attention until ЕСТИ has rows reported', async () => {
+    await db.execute(sql`update apartment set esti_avg_night_price = 100`)
     const stay = await insertStay({
       arrivalOn: '2027-01-05',
       departureOn: '2027-01-07',

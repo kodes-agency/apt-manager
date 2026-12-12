@@ -1,9 +1,10 @@
 // What the guest access page shows (architecture 7.3, product spec 3.4): `guestAccessView` picks the items from the
 // stay's grants and access points; this flow decrypts only what is shown (the PIN of a shown grant, a static or
-// lockbox code, the instructions) and records the first time each code was shown (`first_shown_at`, which starts its
-// protection). Never logs a code. The first time the lockbox fallback is shown because no code is confirmed, the
-// stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row is written per fallback point shown.
-import { codeWindow, guestAccessView } from '#/modules/access'
+// lockbox code, the instructions) and records the first time each code was shown on this page (`first_shown_at`).
+// A successful chat send also protects the PIN. Never logs a code. The first time the lockbox fallback is shown
+// because no code is confirmed, the stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row
+// is written per fallback point shown.
+import { codeWindow, guestAccessView, wasShown } from '#/modules/access'
 import {
   loadAccessPointContent,
   loadGuestAccessData,
@@ -63,6 +64,8 @@ export interface GuestAccessPage {
   readonly reportWindow: CodeWindow | null
   /** The lead guest's check-in is done or the owner released access: codes can show. */
   readonly isCheckedIn: boolean
+  /** The stay is over: the page shows no code and does not promise one after check-in. */
+  readonly isAfterCheckOut: boolean
   /** The stay's code window (shown as "valid from ... until ..."); null when times are not set. */
   readonly window: CodeWindow | null
 }
@@ -101,7 +104,7 @@ function isCodeChanged(
     grant?.replacesGrantId == null
       ? undefined
       : grants.get(grant.replacesGrantId)
-  if (grant === undefined || replaced?.firstShownAt == null) return false
+  if (grant === undefined || !replaced || !wasShown(replaced)) return false
   if (replaced.pin !== null && replaced.pin === grant.pin) return false
   return (
     grant.firstShownAt === null ||
@@ -208,6 +211,7 @@ export async function loadGuestAccess(
       view.kind === 'access' && view.canReportCodeNotWorking,
     reportWindow: view.kind === 'access' ? view.reportWindow : null,
     window: window.ok ? window.value : null,
+    isAfterCheckOut: view.kind === 'access' && view.isAfterCheckOut,
     isCheckedIn:
       stay.checkInStatus === 'completed' || stay.checkInStatus === 'released',
   }

@@ -13,6 +13,7 @@ export {
   listStayRegistrations,
   markBatchSubmitted,
   markDoneInPortal,
+  reopenSubmittedBatch,
   purgeRowHashes,
   registeredGuestIds,
   registrationStayId,

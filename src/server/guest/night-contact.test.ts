@@ -29,6 +29,7 @@ function page(over: Partial<GuestAccessPage>): GuestAccessPage {
     canReportCodeNotWorking: false,
     reportWindow: null,
     isCheckedIn: false,
+    isAfterCheckOut: false,
     window: null,
     ...over,
   }

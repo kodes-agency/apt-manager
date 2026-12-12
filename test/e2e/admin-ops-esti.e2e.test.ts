@@ -110,7 +110,8 @@ describe('ЕСТИ', () => {
       )
       .toBe(1)
     const text = (await v.page.locator('main').textContent()) ?? ''
-    expect(text).not.toContain(GUEST_FIRST_NAME)
+    expect(text).toContain(`${GUEST_FIRST_NAME} E.`)
+    expect(text).not.toContain('Esempiano')
     expect(text).not.toContain(GUEST_DOCUMENT)
     await expectClean(v, `esti-${width}`)
     await v.context.close()
@@ -164,7 +165,17 @@ describe('ЕСТИ', () => {
         .click(),
     ])
     expect((await readFile(await second.path())).length).toBeGreaterThan(3)
-    await v.page.getByRole('button', { name: 'Mark submitted' }).click()
+    const submit = v.page.getByRole('button', {
+      name: 'Mark submitted',
+      exact: true,
+    })
+    await submit.click()
+    const confirm = v.page.getByRole('dialog', {
+      name: 'Mark this batch submitted?',
+    })
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await submit.click()
+    await confirm.getByRole('button', { name: 'Confirm submission' }).click()
     await expect
       .poll(() =>
         v.page.getByRole('button', { name: 'Mark submitted' }).count(),
@@ -179,6 +190,16 @@ describe('ЕСТИ', () => {
     expect(await history.getByText('Discarded', { exact: true }).count()).toBe(
       1,
     )
+    await history.getByRole('button', { name: 'Undo submission' }).click()
+    await v.page
+      .getByRole('dialog', { name: 'Reopen this batch?' })
+      .getByRole('button', { name: 'Reopen batch' })
+      .click()
+    await submit.click()
+    await confirm.getByRole('button', { name: 'Confirm submission' }).click()
+    await expect
+      .poll(() => history.getByText('Submitted', { exact: true }).count())
+      .toBe(1)
     await expectClean(v, 'esti-after-1440')
     const audit = await db.execute(
       sql`select action from audit_log order by at, id`,
@@ -187,6 +208,8 @@ describe('ЕСТИ', () => {
       'esti_exported',
       'esti_batch_discarded',
       'esti_exported',
+      'esti_batch_marked_submitted',
+      'esti_batch_reopened',
       'esti_batch_marked_submitted',
     ])
     await v.context.close()
@@ -229,5 +252,55 @@ describe('ЕСТИ', () => {
     expect(text).not.toContain(GUEST_DOCUMENT)
     await expectClean(after, 'esti-corrections-1440')
     await after.context.close()
+  })
+
+  test('a missing price points to Settings and a guest registered manually is no longer waiting', async () => {
+    await resetOps()
+    await putSetting('stay.check_in_time', '15:00')
+    await putSetting('stay.check_out_time', '11:00')
+    await db.execute(
+      sql`update apartment set esti_avg_night_price = null where id = ${A10_ID}`,
+    )
+    await seedReportableStay()
+    const blocked = await visit('/admin/esti', 320)
+    const page = blocked.page
+    const list = page.getByRole('table', { name: 'Guest registrations' })
+    await expect
+      .poll(() => list.getByText('Blocked', { exact: true }).isVisible())
+      .toBe(true)
+    expect(
+      await list.getByRole('link', { name: 'Settings' }).getAttribute('href'),
+    ).toBe('/admin/settings')
+    await page.getByRole('button', { name: 'Export CSV' }).first().click()
+    await expect
+      .poll(() => page.getByText(/No file made/).isVisible())
+      .toBe(true)
+    expect(await page.getByText(/Nothing to export/).count()).toBe(0)
+    await expectClean(blocked, 'esti-blocked-320')
+    await blocked.context.close()
+
+    await db.execute(
+      sql`update apartment set esti_avg_night_price = 120.00 where id = ${A10_ID}`,
+    )
+    const ready = await visit('/admin/esti', 320)
+    await ready.page.getByRole('button', { name: 'Registered by hand' }).click()
+    const dialog = ready.page.getByRole('dialog', {
+      name: 'Already registered in the ЕСТИ portal?',
+    })
+    await dialog.getByRole('button', { name: 'Confirm registration' }).click()
+    await expect
+      .poll(() =>
+        ready.page
+          .getByText('Registered in the portal', { exact: true })
+          .isVisible(),
+      )
+      .toBe(true)
+    expect(
+      await ready.page
+        .getByRole('button', { name: /Export CSV .*waiting/ })
+        .count(),
+    ).toBe(0)
+    await expectClean(ready, 'esti-registered-320')
+    await ready.context.close()
   })
 })

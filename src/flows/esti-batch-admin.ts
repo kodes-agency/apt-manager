@@ -12,6 +12,7 @@ import {
   listStayRegistrations,
   markBatchSubmitted,
   markDoneInPortal,
+  reopenSubmittedBatch,
   registrationStayId,
   setEstiRegistrationId,
 } from '#/modules/registration/index.server'
@@ -40,10 +41,13 @@ import {
   settleStays,
   stayIdsToPlan,
 } from './plan-registrations'
+import { isRowDueForExport } from './esti-due-rule'
+import { sofiaDateOf } from '#/shared/sofia-time'
 import { lockStayCheckIn } from './check-in-support'
 import type {
   RegistrationPlanDeps,
   RegistrationsBusy,
+  SettledGuest,
 } from './plan-registrations'
 
 export interface BatchActionDeps {
@@ -60,7 +64,12 @@ export interface BatchActionInput {
   readonly batchId: string
 }
 
-type BatchAction = 'esti_batch_marked_submitted' | 'esti_batch_discarded'
+const BATCH_ACTIONS = {
+  esti_batch_marked_submitted: markBatchSubmitted,
+  esti_batch_discarded: discardBatch,
+  esti_batch_reopened: reopenSubmittedBatch,
+}
+type BatchAction = keyof typeof BATCH_ACTIONS
 
 async function batchAction(
   input: BatchActionInput,
@@ -71,10 +80,7 @@ async function batchAction(
   const result = await busyOnRegistrationLock(action, () =>
     deps.db.transaction(async (tx) => {
       await lockRegistrations(tx, deps.lockWaitMs)
-      const done =
-        action === 'esti_batch_marked_submitted'
-          ? await markBatchSubmitted(tx, input.batchId, at)
-          : await discardBatch(tx, input.batchId, at)
+      const done = await BATCH_ACTIONS[action](tx, input.batchId, at)
       if (!done.ok) return done
       await recordAudit(tx, {
         actor: 'owner',
@@ -101,6 +107,13 @@ export function markEstiBatchSubmitted(
   deps: BatchActionDeps,
 ): Promise<Result<RegistrationBatchRecord, BatchActionError>> {
   return batchAction(input, deps, 'esti_batch_marked_submitted')
+}
+
+export function undoEstiBatchSubmission(
+  input: BatchActionInput,
+  deps: BatchActionDeps,
+) {
+  return batchAction(input, deps, 'esti_batch_reopened')
 }
 
 /** "Discard batch": the file was not uploaded; its rows go back to pending and the next export carries them. */
@@ -233,6 +246,7 @@ async function planAll(
   tx: AppDb,
   deps: RegistrationPlanDeps,
 ): Promise<{
+  readonly guests: readonly SettledGuest[]
   readonly exportableIds: readonly string[]
   readonly pending: readonly RegistrationRecord[]
 }> {
@@ -244,6 +258,7 @@ async function planAll(
   if (!ids.ok) throw new Error('The registration window is invalid')
   const settled = await settleStays(tx, deps, ids.value)
   return {
+    guests: settled.flatMap((s) => s.guests),
     exportableIds: settled.flatMap((s) =>
       s.exportable.map((row) => row.registrationId),
     ),
@@ -305,6 +320,7 @@ export async function listCorrectionsDue(
 }
 
 export interface EstiPagePlan {
+  readonly guests: readonly SettledGuest[]
   /** Pending rows the settled plan calls exportable (the export takes them, NEW ones from their arrival day). */
   readonly exportableIds: readonly string[]
   /** Every pending row after the plan. */
@@ -329,11 +345,11 @@ export async function planEstiPage(
     const plan = await deps.db.transaction(async (tx) => {
       await withLockTimeout(tx, deps.lockWaitMs)
       await lockRegistrations(tx)
-      const { exportableIds, pending } = await planAll(tx, deps)
+      const { exportableIds, pending, guests } = await planAll(tx, deps)
       const corrections = deps.correctionsInCsv
         ? []
         : await correctionsOf(tx, pending, new Set(exportableIds))
-      return { exportableIds, pending, corrections }
+      return { exportableIds, pending, corrections, guests }
     })
     return ok(plan)
   } catch (error) {
@@ -433,20 +449,30 @@ export type CorrectionDoneError =
   | { readonly kind: 'out_of_date' }
 
 /**
- * "Done in portal" for one correction. The stay is planned first: a correction the data no longer asks for (the
- * stay changed again) is refused as out of date instead of being marked done; the new plan is kept.
+ * A manual entry or correction must still match the exact pending row the owner saw. Plan under the lock
+ * so a stale click cannot mark a replacement row done. Keep the updated plan if the row has changed.
  */
-async function correctionDoneInTransaction(
+async function portalActionInTransaction(
   tx: AppDb,
   input: CorrectionDoneInput,
   deps: CorrectionDoneDeps,
+  target: 'new' | 'correction',
 ): Promise<Result<void, CorrectionDoneError>> {
   await lockRegistrations(tx, deps.lockWaitMs)
+  await lockStayCheckIn(tx, input.stayId)
   const rows = await listStayRegistrations(tx, input.stayId)
   const row = rows.find((r) => r.id === input.registrationId)
   if (row === undefined) return err({ kind: 'not_found' })
-  if (row.status !== 'pending' || row.action === 'NEW')
-    return err({ kind: 'not_a_pending_correction' })
+  const at = deps.now()
+  if (row.status !== 'pending' || (row.action === 'NEW') !== (target === 'new'))
+    return err({
+      kind:
+        target === 'new'
+          ? 'not_a_pending_registration'
+          : 'not_a_pending_correction',
+    })
+  if (!isRowDueForExport(row, sofiaDateOf(at)))
+    return err({ kind: 'out_of_date' })
   const settled = await settleStay(
     tx,
     deps,
@@ -457,9 +483,16 @@ async function correctionDoneInTransaction(
     (r) => r.registrationId === input.registrationId,
   )
   if (current !== true) return err({ kind: 'out_of_date' })
-  const done = await markDoneInPortal(tx, input.registrationId, deps.now())
+  const done = await markDoneInPortal(tx, input.registrationId, at, target)
   if (!done.ok) return done
-  await auditCorrectionDone(tx, input)
+  await recordAudit(tx, {
+    actor: 'owner',
+    action:
+      target === 'new' ? 'esti_registered_by_hand' : 'esti_correction_done',
+    subjectType: 'registration',
+    subjectId: input.registrationId,
+    details: { stayId: input.stayId },
+  })
   return ok(undefined)
 }
 
@@ -468,30 +501,35 @@ export interface CorrectionDoneDeps extends RegistrationPlanDeps {
   readonly lockWaitMs?: number
 }
 
-export async function markCorrectionDone(
+export function markCorrectionDone(
   input: CorrectionDoneInput,
   deps: CorrectionDoneDeps,
+) {
+  return markInPortal(input, deps, 'correction')
+}
+
+export function markRegisteredByHand(
+  input: CorrectionDoneInput,
+  deps: CorrectionDoneDeps,
+) {
+  return markInPortal(input, deps, 'new')
+}
+
+async function markInPortal(
+  input: CorrectionDoneInput,
+  deps: CorrectionDoneDeps,
+  target: 'new' | 'correction',
 ): Promise<Result<void, CorrectionDoneError>> {
-  const result = await busyOnRegistrationLock('esti_correction_done', () =>
-    deps.db.transaction((tx) => correctionDoneInTransaction(tx, input, deps)),
+  const action =
+    target === 'new' ? 'esti_registered_by_hand' : 'esti_correction_done'
+  const result = await busyOnRegistrationLock(action, () =>
+    deps.db.transaction((tx) =>
+      portalActionInTransaction(tx, input, deps, target),
+    ),
   )
-  logInfo(result.ok ? 'esti_correction_done' : 'esti_correction_refused', {
+  logInfo(result.ok ? action : `${action}_refused`, {
     registrationId: input.registrationId,
     ...(result.ok ? {} : { kind: result.error.kind }),
   })
   return result
-}
-
-/** The audit row of one correction done by hand: about the registration row, naming its stay. */
-async function auditCorrectionDone(
-  tx: AppDb,
-  input: { readonly stayId: string; readonly registrationId: string },
-): Promise<void> {
-  await recordAudit(tx, {
-    actor: 'owner',
-    action: 'esti_correction_done',
-    subjectType: 'registration',
-    subjectId: input.registrationId,
-    details: { stayId: input.stayId },
-  })
 }

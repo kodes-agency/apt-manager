@@ -18,6 +18,7 @@ import {
 import type { JobName } from '#/modules/alerts'
 import { countOpenReports } from '#/modules/problems/index.server'
 import { getSetting, hasSetting } from '#/modules/settings/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 import { pausedStepWords } from './action-result'
 
 const MS_PER_MINUTE = 60_000
@@ -60,6 +61,10 @@ export type MissingSetupItem =
   | 'alert_channel'
   | 'healthcheck'
   | 'house_rules'
+  | {
+      readonly kind: 'esti_price' | 'esti_place'
+      readonly apartmentCode: string
+    }
 
 /** An automation switched off on purpose (an environment switch or the owner's setting), with the header's words. */
 export interface PausedStepItem {
@@ -107,9 +112,10 @@ async function missingSetupOf(
   const isCutoverEmpty = async () =>
     services.bookingSource !== null &&
     (await getSetting(services.db, 'links.cutover_on')) === ''
-  const [cutoverEmpty, hasHouseRules] = await Promise.all([
+  const [cutoverEmpty, hasHouseRules, apartments] = await Promise.all([
     isCutoverEmpty(),
     hasSetting(services.db, 'checkin.house_rules'),
+    listApartments(services.db),
   ])
   const missing: ReadonlyArray<readonly [MissingSetupItem, boolean]> = [
     ['beds24', services.bookingSource === null],
@@ -121,6 +127,15 @@ async function missingSetupOf(
     ],
     ['healthcheck', services.pingHealthcheck === null],
     ['house_rules', !hasHouseRules],
+    ...apartments.flatMap(
+      ({ code: apartmentCode, estiAvgNightPrice, estiPlaceUin }) => [
+        [
+          { kind: 'esti_price', apartmentCode },
+          estiAvgNightPrice === null,
+        ] as const,
+        [{ kind: 'esti_place', apartmentCode }, !estiPlaceUin] as const,
+      ],
+    ),
   ]
   return missing.flatMap(([item, isMissing]) => (isMissing ? [item] : []))
 }

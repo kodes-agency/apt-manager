@@ -21,7 +21,10 @@ const HOUSE_RULES = {
   highlights: [],
 }
 
-beforeEach(resetJobTables)
+beforeEach(async () => {
+  await resetJobTables()
+  await db.execute(sql`update apartment set esti_avg_night_price = 100`)
+})
 afterAll(async () => {
   await resetJobTables()
   await db.$client.end()
@@ -153,6 +156,25 @@ describe('loadAdminLayout', () => {
     expect(none.missingSetup).toEqual(['house_rules'])
     expect(saved.missingSetup).toEqual([])
     expect(unreadable.missingSetup).toEqual([])
+  })
+
+  test('names the specific apartment missing each ЕСТИ setting', async () => {
+    await putSetting('links.cutover_on', '2027-01-01')
+    await putSetting('checkin.house_rules', HOUSE_RULES)
+    await db.execute(
+      sql`update apartment set esti_avg_night_price = null where code = 'A10'`,
+    )
+    await db.execute(
+      sql`update apartment set esti_place_uin = null where code = 'A11'`,
+    )
+    const view = await loadAdminLayout(
+      testServices(NOW, { isProduction: true }).services,
+      NOW,
+    )
+    expect(view.missingSetup).toEqual([
+      { kind: 'esti_price', apartmentCode: 'A10' },
+      { kind: 'esti_place', apartmentCode: 'A11' },
+    ])
   })
 
   test('a complete production server lists nothing, and one channel is enough', async () => {

@@ -52,6 +52,7 @@ export interface ExportEstiInput {
 
 export interface EstiExport {
   readonly batchId: string
+  readonly blocked: number
   /** The download: stream it to the owner's browser, never store or log it (it holds the guests' data). */
   readonly filename: string
   readonly body: string
@@ -65,6 +66,7 @@ export interface EstiExport {
 
 export type ExportEstiError =
   | { readonly kind: 'apartment_not_found' }
+  | { readonly kind: 'blocked'; readonly blocked: number }
   /** The registration lock stayed taken past its wait: no batch was written; the owner tries again. */
   | { readonly kind: 'busy' }
   | {
@@ -106,6 +108,7 @@ function toCandidate(
 }
 
 interface Candidates {
+  readonly blocked: number
   readonly due: readonly ExportCandidate[]
   readonly waitingForArrival: number
 }
@@ -120,7 +123,7 @@ function candidatesOf(
   exportable: readonly ExportableRow[],
   apartment: PlanApartment,
   deps: ExportEstiDeps,
-): Candidates {
+): Omit<Candidates, 'blocked'> {
   const byId = new Map(exportable.map((row) => [row.registrationId, row]))
   const today = sofiaDateOf(deps.now())
   const ready = pending.flatMap((row) => {
@@ -153,12 +156,20 @@ async function plannedCandidates(
   const pending = await listPendingRegistrations(tx, {
     apartmentId: apartment.id,
   })
-  return candidatesOf(
-    pending,
-    settled.flatMap((stay) => stay.exportable),
-    apartment,
-    deps,
-  )
+  const guests = settled.flatMap((s) => s.guests)
+  return {
+    ...candidatesOf(
+      pending,
+      settled.flatMap((s) => s.exportable),
+      apartment,
+      deps,
+    ),
+    blocked: guests.filter(
+      (g) =>
+        g.state === 'blocked' &&
+        (g.apartmentId === apartment.id || g.apartmentId === null),
+    ).length,
+  }
 }
 
 async function writeBatch(
@@ -216,6 +227,8 @@ async function exportInTransaction(
   })
   const batch = plan.batches.at(0)
   const correctionsDue = plan.correctionsDue.length
+  if (batch === undefined && candidates.blocked > 0)
+    return err({ kind: 'blocked', blocked: candidates.blocked })
   if (batch === undefined)
     return err({
       kind: 'nothing_to_export',
@@ -225,6 +238,7 @@ async function exportInTransaction(
   const file = await writeBatch(tx, deps, batch, deps.now())
   return ok({
     ...file,
+    blocked: candidates.blocked,
     rowCount: batch.rowCount,
     counts: batch.counts,
     moreFiles: plan.batches.length - 1,

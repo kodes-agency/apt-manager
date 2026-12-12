@@ -25,6 +25,7 @@ export interface PlanGuest {
   readonly departureOn: string | null
   /** The decrypted `identity_enc`. Null once purged: such a guest is left alone (the purge is not a cancellation). */
   readonly identity: Identity | null
+  readonly identityUnreadable?: boolean
 }
 
 export interface PlanStay {

@@ -20,6 +20,8 @@ import {
   exportForOwner,
   loadEstiPage,
   markSubmittedForOwner,
+  undoSubmittedForOwner,
+  registeredByHandForOwner,
 } from './esti-work'
 
 const MAX_ID_LENGTH = 64
@@ -46,6 +48,16 @@ export const markBatchSubmittedFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(z.object({ batchId: id }))
   .handler(({ data }) => markSubmittedForOwner(getServices(), data.batchId))
+
+export const undoSubmittedFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(z.object({ batchId: z.uuid() }))
+  .handler(({ data }) => undoSubmittedForOwner(getServices(), data.batchId))
+
+export const registeredByHandFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(correctionDoneInput)
+  .handler(({ data }) => registeredByHandForOwner(ownerDeps(), data))
 
 export const discardBatchFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])

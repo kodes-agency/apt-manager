@@ -68,13 +68,16 @@ export interface RowsNotPending {
 export type BatchError =
   | { readonly kind: 'not_found' }
   | { readonly kind: 'already_submitted' }
+  | { readonly kind: 'not_submitted' }
   | { readonly kind: 'discarded' }
 
 export type EstiIdError =
   { readonly kind: 'not_found' } | { readonly kind: 'not_reported' }
 
 export type DoneInPortalError =
-  { readonly kind: 'not_found' } | { readonly kind: 'not_a_pending_correction' }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'not_a_pending_correction' }
+  | { readonly kind: 'not_a_pending_registration' }
 
 export interface NewExportBatch extends Pick<
   ExportBatch,
@@ -372,9 +375,10 @@ export async function createExportBatch(
   return ok(toBatch(batch))
 }
 
-async function lockOpenBatch(
+async function lockBatch(
   db: RegistrationDb,
   batchId: string,
+  expected: 'open' | 'submitted' = 'open',
 ): Promise<Result<BatchRow, BatchError>> {
   const batch = (
     await db
@@ -384,8 +388,11 @@ async function lockOpenBatch(
       .for('update')
   ).at(0)
   if (!batch) return err({ kind: 'not_found' })
-  if (batch.submittedAt !== null) return err({ kind: 'already_submitted' })
+  if (batch.submittedAt !== null && expected === 'open')
+    return err({ kind: 'already_submitted' })
   if (batch.discardedAt !== null) return err({ kind: 'discarded' })
+  if (batch.submittedAt === null && expected === 'submitted')
+    return err({ kind: 'not_submitted' })
   return ok(batch)
 }
 
@@ -395,7 +402,7 @@ export async function markBatchSubmitted(
   batchId: string,
   at: Date,
 ): Promise<Result<RegistrationBatchRecord, BatchError>> {
-  const open = await lockOpenBatch(db, batchId)
+  const open = await lockBatch(db, batchId)
   if (!open.ok) return open
   await db
     .update(registration)
@@ -409,13 +416,32 @@ export async function markBatchSubmitted(
   return ok(await setBatchTime(db, batchId, { submittedAt: at }))
 }
 
+// Undo only the local acknowledgement. Keep the original file's membership and export timestamp.
+export async function reopenSubmittedBatch(
+  db: RegistrationDb,
+  batchId: string,
+): Promise<Result<RegistrationBatchRecord, BatchError>> {
+  const batch = await lockBatch(db, batchId, 'submitted')
+  if (!batch.ok) return batch
+  await db
+    .update(registration)
+    .set({ status: 'exported' })
+    .where(
+      and(
+        eq(registration.batchId, batchId),
+        eq(registration.status, 'submitted'),
+      ),
+    )
+  return ok(await setBatchTime(db, batchId, { submittedAt: null }))
+}
+
 /** "Discard batch": the file was not uploaded. Its rows go back to pending, without the batch. */
 export async function discardBatch(
   db: RegistrationDb,
   batchId: string,
   at: Date,
 ): Promise<Result<RegistrationBatchRecord, BatchError>> {
-  const open = await lockOpenBatch(db, batchId)
+  const open = await lockBatch(db, batchId)
   if (!open.ok) return open
   await db
     .update(registration)
@@ -436,7 +462,7 @@ export async function discardBatch(
 async function setBatchTime(
   db: RegistrationDb,
   batchId: string,
-  values: { readonly submittedAt?: Date; readonly discardedAt?: Date },
+  values: { readonly submittedAt?: Date | null; readonly discardedAt?: Date },
 ): Promise<RegistrationBatchRecord> {
   const batch = (
     await db
@@ -449,11 +475,12 @@ async function setBatchTime(
   return toBatch(batch)
 }
 
-/** A correction (UPD or DEL) the owner made by hand in the portal while `esti.corrections_in_csv` is off. */
+/** A manual entry or correction. Require the exact kind the owner confirmed on the page. */
 export async function markDoneInPortal(
   db: RegistrationDb,
   registrationId: string,
   at: Date,
+  target: 'new' | 'correction' = 'correction',
 ): Promise<Result<void, DoneInPortalError>> {
   const updated = await db
     .update(registration)
@@ -462,7 +489,9 @@ export async function markDoneInPortal(
       and(
         eq(registration.id, registrationId),
         eq(registration.status, 'pending'),
-        ne(registration.action, 'NEW'),
+        target === 'new'
+          ? eq(registration.action, 'NEW')
+          : ne(registration.action, 'NEW'),
       ),
     )
     .returning({ id: registration.id })
@@ -474,7 +503,14 @@ export async function markDoneInPortal(
       .where(eq(registration.id, registrationId))
   ).at(0)
   return err(
-    exists ? { kind: 'not_a_pending_correction' } : { kind: 'not_found' },
+    exists
+      ? {
+          kind:
+            target === 'new'
+              ? 'not_a_pending_registration'
+              : 'not_a_pending_correction',
+        }
+      : { kind: 'not_found' },
   )
 }
 

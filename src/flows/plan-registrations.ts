@@ -3,13 +3,14 @@
 // re-planning until nothing is added or voided. Returns, per stay, the blockers (field names and kinds, never a
 // value). The export and the batch admin flows call settleStay and settleStays inside their own transaction, after
 // lockRegistrations.
-import { listGuests } from '#/modules/check-in/index.server'
-import type { GuestRecord } from '#/modules/check-in/index.server'
+import { listRegistrationGuests } from '#/modules/check-in/index.server'
+import type { RegistrationGuest } from '#/modules/check-in/index.server'
 import {
   applyRegistrationPlan,
   listPendingRegistrations,
   listStayRegistrations,
 } from '#/modules/registration/index.server'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import { planRegistrationRows } from '#/modules/registration'
 import type {
   ExportableRow,
@@ -66,6 +67,7 @@ export interface SettledStay {
   readonly added: number
   readonly voided: number
   readonly blockers: readonly PlanBlocker[]
+  readonly guests: readonly SettledGuest[]
   /** Pending rows that say what today's data says, with the content to put in a file. */
   readonly exportable: readonly ExportableRow[]
 }
@@ -143,20 +145,21 @@ export function toPlanStay(
   }
 }
 
-export function toPlanGuest(guest: GuestRecord): PlanGuest {
+export function toPlanGuest(guest: RegistrationGuest): PlanGuest {
   return {
     id: guest.id,
     status: guest.status,
     arrivalOn: guest.arrivalOn,
     departureOn: guest.departureOn,
     identity: guest.identity,
+    identityUnreadable: guest.identityUnreadable,
   }
 }
 
 interface StayInputs {
   readonly record: StayRecord
   readonly stay: PlanStay
-  readonly guests: readonly PlanGuest[]
+  readonly guests: readonly RegistrationGuest[]
 }
 
 async function loadStayInputs(
@@ -169,12 +172,73 @@ async function loadStayInputs(
     decryptName: false,
   })
   if (record === null) return null
-  const guests = await listGuests(tx, deps.cipher, stayId)
+  const guests = await listRegistrationGuests(tx, deps.cipher, stayId)
   return {
     record,
     stay: toPlanStay(record, deps.stayTimes),
-    guests: guests.map(toPlanGuest),
+    guests,
   }
+}
+
+export interface SettledGuest {
+  readonly guestId: string
+  readonly stayId: string
+  readonly apartmentId: string | null
+  readonly arrivalOn: string
+  readonly position: number
+  readonly reason: PlanBlocker['kind'] | null
+  readonly registrationId: string | null
+  readonly state:
+    'blocked' | 'held' | 'pending' | 'exported' | 'submitted' | 'done_in_portal'
+}
+
+/** Only anonymous metadata leaves the planner. A stay-wide blocker applies to each confirmed guest. */
+function settledGuests(
+  inputs: StayInputs,
+  rows: readonly RegistrationRecord[],
+  blockers: readonly PlanBlocker[],
+): readonly SettledGuest[] {
+  const { stay } = inputs
+  return inputs.guests.flatMap((guest): SettledGuest[] => {
+    if (guest.purgedAt !== null) return []
+    const live = rows.filter(
+      (r) => r.guestId === guest.id && r.status !== 'void',
+    )
+    const blocker = blockers.find(
+      (b) =>
+        b.guestId === guest.id ||
+        (b.guestId === null && guest.status === 'confirmed'),
+    )
+    if (
+      !blocker &&
+      !live.length &&
+      (guest.status !== 'confirmed' ||
+        stay.isNoShow ||
+        stay.status === 'cancelled')
+    )
+      return []
+    const pending =
+      live.find((r) => r.status === 'pending' && r.action === 'NEW') ??
+      live.find((r) => r.status === 'pending')
+    const row =
+      pending ?? live.find((r) => r.status === 'exported') ?? live.at(-1)
+    const held = !row || row.status === 'void' || guest.status !== 'confirmed'
+    return [
+      {
+        guestId: guest.id,
+        stayId: stay.id,
+        apartmentId: blocker
+          ? (blocker.apartmentId ?? stay.apartmentId)
+          : (row?.apartmentId ?? stay.apartmentId),
+        arrivalOn:
+          pending?.snapshot?.arrivalOn ?? guest.arrivalOn ?? stay.arrivalOn,
+        position: guest.position,
+        reason: blocker?.kind ?? null,
+        state: blocker ? 'blocked' : held ? 'held' : row.status,
+        registrationId: blocker ? null : (pending?.id ?? null),
+      },
+    ]
+  })
 }
 
 interface Rounds {
@@ -191,11 +255,12 @@ async function settleLoaded(
 ): Promise<SettledStay> {
   let total: Rounds = { added: 0, voided: 0 }
   for (let round = 0; round < MAX_PLAN_ROUNDS; round += 1) {
+    const existingRows = await listStayRegistrations(tx, inputs.stay.id)
     const plan = planRegistrationRows({
       stay: inputs.stay,
-      guests: inputs.guests,
+      guests: inputs.guests.map(toPlanGuest),
       apartments,
-      existingRows: await listStayRegistrations(tx, inputs.stay.id),
+      existingRows,
       hashKey: deps.hashKey,
     })
     if (plan.toAdd.length === 0 && plan.toVoid.length === 0) {
@@ -206,6 +271,7 @@ async function settleLoaded(
         apartmentId: record.apartmentId,
         arrivalOn: record.arrivalOn,
         ...total,
+        guests: settledGuests(inputs, existingRows, plan.blockers),
         blockers: plan.blockers,
         exportable: plan.exportable,
       }

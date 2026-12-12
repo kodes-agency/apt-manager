@@ -6,7 +6,7 @@ import { ROOM_MOVE_STRATEGY } from './open-questions'
 import { planGuest } from './plan-guest'
 import type { GuestPlan, PlaceDraft } from './plan-guest'
 import type { PlanBlocker, PlanInput, RegistrationPlan } from './plan-types'
-import type { ExistingRegistration, PlanGuest } from './types'
+import type { ExistingRegistration } from './types'
 
 export type {
   BlockerKind,
@@ -67,16 +67,12 @@ function stayBlockers(input: PlanInput): readonly PlanBlocker[] {
     : []
 }
 
-/** A guest whose details were purged is skipped: the purge is not a cancellation. */
-function isPurged(guest: PlanGuest): boolean {
-  return guest.identity === null
-}
-
 export function planRegistrationRows(input: PlanInput): RegistrationPlan {
   const makeId = input.newId ?? newId
   const strategy = input.roomMoveStrategy ?? ROOM_MOVE_STRATEGY
   const plans = input.guests
-    .filter((guest) => !isPurged(guest))
+    // Never void or export stored rows when the identity is purged or unreadable.
+    .filter((guest) => guest.identity !== null)
     .map((guest) => {
       const plan = planGuest(input, guest)
       return {
@@ -101,6 +97,13 @@ export function planRegistrationRows(input: PlanInput): RegistrationPlan {
     ),
     toVoid: plans.flatMap(({ plan }) => plan.toVoid),
     blockers: [
+      ...input.guests
+        .filter((guest) => guest.identityUnreadable)
+        .map((guest): PlanBlocker => ({
+          guestId: guest.id,
+          apartmentId: input.stay.apartmentId,
+          kind: 'identity_unreadable',
+        })),
       ...stayBlockers(input),
       ...plans.flatMap(({ plan }) => plan.blockers),
     ],

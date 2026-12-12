@@ -7,7 +7,7 @@ import type { GrantEvent, GrantRules, TransitionError } from './grant-state'
 import { nextKeyName } from './key-name'
 import { generatePin, reusablePin } from './pin'
 import type { PinError, PinRandom } from './pin'
-import { isProtected } from './timing'
+import { isProtected, wasShown } from './timing'
 import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import type {
   AccessStay,
@@ -111,7 +111,7 @@ export function planGrant(
   const pin = choosePin(input)
   if (!pin.ok) return pin
   const { replaced, target } = input
-  const changed = replaced?.firstShownAt && replaced.pin !== pin.value
+  const changed = replaced && wasShown(replaced) && replaced.pin !== pin.value
   const pinChange = changed
     ? {
         replacedGrantId: replaced.id,

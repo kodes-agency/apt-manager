@@ -182,7 +182,11 @@ describe('one stay that cannot be checked', () => {
     )
     await completeCheckIn(broken.id, at('2027-01-10T10:30:00Z'))
     await completeCheckIn(fine.id, at('2027-01-10T10:30:00Z'))
-    await addUnreadableGuest(broken.id)
+    const guest = await addConfirmedGuest(broken.id)
+    // An invalid timestamp breaks this stay's reminder check, unlike a damaged ID which is never read here.
+    await db.execute(
+      sql`update guest set created_at='infinity' where id=${guest}`,
+    )
 
     const logs = await captureLogs(async () => {
       await run(at('2027-01-10T18:05:00Z'), { jobs: ['daily-checks'] })
@@ -281,6 +285,60 @@ describe('the ЕСТИ reminder at 20:00 Sofia on the arrival day', () => {
     await run(at('2027-03-28T17:30:00Z'))
 
     expect(await estiKinds()).toEqual(['esti_reminder'])
+  })
+
+  test('an unreadable ID still counts for reminders', async () => {
+    const stay = await insertStay()
+    await setGuestCounts(stay.id, 1)
+    await addUnreadableGuest(stay.id)
+    await run(at('2027-01-10T18:05:00Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+  })
+
+  test('a guest joining on day ten has their own reminder window, even across a clock change', async () => {
+    const stay = await insertStay({
+      arrivalOn: '2027-03-19',
+      departureOn: '2027-04-12',
+    })
+    await setGuestCounts(stay.id, 2)
+    const first = await addConfirmedGuest(stay.id)
+    await insertRegistration(stay.id, first, 'submitted')
+    const late = await addConfirmedGuest(stay.id)
+    await db.execute(
+      sql`update guest set arrival_on='2027-03-28', created_at='2027-03-19T10:00:00Z' where id=${late}`,
+    )
+    await run(at('2027-03-19T17:00:00Z'))
+    expect(await estiKinds()).toEqual([])
+    await run(at('2027-03-28T11:59:59Z'))
+    expect(await estiKinds()).toEqual([])
+    await run(at('2027-03-28T12:00:00Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+    await run(at('2027-04-04T20:59:59Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+    await run(at('2027-04-04T21:00:00Z'))
+    expect(await estiKinds()).toEqual([])
+  })
+
+  test('a late entry or a new correction reopens a reminder for a long stay', async () => {
+    const stay = await insertStay({ departureOn: '2027-02-11' })
+    await setGuestCounts(stay.id, 1)
+    const guest = await addConfirmedGuest(stay.id)
+    await db.execute(
+      sql`update guest set created_at='2027-01-20T08:00:00Z' where id=${guest}`,
+    )
+    await run(at('2027-01-20T10:00:00Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+    await insertRegistration(stay.id, guest, 'done_in_portal')
+    await run(at('2027-01-20T10:01:00Z'))
+    expect(await estiKinds()).toEqual([])
+    await insertRegistration(stay.id, guest, 'pending')
+    await db.execute(
+      sql`update registration set action='UPD', created_at='2027-01-30T08:00:00Z' where status='pending'`,
+    )
+    await run(at('2027-01-30T10:00:00Z'))
+    expect(await estiKinds()).toEqual(['esti_reminder'])
+    await run(at('2027-02-07T10:00:00Z'))
+    expect(await estiKinds()).toEqual([])
   })
 
   test('a stay with no guests to register gets no reminder', async () => {

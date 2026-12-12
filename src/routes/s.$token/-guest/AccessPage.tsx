@@ -75,7 +75,7 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
           {t('noAccessText')}
         </Notice>
       ) : null}
-      {view.kind === 'access' && !view.isCheckedIn ? (
+      {view.kind === 'access' && !view.isCheckedIn && !view.isAfterCheckOut ? (
         <Notice tone="info" title={t('afterCheckInTitle')} announce="none">
           <Stack gap="sm">
             <span>{t('afterCheckInText')}</span>

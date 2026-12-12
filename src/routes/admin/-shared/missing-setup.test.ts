@@ -22,6 +22,18 @@ describe('missingSetupLines', () => {
   })
 })
 
+test('missing ЕСТИ fields name the apartment and point to Settings without a redeploy', () => {
+  const items = [
+    { kind: 'esti_price', apartmentCode: 'A10' },
+    { kind: 'esti_place', apartmentCode: 'A11' },
+  ] as const
+  expect(needsRailway(items)).toBe(false)
+  expect(missingSetupLines(items)).toEqual([
+    'Set the ЕСТИ average night price for A10 in Settings.',
+    'Set the ЕСТИ place ID for A11 in Settings.',
+  ])
+})
+
 describe('missing house rules', () => {
   test('warn that guests finish check-in without accepting any, and say where to write them', () => {
     expect(missingSetupLines(['house_rules'])).toEqual([

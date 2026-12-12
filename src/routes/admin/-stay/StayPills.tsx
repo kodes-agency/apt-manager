@@ -1,5 +1,6 @@
 // The four status pills of a stay, in the spec's order (link, check-in, door code, ЕСТИ).
 import type { StayAdminStatus } from '#/server/admin/stays-work'
+import { BLOCKER_WORDS } from '../-ops/esti-words'
 import { StatusPill } from '#/ui'
 import {
   CHECK_IN_WORDS,
@@ -42,7 +43,11 @@ export function StayPills({ statuses, showKind = false }: StayPillsProps) {
       </li>
       <li>
         <StatusPill kind="esti" tone={statuses.esti.tone} showKind={showKind}>
-          {ESTI_WORDS[statuses.esti.value]}
+          {statuses.esti.reason
+            ? BLOCKER_WORDS[statuses.esti.reason]
+            : !showKind && statuses.esti.value === 'ready'
+              ? 'Check export'
+              : ESTI_WORDS[statuses.esti.value]}
         </StatusPill>
       </li>
     </ul>

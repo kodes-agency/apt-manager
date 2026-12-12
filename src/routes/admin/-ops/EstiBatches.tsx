@@ -3,7 +3,11 @@
 // owner stores the id ЕСТИ shows for each entry (EstiBatchRows.tsx).
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
-import { discardBatchFn, markBatchSubmittedFn } from '#/server/admin/esti'
+import {
+  discardBatchFn,
+  markBatchSubmittedFn,
+  undoSubmittedFn,
+} from '#/server/admin/esti'
 import type { BatchItem } from '#/server/admin/esti-work'
 import {
   Button,
@@ -25,71 +29,109 @@ import { BATCH_REFUSALS } from './esti-refusals'
 const when = (iso: string | null): string =>
   iso === null ? '' : formatSofiaDateTime(new Date(iso), 'en')
 
+const actions = {
+  submit: {
+    title: 'Mark this batch submitted?',
+    confirm: 'Confirm submission',
+    description:
+      'Confirm that the ЕСТИ portal accepted this file. You can reopen the batch in Batch history.',
+    call: markBatchSubmittedFn,
+    done: 'Marked submitted.',
+  },
+  discard: {
+    title: 'Discard this batch?',
+    confirm: 'Discard batch',
+    description:
+      'Use this when the file was not uploaded. Its rows go back to waiting and the next export carries them.',
+    call: discardBatchFn,
+    done: 'Discarded. Its rows are waiting again.',
+  },
+  undo: {
+    title: 'Reopen this batch?',
+    confirm: 'Reopen batch',
+    description:
+      'This moves the batch back to waiting for upload. It changes only the app’s records. Any upload in the ЕСТИ portal stays in place.',
+    call: undoSubmittedFn,
+    done: 'Batch reopened.',
+  },
+}
+
 function BatchActions({ batch }: { readonly batch: BatchItem }) {
   const router = useRouter()
   const { isBusy, line, run } = useAdminAction()
-  const [isAsking, setIsAsking] = useState(false)
-  const act = (
-    call: typeof markBatchSubmittedFn | typeof discardBatchFn,
-    done: string,
-  ) =>
-    run(async () => {
-      const outcome = await call({ data: { batchId: batch.id } })
+  const [choice, setChoice] = useState<keyof typeof actions | null>(null)
+  const action = choice ? actions[choice] : null
+  const confirm = () => {
+    if (!action) return
+    setChoice(null)
+    void run(async () => {
+      const outcome = await action.call({ data: { batchId: batch.id } })
       await router.invalidate()
       return outcome.ok
-        ? { tone: 'success', text: done }
-        : {
-            tone: 'danger',
-            text: BATCH_REFUSALS[outcome.reason],
-          }
+        ? { tone: 'success', text: action.done }
+        : { tone: 'danger', text: BATCH_REFUSALS[outcome.reason] }
     })
+  }
   return (
     <Stack gap="xs">
       <Cluster gap="xs">
-        <Button
-          variant="primary"
-          size="sm"
-          isLoading={isBusy}
-          onClick={() => act(markBatchSubmittedFn, 'Marked submitted.')}
-        >
-          Mark submitted
-        </Button>
-        <Button
-          variant="quiet"
-          size="sm"
-          disabled={isBusy}
-          onClick={() => setIsAsking(true)}
-        >
-          Discard
-        </Button>
+        {batch.state === 'submitted' ? (
+          <Button
+            variant="quiet"
+            size="sm"
+            isLoading={isBusy}
+            onClick={() => setChoice('undo')}
+          >
+            Undo submission
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={isBusy}
+              onClick={() => setChoice('submit')}
+            >
+              Mark submitted
+            </Button>
+            <Button
+              variant="quiet"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => setChoice('discard')}
+            >
+              Discard
+            </Button>
+          </>
+        )}
       </Cluster>
       <ActionStatus line={line} />
       <Dialog
-        isOpen={isAsking}
-        onClose={() => setIsAsking(false)}
-        title="Discard this batch?"
-        description="Use this when the file was not uploaded. Its rows go back to waiting and the next export carries them."
-        tone="danger"
+        isOpen={action !== null}
+        onClose={() => setChoice(null)}
+        title={action?.title}
+        description={action?.description}
+        tone={choice === 'discard' ? 'danger' : 'default'}
         actions={
           <>
-            <Button variant="quiet" onClick={() => setIsAsking(false)}>
-              Keep it
+            <Button variant="quiet" onClick={() => setChoice(null)}>
+              Cancel
             </Button>
             <Button
-              variant="danger"
-              onClick={() => {
-                setIsAsking(false)
-                void act(
-                  discardBatchFn,
-                  'Discarded. Its rows are waiting again.',
-                )
-              }}
+              variant={choice === 'discard' ? 'danger' : 'primary'}
+              onClick={confirm}
             >
-              Discard batch
+              {action?.confirm}
             </Button>
           </>
         }
-      />
+      >
+        <Text>
+          Apartment {batch.apartmentCode} · {batch.rowCount}{' '}
+          {batch.rowCount === 1 ? 'row' : 'rows'} · Exported{' '}
+          {when(batch.exportedAt)}
+        </Text>
+      </Dialog>
     </Stack>
   )
 }
@@ -193,6 +235,14 @@ export function BatchHistory({
             id: 'at',
             header: 'When',
             cell: (batch) => when(batch.finishedAt),
+          },
+          {
+            id: 'actions',
+            header: 'Actions',
+            cell: (batch) =>
+              batch.state === 'submitted' ? (
+                <BatchActions batch={batch} />
+              ) : null,
           },
         ]}
       />

@@ -115,6 +115,42 @@ describe('after check-in', () => {
   })
 })
 
+describe('after check-out no code shows, a fixed one included', () => {
+  const AFTER_OUT = at('2027-01-12T09:30:00Z') // just after the 11:00 Sofia check-out
+  const checkedIn = { checkInStatus: 'completed' } as const
+  const codes = (v: ReturnType<typeof view>) => v.items.map((i) => i.code.kind)
+
+  test('before check-out the fixed code and the door PIN still show', () => {
+    const v = view(checkedIn, [confirmed()], at('2027-01-12T08:30:00Z'))
+    expect(codes(v)).toEqual(expect.arrayContaining(['static', 'grant']))
+  })
+
+  test('after check-out: no fixed code, no PIN, no lockbox', () => {
+    const v = view(checkedIn, [confirmed()], AFTER_OUT)
+    expect(v.items.filter((i) => i.code.kind !== 'none')).toEqual([])
+    expect(ids(v)).not.toContain(LOCKBOX.id)
+    expect(v.kind === 'access' && v.fallback).toBeNull()
+  })
+
+  test('after check-out with no code confirmed: not "being prepared" either', () => {
+    expect(codes(view(checkedIn, [], AFTER_OUT))).not.toContain('preparing')
+  })
+
+  test('after check-out a guest who never checked in is not told to check in for a code', () => {
+    expect(codes(view({}, [], AFTER_OUT))).not.toContain('after_check_in')
+  })
+
+  test('with times unknown, the fixed code shows on the departure day and not the day after', () => {
+    const noWindow = { window: null }
+    expect(
+      codes(view(checkedIn, [], at('2027-01-12T20:00:00Z'), noWindow)),
+    ).toContain('static')
+    expect(
+      codes(view(checkedIn, [], at('2027-01-13T08:00:00Z'), noWindow)),
+    ).not.toContain('static')
+  })
+})
+
 describe('lockbox fallback (decisions 42, 70)', () => {
   test('on the arrival day without a confirmed code: lockbox shows to a checked-in guest, and the owner is alerted', () => {
     const v = view(

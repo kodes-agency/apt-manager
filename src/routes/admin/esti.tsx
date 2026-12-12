@@ -7,6 +7,7 @@ import { getEstiPage } from '#/server/admin/esti'
 import { Button, Heading, Lede, Notice, Stack } from '#/ui'
 import { EstiApartments } from './-ops/EstiApartments'
 import { BatchHistory, OpenBatches } from './-ops/EstiBatches'
+import { EstiGuests } from './-ops/EstiGuests'
 import { EstiCorrections } from './-ops/EstiCorrections'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
@@ -59,6 +60,7 @@ function Esti() {
         {view.busy ? null : <EstiApartments apartments={view.apartments} />}
       </Stack>
       {view.busy ? <NotChecked /> : null}
+      <EstiGuests guests={view.guests} />
       <OpenBatches batches={view.openBatches} />
       {view.busy ? null : (
         <EstiCorrections

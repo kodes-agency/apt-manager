@@ -48,6 +48,7 @@ export interface PlannedRegistration {
 export type BlockerKind =
   | ContentIssueKind
   | 'apartment_unassigned'
+  | 'identity_unreadable'
   /** The booking went back to request/inquiry: exported entries are held as they are (no DEL). */
   | 'stay_unconfirmed'
 

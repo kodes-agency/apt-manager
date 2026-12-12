@@ -1,6 +1,7 @@
 // PIN rules: random digits of `access.pin_length`, no trivial patterns, unique among the codes on that keypad, and
 // the reuse of a shown PIN when a grant is replaced (decision 67). Randomness comes in through `PinRandom`, so
 // tests are predictable; the app passes `cryptoPinRandom` (pin-random.ts, kept out of model/ because it needs Node).
+import { wasShown } from './timing'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 
@@ -78,6 +79,7 @@ export function generatePin(input: GeneratePinInput): Result<string, PinError> {
 export interface ReplacedPin {
   readonly pin: string | null
   readonly firstShownAt: Date | null
+  readonly chatSentAt: Date | null
   readonly accessPointId: string
 }
 
@@ -90,7 +92,7 @@ export function reusablePin(
   targetAccessPointId: string,
   takenByOthers: ReadonlySet<string>,
 ): string | null {
-  if (!replaced.pin || !replaced.firstShownAt) return null
+  if (!replaced.pin || !wasShown(replaced)) return null
   const sameDoor = replaced.accessPointId === targetAccessPointId
   if (sameDoor && !SAME_DOOR_PIN_REUSE) return null
   return takenByOthers.has(replaced.pin) ? null : replaced.pin

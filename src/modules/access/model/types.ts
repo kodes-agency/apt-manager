@@ -99,6 +99,7 @@ export interface GrantState {
   readonly startsAt: Date
   readonly endsAt: Date
   readonly firstShownAt: Date | null
+  readonly chatSentAt: Date | null
   readonly revokeReason: GrantRevokeReason | null
   readonly revokedAt: Date | null
 }
@@ -113,7 +114,6 @@ export interface Grant extends GrantState {
   readonly replacesGrantId: string | null
   readonly providerKeyName: string
   readonly pin: string | null
-  readonly chatSentAt: Date | null
   readonly createdAt: Date
 }
 

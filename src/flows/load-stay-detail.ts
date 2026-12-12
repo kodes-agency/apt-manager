@@ -15,7 +15,11 @@ import { ownerActionsFor } from '#/modules/alerts'
 import type { AlertKind, RepeatMode } from '#/modules/alerts'
 import { listOpenAlertsForSubject } from '#/modules/alerts/index.server'
 import { recordAudit } from '#/modules/audit/index.server'
-import { getCheckIn, listGuests } from '#/modules/check-in/index.server'
+import {
+  getCheckIn,
+  listGuests,
+  listRegistrationGuests,
+} from '#/modules/check-in/index.server'
 import type { CheckInLocale, Identity } from '#/modules/check-in'
 import type { GuestRecord } from '#/modules/check-in/index.server'
 import { findCurrentLink } from '#/modules/guest-links/index.server'
@@ -25,11 +29,7 @@ import { listStayRegistrations } from '#/modules/registration/index.server'
 import { countOpenStayReports } from '#/modules/problems/index.server'
 import { getSetting } from '#/modules/settings/index.server'
 import { effectiveStayTimes } from '#/modules/stays'
-import {
-  getApartmentCode,
-  getStayRecord,
-  listApartments,
-} from '#/modules/stays/index.server'
+import { getStayRecord, listApartments } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -37,6 +37,13 @@ import { logInfo } from '#/platform/log'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { toAccessStay } from './access-support'
 import { isRowDueForExport } from './esti-due-rule'
+import { planRegistrationRows } from '#/modules/registration'
+import type { HashKey } from '#/modules/registration'
+import {
+  loadPlanApartments,
+  toPlanGuest,
+  toPlanStay,
+} from './plan-registrations'
 import { maskedNameOf } from './masked-name'
 import { chatTitleOf, codeMessageText, kindOf } from './send-code-message'
 import type { ChatCode } from './send-code-message'
@@ -48,6 +55,7 @@ export interface LoadStayDetailDeps {
   readonly cipher: FieldCipher
   readonly now: () => Date
   readonly stayTimes: StayTimeSettings
+  readonly rowHashKey: HashKey
   /** SwitchBot is set up (`services.access`): without it no code action is offered. */
   readonly accessConfigured: boolean
 }
@@ -344,16 +352,31 @@ async function readStayParts(
   stayId: string,
   record: StayRecord,
 ) {
-  const [checkIn, guests, link, registrations, alerts, code, correctionsInCsv] =
-    await Promise.all([
-      getCheckIn(deps.db, stayId),
-      listGuests(deps.db, deps.cipher, stayId),
-      findCurrentLink(deps.db, stayId),
-      listStayRegistrations(deps.db, stayId),
-      openStayAlerts(deps.db, stayId),
-      getApartmentCode(deps.db, record.apartmentId),
-      getSetting(deps.db, 'esti.corrections_in_csv'),
-    ])
+  const [
+    checkIn,
+    guests,
+    link,
+    registrations,
+    alerts,
+    apartments,
+    correctionsInCsv,
+  ] = await Promise.all([
+    getCheckIn(deps.db, stayId),
+    listRegistrationGuests(deps.db, deps.cipher, stayId),
+    findCurrentLink(deps.db, stayId),
+    listStayRegistrations(deps.db, stayId),
+    openStayAlerts(deps.db, stayId),
+    loadPlanApartments(deps.db),
+    getSetting(deps.db, 'esti.corrections_in_csv'),
+  ])
+  // Read only. Opening a stay must not create registrations or acquire the export lock.
+  const plan = planRegistrationRows({
+    stay: toPlanStay(record, deps.stayTimes),
+    guests: guests.map(toPlanGuest),
+    existingRows: registrations,
+    apartments,
+    hashKey: deps.rowHashKey,
+  })
   const openProblemReports = await countOpenStayReports(deps.db, stayId)
   return {
     checkIn,
@@ -361,7 +384,8 @@ async function readStayParts(
     link,
     registrations,
     alerts,
-    code,
+    code: apartments.find((a) => a.id === record.apartmentId)?.code ?? null,
+    estiBlocker: plan.blockers.at(0)?.kind,
     correctionsInCsv,
     openProblemReports,
   }
@@ -442,6 +466,7 @@ function statusFactsOf(
     })),
     openProblemReports: parts.openProblemReports,
     correctionsInCsv: parts.correctionsInCsv,
+    estiBlocker: parts.estiBlocker,
     departed: compareDays(record.departureOn, today) < 0,
     purged: record.purgedAt !== null,
   }

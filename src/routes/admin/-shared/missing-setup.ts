@@ -6,7 +6,9 @@ import type {
   PausedStepItem,
 } from '#/server/admin/layout-work'
 
-export const MISSING_SETUP_WORDS: Readonly<Record<MissingSetupItem, string>> = {
+export const MISSING_SETUP_WORDS: Readonly<
+  Record<Extract<MissingSetupItem, string>, string>
+> = {
   beds24:
     'Beds24 is not connected (BEDS24_REFRESH_TOKEN): no bookings come in and no guest links go out.',
   link_cutover:
@@ -28,13 +30,20 @@ const SET_IN_SETTINGS: ReadonlySet<MissingSetupItem> = new Set([
 
 /** Whether the notice should end with "set the variables in Railway": only when a variable is missing. */
 export function needsRailway(items: readonly MissingSetupItem[]): boolean {
-  return items.some((item) => !SET_IN_SETTINGS.has(item))
+  return items.some(
+    (item) => typeof item === 'string' && !SET_IN_SETTINGS.has(item),
+  )
 }
 
 export function missingSetupLines(
   items: readonly MissingSetupItem[],
 ): readonly string[] {
-  return items.map((item) => MISSING_SETUP_WORDS[item])
+  return items.map((item) => {
+    if (typeof item === 'string') return MISSING_SETUP_WORDS[item]
+    const field =
+      item.kind === 'esti_price' ? 'average night price' : 'place ID'
+    return `Set the ЕСТИ ${field} for ${item.apartmentCode} in Settings.`
+  })
 }
 
 /** One line per paused automation, in the layout's order. The server words each one with the switch that ends it. */

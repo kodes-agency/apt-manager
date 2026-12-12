@@ -29,7 +29,7 @@ export type {
   GrantStatus,
 } from './model/types'
 export { isLiveStatus } from './model/types'
-export { codeWindow, isStayCodeProtected } from './model/timing'
+export { codeWindow, isStayCodeProtected, wasShown } from './model/timing'
 export type { PinRandom } from './model/pin'
 export { isOwnCode } from './model/key-name'
 export type { GrantEvent, GrantRules } from './model/grant-state'

@@ -106,9 +106,19 @@ describe('generatePin', () => {
 describe('reusablePin (decision 67)', () => {
   const shown = {
     pin: '480215',
+    chatSentAt: null,
     firstShownAt: at('2027-01-05T10:00:00Z'),
     accessPointId: 'ap-a11-door',
   }
+
+  test('a PIN sent only by chat moves to the other door', () => {
+    const sent = {
+      ...shown,
+      firstShownAt: null,
+      chatSentAt: shown.firstShownAt,
+    }
+    expect(reusablePin(sent, 'ap-a10-door', new Set())).toBe('480215')
+  })
 
   test('a shown PIN moves to the other door (room move)', () => {
     expect(reusablePin(shown, 'ap-a10-door', new Set())).toBe('480215')
