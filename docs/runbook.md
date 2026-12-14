@@ -332,17 +332,25 @@ Note the date of the request and of your answer.
 
 ## Change the domain
 
-Today the app runs on the Railway-generated domain. When a custom domain is chosen:
+The guest and admin addresses can be different. Adding an address to Railway leaves the app's settings unchanged.
 
-1. Add the domain to the `web` service in Railway and wait for its certificate. Keep the old domain attached for now.
-2. Set `BETTER_AUTH_URL` (the admin origin) and `GUEST_ORIGIN` (the host of guest links) to the new origins, bare and with https,
-   and deploy. Alert links and the app's origin checks follow them.
-3. Passkeys are bound to the host name. Sign in on the new host with the password and the authenticator code and add a new passkey.
-4. In Beds24, change the webhook address to `https://<new host>/webhooks/beds24`.
-5. Guest links already written into bookings still carry the old host. Keep the old domain pointing at the service until the last
-   of those stays has left, or use "Replace link" on each upcoming stay (a new token on the new host).
-6. A guest's saved offline copy belongs to the old host, so a guest who moves to the new one has no saved copy until they open a page.
-7. A sending domain verified in Resend is separate: change `ALERT_EMAIL_FROM` only if that domain changes.
+1. Select the intended environment and add the exact host to `web`. Keep the old host attached. Add both the routing CNAME
+   and verification TXT from [Railway](https://docs.railway.com/networking/domains/working-with-domains). For a root domain
+   with [Cloudflare flattening](https://developers.cloudflare.com/dns/cname-flattening/), public DNS can return addresses
+   instead of a visible CNAME. Keep the verification record.
+2. Verify public DNS, then wait for Railway to issue a certificate. Open `https://<host>/` and `https://<host>/healthz`
+   with normal certificate checks. Confirm the expected site and a healthy response. Check the original host too.
+3. Before changing the guest address, check that each booking channel accepts links to it. In the approved release window,
+   set `GUEST_ORIGIN` to the bare HTTPS origin, without a path or trailing slash, and deploy. Keep `BETTER_AUTH_URL` at
+   the working admin address. Test a controlled stay, including a form submission and an offline reload on the new host,
+   before allowing guest distribution.
+4. Links already sent retain their old host. Keep it working while guests rely on those links. A guest opening the new host
+   must save a new offline copy there. Replacing a link rotates the token and requires getting the new link to the guest.
+   To undo the change, restore the previous guest origin and verify both hosts and any links issued during the change.
+5. Move admin sign-in separately if desired. Verify password and authenticator access first, then update `BETTER_AUTH_URL`
+   and deploy. Sign in on the new host and add a new passkey there. Check the admin links in alerts.
+6. If moving the webhook, update Beds24 to `https://<host>/webhooks/beds24` and verify a controlled booking update.
+   A sending domain verified in Resend is separate. Change `ALERT_EMAIL_FROM` only if the sending domain changes.
 
 ## Before deploying a migration with new database rules
 
