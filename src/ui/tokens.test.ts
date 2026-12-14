@@ -88,12 +88,18 @@ const TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['ink', 'warning-tint'],
   ['ink', 'danger-tint'],
   ['ink', 'info-tint'],
+  ['accent', 'accent-tint'],
+  ['on-keycard', 'keycard'],
+  ['on-keycard-soft', 'keycard'],
+  ['keycard-brass', 'keycard'],
+  ['accent-strong', 'on-keycard'],
 ]
 
 const NON_TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ...PAPERS.map((paper) => ['paper-edge', paper] as const),
   ...PAPERS.map((paper) => ['focus-color', paper] as const),
   ['focus-color', 'accent-tint'],
+  ['keycard-brass', 'keycard'], // the focus ring on the key card
 ]
 
 describe('tokens.css colour pairs', () => {
@@ -106,6 +112,6 @@ describe('tokens.css colour pairs', () => {
   })
 
   test('the door code digits are at the highest contrast the palette has', () => {
-    expect(contrast('ink', 'paper-raised')).toBeGreaterThanOrEqual(12)
+    expect(contrast('on-keycard', 'keycard')).toBeGreaterThanOrEqual(12)
   })
 })

@@ -85,15 +85,6 @@ export function analysisCopy(
   return { image, toSource }
 }
 
-/** A copy of a canvas that the next camera frame will not overwrite. */
-export function copyCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = source.width
-  canvas.height = source.height
-  context2d(canvas, true).drawImage(source, 0, 0)
-  return canvas
-}
-
 /**
  * Ink channel (brightest of R, G, B: keeps black print, fades coloured security print), optionally flattened
  * against the local paper brightness, with a 2-98 % stretch.
@@ -117,6 +108,35 @@ function inkContrast(imageData: ImageData, paperRadius = 0): ImageData {
 }
 
 /**
+ * Boost stroke edges on a grey OCR crop. Compare with four neighbours a small
+ * fraction of a character away, leaving the white border and alpha alone.
+ */
+export function sharpenInk(
+  { data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>,
+  radius: number,
+  horizontalGain?: number,
+): void {
+  const pixels = data.slice()
+  const dx = radius * 4
+  const dy = dx * width
+  const horizontal = horizontalGain ?? 3
+  const vertical = horizontalGain ? 2 : 3
+  for (let y = radius; y < height - radius; y += 1) {
+    for (let x = radius; x < width - radius; x += 1) {
+      const i = (y * width + x) * 4
+      const center = pixels[i] ?? 0
+      const across = ((pixels[i - dx] ?? 0) + (pixels[i + dx] ?? 0)) / 2
+      const along = ((pixels[i - dy] ?? 0) + (pixels[i + dy] ?? 0)) / 2
+      const value =
+        center + horizontal * (center - across) + vertical * (center - along)
+      data[i] = value
+      data[i + 1] = value
+      data[i + 2] = value
+    }
+  }
+}
+
+/**
  * Crop an oriented band (in source coordinates) out of the source, level it, scale it so characters are
  * `charHeight` pixels tall, and make it OCR-ready (ink channel, lighting flattened, contrast stretch, white border).
  * Parts of the band outside the source stay white.
@@ -124,11 +144,19 @@ function inkContrast(imageData: ImageData, paperRadius = 0): ImageData {
 export function cropBand(
   source: CanvasImageSource,
   band: LocatedBand,
-  options: { readonly charHeight: number; readonly rotate180?: boolean },
+  options: {
+    readonly charHeight: number
+    readonly rotate180?: boolean
+    readonly sharpenRadius?: number
+    readonly horizontalGain?: number
+    readonly widthScale?: number
+    readonly inspect?: (ink: ImageData) => void
+  },
 ): HTMLCanvasElement {
   const { charHeight, rotate180 = false } = options
   const scale = charHeight / band.charHeight
-  const innerWidth = Math.round(band.length * scale)
+  const scaleX = scale * (options.widthScale ?? 1)
+  const innerWidth = Math.round(band.length * scaleX)
   const innerHeight = Math.round(band.height * scale)
   const canvas = document.createElement('canvas')
   canvas.width = innerWidth + BORDER_PX * 2
@@ -142,18 +170,18 @@ export function cropBand(
   ctx.clip()
   ctx.translate(canvas.width / 2, canvas.height / 2)
   if (rotate180) ctx.rotate(Math.PI)
-  ctx.scale(scale, scale)
+  ctx.scale(scaleX, scale)
   ctx.rotate(-band.angle)
   ctx.translate(-band.cx, -band.cy)
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(source, 0, 0)
   ctx.restore()
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  ctx.putImageData(
-    inkContrast(pixels, Math.round(PAPER_RADIUS * charHeight)),
-    0,
-    0,
-  )
+  const ink = inkContrast(pixels, Math.round(PAPER_RADIUS * charHeight))
+  options.inspect?.(ink)
+  if (options.sharpenRadius)
+    sharpenInk(ink, options.sharpenRadius, options.horizontalGain)
+  ctx.putImageData(ink, 0, 0)
   return canvas
 }
 

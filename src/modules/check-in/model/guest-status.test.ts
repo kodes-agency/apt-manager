@@ -29,7 +29,7 @@ describe('confirmGuest ("Save guest")', () => {
     })
   })
 
-  test('a Kosovo citizen is confirmed in the other group (D9)', () => {
+  test('a Kosovo citizen is confirmed in the other group', () => {
     const kosovar = {
       ...GERMAN,
       citizenship: 'XK',
@@ -73,7 +73,7 @@ describe('confirmGuest ("Save guest")', () => {
   })
 })
 
-describe("confirmGuest with a later guest's own dates (decision 81, review M4)", () => {
+describe("confirmGuest with a later guest's own dates (decision 81)", () => {
   const stay = { arrivalOn: '2027-03-10', departureOn: '2027-03-14' }
 
   test('own dates inside the stay are confirmed', () => {

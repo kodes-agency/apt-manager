@@ -7,6 +7,8 @@ export default defineConfig({
     include: ['test/e2e/**/*.e2e.test.ts'],
     environment: 'node',
     globalSetup: ['test/support/server-global-setup.ts'],
+    // Screenshots and traces of failed tests (test-results/e2e-failures).
+    setupFiles: ['test/support/failure-artifacts.ts'],
     fileParallelism: false,
     // Browser tests launch Chromium and WebKit and wait for the service worker.
     testTimeout: 30_000,

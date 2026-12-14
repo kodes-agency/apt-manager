@@ -24,9 +24,9 @@ export type { Beds24CallBudget } from './api'
 export type CreditsListener = (credits: Beds24Credits) => void | Promise<void>
 
 /**
- * For calls made while the stay's link lock is held (review B3): one try of at most 5 s, so a Beds24 outage holds
+ * For calls made while the stay's link lock is held: one try of at most 5 s, so a Beds24 outage holds
  * the lock (and the webhook or owner waiting for it) seconds, not minutes. The next run tries again. The source's
- * token fetch obeys it too (review D2).
+ * token fetch obeys it too.
  */
 export const SHORT_CALL_BUDGET: Beds24CallBudget = Object.freeze({
   timeoutMs: 5_000,

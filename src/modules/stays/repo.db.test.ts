@@ -1,129 +1,44 @@
 // The stays repo against a real Postgres: loading what decideApply needs, persisting a decision together with its
-// beds24_event row, the race guards, the read model and the owner's writes.
-import { eq, inArray, sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { afterAll, afterEach, describe, expect, inject, test } from 'vitest'
-import {
-  createFieldCipher,
-  keyRingFromEnv,
-} from '#/platform/crypto/field-encryption'
-import { decideApply } from './model/apply'
-import type { ApplyContext, ApplyDecision } from './model/apply'
+// beds24_event row, and the race guards. The read model, the owner's writes and the purges are in
+// repo-owner.db.test.ts.
+import { eq, sql } from 'drizzle-orm'
+import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { SNAPSHOT, applied, now } from './model/apply.fixtures'
 import type { BookingSnapshot } from './booking-source'
+import { getStayRecord, loadApplyBasis } from './repo'
+import { persistApply, purgeStayPersonalData } from './repo-writes'
+import { stay } from './schema'
 import {
-  clearLeftEarly,
-  clearOwnerNoShow,
-  clearTimeOverride,
-  getStayRecord,
-  listStaysInWindow,
-  loadApplyBasis,
-  markFallbackShown,
-  markLeftEarly,
-  markNoShow,
-  persistApply,
-  purgeBeds24EventsBefore,
-  purgeStayPersonalData,
-  setLinkItemId,
-  setTimeOverride,
-} from './repo'
-import { beds24Event, stay } from './schema'
+  db,
+  cipher,
+  A10_ID,
+  A11_ID,
+  FIRST_BOOKING,
+  snapshot,
+  later,
+  decide,
+  applySnapshot,
+  createStay,
+  eventsOf,
+  ids,
+} from './repo.test-support'
 
-const db = drizzle(inject('databaseUrl'))
-const cipher = createFieldCipher(
-  keyRingFromEnv({ DATA_KEY_V1: 'ab'.repeat(32) }),
-)
-
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
-const A11_ID = '019b0000-0000-7000-8000-000000000a11'
-const FIRST_BOOKING = 7_100_000
-const BOOKINGS = Array.from({ length: 30 }, (_, i) => FIRST_BOOKING + i)
-const CONTEXT: ApplyContext = {
-  propertyId: 369898,
-  rooms: {
-    apartments: [
-      { id: A10_ID, code: 'A10', beds24RoomId: 761494 },
-      { id: A11_ID, code: 'A11', beds24RoomId: 761495 },
-    ],
-    virtualRoomIds: [761531],
-  },
-  stayTimes: { checkInTime: '15:00', checkOutTime: '11:00' },
-  now: now(),
-  guestLinkWrittenAt: null,
-}
-
-afterEach(async () => {
-  await db.delete(stay).where(inArray(stay.beds24BookingId, BOOKINGS))
-  await db.delete(beds24Event).where(inArray(beds24Event.bookingId, BOOKINGS))
-})
+// Every table emptied first, so rows that another file left behind never count.
+beforeEach(() => resetDatabase(db))
 
 afterAll(async () => {
   await db.$client.end()
 })
 
-function snapshot(
-  index: number,
-  patch: Partial<BookingSnapshot> = {},
-): BookingSnapshot {
-  return { ...SNAPSHOT, bookingId: FIRST_BOOKING + index, ...patch }
-}
-
-/** A later change to booking `index`, `minutes` after the base snapshot. */
-function later(
-  index: number,
-  patch: Partial<BookingSnapshot>,
-  minutes: number,
-): BookingSnapshot {
-  return snapshot(index, {
-    modifiedAt: new Date(SNAPSHOT.modifiedAt.getTime() + minutes * 60_000),
-    ...patch,
-  })
-}
-
-function decide(
-  existing: Parameters<typeof decideApply>[0],
-  snap: BookingSnapshot,
-  highest: Date | null = null,
-): ApplyDecision {
-  return decideApply(existing, snap, CONTEXT, highest)
-}
-
-/** Applies a snapshot the way the flow will: load, decide, persist. */
-async function applySnapshot(
-  snap: BookingSnapshot,
-  source: 'webhook' | 'pull' = 'webhook',
-) {
-  const basis = await loadApplyBasis(db, cipher, snap.bookingId)
-  const decision = decide(basis.existing, snap, basis.highestSeenModifiedAt)
-  const result = await persistApply(db, cipher, {
-    decision,
-    bookingId: snap.bookingId,
-    modifiedAt: snap.modifiedAt,
-    source,
-    receivedAt: now(),
-  })
-  return { basis, decision, result }
-}
-
-async function createStay(index = 0, patch: Partial<BookingSnapshot> = {}) {
-  const { result, decision } = await applySnapshot(snapshot(index, patch))
-  if (!result.ok || result.value.stayId === null) {
-    throw new Error('seed apply failed')
-  }
-  return { id: result.value.stayId, facts: applied(decision).stay }
-}
-
-async function eventsOf(bookingId: number) {
-  return db
-    .select()
-    .from(beds24Event)
-    .where(eq(beds24Event.bookingId, bookingId))
-}
-
 describe('loadApplyBasis', () => {
   test('is empty for a booking never seen', async () => {
     const basis = await loadApplyBasis(db, cipher, FIRST_BOOKING)
-    expect(basis).toEqual({ existing: null, highestSeenModifiedAt: null })
+    expect(basis).toEqual({
+      existing: null,
+      highestSeenModifiedAt: null,
+      existingPurged: false,
+    })
   })
 
   test('returns the stored stay as the apply input, lead name decrypted', async () => {
@@ -132,6 +47,17 @@ describe('loadApplyBasis', () => {
     expect(basis.existing).toEqual(facts)
     expect(basis.existing?.leadName).toBe('Ivana Petrova')
     expect(basis.highestSeenModifiedAt).toEqual(SNAPSHOT.modifiedAt)
+  })
+
+  test('says whether the stored stay was purged', async () => {
+    const { facts } = await createStay()
+    expect(
+      (await loadApplyBasis(db, cipher, FIRST_BOOKING)).existingPurged,
+    ).toBe(false)
+    await purgeStayPersonalData(db, facts.id, new Date('2027-02-01T00:00:00Z'))
+    expect(
+      (await loadApplyBasis(db, cipher, FIRST_BOOKING)).existingPurged,
+    ).toBe(true)
   })
 
   test('the highest modified_at counts ignored and stale events too', async () => {
@@ -153,7 +79,7 @@ describe('loadApplyBasis', () => {
     expect(events.map((e) => e.outcome).sort()).toEqual(['ignored', 'stale'])
   })
 
-  test('a message ignored as future_time never counts as seen (B8)', async () => {
+  test('a message ignored as future_time never counts as seen', async () => {
     await createStay()
     const future = later(0, { status: 'cancelled' }, 60 * 24 * 365)
     const { decision } = await applySnapshot(future)
@@ -405,326 +331,13 @@ describe('persistApply', () => {
       .update(stay)
       .set({ leadNameEnc: row?.leadNameEnc ?? null })
       .where(eq(stay.id, other.id))
-    await expect(getStayRecord(db, cipher, other.id)).rejects.toThrow(
-      /stay\.lead_name_enc/,
-    )
-  })
-})
-
-describe('getStayRecord and listStaysInWindow', () => {
-  test('returns the read model with the derived short id', async () => {
-    const { id } = await createStay()
-    const record = await getStayRecord(db, cipher, id)
-    expect(record).toMatchObject({
-      id,
-      shortId: FIRST_BOOKING.toString(36),
-      leadName: 'Ivana Petrova',
-      leftEarlyOn: null,
-      estiPriceOverride: null,
-      fallbackShownAt: null,
-      purgedAt: null,
-    })
-  })
-
-  test('is null for an unknown id', async () => {
-    expect(await getStayRecord(db, cipher, 'missing')).toBeNull()
-  })
-
-  test('lists the stays overlapping a window, oldest arrival first', async () => {
-    await createStay(0, { arrival: '2027-01-10', departure: '2027-01-12' })
-    await createStay(1, { arrival: '2027-01-05', departure: '2027-01-10' })
-    await createStay(2, { arrival: '2027-01-13', departure: '2027-01-15' })
-    await createStay(3, { arrival: '2027-02-01', departure: '2027-02-03' })
-
-    const result = await listStaysInWindow(db, cipher, {
-      fromDay: '2027-01-10',
-      toDay: '2027-01-12',
-    })
-
-    expect(result.ok && result.value.map((s) => s.beds24BookingId)).toEqual([
-      FIRST_BOOKING + 1,
-      FIRST_BOOKING,
-    ])
-  })
-
-  test('refuses a window that is not calendar days or runs backwards', async () => {
-    expect(
-      await listStaysInWindow(db, cipher, {
-        fromDay: 'x',
-        toDay: '2027-01-01',
-      }),
-    ).toEqual({ ok: false, error: 'invalid_window' })
-    expect(
-      await listStaysInWindow(db, cipher, {
-        fromDay: '2027-01-02',
-        toDay: '2027-01-01',
-      }),
-    ).toEqual({ ok: false, error: 'invalid_window' })
-  })
-})
-
-describe('owner actions', () => {
-  test('markNoShow records the owner as the source and keeps the first time', async () => {
-    const { id } = await createStay()
-    const first = new Date('2027-01-11T08:00:00Z')
-    expect(await markNoShow(db, id, first)).toEqual({
-      ok: true,
-      value: undefined,
-    })
-    await markNoShow(db, id, new Date('2027-01-12T08:00:00Z'))
-    const record = await getStayRecord(db, cipher, id)
-    expect(record).toMatchObject({ noShowAt: first, noShowBy: 'owner' })
-  })
-
-  test('markNoShow takes over a Beds24 mark, so a later Beds24 clear keeps it', async () => {
-    const { id } = await createStay(0, { subStatus: 'noShow' })
-    await markNoShow(db, id, new Date('2027-01-12T08:00:00Z'))
-    expect((await getStayRecord(db, cipher, id))?.noShowBy).toBe('owner')
-  })
-
-  test('clearOwnerNoShow clears only the owner mark', async () => {
-    const owner = await createStay(0)
-    await markNoShow(db, owner.id, new Date('2027-01-11T08:00:00Z'))
-    const beds24 = await createStay(1, { subStatus: 'noShow' })
-
-    expect(await clearOwnerNoShow(db, owner.id)).toEqual({
-      ok: true,
-      value: undefined,
-    })
-    expect(await clearOwnerNoShow(db, beds24.id)).toEqual({
-      ok: false,
-      error: 'not_owner_mark',
-    })
-    expect(await getStayRecord(db, cipher, owner.id)).toMatchObject({
-      noShowAt: null,
-      noShowBy: null,
-    })
-    expect((await getStayRecord(db, cipher, beds24.id))?.noShowBy).toBe(
-      'beds24',
-    )
-  })
-
-  test('actions on an unknown stay say not_found', async () => {
-    expect(await markNoShow(db, 'missing', now())).toEqual({
-      ok: false,
-      error: 'not_found',
-    })
-    expect(await clearOwnerNoShow(db, 'missing')).toEqual({
-      ok: false,
-      error: 'not_found',
-    })
-    expect(await markLeftEarly(db, 'missing', '2027-01-11')).toEqual({
-      ok: false,
-      error: 'not_found',
-    })
-  })
-
-  test('markLeftEarly stores a day inside the stay, clearLeftEarly removes it', async () => {
-    const { id } = await createStay()
-    expect(await markLeftEarly(db, id, '2027-01-11')).toEqual({
-      ok: true,
-      value: undefined,
-    })
-    expect((await getStayRecord(db, cipher, id))?.leftEarlyOn).toBe(
-      '2027-01-11',
-    )
-    await clearLeftEarly(db, id)
-    expect((await getStayRecord(db, cipher, id))?.leftEarlyOn).toBeNull()
-  })
-
-  test.each([
-    ['not a day', '11/01/2027'],
-    ['before arrival', '2027-01-09'],
-    ['after departure', '2027-01-13'],
-  ])('markLeftEarly refuses a day that is %s', async (_name, day) => {
-    const { id } = await createStay()
-    expect(await markLeftEarly(db, id, day)).toEqual({
-      ok: false,
-      error: 'invalid_day',
-    })
-    expect((await getStayRecord(db, cipher, id))?.leftEarlyOn).toBeNull()
-  })
-
-  test('setTimeOverride stores the instants and flags the override', async () => {
-    const { id } = await createStay()
-    const checkOutAt = new Date('2027-01-12T15:00:00Z')
-    expect(
-      await setTimeOverride(db, id, { checkInAt: null, checkOutAt }),
-    ).toEqual({
-      ok: true,
-      value: undefined,
-    })
-    expect(await getStayRecord(db, cipher, id)).toMatchObject({
-      timesOverridden: true,
-      checkOutAt,
-    })
-  })
-
-  test.each([
-    ['both empty', null, null],
-    [
-      'check-out before check-in',
-      new Date('2027-01-12T10:00:00Z'),
-      new Date('2027-01-10T10:00:00Z'),
-    ],
-    ['an invalid date', new Date('nope'), null],
-  ])('setTimeOverride refuses %s', async (_name, checkInAt, checkOutAt) => {
-    const { id } = await createStay()
-    expect(await setTimeOverride(db, id, { checkInAt, checkOutAt })).toEqual({
-      ok: false,
-      error: 'invalid_times',
-    })
-    expect((await getStayRecord(db, cipher, id))?.timesOverridden).toBe(false)
-  })
-
-  test('clearTimeOverride goes back to the settings times on the booked days', async () => {
-    const { id, facts } = await createStay()
-    await setTimeOverride(db, id, {
-      checkInAt: new Date('2027-01-10T08:00:00Z'),
-      checkOutAt: new Date('2027-01-12T15:00:00Z'),
-    })
-
-    const result = await clearTimeOverride(db, id, {
-      checkInTime: '15:00',
-      checkOutTime: '11:00',
-    })
-
-    expect(result).toEqual({ ok: true, value: undefined })
-    expect(await getStayRecord(db, cipher, id)).toMatchObject({
-      timesOverridden: false,
-      checkInAt: facts.checkInAt,
-      checkOutAt: facts.checkOutAt,
-    })
-  })
-
-  test('clearTimeOverride with times not set stores empty times', async () => {
-    const { id } = await createStay()
-    await clearTimeOverride(db, id, { checkInTime: null, checkOutTime: null })
-    expect(await getStayRecord(db, cipher, id)).toMatchObject({
-      checkInAt: null,
-      checkOutAt: null,
-    })
-  })
-
-  test('setLinkItemId stores and clears the Beds24 info item id', async () => {
-    const { id } = await createStay()
-    expect(await setLinkItemId(db, id, 555)).toEqual({
-      ok: true,
-      value: undefined,
-    })
-    expect((await getStayRecord(db, cipher, id))?.beds24LinkItemId).toBe(555)
-    await setLinkItemId(db, id, null)
-    expect((await getStayRecord(db, cipher, id))?.beds24LinkItemId).toBeNull()
-    expect(await setLinkItemId(db, id, 0)).toEqual({
-      ok: false,
-      error: 'invalid_item_id',
-    })
-  })
-})
-
-describe('markFallbackShown', () => {
-  const SHOWN_AT = new Date('2027-01-01T18:00:00.000Z')
-
-  test('sets fallback_shown_at once and says whether it changed', async () => {
-    const { id } = await createStay(0)
-
-    const first = await markFallbackShown(db, id, SHOWN_AT)
-    const again = await markFallbackShown(db, id, new Date())
-
-    expect([first, again]).toEqual([true, false])
-    expect((await getStayRecord(db, cipher, id))?.fallbackShownAt).toEqual(
-      SHOWN_AT,
-    )
-  })
-
-  test('false for an unknown stay', async () => {
-    expect(
-      await markFallbackShown(
-        db,
-        '01a00000-0000-7000-8000-000000000000',
-        SHOWN_AT,
-      ),
-    ).toBe(false)
-  })
-})
-
-describe('purgeBeds24EventsBefore', () => {
-  test('deletes events received before the cutoff and keeps the rest', async () => {
-    await createStay(0)
-    await createStay(1)
-    await db.execute(
-      sql`update beds24_event set received_at = '2026-10-01T00:00:00Z' where booking_id = ${FIRST_BOOKING}`,
-    )
-
-    const deleted = await purgeBeds24EventsBefore(
-      db,
-      new Date('2026-11-01T00:00:00Z'),
-    )
-
-    expect(deleted).toBe(1)
-    expect(await eventsOf(FIRST_BOOKING)).toEqual([])
-    expect(await eventsOf(FIRST_BOOKING + 1)).toHaveLength(1)
-  })
-})
-
-describe('purgeStayPersonalData', () => {
-  const PURGED_AT = new Date('2029-01-13T01:30:00.000Z')
-
-  test('clears the lead name and sets purged_at once; the stay itself stays readable', async () => {
-    const { id } = await createStay(0, { leadName: 'Мария Тестова' })
-
-    const first = await purgeStayPersonalData(db, id, PURGED_AT)
-    const again = await purgeStayPersonalData(db, id, new Date())
-
-    expect([first, again]).toEqual([true, false])
-    const row = (await db.select().from(stay).where(eq(stay.id, id))).at(0)
-    expect(row?.leadNameEnc).toBeNull()
-    expect(row?.purgedAt).toEqual(PURGED_AT)
-    expect(await getStayRecord(db, cipher, id)).toMatchObject({
+    // A value copied from another row cannot be read: the stay still loads, with the name marked unreadable.
+    expect(await getStayRecord(db, cipher, other.id)).toMatchObject({
       leadName: null,
-      purgedAt: PURGED_AT,
-      status: 'confirmed',
+      leadNameUnreadable: true,
     })
-  })
-
-  test('a lead name written again after the purge is cleared, keeping the first purged_at', async () => {
-    const { id } = await createStay(0, { leadName: 'Мария Тестова' })
-    await purgeStayPersonalData(db, id, PURGED_AT)
-    await db
-      .update(stay)
-      .set({
-        leadNameEnc: cipher.encrypt(
-          { table: 'stay', column: 'lead_name_enc', rowId: id },
-          'Мария',
-        ),
-      })
-      .where(eq(stay.id, id))
-
-    expect(await purgeStayPersonalData(db, id, new Date())).toBe(true)
-    expect(await getStayRecord(db, cipher, id)).toMatchObject({
-      leadName: null,
-      purgedAt: PURGED_AT,
-    })
-  })
-
-  test('false for an unknown stay', async () => {
-    expect(
-      await purgeStayPersonalData(
-        db,
-        '01a00000-0000-7000-8000-000000000000',
-        PURGED_AT,
-      ),
-    ).toBe(false)
   })
 })
-
-async function ids(): Promise<string[]> {
-  const rows = await db
-    .select({ id: stay.id })
-    .from(stay)
-    .where(eq(stay.beds24BookingId, FIRST_BOOKING))
-  return rows.map((r) => r.id)
-}
 
 // A10 and A11 are referenced so a change of the seeded ids shows up here, not as a foreign key surprise.
 test('the seeded apartments exist', async () => {

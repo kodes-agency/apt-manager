@@ -1,35 +1,38 @@
 // The daily purge (architecture 7.6, data-model.md "Retention"; decisions 88, 92, 102). Each step runs on its own and
 // reports counts; a failing step is logged and reported, and the others still run. A second run changes nothing.
 // - stay personal data: for each stay due, in one transaction: guest identities (drafts included, decision 92) set
-//   empty with `purged_at`, `registration.row_hash` cleared, the house-rules evidence cleared, the Beds24 lead name
+//   empty with `purged_at`, `registration.row_hash` and `esti_registration_id` cleared, the house-rules evidence
+//   cleared, the Beds24 lead name cleared (also an unreadable one), the OTA reference and the owner's release note
 //   cleared and `stay.purged_at` set; one `guest_data_erased` audit row (scope retention) per stay. Statuses, counts,
-//   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or
-//   no-show stay with nothing reported to ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
-// - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts after 90 days, audit rows after 2
-//   years (all assumptions in data-model.md, so constants here, not settings).
+//   citizenship groups and minor flags stay. Due = check-out day + `retention.id_days` (Sofia days); a cancelled or no-show stay with nothing reported to
+//   ЕСТИ goes `retention.cancelled_grace_days` after the cancellation or mark.
+// - guest links 30 days after expiry, Beds24 events and the phase-0 webhook summaries after 30 days, resolved alerts
+//   after 90 days, audit rows after 2 years (all assumptions in data-model.md, so constants here, not settings).
 // - access PINs: cleared 7 days after the grant's end (assumption in data-model.md).
 // - problem reports: text and owner note cleared (`purged_at` set, the row stays) once the stay's check-out day +
 //   `retention.problem_days` (Sofia) has come. No photos yet (they come with the media module).
 // Logs: step names, counts and stay ids only.
 import { lt } from 'drizzle-orm'
-import { purgeGrantPinsEndedBefore } from '#/modules/access'
-import { purgeAuditBefore, recordAudit } from '#/modules/audit'
+import { purgeGrantPinsEndedBefore } from '#/modules/access/index.server'
+import { purgeAuditBefore, recordAudit } from '#/modules/audit/index.server'
 import {
   clearHouseRulesRecord,
   purgeStayGuestIdentities,
-} from '#/modules/check-in'
-import { purgeLinksExpiredBefore } from '#/modules/guest-links'
-import { purgeReportTextsDepartedBy } from '#/modules/problems'
-import { purgeResolvedAlertsBefore } from '#/modules/alerts'
+} from '#/modules/check-in/index.server'
+import { purgeLinksExpiredBefore } from '#/modules/guest-links/index.server'
+import { purgeReportTextsDepartedBy } from '#/modules/problems/index.server'
+import { purgeResolvedAlertsBefore } from '#/modules/alerts/index.server'
 import {
+  clearRowHashesOfPurgedStays,
   hasReportedRegistrations,
   purgeRowHashes,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import {
+  getStayRecordForUpdate,
   listStaysInWindow,
   purgeBeds24EventsBefore,
   purgeStayPersonalData,
-} from '#/modules/stays'
+} from '#/modules/stays/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -51,7 +54,7 @@ const MS_PER_DAY = 86_400_000
 const ALL_STAYS = { fromDay: '2000-01-01', toDay: '2999-12-31' } as const
 
 export interface RetentionSettings {
-  /** `retention.id_days` (730, provisional; decision 88). */
+  /** `retention.id_days` (732 by default: two calendar years and the purge night, across a 29 February; decision 88). */
   readonly idDays: number
   /** `retention.cancelled_grace_days` (proposal 7; decision 102). */
   readonly cancelledGraceDays: number
@@ -185,14 +188,38 @@ const NO_TOTALS: StayStepTotals = {
   failedStays: 0,
 }
 
+/**
+ * The listed record only picks the candidates. Inside the transaction, under the check-in lock that a reinstatement
+ * and a no-show clear (the owner's or Beds24's) also take, the stay is read again with its row locked and judged
+ * again: one reinstated or with its no-show cleared since the listing, or still being written, keeps its data. One
+ * reinstated or with its no-show cleared after this point waits for the check-in lock and then reopens the purged
+ * stay (decision 159); any other change after this point leaves it purged.
+ */
 async function purgeOneStay(
   deps: PurgeExpiredDeps,
-  stay: StayRecord,
+  listed: StayRecord,
   now: Date,
 ): Promise<StayPurgeCounts | null> {
-  const reason = await stayPurgeReasonFor(deps.db, stay, deps.retention, now)
-  if (reason === null) return null
+  const listedReason = await stayPurgeReasonFor(
+    deps.db,
+    listed,
+    deps.retention,
+    now,
+  )
+  if (listedReason === null) return null
   return deps.db.transaction(async (tx) => {
+    await lockStayCheckIn(tx, listed.id)
+    // The row lock, after the check-in lock (the same order as every other writer that takes both): a Beds24 change
+    // other than a reinstatement or a no-show clear (new dates, a cancellation) takes no check-in lock, so without
+    // it the change could commit between this read and the purge's own write to the row. `FOR NO KEY UPDATE` blocks
+    // every such write but lets the ЕСТИ plan insert a row referring to the stay, so a plan that holds a registration
+    // row the purge then waits for is not deadlocked; that new row is cleared by the sweep after the loop.
+    const stay = await getStayRecordForUpdate(tx, deps.cipher, listed.id, {
+      decryptName: false,
+    })
+    if (stay === null) return null
+    const reason = await stayPurgeReasonFor(tx, stay, deps.retention, now)
+    if (reason === null) return null
     const counts = await purgeStayPersonal(tx, stay.id, now)
     if (stay.purgedAt === null) {
       await recordAudit(tx, {
@@ -231,11 +258,15 @@ async function purgeStays(
   deps: PurgeExpiredDeps,
   now: Date,
 ): Promise<StayStepTotals> {
-  const listed = await listStaysInWindow(deps.db, deps.cipher, ALL_STAYS)
+  // The purge never shows a name, so it does not decrypt one: it only needs to know whether a ciphertext is stored.
+  const listed = await listStaysInWindow(deps.db, deps.cipher, ALL_STAYS, {
+    decryptName: false,
+  })
   if (!listed.ok) throw new Error('purge-expired: the stay window was refused')
-  // Already purged stays are skipped, unless a lead name was written again since (a late Beds24 update).
+  // Already purged stays are skipped, unless a lead name or OTA reference was written again since (a late Beds24
+  // update). A stored name counts whether or not it can be read: the ciphertext is there to clear.
   const candidates = listed.value.filter(
-    (s) => s.purgedAt === null || s.leadName !== null,
+    (s) => s.purgedAt === null || s.leadNameStored || s.otaReference !== null,
   )
   let totals = NO_TOTALS
   for (const stay of candidates) {
@@ -246,7 +277,10 @@ async function purgeStays(
       totals = { ...totals, failedStays: totals.failedStays + 1 }
     }
   }
-  return totals
+  // A registration row inserted while its stay was being purged keeps its hash, and the loop does not come back to a
+  // purged stay: one sweep over every purged stay clears what is left.
+  const swept = await clearRowHashesOfPurgedStays(deps.db)
+  return { ...totals, rowHashesCleared: totals.rowHashesCleared + swept }
 }
 
 // --- Steps ------------------------------------------------------------------------------------------------------

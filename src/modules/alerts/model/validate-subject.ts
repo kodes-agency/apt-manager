@@ -4,12 +4,14 @@
 // identified by its row id plus its Beds24 booking id (a number). Reasons name the field, never the value.
 import { APARTMENT_CODE_PATTERN, isRowId } from '#/shared/ids'
 import { isCalendarDay } from '#/shared/sofia-time'
+import { DEVICE_ID_PATTERN } from '#/modules/access'
 import { PROBLEM_CATEGORIES } from '#/modules/problems'
 import {
   BATTERY_DEVICES,
   BOOKING_IGNORED_REASONS,
   KEYPAD_DEVICES,
   NEAR_STAY_CHANGES,
+  SYNC_FAILURE_REASONS,
   SYNC_SOURCES,
   isJobName,
 } from './alert-subject'
@@ -17,8 +19,6 @@ import type { AlertSubject, StayRef, SubjectType } from './alert-subject'
 
 /** An apartment code as the seed has them: `A10`, `A11`. A tight shape, so no name or number string fits. */
 export { APARTMENT_CODE_PATTERN }
-/** A SwitchBot device id: the device's MAC address, 12 upper-case hex digits. */
-export const DEVICE_ID_PATTERN = /^[0-9A-F]{12}$/
 // A Beds24 room or booking id has at most ten digits (the stored subject id of `unknown_room` and `booking_ignored`
 // is the number as text).
 const MAX_BEDS24_ID = 9_999_999_999
@@ -160,11 +160,24 @@ function badSystemAlert(subject: AlertSubject): string | null {
         badCount('dailyLimit', subject.dailyLimit)
       )
     case 'sync_failing':
-      return badMember('source', SYNC_SOURCES, subject.source)
+      return (
+        badMember('source', SYNC_SOURCES, subject.source) ??
+        (subject.reason === undefined
+          ? null
+          : badMember('reason', SYNC_FAILURE_REASONS, subject.reason))
+      )
     case 'job_stale':
       return (
         (isJobName(subject.job) ? null : 'job is not a known job') ??
         badCount('minutesSinceSuccess', subject.minutesSinceSuccess)
+      )
+    case 'door_codes_paused':
+      return (
+        badCount('staysArrivingSoon', subject.staysArrivingSoon) ??
+        badCount('codesToRemove', subject.codesToRemove) ??
+        (subject.firstArrivalOn === null
+          ? null
+          : badDay('firstArrivalOn', subject.firstArrivalOn))
       )
     case 'unknown_room':
       return badBeds24Id('roomId', subject.roomId)
@@ -213,12 +226,22 @@ function isApartmentSubjectId(id: string): boolean {
   )
 }
 
+/** The fixed integration ids that carry no variable part. */
+const FIXED_INTEGRATION_IDS: readonly string[] = [
+  'settings:stay_times',
+  'switchbot:credentials',
+  'data_key:lead_names',
+  'automation:door_codes',
+]
+
 function isIntegrationSubjectId(id: string): boolean {
   const parts = id.split(':')
   const [vendor, what, ...rest] = parts
-  if (id === 'settings:stay_times') return true
-  if (vendor === 'beds24')
-    return parts.length === 2 && isOneOf(SYNC_SOURCES, what)
+  if (FIXED_INTEGRATION_IDS.includes(id)) return true
+  if (vendor === 'beds24') {
+    const refused = rest.length === 1 && rest[0] === 'unauthorized'
+    return (rest.length === 0 || refused) && isOneOf(SYNC_SOURCES, what)
+  }
   if (vendor !== 'switchbot') return false
   if (what === 'device') {
     return rest.length === 1 && DEVICE_ID_PATTERN.test(rest[0] ?? '')

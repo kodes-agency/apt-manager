@@ -1,0 +1,1 @@
+ALTER TABLE "access_point" ADD COLUMN "label" jsonb;

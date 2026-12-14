@@ -210,6 +210,24 @@ describe('fields that are closed lists', () => {
       'booking_ignored.reason free text',
       { kind: 'booking_ignored', bookingId: 5, roomId: null, reason: NAME },
     ],
+    [
+      'door_codes_paused.staysArrivingSoon negative',
+      {
+        kind: 'door_codes_paused',
+        staysArrivingSoon: -1,
+        codesToRemove: 0,
+        firstArrivalOn: null,
+      },
+    ],
+    [
+      'door_codes_paused.firstArrivalOn free text',
+      {
+        kind: 'door_codes_paused',
+        staysArrivingSoon: 1,
+        codesToRemove: 0,
+        firstArrivalOn: NAME,
+      },
+    ],
   ])('refuses %s', (_label, subject) => {
     expect(refused(subject)).not.toBeNull()
   })
@@ -237,7 +255,7 @@ describe('fields that are closed lists', () => {
     ).toBeNull()
   })
 
-  test('accepts an ignored booking whose change is dated in the future (D3)', () => {
+  test('accepts an ignored booking whose change is dated in the future', () => {
     expect(
       refused({
         kind: 'booking_ignored',
@@ -274,6 +292,10 @@ describe('isSubjectIdFor (what a stored subject id may look like)', () => {
     ['integration', 'switchbot:2026-12-07'],
     ['integration', 'beds24:webhook'],
     ['integration', 'settings:stay_times'],
+    ['integration', 'beds24:pull:unauthorized'],
+    ['integration', 'switchbot:credentials'],
+    ['integration', 'data_key:lead_names'],
+    ['integration', 'automation:door_codes'],
   ] as const)('accepts %s %s', (type, id) => {
     expect(isSubjectIdFor(type, id)).toBe(true)
   })
@@ -296,6 +318,8 @@ describe('isSubjectIdFor (what a stored subject id may look like)', () => {
     ['integration', 'switchbot:2026-02-30'],
     ['integration', 'beds24:Ivan'],
     ['integration', 'settings:Ivan'],
+    ['integration', 'beds24:pull:Ivan'],
+    ['integration', 'data_key:Ivan'],
   ] as const)('refuses %s %s', (type, id) => {
     expect(isSubjectIdFor(type, id)).toBe(false)
   })

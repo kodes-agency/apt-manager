@@ -3,7 +3,8 @@
 // that the whole list is one query however many stays there are.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import type { AlertSubject } from '#/modules/alerts'
 import {
   A10_ID,
@@ -23,6 +24,7 @@ import {
   setGuestCounts,
   setLeadName,
 } from './alert-flows.test-support'
+import { batchFor } from './check-in-flows.test-support'
 import { listStaysForAdmin } from './list-upcoming-stays'
 
 /** 2027-01-09 14:00 Sofia. */
@@ -253,11 +255,12 @@ async function insertRow(
 ): Promise<void> {
   // A row with an arrival day carries a whole snapshot, as the planner writes it.
   const filled = row.arrivalOn !== undefined
+  const batchId = await batchFor(row.status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash,
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash,
       arrival_on, departure_on, check_in_at, check_out_at, room, avg_night_price)
     values (${crypto.randomUUID()}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${crypto.randomUUID()},
-      ${row.action}, ${row.status}, ${'h'.repeat(64)}, ${row.arrivalOn ?? null},
+      ${row.action}, ${row.status}, ${batchId}, ${'h'.repeat(64)}, ${row.arrivalOn ?? null},
       ${filled ? '2027-01-20' : null}, ${filled ? '2027-01-12T13:00:00Z' : null},
       ${filled ? '2027-01-20T09:00:00Z' : null}, ${filled ? 'A10' : null}, ${filled ? '120.00' : null})`)
 }
@@ -268,7 +271,7 @@ async function setCorrectionsInCsv(on: boolean): Promise<void> {
     on conflict (key) do update set value = excluded.value`)
 }
 
-describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
+describe('needs attention for departed stays', () => {
   afterAll(async () => {
     await db.execute(
       sql`delete from setting where key = 'esti.corrections_in_csv'`,
@@ -363,7 +366,7 @@ describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
     expect(reasons.has(departedResolved.id)).toBe(false)
   })
 
-  test('a departed stay whose guests were never entered stays on the list until ЕСТИ has rows reported, or the data is purged (AR-5)', async () => {
+  test('a departed stay whose guests were never entered stays on the list until ЕСТИ has rows reported, or the data is purged', async () => {
     const departedStay = async () => {
       const stay = await insertStay({
         arrivalOn: '2027-01-03',
@@ -405,7 +408,7 @@ describe('final admin review: needs attention (ADM-2, 4, 5, 6)', () => {
     ])
   })
 
-  test('a cancelled stay has no check-in pill to fill in (AR-8)', async () => {
+  test('a cancelled stay has no check-in pill to fill in', async () => {
     const stay = await insertStay()
     await setGuestCounts(stay.id, 2)
     await completeCheckIn(stay.id, NOW)

@@ -3,7 +3,6 @@
 // the report's alert. Plain functions; problems.ts wraps them in admin server functions.
 import {
   listProblemsForAdmin,
-  listStayProblemsForAdmin,
   readProblemText,
   resolveProblemByOwner,
 } from '#/flows/problem-admin'
@@ -29,13 +28,6 @@ export async function loadProblemsView(
   }
 }
 
-export function loadStayProblems(
-  services: AppServices,
-  stayId: string,
-): Promise<readonly AdminProblemItem[]> {
-  return listStayProblemsForAdmin(services.db, stayId)
-}
-
 export type ProblemTextAnswer =
   ({ readonly kind: 'ok' } & ProblemText) | { readonly kind: 'not_found' }
 
@@ -44,7 +36,9 @@ export async function openProblemText(
   services: AppServices,
   reportId: string,
 ): Promise<ProblemTextAnswer> {
-  const read = await readProblemText(services.db, { reportId })
+  const read = await readProblemText(services.db, services.cipher, {
+    reportId,
+  })
   return read.ok ? { kind: 'ok', ...read.value } : { kind: 'not_found' }
 }
 
@@ -54,7 +48,7 @@ export async function resolveProblemFromAdmin(
   services: AppServices,
   input: { readonly reportId: string; readonly ownerNote?: string },
 ): Promise<ResolveProblemOutcome> {
-  const result = await resolveProblemByOwner(services.db, {
+  const result = await resolveProblemByOwner(services.db, services.cipher, {
     reportId: input.reportId,
     ownerNote: input.ownerNote ?? null,
     now: services.now(),

@@ -8,7 +8,7 @@ import type { PullBookingsDeps } from './pull-bookings'
 const applyBooking = vi.hoisted(() => vi.fn())
 const writeStateValue = vi.hoisted(() => vi.fn())
 vi.mock('./apply-booking', () => ({ applyBooking }))
-vi.mock('./integration-state', () => ({
+vi.mock('#/platform/state/integration-state', () => ({
   readStateValue: vi.fn().mockResolvedValue(null),
   writeStateValue,
 }))
@@ -56,7 +56,7 @@ describe('pullBookings and a lost race', () => {
     expect(writeStateValue).not.toHaveBeenCalled()
   })
 
-  test('a failed pull still returns the owner facts collected before it (B4)', async () => {
+  test('a failed pull still returns the owner facts collected before it', async () => {
     applyBooking
       .mockResolvedValueOnce({
         kind: 'ignored',

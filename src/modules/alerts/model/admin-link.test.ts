@@ -48,6 +48,22 @@ describe('adminUrlOf', () => {
     )
   })
 
+  test('points a missing access point at the settings page and a missing link at the stay', () => {
+    const stay = {
+      id: '019b0000-0000-7000-8000-000000000001',
+      beds24BookingId: 12345678,
+      apartmentCode: 'A10',
+      arrivalOn: '2027-01-10',
+      departureOn: '2027-01-12',
+    }
+    expect(adminUrlOf({ kind: 'no_access_point', stay }, ORIGIN)).toBe(
+      `${ORIGIN}/admin/settings`,
+    )
+    expect(adminUrlOf({ kind: 'link_missing', stay }, ORIGIN)).toBe(
+      `${ORIGIN}/admin/stays/${stay.id}`,
+    )
+  })
+
   test('points a device or job alert at the alerts page', () => {
     expect(adminUrlOf({ kind: 'sync_failing', source: 'pull' }, ORIGIN)).toBe(
       `${ORIGIN}/admin/alerts`,

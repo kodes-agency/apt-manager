@@ -1,31 +1,11 @@
-// Whether the owner is signed in with the second factor on. Shared by the admin layout and the pages outside it
-// that still need the owner (the component gallery). The '-' prefix keeps the router from reading it as a route.
+// Whether the owner is signed in with the second factor on, as the pages use it: shared by the admin layout and the
+// pages outside it that still need the owner (the component gallery). The server function that answers it is in
+// src/server/admin/owner-status.ts. The '-' prefix keeps the router from reading it as a route.
 import { redirect } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
 import { ownerPageGate } from '#/platform/auth/owner-access'
-import type { OwnerStatus } from '#/platform/auth/owner-access'
-import { getAuth, isSecondFactorRequired } from '#/platform/auth/server'
+import { getOwnerStatus } from '#/server/admin/owner-status'
 
 export const SECURITY_PATH = '/admin/security'
-
-export const getOwnerStatus = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<OwnerStatus> => {
-    const session = await getAuth().api.getSession({
-      headers: getRequestHeaders(),
-    })
-    // While the second factor is switched off the plugin is left out, so the session does not declare the field.
-    const user = session?.user
-    return {
-      signedIn: session !== null,
-      secondFactorReady:
-        user !== undefined &&
-        'twoFactorEnabled' in user &&
-        user.twoFactorEnabled === true,
-      secondFactorOff: !isSecondFactorRequired(),
-    }
-  },
-)
 
 export interface OwnerRouteContext {
   readonly secondFactorReady: boolean

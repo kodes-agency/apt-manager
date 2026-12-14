@@ -8,8 +8,9 @@ import type {
   TestAlertView,
 } from '#/server/admin/test-alert-work'
 import { Button, Card, FactList, Text } from '#/ui'
-import type { ActionResult } from './use-action'
-import { ActionStatus, useAction } from './use-action'
+import type { ActionLine } from '../-shared/action-line'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 const OUTCOME_WORDS: Readonly<Record<TestAlertChannelView['outcome'], string>> =
   {
@@ -18,7 +19,7 @@ const OUTCOME_WORDS: Readonly<Record<TestAlertChannelView['outcome'], string>> =
     not_set_up: 'Not set up',
   }
 
-function summaryOf(view: TestAlertView): ActionResult {
+function summaryOf(view: TestAlertView): ActionLine {
   if (view.kind === 'too_soon') {
     return {
       tone: 'danger',
@@ -46,7 +47,7 @@ function channelLine(channel: TestAlertChannelView): string {
 }
 
 export function TestAlertPanel() {
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [channels, setChannels] = useState<
     readonly TestAlertChannelView[] | null
   >(null)
@@ -74,7 +75,7 @@ export function TestAlertPanel() {
             Send a test alert
           </Button>
         </div>
-        <ActionStatus result={result} />
+        <ActionStatus line={line} />
         {channels === null ? null : (
           <FactList
             layout="stacked"

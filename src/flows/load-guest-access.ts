@@ -1,25 +1,26 @@
 // What the guest access page shows (architecture 7.3, product spec 3.4): `guestAccessView` picks the items from the
 // stay's grants and access points; this flow decrypts only what is shown (the PIN of a shown grant, a static or
-// lockbox code, the instructions) and records the first time each code was shown (`first_shown_at`, which starts its
-// protection). Never logs a code. The first time the lockbox fallback is shown because no code is confirmed, the
-// stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row is written per fallback point shown.
+// lockbox code, the instructions) and records the first time each code was shown on this page (`first_shown_at`).
+// A successful chat send also protects the PIN. Never logs a code. The first time the lockbox fallback is shown
+// because no code is confirmed, the stay's `fallback_shown_at` is set (once) and a `lockbox_code_shown` audit row
+// is written per fallback point shown.
+import { addDays, sofiaWallTime } from '#/shared/sofia-time'
+import { codeWindow, guestAccessView, wasShown } from '#/modules/access'
 import {
-  codeWindow,
-  guestAccessView,
   loadAccessPointContent,
   loadGuestAccessData,
   markGrantShown,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
+import type { AccessPointContent } from '#/modules/access/index.server'
 import type {
-  AccessPointContent,
   CodeWindow,
   FallbackReason,
   Grant,
   GuestAccessView,
   ShownAccessPoint,
 } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
-import { markFallbackShown } from '#/modules/stays'
+import { recordAudit } from '#/modules/audit/index.server'
+import { markFallbackShown } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -44,6 +45,8 @@ export type GuestCode =
 export interface GuestAccessItem {
   readonly accessPointId: string
   readonly name: string
+  /** The name in both languages; the page shows it with accessPointTitle, falling back to `name`. */
+  readonly label: AccessPointContent['label']
   readonly isFallback: boolean
   readonly instructions: AccessPointContent['instructions']
   readonly code: GuestCode
@@ -62,6 +65,10 @@ export interface GuestAccessPage {
   readonly reportWindow: CodeWindow | null
   /** The lead guest's check-in is done or the owner released access: codes can show. */
   readonly isCheckedIn: boolean
+  /** The stay is over: the page shows no code and does not promise one after check-in. */
+  readonly isAfterCheckOut: boolean
+  /** Effective check-out, or the end of the Sofia departure day when times are unset. */
+  readonly accessUntil: Date
   /** The stay's code window (shown as "valid from ... until ..."); null when times are not set. */
   readonly window: CodeWindow | null
 }
@@ -100,7 +107,7 @@ function isCodeChanged(
     grant?.replacesGrantId == null
       ? undefined
       : grants.get(grant.replacesGrantId)
-  if (grant === undefined || replaced?.firstShownAt == null) return false
+  if (grant === undefined || !replaced || !wasShown(replaced)) return false
   if (replaced.pin !== null && replaced.pin === grant.pin) return false
   return (
     grant.firstShownAt === null ||
@@ -171,14 +178,19 @@ export async function loadGuestAccess(
     deps.cipher,
     view.items.map((i) => i.accessPointId),
   )
-  for (const grantId of shownGrantIds(view, grants)) {
-    await markGrantShown(deps.db, grantId, now)
-  }
-  const guides = await visibleGuideLinks(
-    deps.db,
-    guideStageOf(stay, false, now),
-    [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
-  )
+  // Marking the shown PINs (writes to grants) and reading the guides do not depend on each other.
+  const [, guides] = await Promise.all([
+    Promise.all(
+      shownGrantIds(view, grants).map((grantId) =>
+        markGrantShown(deps.db, grantId, now),
+      ),
+    ),
+    visibleGuideLinks(
+      deps.db,
+      guideStageOf(stay, false, now),
+      [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
+    ),
+  ])
   const fallback = view.kind === 'access' ? view.fallback : null
   if (fallback === 'code_not_confirmed' && stay.fallbackShownAt === null)
     await recordFallbackShown(deps.db, stay.id, view, now)
@@ -189,6 +201,7 @@ export async function loadGuestAccess(
       return {
         accessPointId: item.accessPointId,
         name: content?.name ?? '',
+        label: content?.label ?? null,
         isFallback: item.isFallback,
         instructions: content?.instructions ?? null,
         code: codeOf(item, content, grants),
@@ -201,6 +214,10 @@ export async function loadGuestAccess(
       view.kind === 'access' && view.canReportCodeNotWorking,
     reportWindow: view.kind === 'access' ? view.reportWindow : null,
     window: window.ok ? window.value : null,
+    accessUntil: window.ok
+      ? window.value.endsAt
+      : sofiaWallTime(addDays(stay.departureOn, 1), '00:00'),
+    isAfterCheckOut: view.kind === 'access' && view.isAfterCheckOut,
     isCheckedIn:
       stay.checkInStatus === 'completed' || stay.checkInStatus === 'released',
   }

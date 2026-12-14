@@ -1,7 +1,7 @@
 // The one rule the apply flow runs after EVERY Beds24 apply: from the stay's status as it is now (not from which
 // change got it there), what happens to its link. Keying on the status makes every path into or out of "booked"
-// land the same way: cancelled → request → confirmed unholds a held link exactly like cancelled → confirmed (H2),
-// and confirmed → request is treated like a cancellation (M2, provisional owner rule).
+// land the same way: cancelled → request → confirmed unholds a held link exactly like cancelled → confirmed,
+// and confirmed → request is treated like a cancellation (provisional owner rule).
 import { linkExpiresAt } from '#/modules/stays'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'

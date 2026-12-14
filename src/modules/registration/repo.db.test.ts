@@ -1,6 +1,7 @@
 // The registration repo against a real Postgres: a plan from planRegistrationRows applied (rows added with their
 // snapshot, rows voided), read back as ExistingRegistration so re-planning settles, export batches marked submitted
 // or discarded, and the purge of row_hash. Stays, check-ins and guests are made with plain SQL (another module).
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -16,6 +17,7 @@ import type { PlanInput, RegistrationPlan } from './model/plan-rows'
 import type { PlanApartment, PlanGuest, PlanStay } from './model/types'
 import {
   applyRegistrationPlan,
+  clearRowHashesOfPurgedStays,
   createExportBatch,
   discardBatch,
   hasReportedRegistrations,
@@ -29,6 +31,7 @@ import {
 } from './repo'
 import type { RegistrationRecord } from './repo'
 import { registration, registrationBatch } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const AT = new Date('2027-01-10T20:00:00.000Z')
@@ -51,16 +54,12 @@ const A11: PlanApartment = {
 }
 
 afterEach(async () => {
-  await db.execute(
-    sql`truncate "registration", "registration_batch", "guest", "check_in", "stay" cascade`,
-  )
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
   await db.$client.end()
 })
-
-let bookingCounter = 7000
 
 interface Fixture {
   readonly stay: PlanStay
@@ -73,12 +72,13 @@ async function makeStayWithGuests(
 ): Promise<Fixture> {
   const stayId = randomUUID()
   const checkInId = randomUUID()
-  bookingCounter += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingCounter}, 761494, ${apartmentId}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
+  await insertStay(db, {
+    id: stayId,
+    apartmentId,
+    departureOn: '2027-01-13',
+  })
   await db.execute(
-    sql`insert into check_in (id, stay_id, status) values (${checkInId}, ${stayId}, 'completed')`,
+    sql`insert into check_in (id, stay_id, status, completed_at, completed_by) values (${checkInId}, ${stayId}, 'completed', now(), 'guest')`,
   )
   const guests = await Promise.all(
     identities.map(async (identity, index) => {
@@ -439,10 +439,67 @@ describe('purge', () => {
     const kept = await listStayRegistrations(db, two.stay.id)
     expect(kept[0]?.rowHash).toMatch(/^[0-9a-f]{64}$/)
   })
+
+  test('purgeRowHashes clears the ЕСТИ registration id too, on the stay only', async () => {
+    const one = await makeStayWithGuests(A10.id)
+    const two = await makeStayWithGuests(A11.id)
+    await planAndApply(one)
+    await planAndApply(two)
+    await exportPending(A10.id)
+    await exportPending(A11.id)
+    const [purgedRow] = await listStayRegistrations(db, one.stay.id)
+    const [keptRow] = await listStayRegistrations(db, two.stay.id)
+    await setEstiRegistrationId(db, purgedRow.id, 'R-1')
+    await setEstiRegistrationId(db, keptRow.id, 'R-2')
+
+    expect(await purgeRowHashes(db, one.stay.id)).toBe(1)
+    expect(await purgeRowHashes(db, one.stay.id)).toBe(0)
+
+    expect(
+      (await listStayRegistrations(db, one.stay.id))[0]?.estiRegistrationId,
+    ).toBeNull()
+    expect(
+      (await listStayRegistrations(db, two.stay.id))[0]?.estiRegistrationId,
+    ).toBe('R-2')
+  })
+
+  test('a row whose hash is already gone still loses its ЕСТИ id', async () => {
+    const fixture = await makeStayWithGuests(A10.id)
+    await planAndApply(fixture)
+    await exportPending(A10.id)
+    const [row] = await listStayRegistrations(db, fixture.stay.id)
+    await purgeRowHashes(db, fixture.stay.id)
+    await setEstiRegistrationId(db, row.id, 'R-3')
+
+    expect(await purgeRowHashes(db, fixture.stay.id)).toBe(1)
+    expect(
+      (await listStayRegistrations(db, fixture.stay.id))[0]?.estiRegistrationId,
+    ).toBeNull()
+  })
+
+  test('clearRowHashesOfPurgedStays clears the rows of purged stays only', async () => {
+    const purged = await makeStayWithGuests(A10.id, [BG_IDENTITY, DE_IDENTITY])
+    const kept = await makeStayWithGuests(A11.id)
+    await planAndApply(purged)
+    await planAndApply(kept)
+    await db.execute(
+      sql`update stay set purged_at = ${LATER.toISOString()} where id = ${purged.stay.id}`,
+    )
+
+    expect(await clearRowHashesOfPurgedStays(db)).toBe(2)
+    expect(await clearRowHashesOfPurgedStays(db)).toBe(0)
+
+    expect(
+      (await listStayRegistrations(db, purged.stay.id)).map((r) => r.rowHash),
+    ).toEqual([null, null])
+    expect((await listStayRegistrations(db, kept.stay.id))[0]?.rowHash).toMatch(
+      /^[0-9a-f]{64}$/,
+    )
+  })
 })
 
-describe('review B sequences through the repo', () => {
-  test('H2: discarding the NEW batch after its UPD was done in the portal registers the guest afresh', async () => {
+describe('registration sequences through the repo', () => {
+  test('discarding the NEW batch after its UPD was done in the portal registers the guest afresh', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply(fixture)
     const firstBatch = await exportPending(A10.id)
@@ -471,7 +528,7 @@ describe('review B sequences through the repo', () => {
     ])
   })
 
-  test('S1b: a date change that dropped a time override reports the default time on the new dates', async () => {
+  test('a date change that dropped a time override reports the default time on the new dates', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     const overridden: Fixture = {
       ...fixture,
@@ -496,7 +553,7 @@ describe('review B sequences through the repo', () => {
   })
 
   // The override flags (migration 0006) let a removed override make a correction even when the dates are the same.
-  test('S2 through the repo: a removed price override gives a UPD', async () => {
+  test('a removed price override gives a UPD', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply({
       ...fixture,
@@ -506,7 +563,7 @@ describe('review B sequences through the repo', () => {
     expect((await plan(fixture)).toAdd.map((r) => r.action)).toEqual(['UPD'])
   })
 
-  test('M1: a planned DEL stored and read back is exportable with a current hash', async () => {
+  test('a planned DEL stored and read back is exportable with a current hash', async () => {
     const fixture = await makeStayWithGuests(A10.id)
     await planAndApply(fixture)
     await exportPending(A10.id)
@@ -527,7 +584,7 @@ describe('review B sequences through the repo', () => {
   })
 })
 
-describe('the id ЕСТИ shows for a reported row (final review ADM-7)', () => {
+describe('the id ЕСТИ shows for a reported row', () => {
   test('listBatchRegistrations gives the rows of the batches asked, oldest first', async () => {
     const fixture = await makeStayWithGuests(A10.id, [BG_IDENTITY, DE_IDENTITY])
     await planAndApply(fixture)

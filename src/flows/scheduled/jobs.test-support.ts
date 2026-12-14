@@ -3,6 +3,8 @@
 // ping. Builds on the door-code and alert test support (same throwaway database). Nothing in the app imports it.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { createEstiCsvChannel } from '#/integrations/esti-csv'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import type { FakeAccessProvider } from '#/integrations/fakes/access-provider'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
@@ -15,7 +17,7 @@ import { pingHealthcheck } from '#/integrations/healthcheck'
 import type { JobName } from '#/modules/alerts'
 import type { BookingSnapshot } from '#/modules/stays'
 import { cipher, db, PREFIX } from '../access-flows.test-support'
-import { readStateValue } from '../integration-state'
+import { readStateValue } from '#/platform/state/integration-state'
 import { jobLastSuccessKey } from '../run-alert-checks'
 import type { AppServices } from '../services'
 
@@ -25,12 +27,11 @@ export const WEBHOOK_SECRET = 'test-webhook-secret'
 export const PING_URL = 'https://hc.example.test/ping/check-id'
 /** A SwitchBot-shaped device id (12 upper-case hex digits), so device alerts are not dropped. */
 export const KEYPAD_A10 = 'AABBCCDDEE10'
+/** The ЕСТИ row-hash key; the same bytes as HASH_KEY in esti-flows.test-support.ts, so the two agree on hashes. */
+const ROW_HASH_KEY = new Uint8Array(32).fill(9)
 
 export async function resetJobTables(): Promise<void> {
-  await db.execute(
-    sql`truncate alert, registration, guest, access_grant, access_point, guest_link, check_in, stay, beds24_event,
-      integration_state, audit_log, setting cascade`,
-  )
+  await resetDatabase(db)
 }
 
 /** Stores a setting with plain SQL (the flows folder may not reach the settings table through its schema). */
@@ -43,6 +44,12 @@ export async function putSetting(key: string, value: unknown): Promise<void> {
 export async function putStayTimes(): Promise<void> {
   await putSetting('stay.check_in_time', '15:00')
   await putSetting('stay.check_out_time', '11:00')
+}
+
+/** The owner has not set the usual check-in and check-out times yet. */
+export async function clearStayTimes(): Promise<void> {
+  await db.execute(sql`
+    delete from setting where key in ('stay.check_in_time', 'stay.check_out_time')`)
 }
 
 const lastSuccessSchema = z.object({ at: z.string() })
@@ -121,6 +128,12 @@ export function testServices(
     notifiers: { telegram, email },
     pingHealthcheck: () =>
       pingHealthcheck({ url: PING_URL, fetchImpl: ping.fetchImpl }),
+    estiChannel: createEstiCsvChannel(),
+    rowHashKey: ROW_HASH_KEY,
+    beds24WritesEnabled: true,
+    isProduction: false,
+    doorCodesEnabled: true,
+    guestMessagesEnabled: true,
     ...over,
   }
   return { services, provider, source, messenger, telegram, email, ping }

@@ -1,6 +1,6 @@
 // The check-in card as the page holds it: plain strings per field, which fields the citizenship group asks, and what
 // is sent to the server. Pure (no React), so it is unit-tested. The server still validates everything again.
-import { ageOn } from '#/shared/age'
+import { fieldNeed, isMinorOn } from '#/modules/check-in'
 import { isCalendarDay } from '#/shared/sofia-time'
 import type { CheckInFormView, CountryView } from '#/server/guest/check-in'
 
@@ -19,8 +19,12 @@ export const CARD_FIELDS = [
 ] as const
 export type CardField = (typeof CARD_FIELDS)[number]
 export type OwnDateField = 'arrivalOn' | 'departureOn'
+/** The tick for a document with no date of issue printed on it: 'yes', or '' while not ticked. */
+export type IssueDateNote = 'issueDateNotPrinted'
 /** Every input of a guest card; empty string = not given. */
-export type CardValues = Readonly<Record<CardField | OwnDateField, string>>
+export type CardValues = Readonly<
+  Record<CardField | OwnDateField | IssueDateNote, string>
+>
 
 export type CitizenshipGroup = CountryView['group']
 export type Rules = CheckInFormView['rules']
@@ -28,17 +32,11 @@ export type Rules = CheckInFormView['rules']
 /** How a field shows on the card once the group is known. */
 export type FieldAsk = 'required' | 'optional' | 'recommended' | 'hidden'
 
-const ADULT_AGE = 18
 const DOCUMENT_FIELDS = [
   'documentType',
   'documentNumber',
   'documentCountry',
   'documentIssuedOn',
-] as const
-const DOCUMENT_IDENTIFYING = [
-  'documentType',
-  'documentNumber',
-  'documentCountry',
 ] as const
 
 export const EMPTY_CARD: CardValues = {
@@ -53,6 +51,7 @@ export const EMPTY_CARD: CardValues = {
   documentNumber: '',
   documentCountry: '',
   documentIssuedOn: '',
+  issueDateNotPrinted: '',
   arrivalOn: '',
   departureOn: '',
 }
@@ -69,13 +68,13 @@ export function groupOfCountry(
   return countries.find((country) => country.code === code)?.group ?? null
 }
 
-/** Under 18 on the arrival day; false while the birth date is missing or not a real day. */
+/** Under age on the arrival day (the module's rule); false while the birth date is missing or not a real day. */
 export function isMinorOnArrival(
   birthDate: string,
   arrivalOn: string,
 ): boolean {
   if (!isCalendarDay(birthDate) || !isCalendarDay(arrivalOn)) return false
-  return ageOn(birthDate, arrivalOn) < ADULT_AGE
+  return isMinorOn(birthDate, arrivalOn)
 }
 
 /** The guest's own arrival day if they gave a valid one, else the stay's. */
@@ -86,33 +85,18 @@ export function effectiveArrival(
   return isCalendarDay(values.arrivalOn) ? values.arrivalOn : stayArrival
 }
 
-/**
- * Whether a field is asked, and how firmly. A minor may leave the document out, but one who gives part of it must
- * give the identifying parts (type, number, country), as the server's rules say.
- */
+/** Whether a field is asked, and how firmly: the check-in module's own rule, so the card and "Save guest" agree. */
 export function askOf(
   rules: Rules,
   group: CitizenshipGroup,
   field: Exclude<CardField, 'citizenship'>,
   context: { readonly isMinor: boolean; readonly documentStarted: boolean },
 ): FieldAsk {
-  if (!isAsked(rules, group, field)) return 'hidden'
-  const requirement = rules[group].fields[field]
-  switch (requirement) {
-    case 'required':
-    case 'recommended':
-    case 'optional':
-      return requirement
-    case 'not_asked':
-      return 'hidden'
-    case 'required_for_adults': {
-      if (!context.isMinor) return 'required'
-      const needed =
-        context.documentStarted &&
-        (DOCUMENT_IDENTIFYING as readonly string[]).includes(field)
-      return needed ? 'required' : 'optional'
-    }
-  }
+  const need = fieldNeed(rules[group], field, {
+    isMinor: context.isMinor,
+    hasDocumentData: context.documentStarted,
+  })
+  return need === 'not_asked' ? 'hidden' : need
 }
 
 /** Whether the group is asked the field at all; a field not asked is hidden on the card and never sent. */
@@ -149,11 +133,17 @@ export function identityPayload(
     (field) =>
       field === 'citizenship' || group === null || isAsked(rules, group, field),
   )
-  return Object.fromEntries(
+  const given = Object.fromEntries(
     sent
       .map((field) => [field, values[field].trim()] as const)
       .filter(([, value]) => value !== ''),
   )
+  // The tick goes only with the date it stands for: asked, and left empty.
+  const notPrinted =
+    values.issueDateNotPrinted === 'yes' &&
+    sent.includes('documentIssuedOn') &&
+    values.documentIssuedOn.trim() === ''
+  return notPrinted ? { ...given, issueDateNotPrinted: 'yes' } : given
 }
 
 /** True when nothing has been typed yet, so there is nothing to save. */

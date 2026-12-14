@@ -1,12 +1,24 @@
 // Add or edit one block. A new block starts with its type; the fields follow the type. Steps and checklist items are
-// typed one per line in each language. No photo or video yet: they come with the media module.
+// typed one per line in each language. No photo or video yet: they come with the media module. An edit sends the
+// block's `updatedAt` its inputs were filled from, not the page's newest one (use-loaded-snapshot.ts).
 import { useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
+import {
+  CHANGED_ELSEWHERE,
+  CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE,
+} from '#/shared/changed-elsewhere'
 import { saveBlockFn } from '#/server/admin/guides'
 import { Button, Cluster, SelectField, TextAreaField, TextField } from '#/ui'
-import { ActionStatus, useAction } from '../-ops/use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import type { SnapshotRules } from '../-shared/loaded-snapshot'
+import { useAdminAction } from '../-shared/use-admin-action'
+import {
+  useFocusFirstField,
+  useLoadedSnapshot,
+  useRestart,
+} from '../-shared/use-loaded-snapshot'
 import { blockFromForm, formIssues, formValuesOf } from './block-form'
 import { BLOCK_TYPE_NAMES, EDITABLE_TYPES, options } from './labels'
 
@@ -15,12 +27,15 @@ interface Props {
   /** The block to edit; null adds a new one at the end. */
   readonly blockId: string | null
   readonly block: GuideBlockContent | null
+  /** The block's `updatedAt` as this page loaded it (null for a new block); the server refuses the edit if it moved on. */
+  readonly loadedUpdatedAt: string | null
   readonly onDone: () => void
 }
 
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   not_found: 'This block or guide no longer exists.',
   too_many_blocks: 'This guide has as many blocks as it can hold.',
+  [CHANGED_ELSEWHERE]: CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE,
 }
 
 function TypeFields({
@@ -136,9 +151,50 @@ function TypeFields({
   }
 }
 
-export function BlockForm({ guideId, blockId, block, onDone }: Props) {
+interface Loaded {
+  readonly block: GuideBlockContent | null
+  readonly updatedAt: string | null
+}
+
+/** Only an edit of the block's content changes its `updatedAt`; a move keeps it. */
+const RULES: SnapshotRules<Loaded> = {
+  versionOf: (loaded) => loaded.updatedAt,
+  isSameContent: (a, b) => JSON.stringify(a.block) === JSON.stringify(b.block),
+}
+
+export function BlockForm(props: Props) {
+  const { generation, restart } = useRestart()
+  return (
+    <BlockFields
+      key={generation}
+      {...props}
+      onLoadLatest={restart}
+      isRestarted={generation > 0}
+    />
+  )
+}
+
+function BlockFields({
+  guideId,
+  blockId,
+  block: currentBlock,
+  loadedUpdatedAt: currentUpdatedAt,
+  onDone,
+  onLoadLatest,
+  isRestarted,
+}: Props & {
+  readonly onLoadLatest: () => Promise<void>
+  readonly isRestarted: boolean
+}) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const formRef = useRef<HTMLFormElement>(null)
+  useFocusFirstField(formRef, isRestarted)
+  const { isBusy, line, run, clear } = useAdminAction()
+  const { loaded } = useLoadedSnapshot(
+    { block: currentBlock, updatedAt: currentUpdatedAt },
+    RULES,
+  )
+  const { block } = loaded
   const [type, setType] = useState<EditableBlockType>(block?.type ?? 'text')
   const [issues, setIssues] = useState<
     Readonly<Partial<Record<string, string>>>
@@ -150,7 +206,12 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
     const value = blockFromForm(type, (name) => String(data.get(name) ?? ''))
     void run(async () => {
       const saved = await saveBlockFn({
-        data: { guideId, blockId, block: value },
+        data: {
+          guideId,
+          blockId,
+          block: value,
+          loadedUpdatedAt: loaded.updatedAt ?? undefined,
+        },
       })
       if (!saved.ok) {
         setIssues(formIssues(type, saved.issues))
@@ -159,6 +220,7 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
           text:
             REFUSALS[saved.kind] ??
             'Nothing was saved. Check the marked fields.',
+          loadLatest: saved.kind === CHANGED_ELSEWHERE,
         }
       }
       setIssues({})
@@ -169,6 +231,7 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
   }
   return (
     <form
+      ref={formRef}
       className="ui-stack ui-gap-md guides-block-form"
       aria-label={blockId === null ? 'New block' : 'Edit block'}
       onSubmit={submit}
@@ -196,7 +259,7 @@ export function BlockForm({ guideId, blockId, block, onDone }: Props) {
           Cancel
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} onLoadLatest={onLoadLatest} />
     </form>
   )
 }

@@ -23,7 +23,7 @@ describe('issueLink', () => {
     expect(record.stayId).toBe('stay-1')
   })
 
-  test('the record carries no token or url: the secret has to be picked out on purpose (L1)', () => {
+  test('the record carries no token or url: the secret has to be picked out on purpose', () => {
     const result = issueLink(INPUT)
     if (!result.ok) throw new Error('expected ok')
     const { record, secret } = result.value
@@ -33,7 +33,7 @@ describe('issueLink', () => {
     expect(Object.keys(result.value).sort()).toEqual(['record', 'secret'])
   })
 
-  test('a late check-out past the end of the grace day moves the expiry to it (D2)', () => {
+  test('a late check-out past the end of the grace day moves the expiry to it', () => {
     const checkOutAt = new Date('2027-01-12T10:00:00Z')
     const result = issueLink({ ...INPUT, checkOutAt })
     if (!result.ok) throw new Error('expected ok')

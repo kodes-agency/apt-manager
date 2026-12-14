@@ -1,18 +1,29 @@
 // The guest access page: the door code in large, high-contrast digits (decision 99), entrance instructions, the
 // "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
-// saves itself on the phone (public/sw.js) so the code and the night contact show without a connection.
+// saves itself on the phone (public/sw.js) so the code and the night contact show without a connection, and saves
+// itself again when a code appears while it is open (offline-save.ts).
 import { useEffect, useState } from 'react'
-import { saveForOffline } from '#/pwa/save-for-offline'
+import { accessPointTitle } from '#/modules/access'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
-import type { GuestAccessItem } from '#/flows/load-guest-access'
-import type { GuestAccessScreen } from '#/server/guest/access'
-import { Card, DoorCode, Heading, Notice, Stack, useLocale, useT } from '#/ui'
+import type { GuestAccessItem, GuestAccessScreen } from '#/server/guest/access'
+import {
+  Button,
+  Card,
+  DoorCode,
+  Heading,
+  Notice,
+  Stack,
+  useLocale,
+  useT,
+} from '#/ui'
 import type { Locale } from '#/ui'
 import { AccessGuides } from '../../-guides/AccessGuides'
 import { accessMessages } from './access-messages'
 import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
-import { usePreparingRefresh } from './preparing-refresh'
+import { HostContact } from './HostContact'
+import { useOfflineSave } from './offline-save'
+import { accessSignature, usePreparingRefresh } from './preparing-refresh'
 
 const BACKUP_ID = 'backup-code'
 
@@ -22,12 +33,53 @@ interface AccessPageProps {
   readonly view: GuestAccessScreen
 }
 
-export function AccessPage({ token, lang, view }: AccessPageProps) {
-  const t = useT(accessMessages)
-  const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
+// A suspended tab may miss its timer. Recheck before showing the page again.
+// A slow device clock cannot extend the window past its server-reported remaining duration.
+function useAccessEnded(view: GuestAccessScreen) {
+  const end = view.accessUntil.getTime()
+  const server = view.serverNow.getTime()
+  const [expired, setExpired] = useState<number | null>(null)
   useEffect(() => {
-    void saveForOffline().then(setSaved)
-  }, [])
+    const started = Date.now()
+    const deadline = Math.min(end, started + (end - server))
+    let timer: ReturnType<typeof setTimeout>
+    const check = () => {
+      clearTimeout(timer)
+      const left = deadline - Date.now()
+      if (left <= 0) setExpired(end)
+      else timer = setTimeout(check, Math.min(left, 60_000))
+    }
+    check()
+    window.addEventListener('pageshow', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pageshow', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [end, server])
+  return view.isAfterCheckOut || expired === end
+}
+
+export function AccessPage({ token, lang, view: original }: AccessPageProps) {
+  const ended = useAccessEnded(original)
+  const view: GuestAccessScreen = ended
+    ? {
+        ...original,
+        isAfterCheckOut: true,
+        reportWindow: null,
+        fallback: null,
+        items: original.items
+          .filter((i) => !i.isFallback)
+          .map((item) => ({
+            ...item,
+            code: { kind: 'none' },
+            codeChanged: false,
+          })),
+      }
+    : original
+  const t = useT(accessMessages)
+  const saved = useOfflineSave(accessSignature(view))
   usePreparingRefresh(token, view)
   const main = view.items.filter((item) => !item.isFallback)
   const backup = view.items.filter((item) => item.isFallback)
@@ -35,11 +87,29 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
     (item) => item.code.kind === 'pin' || item.code.kind === 'static',
   )
   const hasChangedCode = main.some((item) => item.codeChanged)
+  const showsNotWorking =
+    view.reportWindow !== null || (hasCode && view.emergencyPhone !== null)
   return (
     <Stack gap="xl">
       <Heading level={1} kicker={t('kicker')}>
         {t('title')}
       </Heading>
+      {saved === 'offline-copy' ? (
+        <Notice
+          tone="warning"
+          title={t('savedCopyTitle')}
+          actions={
+            <Button
+              variant="secondary"
+              onClick={() => window.location.reload()}
+            >
+              {t('reloadButton')}
+            </Button>
+          }
+        >
+          {t('savedCopyText')}
+        </Notice>
+      ) : null}
       {view.kind === 'waiting_for_apartment' ? (
         <Notice tone="info" title={t('waitingTitle')} announce="none">
           {t('waitingText')}
@@ -50,7 +120,7 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
           {t('noAccessText')}
         </Notice>
       ) : null}
-      {view.kind === 'access' && !view.isCheckedIn ? (
+      {view.kind === 'access' && !view.isCheckedIn && !view.isAfterCheckOut ? (
         <Notice tone="info" title={t('afterCheckInTitle')} announce="none">
           <Stack gap="sm">
             <span>{t('afterCheckInText')}</span>
@@ -99,7 +169,10 @@ export function AccessPage({ token, lang, view }: AccessPageProps) {
         </section>
       ) : null}
       {hasCode ? <SaveHint saved={saved} /> : null}
-      {view.reportWindow !== null || view.emergencyPhone !== null ? (
+      {!showsNotWorking && view.canReportProblem ? (
+        <HostContact emergencyPhone={view.emergencyPhone} />
+      ) : null}
+      {showsNotWorking ? (
         <CodeNotWorking
           token={token}
           emergencyPhone={view.emergencyPhone}
@@ -122,7 +195,8 @@ function AccessItem({
 }) {
   const t = useT(accessMessages)
   const locale = useLocale()
-  const { code, name } = item
+  const { code } = item
+  const name = accessPointTitle(item, locale)
   const instructions = item.instructions?.[locale]
   const text = instructions ? (
     <p className="ui-text guest-text">{instructions}</p>
@@ -140,7 +214,9 @@ function AccessItem({
           />
         ) : (
           <Card title={name}>
-            <p className="guest-plain-code">{digits}</p>
+            <p className="guest-plain-code" translate="no">
+              {digits}
+            </p>
           </Card>
         )}
         {text}
@@ -163,6 +239,7 @@ function AccessItem({
 
 const SAVE_STATUS = {
   saved: 'saved',
+  'stay-saved': 'staySaved',
   'offline-copy': 'offlineCopy',
   failed: 'saveFailed',
   unsupported: 'saveFailed',

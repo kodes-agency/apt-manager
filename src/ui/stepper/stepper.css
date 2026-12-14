@@ -22,7 +22,7 @@
 
 .ui-stepper__now {
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-base);
   font-weight: 700;
 }
@@ -70,7 +70,7 @@
   border-radius: 50%;
   background: var(--paper-raised);
   color: var(--ink-soft);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   font-weight: 700;
   font-variant-numeric: lining-nums;
@@ -105,8 +105,39 @@
   font-weight: 700;
 }
 
-/* Phones: the labels are in the summary line; the list keeps them for screen readers only. */
+/* Phones: the labels are in the summary line; the list keeps them for screen readers only, and the markers
+   become a row of short bars under it. */
 @media (max-width: 34.99rem) {
+  .ui-stepper__list {
+    gap: var(--space-2xs);
+  }
+
+  .ui-stepper__step:not(:last-child)::after {
+    display: none;
+  }
+
+  .ui-stepper__step .ui-stepper__marker,
+  .ui-stepper__step[data-state='current'] .ui-stepper__marker {
+    width: 100%;
+    height: 0.3rem;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--paper-deep);
+    box-shadow: none;
+    color: transparent;
+    font-size: 0;
+  }
+
+  .ui-stepper__step:is([data-state='done'], [data-state='current'])
+    .ui-stepper__marker {
+    background: var(--accent);
+  }
+
+  .ui-stepper__marker .ui-icon {
+    display: none;
+  }
+
   .ui-stepper__label {
     position: absolute;
     width: 1px;

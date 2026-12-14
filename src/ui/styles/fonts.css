@@ -1,162 +1,104 @@
 /*
- * Two self-hosted families (CSP font-src 'self'), Latin, Latin Extended (guest names) and Cyrillic only:
- * - Alegreya: a serif drawn for literature, with old-style figures for reading text. Headings and guest prose.
- * - Alegreya Sans: its humanist sans companion. Controls, admin tables, and the door code (lining figures).
- * unicode-range means a page downloads only the subsets its text uses. src/routes/__root.tsx preloads one file:
- * the Latin Alegreya, which every page needs (digits and punctuation live in the Latin subset).
+ * Two self-hosted variable families (CSP font-src 'self'), Latin, Latin Extended (guest names) and Cyrillic only:
+ * - Manrope: text, controls, tables and the door code (its figures are lining; tabular where columns need it).
+ * - Cormorant Garamond: large titles only.
+ * No italics are shipped. unicode-range means a page downloads only the subsets its text uses.
+ * src/routes/__root.tsx preloads two files, both needed on every page: the Latin Manrope (digits and punctuation
+ * live in the Latin subset) and the Latin Cormorant Garamond (the property's name in the header is Latin on every
+ * page, Bulgarian ones too). The other subsets load only when a page's text needs them; Bulgarian guest pages
+ * preload the Cyrillic Manrope and the Cyrillic Cormorant Garamond (src/routes/s.$token/-guest/layout-head.ts).
  */
 
+/* Drawn while a Manrope file is still on its way: a system sans sized to Manrope's width and line metrics, so the
+   swap does not reflow the page. Manrope's Bulgarian letter forms are wider than its Latin, so the Cyrillic range
+   has its own size (measured on the guest pages' text with lang="bg"). Arial on iOS, macOS and Windows, its metric
+   twin Liberation Sans on Linux; where neither exists the stack goes on to the system font. Regular text uses the
+   two faces at 400 (500 falls back to them). Buttons (600) and headings (700, and 800 falls back to it) use the real
+   bold of the same family, each sized to Manrope at that weight, rather than a bold the browser fakes from the
+   regular, whose width matches nothing. The line metrics are Manrope's own, divided by each face's size. */
 @font-face {
-  font-family: 'Alegreya';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-latin-wght-normal.woff2')
-    format('woff2-variations');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: 'Alegreya';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-latin-ext-wght-normal.woff2')
-    format('woff2-variations');
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Alegreya';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-cyrillic-wght-normal.woff2')
-    format('woff2-variations');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-
-@font-face {
-  font-family: 'Alegreya';
-  font-style: italic;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-latin-wght-italic.woff2')
-    format('woff2-variations');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: 'Alegreya';
-  font-style: italic;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-latin-ext-wght-italic.woff2')
-    format('woff2-variations');
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Alegreya';
-  font-style: italic;
-  font-display: swap;
-  font-weight: 400 900;
-  src: url('@fontsource-variable/alegreya/files/alegreya-cyrillic-wght-italic.woff2')
-    format('woff2-variations');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-
-@font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
+  font-family: 'Manrope Fallback';
   font-weight: 400;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-400-normal.woff2')
-    format('woff2');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'),
+    local('LiberationSans');
+  size-adjust: 101.6%;
+  ascent-override: 104.9%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
 }
 
+/* Declared after the general face of its weight, so it wins for the Cyrillic letters; the same for each weight below. */
 @font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
+  font-family: 'Manrope Fallback';
   font-weight: 400;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-ext-400-normal.woff2')
-    format('woff2');
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-cyrillic-400-normal.woff2')
-    format('woff2');
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'),
+    local('LiberationSans');
+  size-adjust: 108.5%;
+  ascent-override: 98.2%;
+  descent-override: 27.6%;
+  line-gap-override: 0%;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 @font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2')
-    format('woff2');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
+  font-family: 'Manrope Fallback';
+  font-weight: 600;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 98.2%;
+  ascent-override: 108.5%;
+  descent-override: 30.5%;
+  line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-ext-500-normal.woff2')
-    format('woff2');
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Alegreya Sans';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-cyrillic-500-normal.woff2')
-    format('woff2');
+  font-family: 'Manrope Fallback';
+  font-weight: 600;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 105.6%;
+  ascent-override: 100.9%;
+  descent-override: 28.4%;
+  line-gap-override: 0%;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 @font-face {
-  font-family: 'Alegreya Sans';
+  font-family: 'Manrope Fallback';
+  font-weight: 700;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 99.9%;
+  ascent-override: 106.7%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 700;
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('LiberationSans-Bold');
+  size-adjust: 107.3%;
+  ascent-override: 99.3%;
+  descent-override: 27.9%;
+  line-gap-override: 0%;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Manrope';
   font-style: normal;
   font-display: swap;
-  font-weight: 700;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-700-normal.woff2')
-    format('woff2');
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2')
+    format('woff2-variations');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
@@ -164,12 +106,12 @@
 }
 
 @font-face {
-  font-family: 'Alegreya Sans';
+  font-family: 'Manrope';
   font-style: normal;
   font-display: swap;
-  font-weight: 700;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-ext-700-normal.woff2')
-    format('woff2');
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
     U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
@@ -177,11 +119,47 @@
 }
 
 @font-face {
-  font-family: 'Alegreya Sans';
+  font-family: 'Manrope';
   font-style: normal;
   font-display: swap;
-  font-weight: 700;
-  src: url('@fontsource/alegreya-sans/files/alegreya-sans-cyrillic-700-normal.woff2')
-    format('woff2');
+  font-weight: 200 800;
+  src: url('@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url('@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url('@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url('@fontsource-variable/cormorant-garamond/files/cormorant-garamond-cyrillic-wght-normal.woff2')
+    format('woff2-variations');
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }

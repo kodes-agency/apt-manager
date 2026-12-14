@@ -50,6 +50,9 @@ export const ALERT_KINDS = [
   'device_missing',
   'code_chat_failed',
   'booking_ignored',
+  'link_missing',
+  'no_access_point',
+  'door_codes_paused',
 ] as const
 
 /** The scopes of `guest_data_erased`. */
@@ -80,6 +83,7 @@ export const GUEST_FIELDS = [
 export const ACCESS_POINT_FIELDS = [
   'apartment_id',
   'name',
+  'label',
   'kind',
   'method',
   'provider',
@@ -141,6 +145,8 @@ export const AUDIT_SETTING_KEYS = [
   'retention.cancelled_grace_days',
   'retention.problem_days',
   'checkin.scan_enabled',
+  'automation.door_codes_paused',
+  'automation.guest_messages_paused',
   'contact.emergency_phone',
   'checkin.house_rules',
 ] as const

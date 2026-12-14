@@ -21,12 +21,14 @@ const FALLBACK_AT = new Date('2027-01-10T14:00:00Z')
 const run = (now: Date) =>
   runAlertChecks({
     ...raiseDeps(now),
+    linkWritesPossible: true,
     settings: {
       linkUnopenedHours: 48,
       checkinMissingHours: 24,
       checkinMissingUrgentHours: 3,
       lateBookingDelayMinutes: 60,
       estiReminderTime: '20:00',
+      cutoverOn: null,
       monitorGraceMinutes: 20,
     },
     stayTimes: { checkInTime: '15:00', checkOutTime: '11:00' },
@@ -102,7 +104,7 @@ describe('lockbox_code_change', () => {
     const lines = await loggedLines(() => run(LATER))
 
     expect(await lockboxRows()).toEqual([])
-    // Review WR-4: the skipped stays are counted in one log line, ids and names left out.
+    // The skipped stays are counted in one log line, ids and names left out.
     const skipped = lines.filter((l) =>
       l.includes('lockbox_change_skipped_by_lookback'),
     )

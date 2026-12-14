@@ -12,16 +12,10 @@ import {
 } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { stay } from '#/modules/stays/schema'
-
-export const GUEST_LINK_REVOKE_REASONS = ['rotated', 'cancelled'] as const
-// What `last_write_error` may hold (D12): a fixed kind, never vendor text, which could echo the guest URL and token.
-export const LINK_WRITE_ERROR_KINDS = [
-  'network',
-  'unauthorized',
-  'rejected',
-  'rate_limited',
-  'unknown',
-] as const
+import {
+  GUEST_LINK_REVOKE_REASONS,
+  LINK_WRITE_ERROR_KINDS,
+} from './model/code-lists'
 
 export const guestLink = pgTable(
   'guest_link',
@@ -55,6 +49,11 @@ export const guestLink = pgTable(
     check(
       'guest_link_last_write_error_check',
       oneOf(table.lastWriteError, LINK_WRITE_ERROR_KINDS),
+    ),
+    // A link is revoked with a reason, and a reason only exists on a revoked link.
+    check(
+      'guest_link_revoked_reason_check',
+      sql`(${table.revokedAt} is null) = (${table.revokeReason} is null)`,
     ),
     // At most one active link per stay.
     uniqueIndex('guest_link_one_active_per_stay_uq')

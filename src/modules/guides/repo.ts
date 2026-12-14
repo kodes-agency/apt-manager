@@ -3,6 +3,13 @@
 // `guide_deleted`); block edits are `guide_changed` with the field `blocks`. Every block is checked by its type's
 // schema on the way in and again on the way out, so a stored row that no longer fits is never shown to a guest.
 import {
+  LOCK_WAIT_MS,
+  isLockTimeout,
+  lockNumberedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
+import { readEnum } from '#/platform/db/read-enum'
+import {
   and,
   asc,
   count,
@@ -14,8 +21,9 @@ import {
   sql,
 } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAudit } from '#/modules/audit'
-import type { AuditDb, AuditDetails } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import type { AuditDb } from '#/modules/audit/index.server'
+import type { AuditDetails } from '#/modules/audit'
 import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -33,9 +41,9 @@ import {
   GUIDE_CATEGORIES,
   GUIDE_STATUSES,
   GUIDE_VISIBILITIES,
-  guide,
-  guideBlock,
-} from './schema'
+} from './model/code-lists'
+import type { GuideStatus } from './model/code-lists'
+import { guide, guideBlock } from './schema'
 
 export type GuidesDb = AuditDb
 
@@ -50,7 +58,6 @@ const titleSchema = z.object({ en: z.string(), bg: z.string() })
 type GuideRow = typeof guide.$inferSelect
 type BlockRow = typeof guideBlock.$inferSelect
 type GuideField = AuditDetails<'guide_changed'>['fields'][number]
-export type GuideStatus = (typeof GUIDE_STATUSES)[number]
 
 /** A guide without its blocks: the lists (admin and guest) and the access page's links. */
 export interface GuideSummary {
@@ -71,6 +78,8 @@ export interface StoredBlock {
   readonly id: string
   readonly type: string
   readonly content: GuideBlockContent | null
+  /** When the block was last saved: an edit sends it back, and is refused if the block was saved again since. */
+  readonly updatedAt: Date
 }
 
 export interface GuideRecord extends GuideSummary {
@@ -81,11 +90,57 @@ export type SaveGuideError =
   | { readonly kind: 'invalid'; readonly issues: readonly GuideIssue[] }
   | { readonly kind: 'unknown_apartment' }
   | { readonly kind: 'not_found' }
+  /** The guide was saved again since the page loaded it: nothing was saved. */
+  | { readonly kind: 'changed_elsewhere' }
+  /** The guide or the slug picker stayed locked past the wait (another save in flight): nothing was saved. */
+  | { readonly kind: 'busy' }
+
+/** How long a guide save waits for its locks (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+export interface GuideSaveOptions {
+  readonly lockWaitMs?: number
+  /**
+   * The guide's `updatedAt` as the page loaded it. A save over a guide saved again since is refused. Missing means
+   * no check: a page from before this check sends none, and a deploy can land while the owner has the page open.
+   */
+  readonly expectedUpdatedAt?: Date
+}
+
+/** A guide's own fields, the ones its details form shows. */
+export type GuideFields = Pick<
+  GuideSummary,
+  'title' | 'category' | 'apartmentId' | 'visibility' | 'sortOrder'
+>
+
+/**
+ * What an edit of a guide answers; `updatedAt` is the row's after the edit, the version the page checks next, and
+ * `fields` what is stored, which the page records with that version (not what was typed).
+ */
+export interface SavedGuide {
+  readonly changed: boolean
+  readonly slug: string
+  readonly updatedAt: Date
+  readonly fields: GuideFields
+}
+
+/** Whether the row is no longer the one the page loaded (compared to the millisecond, as the page got it). */
+function isChangedSince(row: { readonly updatedAt: Date }, expected?: Date) {
+  return (
+    expected !== undefined && row.updatedAt.getTime() !== expected.getTime()
+  )
+}
+
+/** A save's failure that is an answer, not a bug: an unknown apartment, or a lock that stayed taken. */
+function saveRefusal(error: unknown): SaveGuideError | null {
+  if (foreignKeyViolation(error)) return { kind: 'unknown_apartment' }
+  return isLockTimeout(error) ? { kind: 'busy' } : null
+}
 
 export type SaveBlockError =
   | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'too_many_blocks' }
+  /** The block was saved again since the page loaded it: nothing was saved. */
+  | { readonly kind: 'changed_elsewhere' }
 
 /** A published guide keeps at least one block a guest can see: unpublish it first to empty it. */
 export type DeleteBlockError =
@@ -95,12 +150,6 @@ export type PublishError =
   { readonly kind: 'not_found' } | { readonly kind: 'no_blocks' }
 
 const NOT_FOUND = { kind: 'not_found' } as const
-
-function oneOf<T extends string>(list: readonly T[], value: string): T {
-  const hit = list.find((item) => item === value)
-  if (hit === undefined) throw new Error('Stored guide value unknown')
-  return hit
-}
 
 function readTitle(row: GuideRow): Bilingual {
   const parsed = titleSchema.safeParse(row.title)
@@ -114,10 +163,14 @@ function summaryOf(row: GuideRow): GuideSummary {
     id: row.id,
     slug: row.slug,
     title: readTitle(row),
-    category: oneOf(GUIDE_CATEGORIES, row.category),
+    category: readEnum(GUIDE_CATEGORIES, row.category, 'guide.category'),
     apartmentId: row.apartmentId,
-    visibility: oneOf(GUIDE_VISIBILITIES, row.visibility),
-    status: oneOf(GUIDE_STATUSES, row.status),
+    visibility: readEnum(
+      GUIDE_VISIBILITIES,
+      row.visibility,
+      'guide.visibility',
+    ),
+    status: readEnum(GUIDE_STATUSES, row.status, 'guide.status'),
     sortOrder: row.sortOrder,
     publishedAt: row.publishedAt,
     updatedAt: row.updatedAt,
@@ -128,7 +181,7 @@ function blockOf(row: BlockRow): StoredBlock {
   const content = readStoredBlock(row.type, row.content)
   if (content === null && row.type !== 'video')
     logErrorFields('guide_block_invalid', { blockId: row.id, type: row.type })
-  return { id: row.id, type: row.type, content }
+  return { id: row.id, type: row.type, content, updatedAt: row.updatedAt }
 }
 
 const GUIDE_ORDER = [asc(guide.sortOrder), asc(guide.slug)] as const
@@ -270,8 +323,8 @@ async function freeSlug(
   ownId: string,
 ): Promise<string> {
   // One slug picker at a time: two saves of the same title would both see the slug free and one would then fail on
-  // the unique index. The lock lasts until the transaction ends.
-  await db.execute(sql`select pg_advisory_xact_lock(${SLUG_LOCK_KEY})`)
+  // the unique index. The lock lasts until the transaction ends; the wait is bounded.
+  await lockNumberedXact(db, SLUG_LOCK_KEY)
   const base = slugFromTitle(english)
   const rows = await db
     .select({ id: guide.id, slug: guide.slug })
@@ -283,7 +336,8 @@ async function freeSlug(
   return uniqueSlug(base, taken)
 }
 
-function columnsOf(input: GuideInput) {
+/** The stored fields of a parsed input (titles without the spaces around them). */
+function columnsOf(input: GuideInput): GuideFields {
   return {
     title: input.title,
     category: input.category,
@@ -326,6 +380,7 @@ async function audit(
 export async function createGuide(
   db: GuidesDb,
   value: unknown,
+  options: GuideSaveOptions = {},
 ): Promise<
   Result<{ readonly id: string; readonly slug: string }, SaveGuideError>
 > {
@@ -334,6 +389,7 @@ export async function createGuide(
   const id = newId()
   try {
     const slug = await db.transaction(async (tx) => {
+      await withLockTimeout(tx, options.lockWaitMs ?? LOCK_WAIT_MS)
       const free = await freeSlug(tx, parsed.value.title.en, id)
       await tx
         .insert(guide)
@@ -343,8 +399,9 @@ export async function createGuide(
     })
     return ok({ id, slug })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
-    throw error
+    const refusal = saveRefusal(error)
+    if (refusal === null) throw error
+    return err(refusal)
   }
 }
 
@@ -377,33 +434,54 @@ export async function updateGuide(
   db: GuidesDb,
   id: string,
   value: unknown,
-): Promise<
-  Result<{ readonly changed: boolean; readonly slug: string }, SaveGuideError>
-> {
+  options: GuideSaveOptions = {},
+): Promise<Result<SavedGuide, SaveGuideError>> {
   const parsed = parseGuideInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
   const input = parsed.value
   try {
     return await db.transaction(async (tx) => {
+      // Bounds the guide's row lock as well as the slug picker's: a save behind a stuck one answers busy.
+      await withLockTimeout(tx, options.lockWaitMs ?? LOCK_WAIT_MS)
       const row = await lockGuide(tx, id)
       if (row === undefined) return err(NOT_FOUND)
       const fields = changedFields(row, input)
       const [first, ...rest] = fields
-      if (fields.length === 0) return ok({ changed: false, slug: row.slug })
+      if (fields.length === 0)
+        return ok({
+          changed: false,
+          slug: row.slug,
+          updatedAt: row.updatedAt,
+          fields: columnsOf(input),
+        })
+      if (isChangedSince(row, options.expectedUpdatedAt))
+        return err({ kind: 'changed_elsewhere' } as const)
       const slug =
         readTitle(row).en === input.title.en
           ? row.slug
           : await freeSlug(tx, input.title.en, id)
-      await tx
+      const [saved] = await tx
         .update(guide)
-        .set({ ...columnsOf(input), slug })
+        .set({
+          ...columnsOf(input),
+          slug,
+          // The version sent to a browser has millisecond precision. Advance it even for two writes in one tick.
+          updatedAt: sql`greatest(clock_timestamp(), ${guide.updatedAt} + interval '1 millisecond')`,
+        })
         .where(eq(guide.id, id))
+        .returning({ updatedAt: guide.updatedAt })
       await audit(tx, id, { action: 'guide_changed', fields: [first, ...rest] })
-      return ok({ changed: true, slug })
+      return ok({
+        changed: true,
+        slug,
+        updatedAt: saved.updatedAt,
+        fields: columnsOf(input),
+      })
     })
   } catch (error) {
-    if (foreignKeyViolation(error)) return err({ kind: 'unknown_apartment' })
-    throw error
+    const refusal = saveRefusal(error)
+    if (refusal === null) throw error
+    return err(refusal)
   }
 }
 
@@ -436,9 +514,15 @@ export async function publishGuide(
     const blocks = await blocksOf(tx, id)
     if (!blocks.some((block) => block.content !== null))
       return err({ kind: 'no_blocks' } as const)
+    // The version stays (an explicit value wins over $onUpdate): it guards the details form, and a publish does not
+    // change what that form shows, so a details save open in another tab still goes through.
     await tx
       .update(guide)
-      .set({ status: 'published', publishedAt: now })
+      .set({
+        status: 'published',
+        publishedAt: now,
+        updatedAt: sql`${guide.updatedAt}`,
+      })
       .where(eq(guide.id, id))
     await audit(tx, id, { action: 'guide_published' })
     return ok({ changed: true })
@@ -456,9 +540,14 @@ export async function unpublishGuide(
     const row = await lockGuide(tx, id)
     if (row === undefined) return err(NOT_FOUND)
     if (row.status === 'draft') return ok({ changed: false })
+    // Keeps the version, as a publish does.
     await tx
       .update(guide)
-      .set({ status: 'draft', publishedAt: null })
+      .set({
+        status: 'draft',
+        publishedAt: null,
+        updatedAt: sql`${guide.updatedAt}`,
+      })
       .where(eq(guide.id, id))
     await audit(tx, id, { action: 'guide_unpublished' })
     return ok({ changed: true })
@@ -511,6 +600,7 @@ export async function updateBlock(
   guideId: string,
   blockId: string,
   value: unknown,
+  options: { readonly expectedUpdatedAt?: Date } = {},
 ): Promise<Result<{ readonly changed: boolean }, SaveBlockError>> {
   const parsed = parseBlockInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
@@ -523,9 +613,15 @@ export async function updateBlock(
       JSON.stringify(readStoredBlock(row.type, row.content)) ===
         JSON.stringify(parsed.value)
     if (same) return ok({ changed: false })
+    if (isChangedSince(row, options.expectedUpdatedAt))
+      return err({ kind: 'changed_elsewhere' } as const)
     await tx
       .update(guideBlock)
-      .set({ type: parsed.value.type, content: parsed.value.content })
+      .set({
+        type: parsed.value.type,
+        content: parsed.value.content,
+        updatedAt: sql`greatest(clock_timestamp(), ${guideBlock.updatedAt} + interval '1 millisecond')`,
+      })
       .where(eq(guideBlock.id, blockId))
     await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
     return ok({ changed: true })
@@ -571,19 +667,22 @@ export async function moveBlock(
 > {
   return db.transaction(async (tx) => {
     if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
-    const ids = (await blockRowsOf(tx, guideId)).map((row) => row.id)
-    const from = ids.indexOf(blockId)
+    const rows = await blockRowsOf(tx, guideId)
+    const from = rows.findIndex((row) => row.id === blockId)
     if (from === -1) return err(NOT_FOUND)
     const to = direction === 'up' ? from - 1 : from + 1
-    if (to < 0 || to >= ids.length) return ok({ moved: false })
-    const order = ids.map((id, index) =>
-      index === from ? ids[to] : index === to ? ids[from] : id,
+    if (to < 0 || to >= rows.length) return ok({ moved: false })
+    const order = rows.map((row, index) =>
+      index === from ? rows[to] : index === to ? rows[from] : row,
     )
-    for (const [index, id] of order.entries()) {
+    // Only a row whose place changes is written, and it keeps its version: a block's version guards its form, and a
+    // move does not change what that form shows, so an edit open in another tab still saves.
+    for (const [index, row] of order.entries()) {
+      if (row.sortOrder === index) continue
       await tx
         .update(guideBlock)
-        .set({ sortOrder: index })
-        .where(eq(guideBlock.id, id))
+        .set({ sortOrder: index, updatedAt: sql`${guideBlock.updatedAt}` })
+        .where(eq(guideBlock.id, row.id))
     }
     await audit(tx, guideId, { action: 'guide_changed', fields: ['blocks'] })
     return ok({ moved: true })

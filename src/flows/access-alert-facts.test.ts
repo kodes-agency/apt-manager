@@ -6,7 +6,7 @@ import {
   reconcileAlertInput,
 } from './access-alert-facts'
 import type { DailyAccessChecksResult } from './daily-access-checks'
-import { SOURCE_KINDS } from './raise-alerts'
+import { SOURCE_KINDS } from '#/modules/alerts'
 import type { ReconcileAccessResult } from './reconcile-access'
 import type { WriteBackResult } from './write-back-links'
 
@@ -29,7 +29,10 @@ function reconcileResult(
     codeChanges: [],
     providerError: null,
     providerErrorDeviceId: null,
+    offlineDevices: [],
+    refusedForeignNames: 0,
     keyListRead: true,
+    switchBotCalled: true,
     diffConflict: false,
     counts: { ...NO_CALLS, creates: 1 },
     answeredDeviceIds: [KEYPAD],
@@ -49,6 +52,7 @@ function dailyResult(
     batteries: [{ deviceId: KEYPAD, level: 80 }],
     lowBatteries: [],
     providerError: null,
+    switchBotCalled: true,
     ...overrides,
   }
 }
@@ -64,7 +68,7 @@ describe('reconcileAlertInput', () => {
     })
   })
 
-  test('stored SwitchBot calls at half the daily limit: a switchbot_calls_high fact for that UTC day (A7)', () => {
+  test('stored SwitchBot calls at half the daily limit: a switchbot_calls_high fact for that UTC day', () => {
     const input = reconcileAlertInput(
       reconcileResult({ switchbotCalls: { day: '2027-01-09', calls: 5_000 } }),
     )
@@ -94,7 +98,7 @@ describe('reconcileAlertInput', () => {
     expect(input.uncheckedKinds).toContain('switchbot_calls_high')
   })
 
-  test('one device answering never clears device_offline for the others (A4)', () => {
+  test('one device answering never clears device_offline for the others', () => {
     const input = reconcileAlertInput(
       reconcileResult({ answeredDeviceIds: ['B1C2D3E4F5A6'] }),
     )
@@ -135,7 +139,11 @@ describe('reconcileAlertInput', () => {
     '%s on a call becomes device_offline (%s) for that keypad',
     (providerError, device) => {
       const input = reconcileAlertInput(
-        reconcileResult({ providerError, providerErrorDeviceId: KEYPAD }),
+        reconcileResult({
+          providerError,
+          providerErrorDeviceId: KEYPAD,
+          offlineDevices: [{ deviceId: KEYPAD, kind: providerError }],
+        }),
       )
 
       expect(input.facts).toEqual([
@@ -144,6 +152,24 @@ describe('reconcileAlertInput', () => {
       expect(input.uncheckedKinds).toContain('device_offline')
     },
   )
+
+  test('every offline keypad of the run becomes its own device_offline fact', () => {
+    const input = reconcileAlertInput(
+      reconcileResult({
+        providerError: 'hub_offline',
+        providerErrorDeviceId: KEYPAD,
+        offlineDevices: [
+          { deviceId: KEYPAD, kind: 'hub_offline' },
+          { deviceId: 'F6E5D4C3B2A1', kind: 'device_offline' },
+        ],
+      }),
+    )
+
+    expect(input.facts).toEqual([
+      { kind: 'device_offline', deviceId: KEYPAD, device: 'hub' },
+      { kind: 'device_offline', deviceId: 'F6E5D4C3B2A1', device: 'keypad' },
+    ])
+  })
 
   test('other provider errors, or a failed key list (no device), raise no device alert', () => {
     const unauthorized = reconcileAlertInput(
@@ -267,7 +293,7 @@ describe('linkWriteAlertInput', () => {
     })
   })
 
-  test('a stay the run could not judge (locked, gone) keeps its link_not_written alert (A3)', () => {
+  test('a stay the run could not judge (locked, gone) keeps its link_not_written alert', () => {
     const input = linkWriteAlertInput(writeResult({ unjudgedStayIds: [STAY] }))
 
     expect(input.uncheckedKeys).toEqual([`link_not_written:${STAY}`])
@@ -281,7 +307,7 @@ describe('linkWriteAlertInput', () => {
   })
 })
 
-describe('chatAlertInput (A6)', () => {
+describe('chatAlertInput', () => {
   test('each given-up stay is a code_chat_failed fact; unjudged stays keep their alert', () => {
     const input = chatAlertInput({
       sent: 0,

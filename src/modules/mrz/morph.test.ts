@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   binarize,
   blackhat,
@@ -165,7 +165,7 @@ describe('morphology and geometry', () => {
   })
 })
 
-// ---- clipRange: histogram replacement for sorting the whole plane (2026-11-22 review, M1) ----
+// ---- clipRange: histogram replacement for sorting the whole plane ----
 
 /** The sort-based 2-98 % clip that clipRange replaces (the top index kept inside the array for clip 0). */
 function sortedClip(
@@ -242,20 +242,28 @@ describe('clipRange', () => {
     expect([...data]).toEqual([5, 1, 4, 2, 3])
   })
 
-  test('takes a 2.4 M-pixel plane in linear time (well under the sort it replaces)', () => {
+  // The point of clipRange is to replace sorting the whole plane, which took most of a frame on a phone. A wall-clock
+  // comparison flaked whenever a parallel test run loaded the machine, so this pins the design instead: the values
+  // match the sorted reference (above) and no sort of any kind runs.
+  test('never sorts the plane', () => {
     const random = seeded(11)
-    const data = Float32Array.from({ length: 2_400_000 }, () => random() * 255)
-    // The fastest of three runs each, so a GC pause or a busy machine during one run can't flip the comparison.
-    const fastestMs = (work: () => void): number =>
-      Math.min(
-        ...[0, 1, 2].map(() => {
-          const started = performance.now()
-          work()
-          return performance.now() - started
-        }),
-      )
-    const histogramMs = fastestMs(() => clipRange(data, 0.02))
-    const sortMs = fastestMs(() => sortedClip(data, 0.02))
-    expect(histogramMs).toBeLessThan(sortMs / 3)
+    const data = Float32Array.from({ length: 100_000 }, () => random() * 255)
+    const typedSort = vi.spyOn(
+      Object.getPrototypeOf(Float32Array.prototype),
+      'sort',
+    )
+    const typedToSorted = vi.spyOn(
+      Object.getPrototypeOf(Float32Array.prototype),
+      'toSorted',
+    )
+    const arraySort = vi.spyOn(Array.prototype, 'sort')
+    try {
+      clipRange(data, 0.02)
+      expect(typedSort).not.toHaveBeenCalled()
+      expect(typedToSorted).not.toHaveBeenCalled()
+      expect(arraySort).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })

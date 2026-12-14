@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { SETTINGS, STAY_END, STAY_START, at, makeGrant } from './test-fixtures'
+import {
+  SETTINGS,
+  STAY_END,
+  STAY_START,
+  at,
+  makeGrant,
+} from './test-fixtures.test-support'
 import {
   ATTEMPT_FREE_REFUSALS,
   MAX_CREATE_ATTEMPTS,
@@ -100,7 +106,7 @@ describe('creating and confirming', () => {
     expect(value(done, { type: 'gave_up', at: NOW }).status).toBe('failed')
   })
 
-  test('a create refused because the hub, keypad or quota is down gives the attempt back (C1)', () => {
+  test('a create refused because the hub, keypad or quota is down gives the attempt back', () => {
     const claimed = makeGrant({
       status: 'creating',
       attempts: 3,
@@ -116,17 +122,34 @@ describe('creating and confirming', () => {
     })
   })
 
-  test('only the down-environment refusals give the attempt back; the others keep counting (C1)', () => {
+  test('only the down-environment refusals give the attempt back; the others keep counting', () => {
     expect([...ATTEMPT_FREE_REFUSALS].sort()).toEqual([
       'device_offline',
       'hub_offline',
+      'network',
       'rate_limited',
       'unauthorized',
     ])
     const claimed = makeGrant({ status: 'creating', attempts: 1 })
     expect(
-      apply(claimed, { type: 'create_refused', at: NOW, error: 'network' }),
+      apply(claimed, { type: 'create_refused', at: NOW, error: 'unknown' }),
     ).toMatchObject({ ok: false, error: { kind: 'counts_as_attempt' } })
+  })
+
+  test('a network failure gives the attempt back but keeps the send time, so the resend wait still holds', () => {
+    const claimed = makeGrant({
+      status: 'creating',
+      attempts: 2,
+      lastAttemptAt: NOW,
+    })
+    expect(
+      value(claimed, { type: 'create_refused', at: NOW, error: 'network' }),
+    ).toMatchObject({
+      status: 'creating',
+      attempts: 1,
+      lastAttemptAt: NOW,
+      lastError: 'network',
+    })
   })
 
   test('create_refused applies only to a creating grant with an attempt to give back', () => {

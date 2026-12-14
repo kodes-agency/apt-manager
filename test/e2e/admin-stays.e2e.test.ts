@@ -11,12 +11,16 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
-import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { addDays, sofiaDateOf, sofiaWallTime } from '#/shared/sofia-time'
 import type { CookieJar } from '../support/cookie-jar'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
+import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -30,7 +34,6 @@ const SCREENS_DIR = process.env.UI_SCREENS_DIR
   ? join(process.env.UI_SCREENS_DIR, 's3-admin-stays')
   : undefined
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const LEAD_NAME = 'Testa Fakeova'
 
 declare global {
@@ -47,7 +50,7 @@ interface Visit {
 
 let browser: Browser
 let jar: CookieJar
-let bookingId = 96_000_000
+let bookingId = BOOKING_ID_START.adminStays
 
 beforeAll(async () => {
   browser = await chromium.launch()
@@ -74,21 +77,10 @@ async function visit(path: string, width: number): Promise<Visit> {
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
+  await hydrated(page)
   return { page, context, errors }
 }
 
@@ -133,11 +125,14 @@ async function seedStay(inDays: number, nights = 2): Promise<string> {
     { table: 'stay', column: 'lead_name_enc', rowId: stayId },
     LEAD_NAME,
   )
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, lead_name_enc, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${addDays(today, inDays)}, ${addDays(today, inDays + nights)}, 2, ${leadNameEnc}, now(), now())`)
+  await insertStay(db, {
+    id: stayId,
+    beds24BookingId: bookingId,
+    arrivalOn: addDays(today, inDays),
+    departureOn: addDays(today, inDays + nights),
+    numAdult: 2,
+    leadNameEnc,
+  })
   const linkId = newId()
   await db.execute(sql`
     insert into guest_link (id, stay_id, token_hash, expires_at)
@@ -230,14 +225,14 @@ describe('the stay page', () => {
       await v.page.getByRole('button', { name: 'Acknowledge' }).count(),
     ).toBe(0)
     expect(await v.page.getByText('Open alerts').isVisible()).toBe(true)
-    // A check owns "link not opened": no Resolve, it clears by itself (ADM-1).
+    // A check owns "link not opened": no Resolve, it clears by itself.
     expect(
       await v.page.getByText('Clears by itself when fixed.').isVisible(),
     ).toBe(true)
     expect(await v.page.getByRole('button', { name: 'Resolve' }).count()).toBe(
       0,
     )
-    // The test server has no SwitchBot: no code action, and a note says why (ADM-13).
+    // The test server has no SwitchBot: no code action, and a note says why.
     expect(
       await v.page.getByRole('button', { name: 'New door code' }).count(),
     ).toBe(0)
@@ -282,7 +277,7 @@ describe('the stay page', () => {
     await form.getByLabel('Document type').selectOption('PAS')
     await form.getByLabel('Document number').fill('X1234567')
     await form.getByLabel('Document country').selectOption('DE')
-    await form.getByLabel('Date of issue').fill('2020-01-01')
+    await form.getByLabel('Date of issue', { exact: true }).fill('2020-01-01')
     expect(await form.getByLabel('This is the lead guest').isChecked()).toBe(
       true,
     )
@@ -353,7 +348,7 @@ describe('the stay page', () => {
     await v.context.close()
   })
 
-  test('the owner resolves an event alert on the stay page, and it is logged (ADM-1)', async () => {
+  test('the owner resolves an event alert on the stay page, and it is logged', async () => {
     const today = sofiaDateOf(new Date())
     const built = buildAlert(
       {
@@ -431,7 +426,27 @@ describe('the stay page', () => {
   })
 })
 
-describe('when a call fails (final review ADM-9, ADM-12)', () => {
+describe('the times form', () => {
+  test('says when an override was stored for another day than the booked one', async () => {
+    const stayId = await seedStay(5)
+    const departureOn = addDays(sofiaDateOf(new Date()), 7)
+    // An override from before the booked-day rule: 00:30 on the day after departure.
+    await db.execute(sql`
+      update stay set times_overridden = true,
+        check_out_at = ${sofiaWallTime(addDays(departureOn, 1), '00:30').toISOString()}
+      where id = ${stayId}`)
+    const v = await visit(`/admin/stays/${stayId}`, 1440)
+    const notes = v.page.getByText(/; saving keeps the booked day\.$/)
+    await expect.poll(() => notes.count()).toBe(1)
+    expect(await notes.textContent()).toMatch(
+      /^Stored for \w{3} \d{1,2} \w{3};/,
+    )
+    expect(v.errors).toEqual([])
+    await v.context.close()
+  })
+})
+
+describe('when a call fails', () => {
   test('an action after the session ended says so and offers "Sign in again"', async () => {
     const stayId = await seedStay(5)
     const v = await visit(`/admin/stays/${stayId}`, 1440)

@@ -74,6 +74,9 @@ export function Dialog({
   }
 
   return (
+    // The backdrop click is a pointer shortcut only: Escape closes a native <dialog> from the keyboard, and the
+    // close button is in the tab order.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
       className={cx('ui-dialog', `ui-dialog--${size}`, `ui-dialog--${tone}`)}

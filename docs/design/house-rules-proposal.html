@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House rules: proposed look</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#F4F1EA;--raised:#FBFAF6;--sunk:#ECE8DE;--deep:#E3DED1;--rule:#D9D4C6;--edge:#7F857C;
+  --ink:#16211D;--soft:#3D4A44;--faint:#56615B;
+  --pine:#1F3D34;--sage:#E1EAE3;
+  --brass:#B08A4A;--brass-ink:#73561F;--keycard:#172E27;--key-soft:#BFCFC7;--key-brass:#D6B67C;
+  --no:oklch(49.5% 0.14 32);--no-tint:oklch(93.5% 0.022 38);--no-edge:oklch(76% 0.072 34);
+  --display:'Cormorant Garamond',Georgia,serif;--sans:'Manrope','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.doc{max-width:1120px;margin:0 auto;padding:40px 24px 80px}
+h1,h2,h3,h4,p{margin:0}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(2.25rem,1.6rem + 3vw,3.5rem);line-height:1.05;letter-spacing:-.015em}
+h2{font-family:var(--display);font-weight:600;font-size:clamp(1.6rem,1.3rem + 1.2vw,2.1rem);line-height:1.1}
+.kick{color:var(--brass-ink);font-size:.75rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.lede{max-width:44em;margin-top:14px;color:var(--soft);font-size:1.125rem}
+.doc>section{padding:44px 0 0}
+.doc>section>p{max-width:46em;margin-top:10px;color:var(--soft)}
+.note{margin-top:18px;padding:14px 18px;border-radius:12px;background:var(--sage);max-width:46em}
+.note b{font-weight:700}
+
+/* --- the rule sign: a line icon in a ring with one stroke through it --- */
+.sign{flex:none;width:48px;height:48px;border-radius:50%;background:var(--no-tint)}
+.sign .pic{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+/* The picture sits over the strike with a halo in the background colour, so the strike never hides it. */
+.sign .halo{fill:none;stroke:var(--no-tint);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+/* The strike is drawn once in <defs> and reused, so its parts are styled by their own class alone. */
+.ring{fill:none;stroke:var(--no);stroke-width:2}
+.bar{stroke:var(--no);stroke-width:2;stroke-linecap:round}
+
+/* --- phones --- */
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:36px 28px;margin-top:28px;justify-items:center;align-items:start}
+figure{margin:0;width:300px}
+figcaption{margin-top:14px;font-size:.875rem;color:var(--soft)}
+figcaption b{display:block;color:var(--ink);font-size:.9375rem;font-weight:700}
+.phone{position:relative;width:300px;height:610px;border-radius:34px;background:var(--paper);box-shadow:0 0 0 7px var(--ink),0 30px 60px -24px rgba(20,42,36,.45);overflow:hidden}
+.scr{display:flex;flex-direction:column;height:100%}
+.top{flex:none;padding:14px 16px 0}
+.top .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;font-weight:600;color:var(--soft)}
+.top .bar b{color:var(--ink);font-weight:800}
+.ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.prog{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:10px}
+.prog i{height:4px;border-radius:99px;background:var(--deep)}
+.prog i.on{background:var(--pine)}
+.body{flex:1;min-height:0;padding:18px 16px 0;overflow:hidden}
+.body h3{font-family:var(--display);font-weight:600;font-size:1.75rem;line-height:1.08;letter-spacing:-.01em}
+.body .sub{margin-top:6px;color:var(--soft);font-size:.875rem}
+.foot{flex:none;display:flex;align-items:center;gap:14px;padding:12px 16px 18px;background:var(--raised);box-shadow:0 -1px 0 var(--rule)}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:999px;background:var(--pine);color:var(--raised);font-weight:700;font-size:.9375rem}
+.link{color:var(--pine);font-weight:700;font-size:.875rem;text-decoration:underline;text-underline-offset:.2em}
+
+.rules{margin:16px 0 0;padding:0 14px;list-style:none;border:1px solid var(--rule);border-radius:18px;background:var(--raised)}
+.rules li{display:flex;gap:12px;align-items:center;padding:13px 0}
+.rules li+li{border-top:1px solid var(--rule)}
+.rules b{display:block;font-size:.9375rem;font-weight:700;line-height:1.25}
+.rules span{display:block;margin-top:2px;color:var(--soft);font-size:.8125rem;line-height:1.4}
+.more{display:inline-block;margin-top:12px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border:1.5px solid var(--pine);border-radius:14px;background:var(--sage);font-size:.875rem;font-weight:600;line-height:1.35}
+.chk i{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--pine);color:var(--raised)}
+.chk i svg{width:14px;height:14px;stroke-width:2.4}
+
+/* sheet with the full text */
+.dim{position:absolute;inset:0;background:rgba(22,33,29,.45)}
+.sheet{position:absolute;inset:54px 0 0;display:flex;flex-direction:column;border-radius:22px 22px 0 0;background:var(--raised);box-shadow:0 -20px 40px -20px rgba(20,42,36,.5)}
+.sheet .grab{width:40px;height:4px;margin:8px auto 0;border-radius:99px;background:var(--rule)}
+.sheet header{display:flex;align-items:baseline;justify-content:space-between;padding:8px 16px 10px;border-bottom:1px solid var(--rule)}
+.sheet header b{font-family:var(--display);font-size:1.4rem;font-weight:600}
+.sheet header span{color:var(--faint);font-size:.75rem;font-weight:600}
+.sheet .in{flex:1;min-height:0;overflow:hidden;padding:14px 16px 0}
+.sheet p{font-size:.8125rem;line-height:1.5;color:var(--soft)}
+.sheet p+p{margin-top:10px}
+.sheet p b{color:var(--ink)}
+
+/* during the stay */
+.brand{display:flex;align-items:baseline;justify-content:space-between;padding:16px 16px 0}
+.brand b{font-family:var(--display);font-size:1.3rem;font-weight:600}
+.brand span{font-size:.75rem;font-weight:700;color:var(--soft)}
+.key{margin-top:14px;padding:14px 16px;border-radius:18px;background:var(--keycard);color:var(--raised)}
+.key small{display:block;color:var(--key-brass);font-size:.6875rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.key strong{display:block;margin-top:2px;font-size:1.9rem;font-weight:700;letter-spacing:.12em}
+.key em{display:block;margin-top:2px;color:var(--key-soft);font-size:.75rem;font-style:normal}
+.card{margin-top:14px;padding:14px;border:1px solid var(--rule);border-radius:18px;background:var(--raised)}
+.card h4{display:flex;align-items:baseline;justify-content:space-between;font-size:.9375rem;font-weight:700}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0 0;padding:0;list-style:none;text-align:center}
+.trio li{display:grid;justify-items:center;gap:6px;font-size:.75rem;font-weight:700;line-height:1.25}
+.list{margin:10px 0 0;padding:0;list-style:none;font-size:.875rem;font-weight:600}
+.list li{display:flex;justify-content:space-between;padding:9px 0;color:var(--ink)}
+.list li+li{border-top:1px solid var(--rule)}
+.list li span{color:var(--faint);font-weight:500}
+.tabs{flex:none;display:grid;grid-template-columns:repeat(3,1fr);padding:8px 8px 14px;background:var(--raised);box-shadow:0 -1px 0 var(--rule)}
+.tabs span{display:grid;justify-items:center;gap:2px;font-size:.6875rem;font-weight:700;color:var(--faint)}
+.tabs span.on{color:var(--pine)}
+
+/* laptop */
+.wide{margin-top:28px;padding:28px;border:1px solid var(--rule);border-radius:22px;background:var(--raised);box-shadow:0 30px 60px -36px rgba(20,42,36,.35)}
+.wide h3{font-family:var(--display);font-weight:600;font-size:1.9rem;line-height:1.1}
+.wide .sub{margin-top:4px;color:var(--soft);font-size:.9375rem}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:20px 0 0;padding:0;list-style:none}
+.tiles li{padding:18px;border:1px solid var(--rule);border-radius:18px;background:var(--paper)}
+.tiles b{display:block;margin-top:12px;font-size:1.0625rem;font-weight:700}
+.tiles span{display:block;margin-top:4px;color:var(--soft);font-size:.875rem}
+.wide .end{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;justify-content:space-between;margin-top:18px}
+.wide .chk{margin-top:0}
+.wide .btn{flex:none;padding:0 32px}
+
+/* owner */
+.setup{margin-top:24px;max-width:760px;border:1px solid var(--rule);border-radius:18px;background:var(--raised);overflow:hidden}
+.setup .line{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:10px 12px;align-items:center;padding:12px 14px}
+.setup .line+.line{border-top:1px solid var(--rule)}
+.setup .pick{display:flex;align-items:center;gap:4px;padding:4px 8px 4px 4px;border:1px solid var(--rule);border-radius:999px;background:var(--paper)}
+.setup .pick .sign{width:36px;height:36px}
+.setup .f{min-width:0}
+.setup .f small{display:block;color:var(--faint);font-size:.6875rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.setup .f div{margin-top:3px;padding:8px 10px;border:1px solid var(--edge);border-radius:10px;background:var(--paper);font-size:.875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setup .add{padding:12px 14px;border-top:1px solid var(--rule);background:var(--paper)}
+@media (max-width:640px){.setup .line{grid-template-columns:auto minmax(0,1fr)}.setup .f+.f{grid-column:2}}
+</style>
+</head>
+<body>
+
+<!-- The three signs, drawn once and reused. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="pic-smoke"><rect x="2" y="12.5" width="15" height="4" rx="1"/><path d="M6.5 12.5v4M20 12.5v4M19 9c0-2.200-1.600-2.300-1.600-4.700"/></g>
+    <g id="pic-party"><path d="M9 17.500V6.200l10-2.200v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/></g>
+    <g id="pic-shoe"><path d="M2.500 7.500v10.500h19v-1.400c0-1.500-1.100-2.500-2.900-3l-3.400-.9-4.700-4.400-1.900 1.900c-1.800 0-3.900-.8-6.100-2.700z"/><path d="M2.500 15.200h18.600M12.300 10.700l-1.400 1.400M14.600 12.500l-1.400 1.400"/></g>
+    <g id="strike"><circle class="ring" cx="24" cy="24" r="22"/><path class="bar" d="M8.500 8.500l31 31"/></g>
+  </defs>
+</svg>
+
+<div class="doc">
+  <header>
+    <p class="kick">Proposal · house rules</p>
+    <h1>House rules a guest can read in five seconds</h1>
+    <p class="lede">Today the rules are one block of text. The proposal: each rule gets a small sign, a short title and one line of detail. The full text stays one tap away, and it is still the full text that the guest accepts.</p>
+  </header>
+
+  <section>
+    <p class="kick">1 · During check-in</p>
+    <h2>Step 3: three signs, then the tick</h2>
+    <p>Your three examples. The sign says it without words, the title says it in four, and the line below answers the obvious question ("so where can I smoke?"). The details are sample wording.</p>
+    <div class="row">
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span><b>Step 3 of 5</b> · House rules</span><span>Exit</span></div><div class="prog"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>House rules</h3>
+            <p class="sub">Three things we ask of every guest.</p>
+            <ul class="rules">
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g></svg><div><b>No smoking inside</b><span>Not in the apartment or on the stairs. The balcony is fine.</span></div></li>
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g></svg><div><b>No parties</b><span>No events or loud music. Quiet from 22:00 to 08:00.</span></div></li>
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g></svg><div><b>No shoes inside</b><span>Please leave them by the door. Slippers are in the hall.</span></div></li>
+            </ul>
+            <span class="link more">Read the full rules · version 4</span>
+            <div class="chk"><i><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.500l4.200 4.200L19 7"/></svg></i>I have read the house rules and I accept them</div>
+          </div>
+          <div class="foot"><span class="link">Back</span><span class="btn">Continue</span></div>
+        </div></div>
+        <figcaption><b>The step, in English</b>Everything fits on one phone screen: three rules, the link to the full text, the tick and the button.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><svg class="ico" viewBox="0 0 24 24"><path d="M19.500 12h-14M11 6.500 5.500 12l5.500 5.500"/></svg><span><b>Стъпка 3 от 5</b> · Правила</span><span>Изход</span></div><div class="prog"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div></div>
+          <div class="body">
+            <h3>Правила за дома</h3>
+            <p class="sub">Три неща, за които молим всеки гост.</p>
+            <ul class="rules">
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g></svg><div><b>Не се пуши вътре</b><span>Нито в апартамента, нито на стълбите. На балкона може.</span></div></li>
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g></svg><div><b>Без партита</b><span>Без събирания и силна музика. Тишина от 22:00 до 08:00.</span></div></li>
+              <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g></svg><div><b>Без обувки вътре</b><span>Оставете ги до вратата. В коридора има чехли.</span></div></li>
+            </ul>
+            <span class="link more">Всички правила · версия 4</span>
+            <div class="chk"><i><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.500l4.200 4.200L19 7"/></svg></i>Прочетох правилата за дома и ги приемам</div>
+          </div>
+          <div class="foot"><span class="link">Назад</span><span class="btn">Напред</span></div>
+        </div></div>
+        <figcaption><b>The same step, in Bulgarian</b>The signs need no translation; the longer Bulgarian lines still fit.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="top"><div class="bar"><span><b>Step 3 of 5</b> · House rules</span><span>Exit</span></div></div>
+          <div class="dim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <header><b>House rules</b><span>Version 4</span></header>
+            <div class="in">
+              <p><b>Smoking.</b> Smoking is not allowed anywhere inside the apartment or in the shared parts of the building. You may smoke on the balcony with the door closed.</p>
+              <p><b>Parties and noise.</b> Parties and events are not allowed. Only the guests in the booking may stay overnight. Please keep quiet between 22:00 and 08:00.</p>
+              <p><b>Shoes.</b> Please take your shoes off at the door. You will find slippers in the hall cupboard.</p>
+              <p><b>Keys.</b> Please leave the keys inside when you check out.</p>
+            </div>
+            <div class="foot"><span class="btn">Back to check-in</span></div>
+          </div>
+        </div></div>
+        <figcaption><b>"Read the full rules"</b>The owner's complete text, as now. This is the version the guest's acceptance is recorded against.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <p class="kick">2 · During the stay</p>
+    <h2>The same signs, kept in sight</h2>
+    <p>After check-in the rules are easy to forget. The same three signs sit on the guest's home screen, under the door code, and open the full rules.</p>
+    <div class="row">
+      <figure>
+        <div class="phone"><div class="scr">
+          <div class="brand"><b>Elegance Expo</b><span>EN · БГ</span></div>
+          <div class="body">
+            <div class="key"><small>Door code</small><strong>4 8 1 5 #</strong><em>Works from Wed 9 Dec, 15:00</em></div>
+            <div class="card">
+              <h4>House rules<span class="link">All rules</span></h4>
+              <ul class="trio">
+                <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g></svg>No smoking inside</li>
+                <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g></svg>No parties</li>
+                <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g></svg>No shoes inside</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>Guidebook</h4>
+              <ul class="list"><li>Wi-Fi<span>Name and password</span></li><li>Heating<span>How to set it</span></li></ul>
+            </div>
+          </div>
+          <div class="tabs"><span class="on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 11l8-6.500 8 6.500v8.500h-5.500V14h-5v5.500H4z"/></svg>Home</span><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="13" rx="2.200"/><circle cx="9" cy="11" r="2"/><path d="M14.500 10H18M14.500 13.500H18"/></svg>Check-in</span><span><svg class="ico" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.500"/><path d="M10.500 12.500 19 4M16 7l2.500 2.500"/></svg>Access</span></div>
+        </div></div>
+        <figcaption><b>Guest home</b>A compact row of the three signs with their titles; the detail lines are behind "All rules". The door code on this screen is part of the home redesign still to come.</figcaption>
+      </figure>
+    </div>
+
+    <div class="wide">
+      <p class="kick">On a laptop · step 3 of 5</p>
+      <h3>House rules</h3>
+      <p class="sub">Three things we ask of every guest.</p>
+      <ul class="tiles">
+        <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g></svg><b>No smoking inside</b><span>Not in the apartment or on the stairs. The balcony is fine.</span></li>
+        <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g></svg><b>No parties</b><span>No events or loud music. Quiet from 22:00 to 08:00.</span></li>
+        <li><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g></svg><b>No shoes inside</b><span>Please leave them by the door. Slippers are in the hall.</span></li>
+      </ul>
+      <div class="end">
+        <div class="chk"><i><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.500l4.200 4.200L19 7"/></svg></i>I have read the house rules and I accept them</div>
+        <span class="link">Read the full rules · version 4</span>
+        <span class="btn">Continue</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="kick">3 · What you would set up</p>
+    <h2>One line per rule in the owner settings</h2>
+    <p>For each rule you pick a sign from a fixed set and write a title in both languages; the line of detail (not drawn here) is optional. The full text box stays as it is today.</p>
+    <div class="setup">
+      <div class="line"><span class="pick"><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-smoke"/></g></svg><svg class="ico" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span><div class="f"><small>Title · EN</small><div>No smoking inside</div></div><div class="f"><small>Title · БГ</small><div>Не се пуши вътре</div></div></div>
+      <div class="line"><span class="pick"><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-party"/></g></svg><svg class="ico" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span><div class="f"><small>Title · EN</small><div>No parties</div></div><div class="f"><small>Title · БГ</small><div>Без партита</div></div></div>
+      <div class="line"><span class="pick"><svg class="sign" viewBox="0 0 48 48"><use href="#strike"/><g class="halo" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g><g class="pic" transform="translate(10.2 10.2) scale(1.15)"><use href="#pic-shoe"/></g></svg><svg class="ico" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span><div class="f"><small>Title · EN</small><div>No shoes inside</div></div><div class="f"><small>Title · БГ</small><div>Без обувки вътре</div></div></div>
+      <div class="add"><span class="link">+ Add a rule</span></div>
+    </div>
+    <p class="note"><b>What this needs.</b> The rules are stored today as one text per language. To show signs, the app has to store the highlighted rules as a short list next to that text, and the settings screen needs the three-line editor above. The version number and the acceptance record do not change.</p>
+  </section>
+</div>
+</body>
+</html>

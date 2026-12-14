@@ -1,10 +1,11 @@
 // listIgnoredBookings against a real Postgres: what the durable beds24_event rows say the sync ignores right now.
-import { inArray, sql } from 'drizzle-orm'
+import { inArray } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, expect, inject, test } from 'vitest'
 import { newId } from '#/shared/ids'
 import { listIgnoredBookings } from './ignored-bookings'
 import { beds24Event, stay } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const FIRST = 7_300_000
@@ -39,12 +40,15 @@ async function event(
 }
 
 async function stayFor(bookingId: number): Promise<string> {
-  const id = newId()
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, status, beds24_status, channel, arrival_on, departure_on,
-      num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, 'confirmed', 'confirmed', 'airbnb', '2027-01-10', '2027-01-12', 2, 0,
-      '2027-01-01T10:00:00Z', '2027-01-01T10:00:00Z')`)
+  const modifiedAt = new Date('2027-01-01T10:00:00Z')
+  const { id } = await insertStay(db, {
+    apartmentId: null,
+    beds24BookingId: bookingId,
+    numAdult: 2,
+    numChild: 0,
+    beds24ModifiedAt: modifiedAt,
+    lastSyncedAt: modifiedAt,
+  })
   return id
 }
 
@@ -87,7 +91,7 @@ test('events received before `since` are not read', async () => {
   expect(await listIgnoredBookings(db, SINCE)).toEqual([])
 })
 
-test('a change dated in the future is listed as future_time until a message received later is applied (D3)', async () => {
+test('a change dated in the future is listed as future_time until a message received later is applied', async () => {
   const later = new Date(RECEIVED.getTime() + 60_000)
   // Pending: nothing applied since the future-dated change came in (a stale message does not count).
   await event(FIRST, 0, 'applied', null)
@@ -106,7 +110,7 @@ test('a change dated in the future is listed as future_time until a message rece
   ])
 })
 
-test('a future-dated change received before `since` is not read (D3)', async () => {
+test('a future-dated change received before `since` is not read', async () => {
   await event(FIRST, 50, 'ignored', 'future_time', new Date('2026-12-01'))
   expect(await listIgnoredBookings(db, SINCE)).toEqual([])
 })

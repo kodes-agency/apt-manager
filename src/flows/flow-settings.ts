@@ -1,7 +1,7 @@
 // The settings the scheduled jobs and the webhook pass to the flows, read from the settings repo in one query per run
 // (or per webhook request) and shaped into each flow's settings type. Defaults come from the settings module.
 import type { AccessSettings } from '#/modules/access'
-import { getSettings } from '#/modules/settings'
+import { getSettings } from '#/modules/settings/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
@@ -9,6 +9,9 @@ import { loadRoomMap } from './apply-booking'
 import type { ApplyBookingSettings } from './apply-booking'
 import type { RetentionSettings } from './purge-expired'
 import type { AlertCheckSettings } from './run-alert-checks'
+import { pausesOf } from './scheduled/pauses'
+import type { OwnerPauses, PauseSwitches, Pauses } from './scheduled/pauses'
+import type { AppServices } from './services'
 
 const JOB_KEYS = [
   'beds24.property_id',
@@ -30,6 +33,13 @@ const JOB_KEYS = [
   'jobs.monitor_grace_minutes',
   'links.cutover_on',
   'esti.reminder_time',
+  'automation.door_codes_paused',
+  'automation.guest_messages_paused',
+] as const
+
+const PAUSE_KEYS = [
+  'automation.door_codes_paused',
+  'automation.guest_messages_paused',
 ] as const
 
 const RETENTION_KEYS = [
@@ -62,6 +72,11 @@ export interface JobSettings {
   readonly linkFailureUrgentHours: number
   /** `access.battery_low_percent`: the daily battery check's threshold. */
   readonly batteryLowPercent: number
+  /**
+   * `automation.door_codes_paused` and `automation.guest_messages_paused`: the owner's pauses. A job ORs them with the
+   * environment switches through `pausesOf` (scheduled/pauses.ts).
+   */
+  readonly ownerPauses: OwnerPauses
 }
 
 export interface SyncSettings {
@@ -93,12 +108,31 @@ export async function readJobSettings(db: AppDb): Promise<JobSettings> {
       lateBookingDelayMinutes: s['alerts.late_booking_delay_minutes'],
       checkinMissingUrgentHours: s['alerts.checkin_missing_urgent_hours'],
       estiReminderTime: s['esti.reminder_time'],
+      cutoverOn: s['links.cutover_on'] === '' ? null : s['links.cutover_on'],
       monitorGraceMinutes: s['jobs.monitor_grace_minutes'],
     },
     repeatMinutes: s['alerts.repeat_minutes'],
     linkFailureUrgentHours: s['alerts.link_failure_urgent_hours'],
     batteryLowPercent: s['access.battery_low_percent'],
+    ownerPauses: {
+      door_codes: s['automation.door_codes_paused'],
+      guest_messages: s['automation.guest_messages_paused'],
+    },
   }
+}
+
+/**
+ * What is paused right now, from the environment switches and the owner's settings: for the admin header and the
+ * owner's actions, which word their answers by it. The jobs read the same settings with the rest of theirs.
+ */
+export async function readPauses(
+  services: PauseSwitches & Pick<AppServices, 'db'>,
+): Promise<Pauses> {
+  const s = await getSettings(services.db, PAUSE_KEYS)
+  return pausesOf(services, {
+    door_codes: s['automation.door_codes_paused'],
+    guest_messages: s['automation.guest_messages_paused'],
+  })
 }
 
 /**

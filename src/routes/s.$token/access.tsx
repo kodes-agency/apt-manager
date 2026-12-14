@@ -6,6 +6,7 @@ import type { GuestAccessAnswer } from '#/server/guest/access'
 import { AccessPage } from './-guest/AccessPage'
 import { Stack } from '#/ui'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { guestPageHead } from './-guest/page-titles'
 import { ReportProblemLink } from './-guest/ReportProblemLink'
 
 const UNAVAILABLE: GuestAccessAnswer = { kind: 'unavailable' }
@@ -15,6 +16,11 @@ export const Route = createFileRoute('/s/$token/access')({
     context.shell.kind === 'ok'
       ? getGuestAccess({ data: { token: params.token } })
       : UNAVAILABLE,
+  headers: ({ loaderData }) =>
+    loaderData?.kind === 'ok'
+      ? { 'x-access-until': String(loaderData.view.accessUntil.getTime()) }
+      : undefined,
+  head: ({ match }) => guestPageHead('access', match.context.shell),
   component: GuestAccessRoute,
 })
 

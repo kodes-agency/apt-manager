@@ -3,7 +3,7 @@
 // refuses a correction the stay no longer asks for.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { updateGuest } from '#/modules/check-in'
+import { updateGuest } from '#/modules/check-in/index.server'
 import {
   discardEstiBatch,
   listCorrectionsDue,
@@ -30,11 +30,18 @@ import {
   rowsOf,
   setStay,
 } from './esti-flows.test-support'
+import {
+  waitForAdvisoryLockWaiter,
+  waitForLockWaiter,
+} from '../../test/support/advisory-waiters'
+import { eraseGuestData } from './erase-guest-data'
 import { exportEsti } from './export-esti'
 import { lockRegistrations } from './plan-registrations'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 
@@ -56,7 +63,7 @@ async function exportedStay(): Promise<{
   return { stayId, batchId: result.value.batchId }
 }
 
-const adminDeps = { db, now: () => NEXT_EVENING }
+const adminDeps = { db, cipher, now: () => NEXT_EVENING }
 
 describe('mark submitted and discard', () => {
   test('mark submitted turns the rows submitted, once', async () => {
@@ -214,7 +221,7 @@ describe('corrections due', () => {
   })
 })
 
-describe('planEstiPage (final review ADM-11, ADM-8)', () => {
+describe('planEstiPage', () => {
   test('always plans, also when the CSV carries corrections, and names the rows the plan can export', async () => {
     const stayId = await insertStay()
     await addConfirmedGuest(stayId, IVAN)
@@ -357,7 +364,7 @@ describe('planEstiPage (final review ADM-11, ADM-8)', () => {
   })
 })
 
-describe('setEstiRegistrationIdByOwner (final review ADM-7)', () => {
+describe('setEstiRegistrationIdByOwner', () => {
   test('stores the id on a reported row with one audit row that holds no id', async () => {
     const { stayId } = await exportedStay()
     const [row] = await rowsOf(stayId)
@@ -399,4 +406,91 @@ describe('setEstiRegistrationIdByOwner (final review ADM-7)', () => {
     })
     expect(await auditActions()).not.toContain('esti_registration_id_set')
   })
+
+  test('refuses a row of a purged stay: the purge has cleared its id and does not come back to it', async () => {
+    const { stayId } = await exportedStay()
+    const [row] = await rowsOf(stayId)
+    await db.execute(
+      sql`update stay set purged_at = ${NEXT_EVENING.toISOString()} where id = ${stayId}`,
+    )
+
+    const result = await setEstiRegistrationIdByOwner(
+      { registrationId: row.id, value: 'R-1' },
+      adminDeps,
+    )
+
+    expect(result).toEqual({ ok: false, error: { kind: 'stay_purged' } })
+    expect((await rowsOf(stayId))[0]?.estiRegistrationId).toBeNull()
+    expect(await auditActions()).not.toContain('esti_registration_id_set')
+  })
+
+  // The erase writes the guest rows, then the registration rows, then the stay row; a store that locked the stay row
+  // before its registration row could meet it in the opposite order. The store waits on the check-in lock instead.
+  test('waits for an erase of the same stay in flight, then refuses: the stay is purged', async () => {
+    const { stayId } = await exportedStay()
+    const [row] = await rowsOf(stayId)
+    const blocker = holdGuestRows(stayId)
+    await blocker.held
+    const erasing = eraseGuestData(
+      { stayId },
+      {
+        db,
+        cipher,
+        now: () => AFTER_RETENTION,
+        retention: { idDays: 732, cancelledGraceDays: 7 },
+      },
+    )
+    await waitForLockWaiter(db, 'a guest row')
+
+    const storing = setEstiRegistrationIdByOwner(
+      { registrationId: row.id, value: 'R-1' },
+      adminDeps,
+    )
+    try {
+      await waitForAdvisoryLockWaiter(db, 'the check-in lock')
+    } finally {
+      await blocker.release()
+    }
+
+    expect(await erasing).toMatchObject({
+      ok: true,
+      value: { stage: 'after_retention' },
+    })
+    expect(await storing).toEqual({
+      ok: false,
+      error: { kind: 'stay_purged' },
+    })
+    expect((await rowsOf(stayId))[0]?.estiRegistrationId).toBeNull()
+  })
 })
+
+const AFTER_RETENTION = new Date('2029-02-01T10:00:00Z')
+
+/** Holds the stay's guest rows in its own transaction, so an erase stops after its check-in lock. */
+function holdGuestRows(stayId: string): {
+  readonly held: Promise<void>
+  readonly release: () => Promise<void>
+} {
+  let open: () => void = () => undefined
+  const mayFinish = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  let isHeld: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    isHeld = resolve
+  })
+  const holder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select id from guest where stay_id = ${stayId} for update`,
+    )
+    isHeld()
+    await mayFinish
+  })
+  return {
+    held,
+    release: async () => {
+      open()
+      await holder
+    },
+  }
+}

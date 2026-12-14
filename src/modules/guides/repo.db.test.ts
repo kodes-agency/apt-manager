@@ -47,6 +47,25 @@ async function made(value: unknown = shared): Promise<string> {
   return result.value.id
 }
 
+test('the guide version advances even when a previous write is ahead of the clock', async () => {
+  const id = await made()
+  const previous = new Date('2100-01-01T00:00:00.000Z')
+  await db.execute(
+    sql`update guide set updated_at = ${previous} where id = ${id}`,
+  )
+  const result = await updateGuide(
+    db,
+    id,
+    { ...shared, sortOrder: 2 },
+    { expectedUpdatedAt: previous },
+  )
+  if (!result.ok) throw new Error(result.error.kind)
+  expect(result.value.updatedAt.getTime()).toBeGreaterThan(previous.getTime())
+  expect(
+    await updateGuide(db, id, shared, { expectedUpdatedAt: previous }),
+  ).toMatchObject({ ok: false, error: { kind: 'changed_elsewhere' } })
+})
+
 async function auditRows() {
   const rows = await db.execute(
     sql`select action, subject_type, subject_id, details from audit_log order by at, id`,
@@ -98,6 +117,16 @@ describe('guides', () => {
     expect(second.ok && second.value.slug).toBe('getting-here-2')
   })
 
+  test('a check-out guide is stored with its category (migration 0015)', async () => {
+    const id = await made({
+      ...shared,
+      title: { en: 'Before you leave', bg: 'Преди да тръгнете' },
+      category: 'check_out',
+      visibility: 'after_check_in',
+    })
+    expect(await getGuide(db, id)).toMatchObject({ category: 'check_out' })
+  })
+
   test('an invalid guide and an unknown apartment are refused', async () => {
     const invalid = await createGuide(db, { ...shared, category: 'garden' })
     expect(invalid).toMatchObject({ ok: false, error: { kind: 'invalid' } })
@@ -117,7 +146,17 @@ describe('guides', () => {
     })
     expect(result).toEqual({
       ok: true,
-      value: { changed: true, slug: 'find-the-building' },
+      value: {
+        changed: true,
+        slug: 'find-the-building',
+        updatedAt: expect.any(Date),
+        fields: {
+          ...shared,
+          title: { en: 'Find the building', bg: shared.title.bg },
+          apartmentId: A10_ID,
+          sortOrder: 5,
+        },
+      },
     })
     const rows = await auditRows()
     expect(rows).toEqual([
@@ -139,7 +178,12 @@ describe('guides', () => {
     await db.execute(sql`truncate audit_log`)
     expect(await updateGuide(db, id, shared)).toEqual({
       ok: true,
-      value: { changed: false, slug: 'getting-here' },
+      value: {
+        changed: false,
+        slug: 'getting-here',
+        updatedAt: expect.any(Date),
+        fields: shared,
+      },
     })
     expect(await auditRows()).toEqual([])
   })
@@ -198,6 +242,34 @@ describe('guides', () => {
       'guide_published',
       'guide_unpublished',
     ])
+  })
+
+  test('publishing and unpublishing keep the version: a details save loaded before either goes through', async () => {
+    const id = await made()
+    await addBlock(db, id, text('Take tram 5.'))
+    const loaded = await getGuide(db, id)
+    if (loaded === null) throw new Error('get failed')
+    await publishGuide(db, id, NOW)
+    expect(
+      await updateGuide(
+        db,
+        id,
+        { ...shared, sortOrder: 2 },
+        { expectedUpdatedAt: loaded.updatedAt },
+      ),
+    ).toMatchObject({ ok: true, value: { changed: true } })
+    const saved = await getGuide(db, id)
+    if (saved === null) throw new Error('get failed')
+    await unpublishGuide(db, id)
+    expect((await getGuide(db, id))?.updatedAt).toEqual(saved.updatedAt)
+    expect(
+      await updateGuide(
+        db,
+        id,
+        { ...shared, sortOrder: 3 },
+        { expectedUpdatedAt: saved.updatedAt },
+      ),
+    ).toMatchObject({ ok: true, value: { changed: true } })
   })
 
   test('a video block alone cannot be published', async () => {
@@ -301,6 +373,29 @@ describe('blocks', () => {
     for (const row of rows.filter((r) => r.action === 'guide_changed'))
       expect(row.details).toEqual({ guideId: id, fields: ['blocks'] })
     expect(JSON.stringify(rows)).not.toContain(WIFI_PASSWORD)
+  })
+
+  test('a move keeps every block version: an edit loaded before it goes through', async () => {
+    const id = await made()
+    for (const body of ['One', 'Two', 'Three'])
+      await addBlock(db, id, text(body))
+    const loaded = await getGuide(db, id)
+    if (loaded === null) throw new Error('get failed')
+    const [first, , third] = loaded.blocks
+    expect(await moveBlock(db, id, first.id, 'down')).toEqual({
+      ok: true,
+      value: { moved: true },
+    })
+    const after = await getGuide(db, id)
+    const versions = (blocks: readonly { id: string; updatedAt: Date }[]) =>
+      Object.fromEntries(blocks.map((b) => [b.id, b.updatedAt.getTime()]))
+    expect(versions(after?.blocks ?? [])).toEqual(versions(loaded.blocks))
+    for (const block of [first, third])
+      expect(
+        await updateBlock(db, id, block.id, text('Edited'), {
+          expectedUpdatedAt: block.updatedAt,
+        }),
+      ).toEqual({ ok: true, value: { changed: true } })
   })
 
   test('an unsafe link and an unknown block are refused', async () => {

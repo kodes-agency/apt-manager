@@ -22,9 +22,12 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
 )
 
 const NEVER_STORED_PATHS = ['/admin', '/api/auth']
-// Must match SAVEABLE_PATHS and SAVEABLE_PREFIXES in public/sw.js.
-const SAVEABLE_PATHS = ['/offline-check']
-const SAVEABLE_PREFIXES = ['/s/']
+// The next three must match the lists of the same names in public/sw.js (src/platform/service-worker-lists.test.ts
+// compares them): what the service worker may save is what the server calls saveable.
+export const SAVEABLE_PATHS: readonly string[] = ['/offline-check']
+export const SAVEABLE_PREFIXES: readonly string[] = ['/s/']
+/** The check-in pages list the companions' names: under /s/, but never saved on the phone. */
+export const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/
 
 export type CacheControl = 'no-store' | 'private, no-cache'
 
@@ -51,7 +54,8 @@ const GUEST_PAGE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * - `no-store`: admin pages, auth answers and server function results carry the owner's session or guest data, so
  *   no browser cache, proxy or service worker may keep them.
  * - `private, no-cache`: guest pages may be saved on the guest's phone (public/sw.js) but are checked with the
- *   server each time, so an online visit always shows the current door code.
+ *   server each time, so an online visit always shows the current door code. The check-in pages are the exception:
+ *   the service worker never saves them, so they are `no-store` like the other pages with personal data.
  */
 export function cacheControlFor(request: {
   readonly pathname: string
@@ -62,6 +66,7 @@ export function cacheControlFor(request: {
   if (handlerType === 'serverFn') return 'no-store'
   if (NEVER_STORED_PATHS.some((path) => isUnder(pathname, path)))
     return 'no-store'
+  if (CHECK_IN_PATH.test(pathname)) return 'no-store'
   if (
     SAVEABLE_PATHS.includes(pathname) ||
     SAVEABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix))

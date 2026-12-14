@@ -5,16 +5,22 @@ import { createServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getServices } from '#/container'
-import { guestTokenInput, openLinkForRequest } from './open-link'
-import { loadReportPage, refusalFor, sendReport } from './problems-work'
-import type {
-  GuestProblemsView,
-  LinkRefusalAnswer,
-  ReportProblemOutcome,
+import {
+  answerRefusedOpen,
+  guestTokenInput,
+  openLinkForRequest,
+} from './open-link'
+import {
+  answerOf,
+  loadReportPage,
+  refusalFor,
+  sendReport,
 } from './problems-work'
+import type { GuestProblemsView, SendAnswer } from './problems-work'
 
 const NOT_FOUND = 404
 const TOO_MANY = 429
+const SERVICE_UNAVAILABLE = 503
 // A UUID is 36 characters; the categories are short codes; the text is at most 2000 characters after trimming.
 const MAX_CLIENT_ID = 64
 const MAX_CATEGORY = 32
@@ -24,21 +30,19 @@ export type GuestProblemsAnswer =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'ok'; readonly view: GuestProblemsView }
 
-export const getGuestProblems = createServerFn({ method: 'GET' })
+export const getGuestProblems = createServerFn({ method: 'POST' })
   .validator(guestTokenInput)
   .handler(async ({ data }): Promise<GuestProblemsAnswer> => {
     const services = getServices()
     const opened = await openLinkForRequest(services, data.token)
     if (opened.kind !== 'ok') {
-      setResponseStatus(NOT_FOUND)
+      answerRefusedOpen(opened.kind)
       return { kind: 'unavailable' }
     }
     return { kind: 'ok', view: await loadReportPage(services, opened) }
   })
 
-export type SendReportAnswer =
-  | LinkRefusalAnswer
-  | { readonly kind: 'ok'; readonly outcome: ReportProblemOutcome }
+export type SendReportAnswer = SendAnswer
 
 export const sendProblemReportFn = createServerFn({ method: 'POST' })
   .validator(
@@ -57,10 +61,10 @@ export const sendProblemReportFn = createServerFn({ method: 'POST' })
       return answer
     }
     const { clientId, category, message } = data
-    const outcome = await sendReport(services, opened, {
-      clientId,
-      category,
-      message,
-    })
-    return { kind: 'ok', outcome }
+    const answer = answerOf(
+      await sendReport(services, opened, { clientId, category, message }),
+    )
+    // The stay was busy: the phone keeps the report and sends it again.
+    if (answer.kind === 'try_later') setResponseStatus(SERVICE_UNAVAILABLE)
+    return answer
   })

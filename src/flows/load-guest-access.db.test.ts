@@ -2,6 +2,7 @@
 // first_shown_at set once, the lockbox fallback with fallback_shown_at and its audit row written once.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { markChatSent } from '#/modules/access/index.server'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
 import {
   CHECK_IN,
@@ -27,12 +28,14 @@ import {
   updateStay,
 } from './access-flows.test-support'
 import { loadGuestAccess } from './load-guest-access'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 
 const LOCKBOX = '7319'
 const ENTRANCE_TEXT = { en: 'Ring 10', bg: 'Звънец 10' }
 const ARRIVAL_DAY = new Date('2027-01-10T10:00:00Z')
+const SECOND_DAY_BEFORE = new Date('2027-01-11T12:00:00Z')
+const SECOND_ARRIVAL_DAY = new Date('2027-01-12T10:00:00Z')
 
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
 
@@ -110,6 +113,32 @@ describe('loadGuestAccess', () => {
     expect((await onlyGrant(stay.id)).firstShownAt).toEqual(ARRIVAL_DAY)
   })
 
+  test('after check-out the page shows no code, the fixed one included, and first_shown_at stays empty', async () => {
+    const { door } = await setUpPoints()
+    await insertPoint({
+      apartmentId: null,
+      name: 'Front door',
+      kind: 'building_entrance',
+      method: 'static_code',
+      showFrom: 'always',
+      staticCode: LOCKBOX,
+      sortOrder: 2,
+    })
+    const stay = await insertStay()
+    await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    const afterOut = minutesAfter(CHECK_OUT, 30)
+
+    const page = await loadGuestAccess({ stayId: stay.id }, depsAt(afterOut))
+
+    expect(page).toMatchObject({ kind: 'access', isAfterCheckOut: true })
+    expect(
+      page?.items.filter((i) => i.code.kind !== 'none').map((i) => i.name),
+    ).toEqual([])
+    expect(page?.items.some((i) => i.accessPointId === door)).toBe(true)
+    expect((await onlyGrant(stay.id)).firstShownAt).toBeNull()
+  })
+
   test('arrival day, checked in, code not confirmed: the lockbox code shows; fallback_shown_at and lockbox_code_shown are written once', async () => {
     const { lockbox } = await setUpPoints()
     const stay = await insertStay()
@@ -149,7 +178,7 @@ describe('loadGuestAccess', () => {
     expect(logs).not.toContain(LOCKBOX)
   })
 
-  test('a check-in completed a minute ago with its code being created: "being prepared", no lockbox until the grace ends (GR-2)', async () => {
+  test('a check-in completed a minute ago with its code being created: "being prepared", no lockbox until the grace ends', async () => {
     await setUpPoints()
     const stay = await insertStay()
     const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
@@ -172,7 +201,7 @@ describe('loadGuestAccess', () => {
     expect(later?.fallback).toBe('code_not_confirmed')
   })
 
-  test('a confirmed code whose PIN cannot be read: "being prepared" and the lockbox fallback (A10)', async () => {
+  test('a confirmed code whose PIN cannot be read: "being prepared" and the lockbox fallback', async () => {
     const { door, lockbox } = await setUpPoints()
     const stay = await insertStay()
     await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
@@ -208,49 +237,113 @@ describe('loadGuestAccess', () => {
     expect(page?.items.map((i) => i.name)).toEqual(['Entrance'])
   })
 
-  test('a new PIN that replaces one the guest had seen is flagged "changed", for a day; a first PIN is not', async () => {
+  test.each(['page', 'chat'])(
+    'a replacement PIN is flagged for a day after the first page view when the original was given by %s',
+    async (channel) => {
+      const { door } = await setUpPoints()
+      const stay = await insertStay()
+      await confirmCodes(
+        createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }),
+      )
+      await completeCheckIn(stay.id, DAY_BEFORE)
+      if (channel === 'chat') {
+        await markChatSent(db, (await onlyGrant(stay.id)).id, ARRIVAL_DAY)
+      } else {
+        const first = await loadGuestAccess(
+          { stayId: stay.id },
+          depsAt(ARRIVAL_DAY),
+        )
+        expect(
+          first?.items.find((i) => i.accessPointId === door)?.codeChanged,
+        ).toBe(false)
+      }
+      const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
+      const renewed = await newDoorCode(
+        { stayId: stay.id },
+        {
+          db,
+          cipher,
+          now: () => minutesAfter(ARRIVAL_DAY, 5),
+          settings: SETTINGS,
+          stayTimes: TIMES,
+          prefix: PREFIX,
+          random: sequenceRandom('7351924'),
+        },
+      )
+      expect(renewed.ok).toBe(true)
+      await confirmCodes(provider, minutesAfter(ARRIVAL_DAY, 10))
+
+      const pageAt = (minutes: number) =>
+        loadGuestAccess(
+          { stayId: stay.id },
+          depsAt(minutesAfter(ARRIVAL_DAY, minutes)),
+        )
+      const changed = (page: Awaited<ReturnType<typeof pageAt>>) =>
+        page?.items.find((i) => i.accessPointId === door)
+
+      const seen = await pageAt(20)
+      expect(changed(seen)).toMatchObject({
+        code: { kind: 'pin', pin: '735192' },
+        codeChanged: true,
+      })
+      expect(changed(await pageAt(60))?.codeChanged).toBe(true)
+      expect(changed(await pageAt(60 * 25))?.codeChanged).toBe(false)
+    },
+  )
+
+  test("two back-to-back stays on one keypad: each page shows its own PIN and never the other stay's", async () => {
     const { door } = await setUpPoints()
+    const first = await insertStay()
+    const second = await insertStay({
+      arrivalOn: '2027-01-12',
+      departureOn: '2027-01-14',
+    })
+    // One keypad for both; the second stay's code is only planned once its own arrival is near.
+    const keypad = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
+    await confirmCodes(keypad)
+    await confirmCodes(keypad, SECOND_DAY_BEFORE)
+    await completeCheckIn(first.id, DAY_BEFORE)
+    await completeCheckIn(second.id, DAY_BEFORE)
+    const firstPin = (await onlyGrant(first.id)).pin
+    const secondPin = (await onlyGrant(second.id)).pin
+    expect(firstPin).not.toBe(secondPin)
+
+    const pinOn = async (stayId: string, now: Date) => {
+      const page = await loadGuestAccess({ stayId }, depsAt(now))
+      return page?.items.find((i) => i.accessPointId === door)?.code
+    }
+
+    expect(await pinOn(first.id, ARRIVAL_DAY)).toEqual({
+      kind: 'pin',
+      pin: firstPin,
+    })
+    expect(await pinOn(second.id, SECOND_ARRIVAL_DAY)).toEqual({
+      kind: 'pin',
+      pin: secondPin,
+    })
+  })
+
+  test('a point has its Bulgarian name with it; a stored label it cannot read is none', async () => {
+    await setUpPoints()
+    await db.execute(sql`
+      update access_point set label = ${JSON.stringify({ en: 'Entrance', bg: 'Вход' })}::jsonb
+      where name = 'Entrance'`)
     const stay = await insertStay()
-    await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
-    await completeCheckIn(stay.id, DAY_BEFORE)
-    const first = await loadGuestAccess(
+
+    const page = await loadGuestAccess({ stayId: stay.id }, depsAt(ARRIVAL_DAY))
+
+    expect(page?.items[0]).toMatchObject({
+      name: 'Entrance',
+      label: { en: 'Entrance', bg: 'Вход' },
+    })
+    await db.execute(
+      sql`update access_point set label = '"Вход"'::jsonb where name = 'Entrance'`,
+    )
+    const unreadable = await loadGuestAccess(
       { stayId: stay.id },
       depsAt(ARRIVAL_DAY),
     )
-    expect(
-      first?.items.find((i) => i.accessPointId === door)?.codeChanged,
-    ).toBe(false)
-    const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
-    const renewed = await newDoorCodeFlow(
-      { stayId: stay.id },
-      {
-        db,
-        cipher,
-        now: () => minutesAfter(ARRIVAL_DAY, 5),
-        settings: SETTINGS,
-        stayTimes: TIMES,
-        prefix: PREFIX,
-        random: sequenceRandom('7351924'),
-      },
-    )
-    expect(renewed.ok).toBe(true)
-    await confirmCodes(provider, minutesAfter(ARRIVAL_DAY, 10))
-
-    const pageAt = (minutes: number) =>
-      loadGuestAccess(
-        { stayId: stay.id },
-        depsAt(minutesAfter(ARRIVAL_DAY, minutes)),
-      )
-    const changed = (page: Awaited<ReturnType<typeof pageAt>>) =>
-      page?.items.find((i) => i.accessPointId === door)
-
-    const seen = await pageAt(20)
-    expect(changed(seen)).toMatchObject({
-      code: { kind: 'pin', pin: '735192' },
-      codeChanged: true,
-    })
-    expect(changed(await pageAt(60))?.codeChanged).toBe(true)
-    expect(changed(await pageAt(60 * 25))?.codeChanged).toBe(false)
+    expect(unreadable?.items[0]?.label).toBeNull()
   })
 
   test('an unknown stay is null', async () => {

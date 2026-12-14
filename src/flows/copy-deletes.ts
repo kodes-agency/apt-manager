@@ -1,4 +1,4 @@
-// The deletes sent for a grant's same-name keypad copies (C3), kept in `integration_state` under
+// The deletes sent for a grant's same-name keypad copies, kept in `integration_state` under
 // `access.dup.<grantId>` (no migration): how many, and when the last one was sent. The reconcile model spaces them
 // like a revoking code's deletes and stops at the same cap; the reconcile flow adds one per run that deleted a copy
 // and drops the entries of grants whose copy is gone.
@@ -9,16 +9,17 @@ import {
   deleteStateValuesExcept,
   readStateValuesWithPrefix,
   writeStateValue,
-} from './integration-state'
+} from '#/platform/state/integration-state'
+import type { StateKey, StateKeyPrefix } from '#/platform/state/keys'
 
-export const COPY_DELETES_PREFIX = 'access.dup.'
+export const COPY_DELETES_PREFIX = 'access.dup.' satisfies StateKeyPrefix
 
 const storedSchema = z.object({
   attempts: z.number().int().min(0),
   lastAt: z.iso.datetime(),
 })
 
-const keyOf = (grantId: string): string => `${COPY_DELETES_PREFIX}${grantId}`
+const keyOf = (grantId: string): StateKey => `${COPY_DELETES_PREFIX}${grantId}`
 
 /** Every grant's copy deletes, by grant id. */
 export async function readCopyDeletes(

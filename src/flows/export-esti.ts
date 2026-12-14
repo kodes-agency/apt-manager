@@ -3,13 +3,12 @@
 // batch for one place (NEW rows first), hand it to the RegistrationChannel and return the file to the caller. The
 // file is never stored. All in one transaction with the audit entry: a refusal by the channel rolls everything
 // back, so no batch is left without its file and no row is marked exported that no file carries.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import { buildExportBatches, isRowHashCurrent } from '#/modules/registration'
 import {
-  buildExportBatches,
   createExportBatch,
-  isRowHashCurrent,
   listPendingRegistrations,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import type {
   ActionCounts,
   ChannelErrorKind,
@@ -18,9 +17,10 @@ import type {
   ExportableRow,
   PlanApartment,
   RegistrationChannel,
-  RegistrationRecord,
 } from '#/modules/registration'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import type { AppDb } from '#/platform/db/client'
+import { isLockTimeout } from '#/platform/db/lock-timeout'
 import { logError, logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -42,6 +42,8 @@ export interface ExportEstiDeps extends RegistrationPlanDeps {
   readonly channel: RegistrationChannel
   /** `esti.corrections_in_csv`: off until O5/P0.5 confirms how ЕСТИ matches UPD and DEL rows. */
   readonly correctionsInCsv: boolean
+  /** How long to wait for the registration lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
 
 export interface ExportEstiInput {
@@ -50,6 +52,7 @@ export interface ExportEstiInput {
 
 export interface EstiExport {
   readonly batchId: string
+  readonly blocked: number
   /** The download: stream it to the owner's browser, never store or log it (it holds the guests' data). */
   readonly filename: string
   readonly body: string
@@ -63,6 +66,9 @@ export interface EstiExport {
 
 export type ExportEstiError =
   | { readonly kind: 'apartment_not_found' }
+  | { readonly kind: 'blocked'; readonly blocked: number }
+  /** The registration lock stayed taken past its wait: no batch was written; the owner tries again. */
+  | { readonly kind: 'busy' }
   | {
       readonly kind: 'nothing_to_export'
       readonly correctionsDue: number
@@ -102,6 +108,7 @@ function toCandidate(
 }
 
 interface Candidates {
+  readonly blocked: number
   readonly due: readonly ExportCandidate[]
   readonly waitingForArrival: number
 }
@@ -116,7 +123,7 @@ function candidatesOf(
   exportable: readonly ExportableRow[],
   apartment: PlanApartment,
   deps: ExportEstiDeps,
-): Candidates {
+): Omit<Candidates, 'blocked'> {
   const byId = new Map(exportable.map((row) => [row.registrationId, row]))
   const today = sofiaDateOf(deps.now())
   const ready = pending.flatMap((row) => {
@@ -149,12 +156,20 @@ async function plannedCandidates(
   const pending = await listPendingRegistrations(tx, {
     apartmentId: apartment.id,
   })
-  return candidatesOf(
-    pending,
-    settled.flatMap((stay) => stay.exportable),
-    apartment,
-    deps,
-  )
+  const guests = settled.flatMap((s) => s.guests)
+  return {
+    ...candidatesOf(
+      pending,
+      settled.flatMap((s) => s.exportable),
+      apartment,
+      deps,
+    ),
+    blocked: guests.filter(
+      (g) =>
+        g.state === 'blocked' &&
+        (g.apartmentId === apartment.id || g.apartmentId === null),
+    ).length,
+  }
 }
 
 async function writeBatch(
@@ -202,7 +217,7 @@ async function exportInTransaction(
   input: ExportEstiInput,
   deps: ExportEstiDeps,
 ): Promise<Result<EstiExport, ExportEstiError>> {
-  await lockRegistrations(tx)
+  await lockRegistrations(tx, deps.lockWaitMs)
   const apartments = await loadPlanApartments(tx)
   const apartment = apartments.find((a) => a.id === input.apartmentId)
   if (apartment === undefined) return err({ kind: 'apartment_not_found' })
@@ -212,6 +227,8 @@ async function exportInTransaction(
   })
   const batch = plan.batches.at(0)
   const correctionsDue = plan.correctionsDue.length
+  if (batch === undefined && candidates.blocked > 0)
+    return err({ kind: 'blocked', blocked: candidates.blocked })
   if (batch === undefined)
     return err({
       kind: 'nothing_to_export',
@@ -221,6 +238,7 @@ async function exportInTransaction(
   const file = await writeBatch(tx, deps, batch, deps.now())
   return ok({
     ...file,
+    blocked: candidates.blocked,
     rowCount: batch.rowCount,
     counts: batch.counts,
     moreFiles: plan.batches.length - 1,
@@ -265,6 +283,10 @@ export async function exportEsti(
     logOutcome(input, result)
     return result
   } catch (error) {
+    if (isLockTimeout(error)) {
+      logInfo('esti_busy', { action: 'esti_exported' })
+      return err({ kind: 'busy' })
+    }
     if (!(error instanceof Rollback)) throw error
     // The channel's detail names a row and a column, never a value; it is still kept out of the log line.
     logError('esti_export_refused', null, {

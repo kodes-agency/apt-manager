@@ -3,7 +3,7 @@
 // retention is over (or a cancelled stay's grace, decision 102) the stay is purged in full. Always audited.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listGuests } from '#/modules/check-in'
+import { listGuests } from '#/modules/check-in/index.server'
 import {
   BG_LEAD,
   DE_ADULT,
@@ -18,6 +18,8 @@ import {
   guestRows,
   insertRegistration,
   insertStay,
+  SHORT_LOCK_WAIT_MS,
+  holdCheckInLock,
   personalValuesIn,
   rawRows,
   resetTables,
@@ -32,7 +34,7 @@ import {
   submitCheckIn,
 } from './submit-check-in'
 
-const RETENTION = { idDays: 730, cancelledGraceDays: 7 }
+const RETENTION = { idDays: 732, cancelledGraceDays: 7 }
 const depsAt = (now: Date): EraseGuestDataDeps => ({
   db,
   cipher,
@@ -144,7 +146,7 @@ describe('eraseGuestData', () => {
 
     const result = await eraseGuestData(
       { stayId },
-      depsAt(new Date('2029-01-11T10:00:00Z')),
+      depsAt(new Date('2029-01-13T10:00:00Z')),
     )
 
     expect(result).toEqual({
@@ -212,4 +214,18 @@ describe('eraseGuestData', () => {
     expect(logs).toContain('guest_data_erased')
     expect(personalValuesIn(logs)).toEqual([])
   })
+})
+
+test('a stay whose check-in is being written elsewhere answers busy once the lock wait runs out', async () => {
+  const stayId = await insertStay()
+  const lock = await holdCheckInLock(stayId)
+  try {
+    const result = await eraseGuestData(
+      { stayId },
+      { ...depsAt(NOW), lockWaitMs: SHORT_LOCK_WAIT_MS },
+    )
+    expect(result).toEqual({ ok: false, error: 'busy' })
+  } finally {
+    await lock.release()
+  }
 })

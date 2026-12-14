@@ -2,14 +2,14 @@
 // name only, so the owner's codes and other environments' codes are never touched (decision 40). Actions are data;
 // the flow applies `create_sent` BEFORE a createCode (a create that times out may land), `delete_sent` after a
 // successful deleteCode. A second keypad code with a grant's name (a create that landed twice) is deleted, with the
-// same back-off and cap as a revoking code (C3): the flow keeps those deletes per grant, and after the last one a
+// same back-off and cap as a revoking code: the flow keeps those deletes per grant, and after the last one a
 // copy still listed is a `revoke_unverified` fact (the owner deletes it in the SwitchBot app).
 import type { DeviceId, ProviderCode, ProviderCodeRequest } from '../provider'
 import { MAX_CREATE_ATTEMPTS } from './grant-state'
 import type { GrantEvent, GrantRules } from './grant-state'
 import type { AccessSignal } from './signals'
 import { clampStart } from './timing'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import { isLiveStatus } from './types'
 import type { Grant, GrantStatus } from './types'
 
@@ -111,11 +111,16 @@ const pinDiffers = (g: Grant, code: ProviderCode): boolean =>
   code.pin !== null && g.pin !== null && code.pin !== g.pin
 
 function create(g: Grant, now: Date): Step {
+  const startsAt = clampStart(g.startsAt, now)
+  // In the last minute before the end the start rounds up to the end (or past it): no window is left, so the grant
+  // is as good as ended. Nothing is sent and its stored window never becomes empty; the next run, past the end,
+  // marks it expired (`ended` refuses an earlier time).
+  if (startsAt.getTime() >= g.endsAt.getTime()) return NOTHING
   if (g.pin === null) return NOTHING // the PIN could not be decrypted; the flow logs it, the unconfirmed alert follows
   const code = {
     name: g.providerKeyName,
     pin: g.pin,
-    startsAt: clampStart(g.startsAt, now),
+    startsAt,
     endsAt: g.endsAt,
   }
   return {

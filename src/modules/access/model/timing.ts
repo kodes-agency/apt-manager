@@ -95,16 +95,26 @@ export function unconfirmedAlertAt(
   return new Date(Math.max(beforeArrival, afterCreate))
 }
 
+/** Either channel can put the PIN in the guest's hands. Keep the two timestamps independent. */
+export function wasShown(
+  grant: Pick<GrantState, 'firstShownAt' | 'chatSentAt'>,
+): boolean {
+  return grant.firstShownAt !== null || grant.chatSentAt !== null
+}
+
 /**
  * Protected = shown, and now is between check-in minus `access.protect_hours` and check-out (both included).
  * Measured on the grant's own window: that is the window the guest was told, even if Beds24 now says otherwise.
  */
 export function isProtected(
-  grant: Pick<GrantState, 'firstShownAt' | 'startsAt' | 'endsAt'>,
+  grant: Pick<
+    GrantState,
+    'firstShownAt' | 'chatSentAt' | 'startsAt' | 'endsAt'
+  >,
   now: Date,
   protectHours: number,
 ): boolean {
-  if (!grant.firstShownAt) return false
+  if (!wasShown(grant)) return false
   return inProtectionWindow(grant, now, protectHours)
 }
 
@@ -118,7 +128,7 @@ function inProtectionWindow(
 }
 
 /**
- * A stay's door code is protected (review WR-3): a door counts as shown once ANY of the stay's grants for it was shown,
+ * A stay's door code is protected: a door counts as shown once ANY of the stay's grants for it was shown,
  * revoked and replaced ones included (a replacement reuses the shown PIN but starts unshown); the stay is protected
  * when a grant of a shown door is inside its own protection window now. Used for the near-change alert and the held
  * link alike.
@@ -126,13 +136,13 @@ function inProtectionWindow(
 export function isStayCodeProtected(
   grants: readonly Pick<
     Grant,
-    'accessPointId' | 'firstShownAt' | 'startsAt' | 'endsAt'
+    'accessPointId' | 'firstShownAt' | 'chatSentAt' | 'startsAt' | 'endsAt'
   >[],
   now: Date,
   protectHours: number,
 ): boolean {
   const shownDoors = new Set(
-    grants.filter((g) => g.firstShownAt !== null).map((g) => g.accessPointId),
+    grants.filter(wasShown).map((g) => g.accessPointId),
   )
   return grants.some(
     (g) =>

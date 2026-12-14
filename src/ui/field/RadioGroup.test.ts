@@ -1,5 +1,5 @@
 // The radio group's id: the error summary of a form links to a field by id, and for a radio group that link must
-// land on the first radio (GST-3).
+// land on the first radio.
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
@@ -43,5 +43,35 @@ describe('RadioGroup', () => {
     )
     expect(ids).toHaveLength(2)
     expect(new Set(ids).size).toBe(2)
+  })
+
+  test('an error marks the group, not each radio (ARIA has no aria-invalid on a radio)', () => {
+    const markup = renderToStaticMarkup(
+      createElement(RadioGroup, {
+        name: 'sex',
+        label: 'Sex',
+        options: OPTIONS,
+        error: 'Choose one',
+      }),
+    )
+    expect(markup).toMatch(
+      /<fieldset[^>]*role="radiogroup"[^>]*aria-invalid="true"/,
+    )
+    expect(markup).not.toMatch(/<input[^>]*aria-invalid/)
+  })
+
+  test('the group is named by its legend', () => {
+    const markup = renderToStaticMarkup(
+      createElement(RadioGroup, {
+        name: 'sex',
+        label: 'Sex',
+        options: OPTIONS,
+      }),
+    )
+    const labelledBy = /<fieldset[^>]*aria-labelledby="([^"]+)"/.exec(
+      markup,
+    )?.[1]
+    expect(markup).toContain(`<legend id="${labelledBy}"`)
+    expect(markup).not.toMatch(/aria-invalid/)
   })
 })

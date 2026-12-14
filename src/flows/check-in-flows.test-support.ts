@@ -1,11 +1,14 @@
-// Test support for the check-in, erasure and purge flow database tests: rows written with plain SQL (the flows folder
+// Test support for the check-in, erasure and purge flow database tests: rows written with plain SQL or the stay helper (the flows folder
 // may not reach module schemas), made-up identities, and helpers that read stored rows back raw. Test support only;
 // nothing in the app imports this file.
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
+import { lockStayCheckIn } from './check-in-support'
+import { insertStay as insertStayRow } from '../../test/support/insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -84,9 +87,7 @@ export const PERSONAL_VALUES: readonly string[] = [
 ]
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate registration, registration_batch, guest, check_in, guest_link, alert, beds24_event, stay, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 let bookingId = 82_000_000
@@ -114,16 +115,19 @@ export async function insertStay(over: StayOver = {}): Promise<string> {
           { table: 'stay', column: 'lead_name_enc', rowId: id },
           leadName,
         )
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, lead_name_enc, cancelled_at, no_show_at, no_show_by,
-      beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${A10_ID}, ${status},
-      ${status === 'cancelled' ? 'cancelled' : 'confirmed'}, 'airbnb',
-      ${over.arrivalOn ?? '2027-01-10'}, ${over.departureOn ?? '2027-01-12'},
-      ${over.numAdult ?? 2}, ${over.numChild ?? 0}, ${leadNameEnc},
-      ${over.cancelledAt?.toISOString() ?? null}, ${over.noShowAt?.toISOString() ?? null},
-      ${over.noShowAt ? 'owner' : null}, now(), now())`)
+  await insertStayRow(db, {
+    id,
+    beds24BookingId: bookingId,
+    status,
+    arrivalOn: over.arrivalOn,
+    departureOn: over.departureOn,
+    numAdult: over.numAdult ?? 2,
+    numChild: over.numChild ?? 0,
+    leadNameEnc,
+    cancelledAt: over.cancelledAt ?? null,
+    noShowAt: over.noShowAt ?? null,
+    noShowBy: over.noShowAt ? 'owner' : null,
+  })
   return id
 }
 
@@ -176,6 +180,19 @@ export async function auditRows(): Promise<
   }))
 }
 
+/**
+ * The batch an exported or submitted registration row must belong to (a database rule): a new batch row for those two
+ * statuses, null for every other one.
+ */
+export async function batchFor(status: string): Promise<string | null> {
+  if (status !== 'exported' && status !== 'submitted') return null
+  const batchId = newId()
+  await db.execute(sql`
+    insert into registration_batch (id, apartment_id, place_uin, row_count)
+    values (${batchId}, ${A10_ID}, '123456', 1)`)
+  return batchId
+}
+
 /** A registration row for a guest, with a row hash, in the given status. */
 export async function insertRegistration(
   stayId: string,
@@ -183,9 +200,10 @@ export async function insertRegistration(
   status: 'pending' | 'exported' | 'submitted' | 'done_in_portal' | 'void',
 ): Promise<string> {
   const id = newId()
+  const batchId = await batchFor(status)
   await db.execute(sql`
-    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
-    values (${id}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${newId()}, 'NEW', ${status}, ${'h'.repeat(64)})`)
+    insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, batch_id, row_hash)
+    values (${id}, ${stayId}, ${guestId}, ${A10_ID}, '123456', ${newId()}, 'NEW', ${status}, ${batchId}, ${'h'.repeat(64)})`)
   return id
 }
 
@@ -209,5 +227,33 @@ export async function captureLogs(run: () => Promise<void>): Promise<string> {
   } finally {
     out.mockRestore()
     errOut.mockRestore()
+  }
+}
+
+/** The lock wait the busy tests use where production waits LOCK_WAIT_MS (5 s). */
+export const SHORT_LOCK_WAIT_MS = 200
+
+/** Holds the stay's check-in lock in its own transaction until `release` (another write of that stay in flight). */
+export async function holdCheckInLock(
+  stayId: string,
+): Promise<{ readonly release: () => Promise<void> }> {
+  let release: () => void = () => undefined
+  let held: () => void = () => undefined
+  const isHeld = new Promise<void>((resolve) => {
+    held = resolve
+  })
+  const holder = db.transaction(async (tx) => {
+    await lockStayCheckIn(tx, stayId)
+    held()
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+  })
+  await isHeld
+  return {
+    release: async () => {
+      release()
+      await holder
+    },
   }
 }

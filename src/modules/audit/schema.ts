@@ -9,8 +9,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core'
 import { oneOf } from '#/platform/db/columns'
-
-export const AUDIT_ACTORS = ['owner', 'guest', 'system'] as const
+import { AUDIT_ACTORS } from './model/actions'
 
 export const auditLog = pgTable(
   'audit_log',

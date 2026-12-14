@@ -8,6 +8,7 @@ import { locateInPhoto } from './locate'
 import type { Band } from './locate'
 import { parseOcrText } from './mrz-parser'
 import { recognize } from './ocr'
+import type { ScanLimits } from './scan-loop'
 import { runStages } from './scan-loop'
 import type { ParsedMrz } from './types'
 
@@ -26,6 +27,7 @@ type Plan = () => HTMLCanvasElement
 /** Plans for the best located bands, each in its likelier orientation first. */
 function bandPlans(source: SizedSource, bands: readonly Band[]): Plan[] {
   return bands
+    .filter((band) => band.length / band.charHeight >= 16)
     .slice(0, MAX_BANDS)
     .flatMap((band) =>
       [Boolean(band.upsideDown), !band.upsideDown].map(
@@ -41,6 +43,11 @@ function planStages(source: SizedSource): ReadonlyArray<() => Plan[]> {
     sides.map((side) => analysisCopy(source, side))
   return [
     () => bandPlans(source, locateInPhoto(levels(ANALYSIS_SIDES.normal))),
+    () =>
+      bandPlans(
+        source,
+        locateInPhoto(levels(ANALYSIS_SIDES.normal), { faint: true }),
+      ),
     () => bandPlans(source, locateInPhoto(levels(ANALYSIS_SIDES.fine))),
     () =>
       bandPlans(
@@ -66,9 +73,15 @@ async function runPlan(
  * Try the plans stage by stage until one reads with valid check digits or the scan budget is spent; the reading
  * with the fewest failed check digits otherwise.
  */
-export async function readMrz(source: SizedSource): Promise<ParsedMrz | null> {
+export async function readMrz(
+  source: SizedSource,
+  limits?: ScanLimits,
+  current: () => boolean = () => true,
+): Promise<ParsedMrz | null> {
   const { best } = await runStages(planStages(source), {
     run: runPlan,
+    ...(limits ? { limits } : {}),
+    current,
     now: () => performance.now(),
   })
   return best

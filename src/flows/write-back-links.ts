@@ -3,26 +3,25 @@
 // write runs in its own transaction under the stay's link lock, taken with tryLockStayLinks: a stay an owner action
 // (Replace) holds is skipped until the next run instead of waiting. The lock is held across the Beds24 call on
 // purpose, so Replace and this job never both write one booking's item; give it a source with SHORT_CALL_BUDGET so a
-// Beds24 outage holds the lock seconds, not minutes (review B3). Links are tried least recently tried first. The run
+// Beds24 outage holds the lock seconds, not minutes. Links are tried least recently tried first. The run
 // stops at the first rate_limited or unauthorized failure (the next links would fail the same way and burn credits),
 // after three network failures in a row, and at its deadline (well inside the 5-minute job's lease); the links not
-// tried wait for the next run and count as unjudged. A lone network failure counts as a try on its link (review D1).
+// tried wait for the next run and count as unjudged. A lone network failure counts as a try on its link.
 // Returns the "link not written" facts for the alerts step; raises no alert. Logs link and stay ids and fixed kinds
 // only.
 import {
   findCurrentLink,
-  linkFailureSignal,
   listLinksNeedingWrite,
   tryLockStayLinks,
-  writeEligibility,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { linkFailureSignal, writeEligibility } from '#/modules/guest-links'
 import type {
   LinkFailureSignal,
   LinkWriteErrorKind,
   NotEligibleReason,
-  PendingWrite,
 } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import type { PendingWrite } from '#/modules/guest-links/index.server'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -115,7 +114,10 @@ function writeOne(
   return deps.db.transaction(async (tx): Promise<Step> => {
     if (!(await tryLockStayLinks(tx, stayId))) return { step: 'locked' }
     const link = await findCurrentLink(tx, stayId)
-    const record = await getStayRecord(tx, deps.cipher, stayId)
+    // The link text never holds the guest's name, so it is not decrypted.
+    const record = await getStayRecord(tx, deps.cipher, stayId, {
+      decryptName: false,
+    })
     // Replaced (or the stay removed) since the list was read.
     if (link?.id !== pending.link.id || record === null) {
       return { step: 'not_eligible', reason: 'gone' }
@@ -172,21 +174,26 @@ const isUnjudged = (step: Step): boolean =>
   step.step === 'not_attempted' ||
   (step.step === 'not_eligible' && step.reason === 'gone')
 
+/** One pending link and what this run did with it. */
+interface LinkStep {
+  readonly pending: PendingWrite
+  readonly step: Step
+}
+
 function summarise(
-  pending: readonly PendingWrite[],
-  steps: readonly Step[],
+  done: readonly LinkStep[],
   limit: number,
   stopReason: WriteBackStopReason | null = null,
 ): WriteBackResult {
+  const steps = done.map((d) => d.step)
   const count = (kind: Step['step']) =>
     steps.filter((s) => s.step === kind).length
-  // One step per pending link, in the same order.
-  const unjudged = pending
-    .filter((_, index) => isUnjudged(steps[index]))
-    .map((p) => p.link.stayId)
+  const unjudged = done
+    .filter((d) => isUnjudged(d.step))
+    .map((d) => d.pending.link.stayId)
   return {
     counts: {
-      pending: pending.length,
+      pending: done.length,
       written: count('written'),
       failed: count('failed'),
       skippedLocked: count('locked'),
@@ -196,7 +203,7 @@ function summarise(
       s.step === 'failed' && s.signal !== null ? [s.signal] : [],
     ),
     unjudgedStayIds: [...new Set(unjudged)],
-    listFull: pending.length >= limit,
+    listFull: done.length >= limit,
     ...(stopReason === null
       ? {}
       : {
@@ -221,7 +228,7 @@ function networkRun(step: Step, before: number): number {
 }
 
 /**
- * Whether the run stops after this step (review D1). rate_limited and unauthorized hit every link the same way, so
+ * Whether the run stops after this step. rate_limited and unauthorized hit every link the same way, so
  * the first one stops the run. A network failure may be one booking's slow call, so it is only counted on that link;
  * the run stops after NETWORK_FAILURES_TO_STOP of them in a row.
  */
@@ -254,13 +261,12 @@ export async function writeBackLinks(
   if (isCutoverEmpty(deps.settings.cutoverOn)) {
     const skipped: Step = { step: 'not_eligible', reason: 'cutover_not_set' }
     return summarise(
-      pending,
-      pending.map(() => skipped),
+      pending.map((link) => ({ pending: link, step: skipped })),
       limit,
     )
   }
-  const { steps, stopReason } = await writeInTurn(pending, deps, now)
-  const result = summarise(pending, steps, limit, stopReason)
+  const { done, stopReason } = await writeInTurn(pending, deps, now)
+  const result = summarise(done, limit, stopReason)
   logInfo('guest_link_write_back_done', {
     ...result.counts,
     stopped: result.stopped?.reason ?? 'no',
@@ -274,13 +280,13 @@ async function writeInTurn(
   deps: WriteBackLinksDeps,
   now: Date,
 ): Promise<{
-  readonly steps: readonly Step[]
+  readonly done: readonly LinkStep[]
   readonly stopReason: WriteBackStopReason | null
 }> {
   const clock = deps.clock ?? Date.now
   const deadlineMs = deps.deadlineMs ?? WRITE_BACK_DEADLINE_MS
   const startedAt = clock()
-  const steps: Step[] = []
+  const done: LinkStep[] = []
   let stopReason: WriteBackStopReason | null = null
   let networkFailures = 0
   for (const link of pending) {
@@ -288,14 +294,14 @@ async function writeInTurn(
       stopReason = 'deadline'
     }
     if (stopReason !== null) {
-      steps.push({ step: 'not_attempted' })
+      done.push({ pending: link, step: { step: 'not_attempted' } })
       continue
     }
     const step = await writeOne(link, deps, now)
     logStep(link, step)
-    steps.push(step)
+    done.push({ pending: link, step })
     networkFailures = networkRun(step, networkFailures)
     stopReason = stopAfter(step, networkFailures)
   }
-  return { steps, stopReason }
+  return { done, stopReason }
 }

@@ -334,7 +334,7 @@ Ordered by how much they protect a guest at the door. Each has a recommendation.
   - roadmap P0.3 (:164-189), step 1.5 (:252) and the open question at :396;
   - decision 34;
   - the non-goals row "Live-camera document scanner";
-  - the stale comment at `spikes/mrz-scan/src/reader.js:22`.
+  - the stale comment at `spikes/mrz-scan/src/reader.js:22` (in git history).
 - **Law text:** spec section 6, question 2 and the roadmap row still say the law lists "only counts and dates".
   The 01.10.2025 text replaced that ([esti-2026-update.md](esti-2026-update.md)).
 - **Data model:**

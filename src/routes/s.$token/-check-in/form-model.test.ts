@@ -121,6 +121,19 @@ describe('the card', () => {
     })
   })
 
+  test('sends "no date of issue printed" only in place of a date that is asked', () => {
+    const card = cardWith({ citizenship: 'DE', issueDateNotPrinted: 'yes' })
+    expect(identityPayload(card, asked)).toEqual({
+      citizenship: 'DE',
+      issueDateNotPrinted: 'yes',
+    })
+    const dated = { ...card, documentIssuedOn: '2024-06-17' }
+    expect(identityPayload(dated, asked)).toEqual({
+      citizenship: 'DE',
+      documentIssuedOn: '2024-06-17',
+    })
+  })
+
   test('sends every given field while the citizenship is not known yet', () => {
     const card = cardWith({ citizenship: '', egn: '9508011238' })
     expect(identityPayload(card, asked)).toEqual({ egn: '9508011238' })

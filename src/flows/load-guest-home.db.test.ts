@@ -4,6 +4,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   CHECK_IN,
+  CHECK_OUT,
   TIMES,
   cipher,
   completeCheckIn,
@@ -13,7 +14,7 @@ import {
   resetTables,
   updateStay,
 } from './access-flows.test-support'
-import { loadGuestHome } from './load-guest-home'
+import { loadGuestHomePage } from './load-guest-home'
 
 const ENTRANCE = { en: 'Ring 10', bg: 'Звънец 10' }
 const DAY_BEFORE_NOON = new Date('2027-01-09T10:00:00Z')
@@ -21,6 +22,14 @@ const ARRIVAL_MORNING = new Date('2027-01-10T06:00:00Z')
 const DURING = new Date('2027-01-11T10:00:00Z')
 
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
+
+/** What the guest page's server function builds its home from: the page loader, minus the stay it also returns. */
+async function loadHomeResult(
+  input: { readonly stayId: string; readonly held: boolean },
+  deps: ReturnType<typeof depsAt>,
+) {
+  return (await loadGuestHomePage(input, deps))?.result ?? null
+}
 
 beforeEach(resetTables)
 afterAll(async () => {
@@ -55,14 +64,14 @@ async function homeOf(
   now: Date,
   held = false,
 ): Promise<
-  Extract<Awaited<ReturnType<typeof loadGuestHome>>, { kind: 'home' }>
+  Extract<Awaited<ReturnType<typeof loadHomeResult>>, { kind: 'home' }>
 > {
-  const result = await loadGuestHome({ stayId, held }, depsAt(now))
+  const result = await loadHomeResult({ stayId, held }, depsAt(now))
   if (result?.kind !== 'home') throw new Error('expected the home page')
   return result
 }
 
-describe('loadGuestHome', () => {
+describe('loadGuestHomePage', () => {
   test('before arrival, not checked in: check in is next, directions show, no code does', async () => {
     await setUpPoints()
     const stay = await insertStay()
@@ -79,7 +88,7 @@ describe('loadGuestHome', () => {
       checkInAt: CHECK_IN.toISOString(),
     })
     expect(home.directions).toEqual([
-      { name: 'Entrance', instructions: ENTRANCE },
+      { name: 'Entrance', label: null, instructions: ENTRANCE },
     ])
     expect(home.apartmentName).toEqual(expect.any(String))
     expect(JSON.stringify(home)).not.toContain('7319')
@@ -110,6 +119,40 @@ describe('loadGuestHome', () => {
     const after = (await homeOf(stay.id, new Date('2027-01-12T10:00:00Z'))).home
     expect(after).toMatchObject({ stage: 'after_stay', nextStep: 'thanks' })
     expect(after.directions).toEqual([])
+  })
+
+  test('on the departure day until check-out time: the check-out step, then thanks (decision 167)', async () => {
+    const stay = await insertStay()
+    await completeCheckIn(stay.id, DAY_BEFORE_NOON)
+
+    const morning = (await homeOf(stay.id, new Date('2027-01-12T06:00:00Z')))
+      .home
+    expect(morning).toMatchObject({
+      stage: 'during_stay',
+      nextStep: 'check_out',
+      checkOutAt: CHECK_OUT.toISOString(),
+      hasBookingChat: true,
+    })
+    const atCheckOut = (await homeOf(stay.id, CHECK_OUT)).home
+    expect(atCheckOut).toMatchObject({ nextStep: 'thanks' })
+  })
+
+  test('a late check-out override keeps the check-out step until the new time', async () => {
+    const late = new Date('2027-01-12T12:00:00Z') // 14:00 Sofia
+    const stay = await insertStay({ checkOutAt: late })
+    await completeCheckIn(stay.id, DAY_BEFORE_NOON)
+
+    const noon = (await homeOf(stay.id, new Date('2027-01-12T10:00:00Z'))).home
+    expect(noon).toMatchObject({
+      nextStep: 'check_out',
+      checkOutAt: late.toISOString(),
+    })
+  })
+
+  test('a direct booking has no booking chat to ask in', async () => {
+    const stay = await insertStay({ channel: 'direct' })
+    const { home } = await homeOf(stay.id, DURING)
+    expect(home.hasBookingChat).toBe(false)
   })
 
   test('a Booking.com stay without an apartment: confirming wording, shared directions, no apartment name', async () => {
@@ -146,7 +189,7 @@ describe('loadGuestHome', () => {
 
     for (const home of [before, checkedIn]) {
       expect(home.directions).toEqual([
-        { name: 'Keypad entrance', instructions: ENTRANCE },
+        { name: 'Keypad entrance', label: null, instructions: ENTRANCE },
       ])
       expect(JSON.stringify(home)).not.toContain('4826')
     }
@@ -154,7 +197,7 @@ describe('loadGuestHome', () => {
 
   test('a held link shows only the notice', async () => {
     const stay = await insertStay()
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: stay.id, held: true },
       depsAt(DURING),
     )
@@ -164,7 +207,7 @@ describe('loadGuestHome', () => {
   test('a cancelled stay shows only the notice', async () => {
     const stay = await insertStay()
     await updateStay(stay.id, { status: 'cancelled' })
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: stay.id, held: false },
       depsAt(DURING),
     )
@@ -172,7 +215,7 @@ describe('loadGuestHome', () => {
   })
 
   test('an unknown stay gives null', async () => {
-    const result = await loadGuestHome(
+    const result = await loadHomeResult(
       { stayId: '019b0000-0000-7000-8000-00000000ffff', held: false },
       depsAt(DURING),
     )

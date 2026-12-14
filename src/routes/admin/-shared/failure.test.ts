@@ -59,7 +59,7 @@ describe('classifyFailure', () => {
     expect(classifyFailure('text', online)).toBe('server')
   })
 
-  test('a navigator without onLine (Node during SSR) is not offline (ADM-12 flake)', () => {
+  test('a navigator without onLine (Node during SSR) is not offline', () => {
     // Node 22 has a global navigator with no onLine. The server-rendered error page said "could not be reached"
     // for a server error until hydration replaced it.
     try {

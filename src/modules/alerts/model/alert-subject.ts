@@ -1,7 +1,7 @@
 // What an alert is about. Every field is non-personal by type: ids, codes, dates, counts and fixed lists. There is
 // no field for a name, an ID value, a PIN or free text, so such data cannot reach an alert's title or body.
 import type { ProblemCategory } from '#/modules/problems'
-import type { ALERT_SUBJECT_TYPES } from '../schema'
+import type { ALERT_SUBJECT_TYPES } from './code-lists'
 import type { AlertKind } from './alert-kinds'
 
 /** What an alert row points at: the table or fixed name the subject id belongs to. */
@@ -14,7 +14,31 @@ export const NEAR_STAY_CHANGES = [
   'dates_changed',
   'room_moved',
 ] as const
-export const SYNC_SOURCES = ['webhook', 'pull', 'token'] as const
+/**
+ * What keeps failing: a Beds24 channel (webhook, pull, token), the SwitchBot credentials, or the stored data key
+ * (guest names that cannot be decrypted). One alert kind for all of them, because a new kind needs a migration.
+ */
+export const SYNC_SOURCES = [
+  'webhook',
+  'pull',
+  'token',
+  'switchbot',
+  'data_key',
+] as const
+/**
+ * Why it fails: the vendor's error kind (never its detail text), or why a Beds24 pull could not finish. `unauthorized`
+ * is a refused credential: it gets "renew the token" words and its own alert.
+ */
+export const SYNC_FAILURE_REASONS = [
+  'unauthorized',
+  'rate_limited',
+  'network',
+  'invalid_response',
+  'rejected',
+  'unknown',
+  'apply_conflict',
+  'unreadable_booking',
+] as const
 export const KEYPAD_DEVICES = ['hub', 'keypad'] as const
 export const BATTERY_DEVICES = ['lock', 'keypad'] as const
 /** Why a Beds24 booking was not applied as a stay. */
@@ -22,11 +46,12 @@ export const BOOKING_IGNORED_REASONS = [
   'unknown_room',
   'other_property',
   'owner_block',
-  // A change dated more than 5 minutes ahead (review D3): not applied, so the owner must hear of it.
+  // A change dated more than 5 minutes ahead: not applied, so the owner must hear of it.
   'future_time',
 ] as const
 export type NearStayChange = (typeof NEAR_STAY_CHANGES)[number]
 export type SyncSource = (typeof SYNC_SOURCES)[number]
+export type SyncFailureReason = (typeof SYNC_FAILURE_REASONS)[number]
 export type KeypadDevice = (typeof KEYPAD_DEVICES)[number]
 export type BatteryDevice = (typeof BATTERY_DEVICES)[number]
 export type BookingIgnoredReason = (typeof BOOKING_IGNORED_REASONS)[number]
@@ -109,7 +134,12 @@ export type AlertSubject =
       readonly callsToday: number
       readonly dailyLimit: number
     }
-  | { readonly kind: 'sync_failing'; readonly source: SyncSource }
+  | {
+      readonly kind: 'sync_failing'
+      readonly source: SyncSource
+      /** Absent when the cause is not known (or, for `data_key`, needs no word). */
+      readonly reason?: SyncFailureReason
+    }
   | {
       readonly kind: 'job_stale'
       readonly job: JobName
@@ -131,6 +161,23 @@ export type AlertSubject =
   | { readonly kind: 'device_missing'; readonly deviceId: string }
   /** The door code could not be sent in the booking chat: the owner sends it by hand. */
   | StayOnly<'code_chat_failed'>
+  /** A confirmed stay arrives soon and has no written guest link (cut-over date, `GUEST_ORIGIN` or the write-back). */
+  | StayOnly<'link_missing'>
+  /** The stay's apartment has no active access point of any kind, so the guest would see no way in. */
+  | StayOnly<'no_access_point'>
+  /**
+   * Door codes are paused (decisions 132, 152) while a booked stay arrives within about a day or a door code waits to
+   * be removed. Counts and the first arrival day only, as found when the alert was raised.
+   */
+  | {
+      readonly kind: 'door_codes_paused'
+      /** Booked stays whose check-in is within the reminder window and not yet a day past. */
+      readonly staysArrivingSoon: number
+      /** Door codes that have not ended and should be removed (a revoke not done, or a stay no longer booked). */
+      readonly codesToRemove: number
+      /** The arrival day of the first of those stays (`YYYY-MM-DD`), or null when none arrives soon. */
+      readonly firstArrivalOn: string | null
+    }
   /** A Beds24 booking that was not applied (ids only; the room is null when the reason is not about the room). */
   | {
       readonly kind: 'booking_ignored'

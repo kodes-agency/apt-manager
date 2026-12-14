@@ -1,9 +1,9 @@
-// "Code not working?" judged by the phone's clock (GST-4): the page gets the window when it loads and offers the button
+// "Code not working?" judged by the phone's clock: the page gets the window when it loads and offers the button
 // once the clock is inside it, re-checked every minute and whenever the page comes back to the screen, so a page
 // opened in the morning (or the copy saved offline) offers it at check-in time without a reload. The server still
 // decides at press time and answers "not available" outside the window.
 // A phone whose clock runs late (set by hand, roaming) is corrected by the offset to the server's clock measured when
-// the view arrives (GR-5). Only forward: a view shown later than the server made it (a saved copy opened offline, a
+// the view arrives. Only forward: a view shown later than the server made it (a saved copy opened offline, a
 // slow load) would otherwise move the clock back by hours; a phone that runs fast may offer the button early, and the
 // server then answers "not available".
 import { useCallback, useEffect, useRef, useState } from 'react'

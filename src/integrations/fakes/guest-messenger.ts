@@ -4,6 +4,7 @@ import type {
   GuestMessenger,
   GuestMessengerError,
 } from '#/modules/access'
+import { isValidGuestMessage } from '#/integrations/beds24'
 import { err, ok } from '#/shared/result'
 
 export interface FakeGuestMessenger extends GuestMessenger {
@@ -14,6 +15,11 @@ export interface FakeGuestMessenger extends GuestMessenger {
   readonly failNext: (error: GuestMessengerError) => void
   readonly failAlways: (error: GuestMessengerError) => void
   readonly succeedAgain: () => void
+}
+
+const NOT_SENT: GuestMessengerError = {
+  kind: 'rejected',
+  detail: 'The message was invalid and was not sent',
 }
 
 export function createFakeGuestMessenger(): FakeGuestMessenger {
@@ -40,6 +46,9 @@ export function createFakeGuestMessenger(): FakeGuestMessenger {
     },
     sendGuestMessage: (message) => {
       attempts += 1
+      // Like the adapter, a message it would refuse to send (no text, a text over its limit, a bad booking id) is
+      // rejected, and does not use up a scripted failure.
+      if (!isValidGuestMessage(message)) return Promise.resolve(err(NOT_SENT))
       const next = queued.at(0)
       if (next !== undefined) {
         queued = queued.slice(1)

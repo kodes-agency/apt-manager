@@ -3,6 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import {
@@ -64,10 +65,10 @@ async function auditText(): Promise<string> {
 }
 
 beforeEach(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
 })
 afterAll(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   await db.$client.end()
 })
 
@@ -227,5 +228,43 @@ describe('updateAccessPoint', () => {
     })
     expect(bad).toMatchObject({ ok: false, error: { kind: 'invalid' } })
     expect((await listAccessPointRecords(db))[0]?.name).toBe('A10 door')
+  })
+})
+
+describe('the Bulgarian name', () => {
+  test('is stored as a label with the name, read back and audited by field name', async () => {
+    const made = await createAccessPoint(db, cipher, {
+      ...door,
+      nameBg: 'Врата A10',
+    })
+    if (!made.ok) throw new Error('not created')
+
+    const [row] = await listAccessPointRecords(db)
+    expect(row.label).toEqual({ en: 'A10 door', bg: 'Врата A10' })
+    const [entry] = await audits()
+    expect(entry).toMatchObject({
+      details: { fields: expect.arrayContaining(['name', 'label']) },
+    })
+    expect(JSON.stringify(entry)).not.toContain('Врата')
+  })
+
+  test('an edit that empties it removes the label and audits only that', async () => {
+    const made = await createAccessPoint(db, cipher, {
+      ...door,
+      nameBg: 'Врата A10',
+    })
+    if (!made.ok) throw new Error('not created')
+
+    const saved = await updateAccessPoint(db, cipher, made.value.id, {
+      ...door,
+      nameBg: '',
+    })
+
+    expect(saved).toEqual({ ok: true, value: { changed: true } })
+    const [row] = await listAccessPointRecords(db)
+    expect(row.label).toBeNull()
+    expect((await audits())[1]).toMatchObject({
+      details: { fields: ['label'] },
+    })
   })
 })

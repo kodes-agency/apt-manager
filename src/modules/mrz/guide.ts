@@ -14,6 +14,7 @@ export const GUIDE_LIMITS = Object.freeze({
   glareAbove: 0.04,
   softGlare: 0.01,
   minFill: 0.5,
+  minPageFill: 0.8,
   minReadFill: 0.3,
   maxTiltDeg: 12,
   clipTolerance: 0.5,
@@ -45,6 +46,8 @@ export type Hint =
   | 'glare'
   | 'find'
   | 'closer'
+  | 'focus'
+  | 'pageCloser'
   | 'further'
   | 'straighten'
   | 'steady'
@@ -129,9 +132,11 @@ export function mrzHint({
   brightness,
   glare,
   band,
+  lineCount,
   failedReads,
 }: FrameStats & {
   readonly band: BandGeometry | null
+  readonly lineCount?: number | undefined
   readonly failedReads: number
 }): Hint {
   if (!isPlausible(band)) {
@@ -141,6 +146,10 @@ export function mrzHint({
   if (band.clipped) return 'further'
   if (band.fill < GUIDE_LIMITS.minFill) return 'closer'
   if (Math.abs(band.tiltDeg) > GUIDE_LIMITS.maxTiltDeg) return 'straighten'
+  // Passport rows fit 44 characters across the frame. Leave room for
+  // both ends, but ask for more pixels per character on a distant page.
+  if (lineCount === 2 && band.fill < GUIDE_LIMITS.minPageFill)
+    return 'pageCloser'
   return failedReads >= GUIDE_LIMITS.failedReadsHint
     ? failureHint(glare)
     : 'read'

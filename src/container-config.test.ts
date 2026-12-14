@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { parseEnv } from '#/platform/env'
-import { PRODUCTION_CODE_PREFIX, containerConfig } from './container-config'
+import {
+  PRODUCTION_CODE_PREFIX,
+  containerConfig,
+  integrationSwitches,
+  missingRequiredIntegrations,
+} from './container-config'
 
 const BASE = {
   DATABASE_URL: 'postgres://localhost:5432/app',
@@ -37,13 +42,20 @@ describe('containerConfig', () => {
       telegram: null,
       email: null,
       healthcheckUrl: null,
+      isProduction: false,
+      environmentName: 'local',
+      doorCodesEnabled: true,
+      guestMessagesEnabled: true,
     })
   })
 
   test('with every variable set, every integration is on', () => {
     const config = containerConfig(parseEnv(ALL))
     expect(config.guestOrigin).toBe('https://stay.example.test')
-    expect(config.beds24).toEqual({ refreshToken: ALL.BEDS24_REFRESH_TOKEN })
+    expect(config.beds24).toEqual({
+      refreshToken: ALL.BEDS24_REFRESH_TOKEN,
+      writesEnabled: false,
+    })
     expect(config.switchbot).toEqual({
       token: ALL.SWITCHBOT_TOKEN,
       secret: ALL.SWITCHBOT_SECRET,
@@ -62,11 +74,20 @@ describe('containerConfig', () => {
     expect(config.healthcheckUrl).toBe(ALL.HEALTHCHECK_PING_URL)
   })
 
-  test('daily code cleanup is on only with the production code prefix', () => {
-    const config = containerConfig(
-      parseEnv({ ...ALL, ACCESS_CODE_PREFIX: PRODUCTION_CODE_PREFIX }),
-    )
-    expect(config.switchbot?.cleanupEnabled).toBe(true)
+  test('daily code cleanup is on only in the production environment with the production code prefix', () => {
+    const cleanup = (name: string | undefined, prefix: string) =>
+      containerConfig(
+        parseEnv({
+          ...ALL,
+          ACCESS_CODE_PREFIX: prefix,
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).switchbot?.cleanupEnabled
+    expect(cleanup('production', PRODUCTION_CODE_PREFIX)).toBe(true)
+    // Production keys and prefix on a laptop or a one-off run: never clean up.
+    expect(cleanup(undefined, PRODUCTION_CODE_PREFIX)).toBe(false)
+    expect(cleanup('staging', 'aptm-s-')).toBe(false)
+    expect(cleanup(undefined, 'aptm-d-')).toBe(false)
   })
 
   test('an empty variable counts as unset: clearing it in Railway switches the integration off', () => {
@@ -83,5 +104,117 @@ describe('containerConfig', () => {
       parseEnv({ ...BASE, ACCESS_CODE_PREFIX: 'aptm-d-' }),
     )
     expect(config.switchbot).toBeNull()
+  })
+
+  test('production is told by the Railway environment name alone', () => {
+    const named = (name: string | undefined) =>
+      containerConfig(
+        parseEnv({
+          ...BASE,
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).isProduction
+    expect(named('production')).toBe(true)
+    expect(named('staging')).toBe(false)
+    expect(named('Production')).toBe(false)
+    expect(named(undefined)).toBe(false)
+  })
+
+  test('Beds24 writes are on in production only: staging, local and the e2e build cannot write', () => {
+    const writes = (name: string | undefined) =>
+      containerConfig(
+        parseEnv({
+          ...ALL,
+          ACCESS_CODE_PREFIX: name === 'production' ? 'aptm-p-' : 'aptm-s-',
+          ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+        }),
+      ).beds24?.writesEnabled
+    expect(writes('production')).toBe(true)
+    expect(writes('staging')).toBe(false)
+    expect(writes(undefined)).toBe(false)
+  })
+
+  test('the start-up switches name the environment and whether Beds24 writes are on, never a value', () => {
+    const switches = (name: string | undefined, prefix: string) =>
+      integrationSwitches(
+        containerConfig(
+          parseEnv({
+            ...ALL,
+            ACCESS_CODE_PREFIX: prefix,
+            ...(name === undefined ? {} : { RAILWAY_ENVIRONMENT_NAME: name }),
+          }),
+        ),
+      )
+    expect(switches('production', 'aptm-p-')).toMatchObject({
+      environment: 'production',
+      beds24Writes: true,
+      beds24: true,
+    })
+    expect(switches(undefined, 'aptm-d-')).toMatchObject({
+      environment: 'local',
+      beds24Writes: false,
+    })
+    expect(integrationSwitches(containerConfig(parseEnv(BASE)))).toMatchObject({
+      beds24: false,
+      beds24Writes: false,
+    })
+    expect(JSON.stringify(switches('staging', 'aptm-s-'))).not.toContain(
+      ALL.BEDS24_REFRESH_TOKEN,
+    )
+  })
+
+  test('door codes and guest messages run unless paused on purpose with off', () => {
+    const paused = containerConfig(
+      parseEnv({ ...ALL, DOOR_CODES: 'off', GUEST_MESSAGES: 'off' }),
+    )
+    expect([paused.doorCodesEnabled, paused.guestMessagesEnabled]).toEqual([
+      false,
+      false,
+    ])
+    const on = containerConfig(
+      parseEnv({ ...ALL, DOOR_CODES: 'on', GUEST_MESSAGES: 'on' }),
+    )
+    expect([on.doorCodesEnabled, on.guestMessagesEnabled]).toEqual([true, true])
+    expect(integrationSwitches(paused)).toMatchObject({
+      doorCodes: false,
+      guestMessages: false,
+    })
+  })
+})
+
+describe('missingRequiredIntegrations', () => {
+  const production = (over: Record<string, string> = {}) =>
+    containerConfig(
+      parseEnv({
+        ...BASE,
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        ...over,
+      }),
+    )
+
+  test('production lists every integration, the monitor and an alert channel it lacks', () => {
+    expect(missingRequiredIntegrations(production())).toEqual([
+      'beds24',
+      'switchbot',
+      'healthcheck',
+      'alert_channel',
+    ])
+  })
+
+  test('one notifier is enough, and a complete production lacks nothing', () => {
+    const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ...withEmailOnly } = ALL
+    expect(TELEGRAM_BOT_TOKEN).toBeDefined()
+    expect(TELEGRAM_CHAT_ID).toBeDefined()
+    expect(
+      missingRequiredIntegrations(
+        production({ ...withEmailOnly, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+      ),
+    ).toEqual([])
+  })
+
+  test('nothing is required outside production', () => {
+    expect(
+      missingRequiredIntegrations(containerConfig(parseEnv(BASE))),
+    ).toEqual([])
   })
 })

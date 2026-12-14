@@ -4,24 +4,32 @@
 // register (every field, the date of issue included) is `viewGuestRegister`, which writes one `guest_data_viewed`
 // audit row per view. PINs are never in the view: `loadCodeMessage` returns the ready chat message on request.
 // Never logs a name, ID value or PIN.
-import { sql } from 'drizzle-orm'
-import { z } from 'zod'
+import { codeWindow, guestAccessView } from '#/modules/access'
 import {
-  codeWindow,
-  guestAccessView,
+  listPointNamesByIds,
+  loadAccessPointContent,
   loadGuestAccessData,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type { Grant, GrantStatus } from '#/modules/access'
-import type { AlertKind } from '#/modules/alerts'
-import { recordAudit } from '#/modules/audit'
-import { getCheckIn, listGuests } from '#/modules/check-in'
-import type { CheckInLocale, GuestRecord, Identity } from '#/modules/check-in'
-import { findCurrentLink, linkState } from '#/modules/guest-links'
+import { ownerActionsFor } from '#/modules/alerts'
+import type { AlertKind, RepeatMode } from '#/modules/alerts'
+import { listOpenAlertsForSubject } from '#/modules/alerts/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
+import {
+  getCheckIn,
+  listGuests,
+  listRegistrationGuests,
+} from '#/modules/check-in/index.server'
+import type { CheckInLocale, Identity } from '#/modules/check-in'
+import type { GuestRecord } from '#/modules/check-in/index.server'
+import { findCurrentLink } from '#/modules/guest-links/index.server'
+import { linkState } from '#/modules/guest-links'
 import type { LinkState } from '#/modules/guest-links'
-import { listStayRegistrations } from '#/modules/registration'
-import { countOpenStayReports } from '#/modules/problems'
-import { getSetting } from '#/modules/settings'
-import { effectiveStayTimes, getStayRecord } from '#/modules/stays'
+import { listStayRegistrations } from '#/modules/registration/index.server'
+import { countOpenStayReports } from '#/modules/problems/index.server'
+import { getSetting } from '#/modules/settings/index.server'
+import { effectiveStayTimes } from '#/modules/stays'
+import { getStayRecord, listApartments } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -29,9 +37,15 @@ import { logInfo } from '#/platform/log'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { toAccessStay } from './access-support'
 import { isRowDueForExport } from './esti-due-rule'
+import { planRegistrationRows } from '#/modules/registration'
+import type { HashKey } from '#/modules/registration'
+import {
+  loadPlanApartments,
+  toPlanGuest,
+  toPlanStay,
+} from './plan-registrations'
 import { maskedNameOf } from './masked-name'
-import { isOwnerResolvable } from './resolve-alert'
-import { codeMessageText } from './send-code-message'
+import { chatTitleOf, codeMessageText, kindOf } from './send-code-message'
 import type { ChatCode } from './send-code-message'
 import { stayAdminStatus } from './stay-admin-status'
 import type { StayAdminStatus, StayStatusFacts } from './stay-admin-status'
@@ -41,7 +55,8 @@ export interface LoadStayDetailDeps {
   readonly cipher: FieldCipher
   readonly now: () => Date
   readonly stayTimes: StayTimeSettings
-  /** SwitchBot is set up (`services.access`): without it no code action is offered (final admin review ADM-13). */
+  readonly rowHashKey: HashKey
+  /** SwitchBot is set up (`services.access`): without it no code action is offered. */
   readonly accessConfigured: boolean
 }
 
@@ -174,83 +189,55 @@ export interface StayDetail {
 
 const iso = (date: Date | null): string | null => date?.toISOString() ?? null
 
-const alertRow = z.object({
-  id: z.string(),
-  kind: z.string(),
-  severity: z.enum(['urgent', 'normal']),
-  title: z.string(),
-  created_at: z.union([z.string(), z.date()]),
-  acknowledged_at: z.union([z.string(), z.date()]).nullable(),
-  repeats: z.coerce.number().int(),
-})
-
-/** The stay's open alerts, urgent first, then newest (the alerts module has no read by subject yet). */
-type StoredStayAlert = StayAlertView & { readonly repeats: number }
+/** The stay's open alerts, urgent first, then newest, with what the owner may do with each. */
+type StoredStayAlert = StayAlertView & { readonly repeats: RepeatMode }
 
 async function openStayAlerts(
   db: AppDb,
   stayId: string,
 ): Promise<readonly StoredStayAlert[]> {
-  const result = await db.execute(sql`
-    select id, kind, severity, title, created_at, acknowledged_at, repeats from alert
-    where subject_type = 'stay' and subject_id = ${stayId} and resolved_at is null
-    order by (severity = 'urgent') desc, created_at desc, id desc`)
-  return result.rows.map((raw) => {
-    const row = alertRow.parse(raw)
+  const open = await listOpenAlertsForSubject(db, { type: 'stay', id: stayId })
+  return open.map((alert) => {
+    const actions = ownerActionsFor(alert)
     return {
-      id: row.id,
-      kind: row.kind as AlertKind,
-      severity: row.severity,
-      title: row.title,
-      createdAt: new Date(row.created_at).toISOString(),
-      acknowledgedAt:
-        row.acknowledged_at === null
-          ? null
-          : new Date(row.acknowledged_at).toISOString(),
-      // Mode 1 stops on acknowledge; mode 2 repeats until resolved, so a button would do nothing.
-      canAcknowledge: row.repeats === 1 && row.acknowledged_at === null,
-      canResolve: isOwnerResolvable(row.kind as AlertKind),
-      repeats: row.repeats,
+      id: alert.id,
+      kind: alert.kind,
+      severity: alert.severity,
+      title: alert.title,
+      createdAt: alert.createdAt.toISOString(),
+      acknowledgedAt: iso(alert.acknowledgedAt),
+      canAcknowledge: actions.canAcknowledge,
+      canResolve: actions.canResolve,
+      repeats: alert.repeats,
     }
   })
 }
 
-const pointRow = z.object({
-  id: z.string(),
-  name: z.string(),
-  code: z.string().nullable(),
-})
+interface PointName {
+  readonly name: string
+  readonly apartmentCode: string | null
+}
 
 /** Names of the points the grants use (a moved stay's old door too), and their apartment codes. Nothing decrypted. */
 async function pointNames(
   db: AppDb,
   ids: readonly string[],
-): Promise<ReadonlyMap<string, z.infer<typeof pointRow>>> {
-  if (ids.length === 0) return new Map()
-  const result = await db.execute(sql`
-    select p.id, p.name, a.code from access_point p left join apartment a on a.id = p.apartment_id
-    where p.id in (${sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    )})`)
+): Promise<ReadonlyMap<string, PointName>> {
+  const points = await listPointNamesByIds(db, ids)
+  if (points.size === 0) return new Map()
+  const codes = new Map((await listApartments(db)).map((a) => [a.id, a.code]))
   return new Map(
-    result.rows.map((raw) => {
-      const row = pointRow.parse(raw)
-      return [row.id, row]
-    }),
+    [...points.values()].map((point) => [
+      point.id,
+      {
+        name: point.name,
+        apartmentCode:
+          point.apartmentId === null
+            ? null
+            : (codes.get(point.apartmentId) ?? null),
+      },
+    ]),
   )
-}
-
-async function apartmentCode(
-  db: AppDb,
-  apartmentId: string | null,
-): Promise<string | null> {
-  if (apartmentId === null) return null
-  const result = await db.execute(
-    sql`select code from apartment where id = ${apartmentId}`,
-  )
-  const code = result.rows.at(0)?.code
-  return typeof code === 'string' ? code : null
 }
 
 function guestViewOf(guest: GuestRecord): GuestView {
@@ -305,7 +292,7 @@ function stayFactsView(
 
 function grantViewOf(
   grant: Grant,
-  points: ReadonlyMap<string, z.infer<typeof pointRow>>,
+  points: ReadonlyMap<string, PointName>,
   shown: ReadonlySet<string>,
   accessConfigured: boolean,
 ): GrantView {
@@ -313,7 +300,7 @@ function grantViewOf(
   return {
     id: grant.id,
     accessPointName: point?.name ?? 'Unknown door',
-    apartmentCode: point?.code ?? null,
+    apartmentCode: point?.apartmentCode ?? null,
     status: grant.status,
     revokeHeld: grant.revokeHeld,
     startsAt: grant.startsAt.toISOString(),
@@ -359,30 +346,61 @@ function registrationCounts(
   }
 }
 
-export async function loadStayDetail(
-  stayId: string,
+/** The independent reads of the stay page, run together. */
+async function readStayParts(
   deps: LoadStayDetailDeps,
-): Promise<StayDetail | null> {
-  const now = deps.now()
-  const record = await getStayRecord(deps.db, deps.cipher, stayId)
-  if (record === null) return null
-  const today = sofiaDateOf(now)
-  const [checkIn, guests, link, registrations, alerts, code, correctionsInCsv] =
-    await Promise.all([
-      getCheckIn(deps.db, stayId),
-      listGuests(deps.db, deps.cipher, stayId),
-      findCurrentLink(deps.db, stayId),
-      listStayRegistrations(deps.db, stayId),
-      openStayAlerts(deps.db, stayId),
-      apartmentCode(deps.db, record.apartmentId),
-      getSetting(deps.db, 'esti.corrections_in_csv'),
-    ])
+  stayId: string,
+  record: StayRecord,
+) {
+  const [
+    checkIn,
+    guests,
+    link,
+    registrations,
+    alerts,
+    apartments,
+    correctionsInCsv,
+  ] = await Promise.all([
+    getCheckIn(deps.db, stayId),
+    listRegistrationGuests(deps.db, deps.cipher, stayId),
+    findCurrentLink(deps.db, stayId),
+    listStayRegistrations(deps.db, stayId),
+    openStayAlerts(deps.db, stayId),
+    loadPlanApartments(deps.db),
+    getSetting(deps.db, 'esti.corrections_in_csv'),
+  ])
+  // Read only. Opening a stay must not create registrations or acquire the export lock.
+  const plan = planRegistrationRows({
+    stay: toPlanStay(record, deps.stayTimes),
+    guests: guests.map(toPlanGuest),
+    existingRows: registrations,
+    apartments,
+    hashKey: deps.rowHashKey,
+  })
   const openProblemReports = await countOpenStayReports(deps.db, stayId)
-  const accessStay = toAccessStay(
-    record,
-    checkIn?.status ?? 'not_started',
-    deps.stayTimes,
-  )
+  return {
+    checkIn,
+    guests,
+    link,
+    registrations,
+    alerts,
+    code: apartments.find((a) => a.id === record.apartmentId)?.code ?? null,
+    estiBlocker: plan.blockers.at(0)?.kind,
+    correctionsInCsv,
+    openProblemReports,
+  }
+}
+
+type StayParts = Awaited<ReturnType<typeof readStayParts>>
+
+/** The grants, the names of their doors, and which grants the guest's access page shows now (decision 118). */
+async function readGrantState(
+  deps: LoadStayDetailDeps,
+  record: StayRecord,
+  checkInStatus: CheckInView['status'],
+  now: Date,
+) {
+  const accessStay = toAccessStay(record, checkInStatus, deps.stayTimes)
   const data = await loadGuestAccessData(deps.db, deps.cipher, accessStay)
   const window = codeWindow(accessStay)
   const guestSees = guestAccessView({
@@ -400,9 +418,22 @@ export async function loadStayDetail(
   const points = await pointNames(deps.db, [
     ...new Set(data.grants.map((g) => g.accessPointId)),
   ])
-  const live = registrations.filter((r) => r.status !== 'void')
-  const confirmedGuests = guests.filter((g) => g.status === 'confirmed').length
-  const facts: StayStatusFacts = {
+  return { grants: data.grants, shown, points }
+}
+
+type GrantState = Awaited<ReturnType<typeof readGrantState>>
+
+/** What the four statuses are worked out from: plain facts, no rows. */
+function statusFactsOf(
+  record: StayRecord,
+  parts: StayParts,
+  grants: readonly Grant[],
+  confirmedGuests: number,
+  now: Date,
+): StayStatusFacts {
+  const { checkIn, link, alerts } = parts
+  const today = sofiaDateOf(now)
+  return {
     status: record.status,
     hasApartment: record.apartmentId !== null,
     noShow: record.noShowAt !== null,
@@ -417,13 +448,13 @@ export async function loadStayDetail(
             written: link.writtenAt !== null,
             opened: link.firstOpenedAt !== null,
           },
-    grants: data.grants.map((g) => ({
+    grants: grants.map((g) => ({
       status: g.status,
       revokeHeld: g.revokeHeld,
       accessPointId: g.accessPointId,
       createdAt: g.createdAt,
     })),
-    registrations: live.map((r) => ({
+    registrations: liveRegistrations(parts).map((r) => ({
       status: r.status as StayStatusFacts['registrations'][number]['status'],
       action: r.action,
       due: isRowDueForExport(r, today),
@@ -433,71 +464,117 @@ export async function loadStayDetail(
       severity,
       repeats,
     })),
-    openProblemReports,
-    correctionsInCsv,
+    openProblemReports: parts.openProblemReports,
+    correctionsInCsv: parts.correctionsInCsv,
+    estiBlocker: parts.estiBlocker,
     departed: compareDays(record.departureOn, today) < 0,
     purged: record.purgedAt !== null,
   }
-  const statuses = stayAdminStatus(facts)
+}
+
+const liveRegistrations = (parts: StayParts) =>
+  parts.registrations.filter((r) => r.status !== 'void')
+
+function linkViewOf(link: StayParts['link'], now: Date): LinkView | null {
+  if (link === null) return null
+  return {
+    state: linkState(link, now),
+    expiresAt: link.expiresAt.toISOString(),
+    writtenAt: iso(link.writtenAt),
+    writeAttempts: link.writeAttempts,
+    lastWriteError: link.lastWriteError,
+    firstOpenedAt: iso(link.firstOpenedAt),
+    lastOpenedAt: iso(link.lastOpenedAt),
+  }
+}
+
+function checkInViewOf(checkIn: StayParts['checkIn']): CheckInView | null {
+  if (checkIn === null) return null
+  return {
+    status: checkIn.status,
+    houseRulesVersion: checkIn.houseRulesVersion,
+    houseRulesAcceptedAt: iso(checkIn.houseRulesAcceptedAt),
+    privacyConfirmedAt: iso(checkIn.privacyConfirmedAt),
+    completedAt: iso(checkIn.completedAt),
+    completedBy: checkIn.completedBy,
+    releasedAt: iso(checkIn.releasedAt),
+    releasedNote: checkIn.releasedNote,
+    locale: checkIn.locale,
+  }
+}
+
+/** What the owner may do with the stay right now. */
+function ownerCanOf(
+  record: StayRecord,
+  parts: StayParts,
+  grants: readonly Grant[],
+  accessConfigured: boolean,
+): StayDetail['can'] {
   const booked = record.status === 'confirmed'
-  const checkInStatus = checkIn?.status ?? 'not_started'
-  const hasLiveGrant = data.grants.some(
-    (g) => LIVE.has(g.status) && !g.revokeHeld,
+  const checkInStatus = parts.checkIn?.status ?? 'not_started'
+  const hasLiveGrant = grants.some((g) => LIVE.has(g.status) && !g.revokeHeld)
+  return {
+    release: booked && checkInStatus === 'not_started',
+    markNoShow: booked && record.noShowAt === null,
+    clearNoShow: record.noShowBy === 'owner',
+    markLeftEarly: booked && record.noShowAt === null,
+    clearLeftEarly: record.leftEarlyOn !== null,
+    clearTimeOverride: record.timesOverridden,
+    newDoorCode: accessConfigured && booked && record.apartmentId !== null,
+    enterGuest: record.status !== 'cancelled' && record.purgedAt === null,
+    markCodeSentByHand: parts.alerts.some((a) => a.kind === 'code_chat_failed'),
+    showCodeMessage:
+      hasLiveGrant &&
+      grants.some((g) => g.status === 'confirmed' && !g.revokeHeld),
+  }
+}
+
+function grantViewsOf(
+  state: GrantState,
+  accessConfigured: boolean,
+): readonly GrantView[] {
+  return [...state.grants]
+    .sort(byNewest)
+    .map((g) => grantViewOf(g, state.points, state.shown, accessConfigured))
+}
+
+export async function loadStayDetail(
+  stayId: string,
+  deps: LoadStayDetailDeps,
+): Promise<StayDetail | null> {
+  const now = deps.now()
+  const record = await getStayRecord(deps.db, deps.cipher, stayId)
+  if (record === null) return null
+  const parts = await readStayParts(deps, stayId, record)
+  const { checkIn, guests, alerts } = parts
+  const grantState = await readGrantState(
+    deps,
+    record,
+    checkIn?.status ?? 'not_started',
+    now,
+  )
+  const confirmedGuests = guests.filter((g) => g.status === 'confirmed').length
+  const facts = statusFactsOf(
+    record,
+    parts,
+    grantState.grants,
+    confirmedGuests,
+    now,
   )
   return {
-    stay: stayFactsView(record, code, deps.stayTimes),
-    statuses,
-    link:
-      link === null
-        ? null
-        : {
-            state: linkState(link, now),
-            expiresAt: link.expiresAt.toISOString(),
-            writtenAt: iso(link.writtenAt),
-            writeAttempts: link.writeAttempts,
-            lastWriteError: link.lastWriteError,
-            firstOpenedAt: iso(link.firstOpenedAt),
-            lastOpenedAt: iso(link.lastOpenedAt),
-          },
-    grants: [...data.grants]
-      .sort(byNewest)
-      .map((g) => grantViewOf(g, points, shown, deps.accessConfigured)),
-    checkIn:
-      checkIn === null
-        ? null
-        : {
-            status: checkIn.status,
-            houseRulesVersion: checkIn.houseRulesVersion,
-            houseRulesAcceptedAt: iso(checkIn.houseRulesAcceptedAt),
-            privacyConfirmedAt: iso(checkIn.privacyConfirmedAt),
-            completedAt: iso(checkIn.completedAt),
-            completedBy: checkIn.completedBy,
-            releasedAt: iso(checkIn.releasedAt),
-            releasedNote: checkIn.releasedNote,
-            locale: checkIn.locale,
-          },
+    stay: stayFactsView(record, parts.code, deps.stayTimes),
+    statuses: stayAdminStatus(facts),
+    link: linkViewOf(parts.link, now),
+    grants: grantViewsOf(grantState, deps.accessConfigured),
+    checkIn: checkInViewOf(checkIn),
     guests: guests.map(guestViewOf),
     guestCounts: {
       booked: record.numAdult + record.numChild,
       confirmed: confirmedGuests,
     },
-    registrations: registrationCounts(live),
+    registrations: registrationCounts(liveRegistrations(parts)),
     alerts: alerts.map(({ repeats: _repeats, ...alert }) => alert),
-    can: {
-      release: booked && checkInStatus === 'not_started',
-      markNoShow: booked && record.noShowAt === null,
-      clearNoShow: record.noShowBy === 'owner',
-      markLeftEarly: booked && record.noShowAt === null,
-      clearLeftEarly: record.leftEarlyOn !== null,
-      clearTimeOverride: record.timesOverridden,
-      newDoorCode:
-        deps.accessConfigured && booked && record.apartmentId !== null,
-      enterGuest: record.status !== 'cancelled' && record.purgedAt === null,
-      markCodeSentByHand: alerts.some((a) => a.kind === 'code_chat_failed'),
-      showCodeMessage:
-        hasLiveGrant &&
-        data.grants.some((g) => g.status === 'confirmed' && !g.revokeHeld),
-    },
+    can: ownerCanOf(record, parts, grantState.grants, deps.accessConfigured),
   }
 }
 
@@ -572,16 +649,20 @@ export async function loadCodeMessage(
       (g) => g.status === 'confirmed' && !g.revokeHeld && g.pin !== null,
     )
     if (working.length === 0) return null
-    const points = await pointNames(
+    const contents = await loadAccessPointContent(
       tx,
+      deps.cipher,
       working.map((g) => g.accessPointId),
     )
-    const codes = working.map((g): ChatCode => ({
-      name: points.get(g.accessPointId)?.name ?? '',
-      pin: g.pin ?? '',
-      window: { startsAt: g.startsAt, endsAt: g.endsAt },
-    }))
-    // The message holds the PIN: each view is audited (final admin review, lead item e), never the PIN itself.
+    // Each language names the doors its own way (the Bulgarian title when one is saved).
+    const codesIn = (locale: CheckInLocale) =>
+      working.map((g): ChatCode => ({
+        name: chatTitleOf(contents.get(g.accessPointId), locale),
+        kind: kindOf(data.accessPoints, g.accessPointId),
+        pin: g.pin ?? '',
+        window: { startsAt: g.startsAt, endsAt: g.endsAt },
+      }))
+    // The message holds the PIN: each view is audited, never the PIN itself.
     await recordAudit(tx, {
       actor: 'owner',
       action: 'code_message_viewed',
@@ -590,8 +671,8 @@ export async function loadCodeMessage(
       details: {},
     })
     return {
-      en: codeMessageText('en', codes),
-      bg: codeMessageText('bg', codes),
+      en: codeMessageText('en', codesIn('en')),
+      bg: codeMessageText('bg', codesIn('bg')),
     }
   })
 }

@@ -1,4 +1,4 @@
-// The stay read model other modules and flows work from (decision D1): the apply facts plus the columns the apply
+// The stay read model other modules and flows work from: the apply facts plus the columns the apply
 // rules do not touch, and the derived short id. Times in it are the stored ones; use effectiveStayTimes for the
 // times that count.
 import { stayShortId } from '#/shared/ids'
@@ -10,6 +10,16 @@ export interface StayExtraColumns {
   readonly estiPriceOverride: string | null // decimal string, euro
   readonly fallbackShownAt: Date | null
   readonly purgedAt: Date | null
+  /**
+   * The stored lead name could not be decrypted (`leadName` is then null). Not part of StayFacts, so the apply rules
+   * and `sameStayContent` do not see it; the repo keeps the stored ciphertext on an update meanwhile.
+   */
+  readonly leadNameUnreadable: boolean
+  /**
+   * A lead name ciphertext is stored (readable or not). True also when the read skipped decrypting the name
+   * (`decryptName: false`), where `leadName` is null and `leadNameUnreadable` false whatever is stored.
+   */
+  readonly leadNameStored: boolean
 }
 
 export type StayRecord = StayFacts &
@@ -29,6 +39,8 @@ export function stayRecordOf(
     estiPriceOverride: extra.estiPriceOverride,
     fallbackShownAt: extra.fallbackShownAt,
     purgedAt: extra.purgedAt,
+    leadNameUnreadable: extra.leadNameUnreadable,
+    leadNameStored: extra.leadNameStored,
     shortId: stayShortId(facts.beds24BookingId),
   }
 }

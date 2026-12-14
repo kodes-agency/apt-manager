@@ -41,7 +41,7 @@ const BASE_FIELDS: Readonly<Record<RuleField, FieldRequirement>> = {
 export const REQUIRED_FIELDS: RequiredFieldsTable = {
   // ASSUMPTION (O5, spec question 1): a Bulgarian child still gives the ЕГН; only the document is skipped.
   //   Spec question 4: Cyrillic names for Bulgarians, as the paper register template says.
-  // OWNER QUESTION (D16): the father's name is 'recommended', not 'required': the ЕСТИ MiddleName column is
+  // OWNER QUESTION: the father's name is 'recommended', not 'required': the ЕСТИ MiddleName column is
   //   optional and a naturalised citizen may have none, so a missing one warns instead of blocking the register.
   bg: {
     nameScript: 'cyrillic',
@@ -55,4 +55,38 @@ export const REQUIRED_FIELDS: RequiredFieldsTable = {
     nameScript: 'latin',
     fields: { ...BASE_FIELDS, documentIssuedOn: 'optional' },
   },
+}
+
+/** How firmly one guest is asked a field, once their age and document are known. */
+export type FieldNeed = 'required' | 'recommended' | 'optional' | 'not_asked'
+
+/** What decides the need beyond the table: under 18 on the arrival day, and any document field given yet. */
+export interface GuestFacts {
+  readonly isMinor: boolean
+  readonly hasDocumentData: boolean
+}
+
+// A document is identified by these three; a minor who gives any document data must give all of them.
+const DOCUMENT_IDENTIFYING_FIELDS: readonly RuleField[] = [
+  'documentType',
+  'documentNumber',
+  'documentCountry',
+]
+
+/**
+ * Whether this guest must give a field. A minor may give no document at all (decision 24), but a half-given one
+ * cannot be exported, so one who starts it must give the identifying parts. The rules and the check-in page both
+ * read it from here, so the page never marks a field differently than "Save guest" judges it.
+ */
+export function fieldNeed(
+  rules: GroupRules,
+  field: RuleField,
+  facts: GuestFacts,
+): FieldNeed {
+  const requirement = rules.fields[field]
+  if (requirement !== 'required_for_adults') return requirement
+  if (!facts.isMinor) return 'required'
+  return facts.hasDocumentData && DOCUMENT_IDENTIFYING_FIELDS.includes(field)
+    ? 'required'
+    : 'optional'
 }

@@ -153,3 +153,167 @@ test('the last visible block of a published guide cannot be deleted', async () =
     issues: {},
   })
 })
+
+test('a save behind another save of the same guide answers busy and changes nothing', async () => {
+  const id = await newGuide()
+  let release = (): void => undefined
+  let taken = (): void => undefined
+  const isTaken = new Promise<void>((resolve) => {
+    taken = resolve
+  })
+  // Another save holds the guide's row until it commits.
+  const holder = db.transaction(async (tx) => {
+    await tx.execute(sql`select id from guide where id = ${id} for update`)
+    taken()
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+  })
+  await isTaken
+  const saved = await saveGuide({ ...services(), lockWaitMs: 200 }, id, {
+    ...values,
+    title: { en: 'Wi-Fi and TV', bg: '' },
+  }).finally(() => release())
+  await holder
+
+  expect(saved).toEqual({ ok: false, kind: 'busy', issues: {} })
+  const editor = await loadGuideEditor(services(), id)
+  expect(editor.kind === 'ok' && editor.guide.title.en).toBe('Wi-Fi')
+})
+
+async function editorOf(id: string) {
+  const view = await loadGuideEditor(services(), id)
+  if (view.kind !== 'ok') throw new Error('missing')
+  return view
+}
+
+test('a guide save from a page loaded before another save is refused and writes nothing', async () => {
+  const id = await newGuide()
+  const loadedByBoth = (await editorOf(id)).guide.updatedAt
+  const first = await saveGuide(
+    services(),
+    id,
+    { ...values, title: { en: 'Wi-Fi and TV', bg: '' } },
+    loadedByBoth,
+  )
+  await db.execute(sql`truncate audit_log`)
+
+  const stale = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 9 },
+    loadedByBoth,
+  )
+
+  expect(first).toMatchObject({ ok: true, changed: true })
+  expect(stale).toEqual({ ok: false, kind: 'changed_elsewhere', issues: {} })
+  const after = await editorOf(id)
+  expect(after.guide).toMatchObject({
+    title: { en: 'Wi-Fi and TV', bg: '' },
+    sortOrder: 3,
+  })
+  const rows = await db.execute(sql`select count(*)::int as n from audit_log`)
+  expect(rows.rows[0]?.n).toBe(0)
+  const reloaded = await saveGuide(
+    services(),
+    id,
+    { ...values, title: { en: 'Wi-Fi and TV', bg: '' }, sortOrder: 9 },
+    after.guide.updatedAt,
+  )
+  expect(reloaded).toMatchObject({ ok: true, changed: true })
+})
+
+test('a guide edit answers its new updatedAt, which the same page sends with its next save', async () => {
+  const id = await newGuide()
+  const loaded = (await editorOf(id)).guide.updatedAt
+  const first = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 5 },
+    loaded,
+  )
+  if (!first.ok || first.updatedAt === null) throw new Error('not saved')
+  const reloaded = (await editorOf(id)).guide.updatedAt
+
+  const second = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 6 },
+    first.updatedAt,
+  )
+
+  expect(first.updatedAt).toBe(reloaded)
+  expect(first.updatedAt).not.toBe(loaded)
+  expect(second).toMatchObject({ ok: true, changed: true })
+})
+
+test('a guide edit answers the fields as stored, so the form confirms with them and not with what was typed', async () => {
+  const id = await newGuide()
+  const typed = { ...values, title: { en: '  Wi-Fi and TV ', bg: ' Wi-Fi ' } }
+
+  const changed = await saveGuide(services(), id, typed)
+  const unchanged = await saveGuide(services(), id, typed)
+
+  const stored = {
+    title: { en: 'Wi-Fi and TV', bg: 'Wi-Fi' },
+    category: values.category,
+    apartmentId: values.apartmentId,
+    visibility: values.visibility,
+    sortOrder: values.sortOrder,
+  }
+  expect(changed).toMatchObject({ ok: true, changed: true, fields: stored })
+  expect(unchanged).toMatchObject({ ok: true, changed: false, fields: stored })
+  expect((await editorOf(id)).guide).toMatchObject(stored)
+})
+
+test('a guide save without what the page loaded still works, and an unchanged stale save is not an error', async () => {
+  const id = await newGuide()
+  const loaded = (await editorOf(id)).guide.updatedAt
+  await saveGuide(services(), id, { ...values, sortOrder: 4 })
+
+  const unchanged = await saveGuide(
+    services(),
+    id,
+    { ...values, sortOrder: 4 },
+    loaded,
+  )
+
+  expect(unchanged).toMatchObject({ ok: true, changed: false })
+})
+
+test('a block save from a page loaded before another save is refused and writes nothing', async () => {
+  const id = await newGuide()
+  await saveBlock(services(), id, null, textBlock('One'))
+  const loadedBlock = (await editorOf(id)).blocks[0]
+  const first = await saveBlock(
+    services(),
+    id,
+    loadedBlock.id,
+    textBlock('One, edited'),
+    loadedBlock.updatedAt,
+  )
+  await db.execute(sql`truncate audit_log`)
+
+  const stale = await saveBlock(
+    services(),
+    id,
+    loadedBlock.id,
+    textBlock('One, edited elsewhere'),
+    loadedBlock.updatedAt,
+  )
+
+  expect(first).toEqual({ ok: true, changed: true })
+  expect(stale).toEqual({ ok: false, kind: 'changed_elsewhere', issues: {} })
+  const after = (await editorOf(id)).blocks[0]
+  expect(after.content).toEqual(textBlock('One, edited'))
+  const rows = await db.execute(sql`select count(*)::int as n from audit_log`)
+  expect(rows.rows[0]?.n).toBe(0)
+  const reloaded = await saveBlock(
+    services(),
+    id,
+    loadedBlock.id,
+    textBlock('Third'),
+    after.updatedAt,
+  )
+  expect(reloaded).toEqual({ ok: true, changed: true })
+})

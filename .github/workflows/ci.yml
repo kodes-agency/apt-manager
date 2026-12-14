@@ -1,15 +1,12 @@
-# CI once per commit: on pushes to master (what Railway deploys) and on pull requests, not on every branch push, so
-# the same commit is not tested two or three times (the account's free private-repo minutes are shared). Commits that
-# only change docs/ skip it. It never deploys: Railway deploys from GitHub itself, and with "Wait for CI" turned on for
-# the service a red run blocks that deploy, and a commit with no run (docs only) is skipped, which is fine because no
-# app code changed (docs/architecture.md, section 8).
+# Only Railway deploys. The release branch has its own push checks for staging.
+# Pull requests also test the proposed merge with master. Docs-only changes skip CI.
 # No secrets are used. The suites run on fakes and generate their own throwaway keys; none of the integration
 # variables (SWITCHBOT_*, TELEGRAM_*, RESEND_*, BEDS24_*) is set, so no real adapter is ever built.
 name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, release/guest-v1]
     paths-ignore: ['docs/**']
   pull_request:
     paths-ignore: ['docs/**']
@@ -21,9 +18,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NODE_VERSION: 22
-
 jobs:
   checks:
     name: Checks and build
@@ -31,19 +25,60 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # pnpm/action-setup reads the version from "packageManager" in package.json.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm lint:deps
       - run: pnpm exec prettier --check .
-      - run: pnpm test
+      # The unit suite, run once with coverage: it fails on any failing test, and when coverage falls below the
+      # thresholds in vitest.config.ts. A plain "pnpm test" step before it would run the same tests twice.
+      - run: pnpm test:coverage
       - run: pnpm build
+      # The browser entry chunk (what every page loads first) must stay within its gzip budget.
+      - run: node scripts/check-bundle-size.mjs
+
+  migrations:
+    name: Migration checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # actions: read lets the guard ask which commit the last successful run on master tested.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The whole history: the guard below compares with the merge base (pull request) or the last green commit (push).
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      # A schema change must come with its generated migration: generating again must find nothing to write. Checked
+      # with git status, not git diff, because a new migration is an untracked file.
+      - name: Schema and migrations agree
+        run: |
+          pnpm exec drizzle-kit generate --name ci-drift
+          test -z "$(git status --porcelain drizzle)" || { git status --porcelain drizzle; echo "Run pnpm db:generate and commit the migration"; exit 1; }
+      - name: Migration history is consistent
+        run: pnpm exec drizzle-kit check
+      # Expand/contract: a migration added by this change that drops, renames or tightens something needs a
+      # "-- contract-step: <reason>" comment (scripts/check-migrations.mjs). Old migrations are not looked at again.
+      # On a push the base is the commit of the last successful run on master, not the previous tip: Railway deploys
+      # only green commits, so a red commit's migration must stay judged until a run passes with it. A failed lookup
+      # fails the step; an empty answer (no green run yet) falls back to the previous tip.
+      - name: Destructive migrations are acknowledged
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            LAST_GREEN_SHA="$(gh run list --workflow ci.yml --branch master --event push --status success --limit 1 --json headSha -q '.[0].headSha // empty')"
+            export LAST_GREEN_SHA
+          fi
+          node scripts/check-migrations.mjs
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      # Advisory: a new advisory in a runtime dependency should not block unrelated work, but it should show up here.
+      - name: Audit runtime dependencies (does not block)
+        run: pnpm audit --prod
+        continue-on-error: true
 
   db:
     name: Database tests
@@ -68,12 +103,7 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm test:db
 
   e2e:
@@ -98,13 +128,38 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # The offline and CSP tests also run in WebKit.
-      - run: pnpm exec playwright install --with-deps chromium webkit
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: chromium webkit
       # "pnpm test:e2e" builds first (vite build), then runs the suite against .output.
       - run: pnpm test:e2e
+      # A failed test leaves a screenshot and a trace per open browser context (test/support/failure-artifacts.ts).
+      - name: Upload failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failures
+          path: test-results/e2e-failures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The MRZ reader's read rate on the specimen photos (scripts/bench-mrz.ts); it fails below its floor. It is
+  # timing-sensitive (every photo has the scanner's own time budget, and shared runners are slow and uneven), so it
+  # reports but does not block: a red result here must not hold back a deploy. The floor is enforced when the owner
+  # runs "pnpm bench:mrz" on an idle machine. The allowance sits on the bench step, not on the job, so the job's own
+  # check stays green: a deploy gate that reads check results (Railway's "Wait for CI") never sees a failed check.
+  mrz-bench:
+    name: MRZ read rate (does not block)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
+      - run: pnpm bench:mrz
+        continue-on-error: true
+        timeout-minutes: 20

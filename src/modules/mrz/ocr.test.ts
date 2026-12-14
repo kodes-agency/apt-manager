@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 describe('the OCR worker', () => {
-  test('loads every file from this origin and caches the model under its version (MR-4)', async () => {
+  test('loads every file from this origin and caches the model under its version', async () => {
     await prepareOcr(() => undefined)
     expect(createWorker).toHaveBeenCalledTimes(1)
     const options = (createWorker.mock.calls[0] as unknown[])[2]

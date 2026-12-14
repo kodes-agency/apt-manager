@@ -7,13 +7,13 @@ import {
   createAccessPoint,
   listAccessPointRecords,
   updateAccessPoint,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type {
   AccessPointAdminRecord,
   SaveAccessPointError,
-} from '#/modules/access'
-import { listGuides, listGuidesByIds } from '#/modules/guides'
-import { listApartments } from '#/modules/stays'
+} from '#/modules/access/index.server'
+import { listGuides, listGuidesByIds } from '#/modules/guides/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 
 export interface ApartmentOption {
   readonly id: string

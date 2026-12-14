@@ -11,7 +11,7 @@ import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logError } from '#/platform/log'
 import { stayShortId } from '#/shared/ids'
-import { getSetting } from '#/modules/settings'
+import { getSetting } from '#/modules/settings/index.server'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
 import { rowDueForExportSql } from './esti-due-rule'
 import { stayAdminStatus } from './stay-admin-status'
@@ -121,9 +121,9 @@ const rowSchema = z.object({
 type Row = z.infer<typeof rowSchema>
 
 /**
- * Departed stays that may still need the owner (final review ADM-2): an open alert or problem report, a pending ЕСТИ row, a code that
+ * Departed stays that may still need the owner: an open alert or problem report, a pending ЕСТИ row, a code that
  * is still on the keypad (held, or its removal not confirmed), or guests never entered with nothing reported to ЕСТИ
- * (AR-5; the same rule as `stayAdminStatus`). They join the current list's "needs attention" only.
+ * (the same rule as `stayAdminStatus`). They join the current list's "needs attention" only.
  */
 const GUESTS_STILL_OWED = sql`(
   s.status = 'confirmed' and s.no_show_at is null and s.purged_at is null

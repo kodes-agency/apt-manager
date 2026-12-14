@@ -1,26 +1,33 @@
 // Shared by the check-in flows (submit-check-in, admin-guests): the per-stay lock, the stay gate, the guests' own-date
 // check, the validation context, what a guest looks like to a caller, and completing the check-in when it is ready.
 // No personal value is logged, audited or put in an error here.
-import { sql } from 'drizzle-orm'
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
+import { evaluateCheckIn } from '#/modules/check-in'
 import {
-  evaluateCheckIn,
   listGuests,
   markCheckInCompleted,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type {
   CheckInRecord,
+  GuestRecord,
+} from '#/modules/check-in/index.server'
+import type {
   CompletionBlocker,
   FieldError,
   GuestEntryMethod,
-  GuestRecord,
   GuestStatus,
   ValidationContext,
 } from '#/modules/check-in'
-import { getStayRecord } from '#/modules/stays'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { StayRecord } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
+import {
+  isLockTimeout,
+  lockNamedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
+import { logInfo } from '#/platform/log'
 import type { CitizenshipGroup } from '#/shared/countries'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -37,15 +44,34 @@ export type StayGateError = 'stay_not_found' | 'not_booked' | 'stay_purged'
 /**
  * Serialises the check-in writes of one stay (two phones adding the lead guest at once, the owner editing while the
  * guest submits). A transaction-scoped advisory lock, namespaced to check-ins; call it first inside the transaction.
- * The check-in repo has no lock of its own yet (reported gap).
+ * The wait is bounded (a lock timeout, `isLockTimeout`, instead of waiting for ever): LOCK_WAIT_MS, or `waitMs` when
+ * given (tests). The check-in repo has no lock of its own yet (reported gap).
  */
 export async function lockStayCheckIn(
   tx: AppDb,
   stayId: string,
+  waitMs?: number,
 ): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`check_in:${stayId}`}, 0))`,
-  )
+  if (waitMs !== undefined) await withLockTimeout(tx, waitMs)
+  await lockNamedXact(tx, `check_in:${stayId}`)
+}
+
+/**
+ * Runs an owner's check-in write; when the stay's check-in lock stayed taken past its wait (another write of that
+ * stay in flight), the answer is `busy`, which the stay page puts as "try again in a moment", instead of an error.
+ */
+export async function busyOnLockTimeout<T, TError>(
+  log: { readonly action: string; readonly stayId: string },
+  busy: TError,
+  write: () => Promise<Result<T, TError>>,
+): Promise<Result<T, TError>> {
+  try {
+    return await write()
+  } catch (error: unknown) {
+    if (!isLockTimeout(error)) throw error
+    logInfo('check_in_busy', log)
+    return err(busy)
+  }
 }
 
 /**
@@ -188,11 +214,15 @@ export async function completeIfReady(
   return { status: 'completed', blockers: [], newlyCompleted: marked }
 }
 
-/** Why a new guest cannot be added to the stay, or null: the abuse cap, or a second lead guest. */
+/**
+ * Why a new guest cannot be added to the stay, or null: the abuse cap, or a second lead guest. A purged guest row kept
+ * only because an ЕСТИ row refers to it (a reinstated stay) is not a guest of the stay any more and does not count.
+ */
 export function newGuestRefusal(
   guests: readonly GuestRecord[],
   isLead: boolean,
 ): 'lead_exists' | 'too_many_guests' | null {
-  if (guests.length >= MAX_GUESTS_PER_STAY) return 'too_many_guests'
-  return isLead && guests.some((g) => g.isLead) ? 'lead_exists' : null
+  const present = guests.filter((g) => g.purgedAt === null)
+  if (present.length >= MAX_GUESTS_PER_STAY) return 'too_many_guests'
+  return isLead && present.some((g) => g.isLead) ? 'lead_exists' : null
 }

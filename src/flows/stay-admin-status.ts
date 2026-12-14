@@ -1,6 +1,7 @@
 // The four statuses of a stay in the admin (product spec 3.7: link, check-in, door code, ЕСТИ) and why it needs the
-// owner's attention, worked out from plain facts. Pure: the stays list (one query for every stay) and the stay detail
-// both feed it, so the two pages never disagree. "Sent" for the link is not shown until open question 14 is answered.
+// owner's attention. The list supplies summary facts in one query. The detail also checks for registration
+// blockers with the planner. "Sent" for the link is not shown until open question 14 is answered.
+import type { PlanBlocker } from '#/modules/registration'
 import type { AlertKind } from '#/modules/alerts'
 import type { GrantStatus } from '#/modules/access'
 import type { LinkState } from '#/modules/guest-links'
@@ -34,6 +35,7 @@ export type DoorCodeStatus =
   /** No code left: a stay that is not booked, or whose codes were all removed or replaced by one that ended. */
   | 'none'
 export type EstiStatus =
+  | 'blocked'
   | 'waiting_for_check_in'
   | 'data_missing'
   | 'waiting_for_apartment'
@@ -51,6 +53,7 @@ export type AttentionReason =
   | 'released_without_guests'
   | 'door_code'
   | 'esti_correction'
+  | 'esti_blocked'
   /** ЕСТИ rows the next export carries (a NEW row from its arrival day; corrections when they go in the CSV). */
   | 'esti_waiting'
   /** A guest's problem report the owner has not resolved yet (spec 3.7). */
@@ -94,6 +97,7 @@ export interface StayStatusFacts {
   readonly openProblemReports: number
   /** `esti.corrections_in_csv`: pending UPD and DEL rows go in the CSV instead of the corrections-due list. */
   readonly correctionsInCsv: boolean
+  readonly estiBlocker?: PlanBlocker['kind']
   /** The departure day is before today (Sofia): only what is still open (alerts, ЕСТИ, a code on the keypad) counts. */
   readonly departed: boolean
   /** The stay's personal data is purged or erased in full (`stay.purged_at`): nothing is left to enter or report. */
@@ -109,7 +113,7 @@ export interface StayAdminStatus {
   readonly link: Status<LinkStatus>
   readonly checkIn: Status<CheckInStatusValue>
   readonly doorCode: Status<DoorCodeStatus>
-  readonly esti: Status<EstiStatus>
+  readonly esti: Status<EstiStatus> & { readonly reason?: PlanBlocker['kind'] }
   /** Empty when the stay needs nothing from the owner. */
   readonly attention: readonly AttentionReason[]
   /** A held or unverified code whose window overlaps another stay (its alert repeats until resolved): top of the list. */
@@ -143,6 +147,7 @@ const DOOR_CODE_TONES: Readonly<Record<DoorCodeStatus, StatusTone>> = {
   none: 'waiting',
 }
 const ESTI_TONES: Readonly<Record<EstiStatus, StatusTone>> = {
+  blocked: 'problem',
   waiting_for_check_in: 'waiting',
   data_missing: 'problem',
   waiting_for_apartment: 'problem',
@@ -225,7 +230,7 @@ function doorCodeStatus(facts: StayStatusFacts): DoorCodeStatus {
     return worst === DOOR_RANK.confirmed ? 'confirmed' : 'pending'
   }
   // A failed code that a newer grant on its door replaced, and that one has since been removed or has ended: no
-  // code is left, which is not the same as "not due yet" (AR-8).
+  // code is left, which is not the same as "not due yet".
   if (currentGrants(facts.grants).length < facts.grants.length) return 'none'
   return facts.status === 'confirmed' ? 'not_due' : 'none'
 }
@@ -234,6 +239,7 @@ const isCorrection = (row: StayStatusFacts['registrations'][number]) =>
   row.action !== 'NEW'
 
 function estiStatus(facts: StayStatusFacts): EstiStatus {
+  if (facts.estiBlocker) return 'blocked'
   const rows = facts.registrations
   const pending = rows.filter((r) => r.status === 'pending')
   if (!facts.correctionsInCsv && pending.some(isCorrection))
@@ -265,6 +271,7 @@ const AFTER_DEPARTURE: ReadonlySet<AttentionReason> = new Set([
   'open_problem',
   'esti_correction',
   'esti_waiting',
+  'esti_blocked',
 ])
 /** The guest data of a departed stay that was never entered stays on the owner's list until ЕСТИ has rows reported. */
 const GUESTS_AFTER_DEPARTURE: ReadonlySet<AttentionReason> = new Set([
@@ -302,12 +309,13 @@ function attentionOf(
       'door_code',
     ],
     [derived.esti.value === 'correction_due', 'esti_correction'],
-    [hasRowsWaiting(facts), 'esti_waiting'],
+    [derived.esti.value === 'blocked', 'esti_blocked'],
+    [derived.esti.value !== 'blocked' && hasRowsWaiting(facts), 'esti_waiting'],
     [facts.openProblemReports > 0, 'open_problem'],
   ]
   const reasons = checks.filter(([applies]) => applies).map(([, r]) => r)
   if (!facts.departed) return reasons
-  // The ЕСТИ duty for guests never entered is still open until rows are reported (AR-5); purged data ends it.
+  // The ЕСТИ duty for guests never entered is still open until rows are reported; purged data ends it.
   const guestsStillOwed =
     !facts.purged &&
     !facts.registrations.some((r) => REPORTED_STATUSES.has(r.status))
@@ -323,7 +331,10 @@ export function stayAdminStatus(facts: StayStatusFacts): StayAdminStatus {
   const derived = {
     checkIn: status(checkInStatus(facts), CHECK_IN_TONES),
     doorCode: status(doorCodeStatus(facts), DOOR_CODE_TONES),
-    esti: status(estiStatus(facts), ESTI_TONES),
+    esti: {
+      ...status(estiStatus(facts), ESTI_TONES),
+      ...(facts.estiBlocker ? { reason: facts.estiBlocker } : {}),
+    },
   }
   return {
     link: status(linkStatus(facts.link), LINK_TONES),

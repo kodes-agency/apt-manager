@@ -144,6 +144,14 @@ describe('toPhotoBand', () => {
       score: 1,
     }
     const photo = toPhotoBand(band, 4)
+    expect(photo.print).toEqual({
+      cx: 400,
+      cy: 200,
+      length: 1200,
+      height: 200,
+      angle: 0.1,
+      charHeight: 40,
+    })
     expect(photo.cx).toBe(400)
     expect(photo.cy).toBe(200)
     expect(photo.angle).toBe(0.1)

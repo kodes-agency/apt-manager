@@ -52,6 +52,24 @@ describe('parseIdentity', () => {
     )
   })
 
+  test('keeps "no date of issue printed" while no date is given, and drops it beside a date', () => {
+    expect(parsed({ issueDateNotPrinted: 'yes' })).toEqual({
+      issueDateNotPrinted: 'yes',
+    })
+    expect(parsed({ issueDateNotPrinted: '' })).toEqual({})
+    // The date the guest typed is the answer; nothing is made up in its place either way.
+    expect(
+      parsed({ issueDateNotPrinted: 'yes', documentIssuedOn: '2022-01-10' }),
+    ).toEqual({ documentIssuedOn: '2022-01-10' })
+  })
+
+  test('"no date printed" takes only yes', () => {
+    expect(parseIdentity({ issueDateNotPrinted: 'no' })).toEqual({
+      ok: false,
+      error: [{ field: 'identity', code: 'invalid' }],
+    })
+  })
+
   test('drops fields that are not part of the identity', () => {
     expect(parsed({ firstName: 'Anna', email: 'a@b.c', phone: '1' })).toEqual({
       firstName: 'Anna',
@@ -125,7 +143,7 @@ describe('parseIdentity', () => {
     ])
   })
 
-  test('accepts Kosovo (XK) as citizenship and issuing country (decision D9)', () => {
+  test('accepts Kosovo (XK) as citizenship and issuing country', () => {
     expect(parsed({ citizenship: 'XK', documentCountry: 'XK' })).toEqual({
       citizenship: 'XK',
       documentCountry: 'XK',

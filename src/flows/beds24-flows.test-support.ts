@@ -4,9 +4,10 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createFakeBookingSource } from '#/integrations/fakes/booking-source'
 import type { FakeBookingSource } from '#/integrations/fakes/booking-source'
-import { lockStayLinks } from '#/modules/guest-links'
+import { lockStayLinks } from '#/modules/guest-links/index.server'
 import type { BookingSnapshot, BookingSource } from '#/modules/stays'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
@@ -89,6 +90,9 @@ export function applyDeps(
   }
 }
 
+/** The lock wait tests use where production waits LOCK_WAIT_MS (5 s): long enough to see a wait, short enough to be quick. */
+export const SHORT_LOCK_WAIT_MS = 200
+
 /** Holds the stay's link lock in its own transaction until `release` (an owner action or a Beds24 write in flight). */
 export async function holdStayLock(
   stayId: string,
@@ -121,9 +125,7 @@ export function fakeSource(
 }
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate access_grant, access_point, guest_link, check_in, stay, beds24_event, integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 export interface StayRow {

@@ -2,7 +2,11 @@
 // see it (published, and after check-in for an after-check-in guide).
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, expect, test } from 'vitest'
-import { addBlock, createGuide, publishGuide } from '#/modules/guides'
+import {
+  addBlock,
+  createGuide,
+  publishGuide,
+} from '#/modules/guides/index.server'
 import {
   TIMES,
   cipher,

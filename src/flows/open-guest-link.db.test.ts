@@ -2,7 +2,8 @@
 // the guest, failures are counted per client and block it, and the first and last open are recorded.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { insertLink, issueLink } from '#/modules/guest-links'
+import { insertLink } from '#/modules/guest-links/index.server'
+import { issueLink } from '#/modules/guest-links'
 import { newLinkToken } from '#/platform/crypto/tokens'
 import { createFailureLimiter } from '#/platform/rate-limit'
 import type { FailureLimiter } from '#/platform/rate-limit'
@@ -27,6 +28,17 @@ function newLimiter(): FailureLimiter {
     maxFailures: 3,
     windowMs: 10 * MINUTE,
     blockMs: 15 * MINUTE,
+    maxKeys: 100,
+  })
+}
+
+const LOOKUP_CAP = 6
+
+function newLookupLimiter(): FailureLimiter {
+  return createFailureLimiter({
+    maxFailures: LOOKUP_CAP,
+    windowMs: 10 * MINUTE,
+    blockMs: 10 * MINUTE,
     maxKeys: 100,
   })
 }
@@ -72,8 +84,12 @@ function open(
   limiter: FailureLimiter,
   now = NOW,
   clientKey: string | null = CLIENT,
+  lookupLimiter: FailureLimiter = newLookupLimiter(),
 ) {
-  return openGuestLink({ db, now: () => now, limiter }, { token, clientKey })
+  return openGuestLink(
+    { token, clientKey },
+    { db, now: () => now, limiter, lookupLimiter },
+  )
 }
 
 beforeEach(resetTables)
@@ -95,6 +111,18 @@ describe('openGuestLink', () => {
       first: NOW.toISOString(),
       last: later.toISOString(),
     })
+  })
+
+  test('opens seconds apart leave the last open alone, and one a minute later moves it', async () => {
+    const { stayId, token } = await stayWithLink()
+
+    await open(token, newLimiter())
+    await open(token, newLimiter(), new Date(NOW.getTime() + 20_000))
+    expect((await openTimes(stayId)).last).toBe(NOW.toISOString())
+
+    const later = new Date(NOW.getTime() + MINUTE)
+    await open(token, newLimiter(), later)
+    expect((await openTimes(stayId)).last).toBe(later.toISOString())
   })
 
   test('unknown, revoked, expired and malformed tokens all get the same answer', async () => {
@@ -127,18 +155,94 @@ describe('openGuestLink', () => {
     expect((await openTimes(stayId)).first).toBeNull()
   })
 
-  test('a client that fails too often is blocked, even for a live link, while other clients are not', async () => {
-    const { token } = await stayWithLink()
+  test('a client that fails too often is blocked for every token that does not open, while other clients are not', async () => {
+    const revoked = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set revoked_at = now(), revoke_reason = 'rotated' where stay_id = ${revoked.stayId}`,
+    )
     const limiter = newLimiter()
     for (let i = 0; i < 3; i += 1) await open(newLinkToken(), limiter)
 
-    expect(await open(token, limiter)).toEqual({ kind: 'rate_limited' })
-    expect(await open(token, limiter, NOW, '198.51.100.9')).toMatchObject({
-      kind: 'ok',
+    expect(await open(newLinkToken(), limiter)).toEqual({
+      kind: 'rate_limited',
     })
-    expect(await open(token, limiter, minutesAfter(NOW, 16))).toMatchObject({
-      kind: 'ok',
+    expect(await open(revoked.token, limiter)).toEqual({
+      kind: 'rate_limited',
     })
+    expect(await open('not a token', limiter)).toEqual({
+      kind: 'rate_limited',
+    })
+    expect(await open(newLinkToken(), limiter, NOW, '198.51.100.9')).toEqual({
+      kind: 'unavailable',
+    })
+    expect(await open(newLinkToken(), limiter, minutesAfter(NOW, 16))).toEqual({
+      kind: 'unavailable',
+    })
+  })
+
+  test('a live link still opens from a blocked address, and the open is recorded', async () => {
+    const { stayId, token } = await stayWithLink()
+    const limiter = newLimiter()
+    for (let i = 0; i < 3; i += 1) await open(newLinkToken(), limiter)
+
+    expect(await open(token, limiter)).toMatchObject({ kind: 'ok', stayId })
+    expect((await openTimes(stayId)).first).toBe(NOW.toISOString())
+    expect(await open(newLinkToken(), limiter)).toEqual({
+      kind: 'rate_limited',
+    })
+  })
+
+  test('a blocked address gets lookups only up to the cap, then every token is refused until the window ends', async () => {
+    const { stayId, token } = await stayWithLink()
+    const limiter = newLimiter()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < 3; i += 1) {
+      await open(newLinkToken(), limiter, NOW, CLIENT, lookups)
+    }
+    for (let i = 0; i < LOOKUP_CAP - 1; i += 1) {
+      await open(newLinkToken(), limiter, NOW, CLIENT, lookups)
+    }
+    expect(await open(token, limiter, NOW, CLIENT, lookups)).toMatchObject({
+      kind: 'ok',
+      stayId,
+    })
+
+    const logs = await captureLogs(async () => {
+      expect(await open(token, limiter, NOW, CLIENT, lookups)).toEqual({
+        kind: 'rate_limited',
+      })
+    })
+
+    expect(logs).not.toContain(token)
+    expect(
+      await open(token, limiter, NOW, '198.51.100.9', lookups),
+    ).toMatchObject({ kind: 'ok', stayId })
+    expect(
+      await open(token, limiter, minutesAfter(NOW, 16), CLIENT, lookups),
+    ).toMatchObject({ kind: 'ok', stayId })
+  })
+
+  test('an address that is not blocked is not counted toward the lookup cap', async () => {
+    const { token } = await stayWithLink()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < LOOKUP_CAP * 2; i += 1) {
+      expect(
+        await open(token, newLimiter(), NOW, CLIENT, lookups),
+      ).toMatchObject({ kind: 'ok' })
+    }
+
+    expect(lookups.size()).toBe(0)
+  })
+
+  test('a malformed token is never looked up, so it does not count toward the lookup cap', async () => {
+    const limiter = newLimiter()
+    const lookups = newLookupLimiter()
+    for (let i = 0; i < LOOKUP_CAP * 2; i += 1) {
+      await open('not a token', limiter, NOW, CLIENT, lookups)
+    }
+
+    expect(limiter.isBlocked(CLIENT, NOW)).toBe(true)
+    expect(lookups.size()).toBe(0)
   })
 
   test('requests without a client address share one count', async () => {
@@ -148,9 +252,10 @@ describe('openGuestLink', () => {
       await open(newLinkToken(), limiter, NOW, null)
     }
 
-    expect(await open(token, limiter, NOW, null)).toEqual({
+    expect(await open(newLinkToken(), limiter, NOW, null)).toEqual({
       kind: 'rate_limited',
     })
+    expect(await open(token, limiter, NOW, null)).toMatchObject({ kind: 'ok' })
   })
 
   test('a cancelled stay with a held code still opens, flagged as held', async () => {

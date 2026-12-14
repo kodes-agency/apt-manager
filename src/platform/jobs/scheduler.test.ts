@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { startSchedules } from './scheduler'
+import { EventEmitter } from 'node:events'
+import { startSchedules, stopOnShutdown } from './scheduler'
 import type { Schedule, ScheduleEvents } from './scheduler'
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -91,6 +92,31 @@ describe('startSchedules', () => {
     stop = startSchedules([schedule], ignore)
 
     await vi.advanceTimersByTimeAsync(1000)
+
+    expect(runs).toBe(1)
+  })
+})
+
+describe('stopOnShutdown', () => {
+  test('stops every schedule when SIGTERM arrives, and a mark after that does not run', async () => {
+    let runs = 0
+    const signals = new EventEmitter()
+    stopOnShutdown(
+      startSchedules(
+        [
+          every5Minutes(async () => {
+            runs += 1
+          }),
+        ],
+        ignore,
+      ),
+      signals,
+    )
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(runs).toBe(1)
+
+    signals.emit('SIGTERM')
+    await vi.advanceTimersByTimeAsync(FIVE_MINUTES_MS * 2)
 
     expect(runs).toBe(1)
   })

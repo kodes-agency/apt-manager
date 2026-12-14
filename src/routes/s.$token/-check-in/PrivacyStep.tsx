@@ -15,11 +15,12 @@ import { confirmCheckInPrivacyNotice } from '#/server/guest/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import { checkInMessages } from './messages'
 import { FullPrivacyNotice } from './PrivacyNotice'
+import type { Refreshed } from './check-in-steps'
 
 interface PrivacyStepProps {
   readonly token: string
   readonly form: CheckInFormView
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<Refreshed>
   readonly onUnavailable: () => void
   readonly onBack: () => void
   readonly onNext: () => void
@@ -46,8 +47,9 @@ export function PrivacyStep({
       const outcome = await confirmCheckInPrivacyNotice({ data: { token } })
       if (outcome.kind === 'unavailable') return onUnavailable()
       if (outcome.kind === 'refused') return setHasFailed(true)
-      await refresh()
-      onNext()
+      const refreshed = await refresh()
+      if (refreshed === 'failed') return setHasFailed(true)
+      if (refreshed === 'ok') onNext()
     } catch {
       setHasFailed(true)
     } finally {
@@ -70,7 +72,7 @@ export function PrivacyStep({
         onChange={(event) => setIsTicked(event.target.checked)}
       />
       {hasFailed ? <Notice tone="danger">{t('generalError')}</Notice> : null}
-      <Cluster gap="sm">
+      <Cluster gap="sm" className="check-in-actions">
         <Button variant="quiet" onClick={onBack}>
           {t('back')}
         </Button>

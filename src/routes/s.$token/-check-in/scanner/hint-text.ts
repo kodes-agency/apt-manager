@@ -13,12 +13,14 @@ const KEYS = {
   starting: ['hintStarting', 'plain'],
   dark: ['hintDark', 'warn'],
   glare: ['hintGlare', 'warn'],
+  detail: ['hintDetail', 'plain'],
+  focus: ['hintFocus', 'warn'],
+  pageCloser: ['hintPageCloser', 'plain'],
   closer: ['hintCloser', 'plain'],
   further: ['hintFurther', 'plain'],
   straighten: ['hintStraighten', 'plain'],
   steady: ['hintSteady', 'warn'],
   read: ['hintRead', 'ok'],
-  confirm: ['hintConfirm', 'ok'],
   manual: ['hintManual', 'plain'],
   manualFailed: ['hintManualFailed', 'warn'],
   failed: ['hintFailed', 'warn'],
@@ -33,6 +35,12 @@ export function hintText(
   doc: FlowDocument,
 ): HintLine {
   if (state.step === 'done') return { text: t('hintDone'), tone: 'ok' }
+  if (
+    state.canRetry &&
+    doc === 'passport' &&
+    ['focus', 'steady', 'closer', 'manualFailed'].includes(state.hint)
+  )
+    return { text: t('hintPageRetake'), tone: 'warn' }
   switch (state.hint) {
     case 'find':
       return {

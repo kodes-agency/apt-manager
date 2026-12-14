@@ -1,6 +1,6 @@
 // The check-in repo against a real Postgres: guests saved with their identity encrypted (AAD = guest row id),
 // read back decrypted, the check-in's status columns, and the purge that empties identities but keeps the counts.
-import { randomUUID } from 'node:crypto'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, describe, expect, inject, test } from 'vitest'
@@ -9,24 +9,26 @@ import {
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import type { Identity } from './model/identity'
+import { PRIVACY_NOTICE_VERSION } from './model/privacy-notice'
 import {
   IdentityDecryptionError,
   acceptHouseRules,
   addGuest,
   clearHouseRulesRecord,
   confirmPrivacy,
-  eraseGuestIdentity,
   getCheckIn,
   getOrCreateCheckIn,
   listGuests,
   markCheckInCompleted,
   markCheckInReleased,
   purgeStayGuestIdentities,
+  reopenPurgedCheckIn,
   syncMinorFlags,
   updateGuest,
 } from './repo'
 import type { CheckInRecord } from './repo'
 import { guest } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher(
@@ -35,7 +37,6 @@ const cipher = createFieldCipher(
 const otherCipher = createFieldCipher(
   keyRingFromEnv({ DATA_KEY_V1: 'fedcba9876543210'.repeat(4) }),
 )
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const AT = new Date('2027-01-10T13:05:00.000Z')
 
 // Made-up people only.
@@ -76,22 +77,15 @@ const PERSONAL_VALUES = [
 ]
 
 afterEach(async () => {
-  await db.execute(sql`truncate "guest", "check_in", "stay" cascade`)
+  await resetDatabase(db)
 })
 
 afterAll(async () => {
   await db.$client.end()
 })
 
-let bookingCounter = 5000
-
 async function makeStay(): Promise<string> {
-  const id = randomUUID()
-  bookingCounter += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingCounter}, 761494, ${A10_ID}, 'confirmed', '2027-01-10', '2027-01-13', 'confirmed', now(), now())`)
-  return id
+  return (await insertStay(db, { departureOn: '2027-01-13' })).id
 }
 
 async function newCheckIn(): Promise<CheckInRecord> {
@@ -371,7 +365,7 @@ describe('updateGuest', () => {
       entryMethod: 'typed',
       identity: BG_LEAD,
     })
-    await eraseGuestIdentity(db, saved.id, AT)
+    await purgeStayGuestIdentities(db, checkIn.stayId, AT)
     const result = await updateGuest(
       db,
       cipher,
@@ -392,8 +386,26 @@ describe('check-in status columns', () => {
       houseRulesVersion: 3,
       houseRulesAcceptedAt: AT,
       privacyConfirmedAt: AT,
+      privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
       status: 'not_started',
     })
+  })
+
+  test('a plain update moves updated_at on (the repo does not stamp it by hand)', async () => {
+    const checkIn = await newCheckIn()
+    const old = new Date('2020-01-01T00:00:00Z')
+    await db.execute(
+      sql`update check_in set updated_at = ${old.toISOString()} where id = ${checkIn.id}`,
+    )
+    await confirmPrivacy(db, checkIn.id, AT)
+    const row = (
+      await db.execute(
+        sql`select updated_at from check_in where id = ${checkIn.id}`,
+      )
+    ).rows.at(0)
+    expect(new Date(String(row?.updated_at)).getTime()).toBeGreaterThan(
+      old.getTime(),
+    )
   })
 
   test('completes once; a second call changes nothing', async () => {
@@ -449,7 +461,7 @@ describe('check-in status columns', () => {
 })
 
 describe('purge and erasure', () => {
-  test('eraseGuestIdentity empties identity_enc and keeps the non-personal columns', async () => {
+  test('purgeStayGuestIdentities empties identity_enc and keeps the non-personal columns', async () => {
     const checkIn = await newCheckIn()
     const saved = await addGuest(db, cipher, checkIn, {
       isLead: true,
@@ -463,8 +475,8 @@ describe('purge and erasure', () => {
       { stayId: checkIn.stayId, guestId: saved.id },
       { status: 'confirmed' },
     )
-    expect(await eraseGuestIdentity(db, saved.id, AT)).toBe(true)
-    expect(await eraseGuestIdentity(db, saved.id, AT)).toBe(false)
+    expect(await purgeStayGuestIdentities(db, checkIn.stayId, AT)).toBe(1)
+    expect(await purgeStayGuestIdentities(db, checkIn.stayId, AT)).toBe(0)
     expect(await storedIdentity(saved.id)).toBeNull()
     const read = (await listGuests(db, cipher, checkIn.stayId)).at(0)
     expect(read).toMatchObject({
@@ -500,7 +512,7 @@ describe('purge and erasure', () => {
   })
 })
 
-describe('syncMinorFlags (review L3: the stored minor flag follows the arrival day)', () => {
+describe('syncMinorFlags (the stored minor flag follows the arrival day)', () => {
   // Turns 18 on 2027-01-15: a minor for the booked arrival on the 10th, an adult if the booking moves to the 20th.
   const TURNING_18: Identity = { ...DE_GUEST, birthDate: '2009-01-15' }
 
@@ -546,13 +558,13 @@ describe('syncMinorFlags (review L3: the stored minor flag follows the arrival d
 
   test('leaves purged guests and guests without a birth date alone', async () => {
     const checkIn = await newCheckIn()
-    const purged = await addGuest(db, cipher, checkIn, {
+    await addGuest(db, cipher, checkIn, {
       isLead: false,
       entryMethod: 'typed',
       identity: TURNING_18,
       isMinor: true,
     })
-    await eraseGuestIdentity(db, purged.id, AT)
+    await purgeStayGuestIdentities(db, checkIn.stayId, AT)
     await addGuest(db, cipher, checkIn, {
       isLead: true,
       entryMethod: 'typed',
@@ -565,5 +577,44 @@ describe('syncMinorFlags (review L3: the stored minor flag follows the arrival d
         arrivalOn: '2027-01-20',
       }),
     ).toBe(0)
+  })
+})
+
+describe('reopenPurgedCheckIn', () => {
+  test('a reinstated stay is asked for the privacy confirmation again, whatever the check-in status', async () => {
+    const completed = await newCheckIn()
+    const notStarted = await newCheckIn()
+    for (const record of [completed, notStarted]) {
+      await confirmPrivacy(db, record.id, AT)
+    }
+    await markCheckInCompleted(db, completed.id, {
+      completedBy: 'guest',
+      at: AT,
+    })
+
+    await reopenPurgedCheckIn(db, completed.stayId, [])
+    await reopenPurgedCheckIn(db, notStarted.stayId, [])
+
+    expect(await getCheckIn(db, completed.stayId)).toMatchObject({
+      status: 'not_started',
+      privacyConfirmedAt: null,
+      privacyNoticeVersion: null,
+    })
+    expect(await getCheckIn(db, notStarted.stayId)).toMatchObject({
+      status: 'not_started',
+      privacyConfirmedAt: null,
+      privacyNoticeVersion: null,
+    })
+  })
+
+  test('another stay keeps its privacy confirmation', async () => {
+    const one = await newCheckIn()
+    const two = await newCheckIn()
+    await confirmPrivacy(db, one.id, AT)
+    await confirmPrivacy(db, two.id, AT)
+
+    await reopenPurgedCheckIn(db, one.stayId, [])
+
+    expect((await getCheckIn(db, two.stayId))?.privacyConfirmedAt).toEqual(AT)
   })
 })

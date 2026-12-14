@@ -188,6 +188,10 @@ Only the fields ЕСТИ requires are asked:
 - Check-in is complete **once the lead guest is confirmed ("Save guest") and the house rules are
   accepted** (decision 81). The door code can then be shown (see 3.4), and the
   guides marked "after check-in" unlock. Guests cannot release access themselves.
+- The finished check-in's main action opens the access page ("Door code and how to get in"); "Back
+  to your stay" comes second. Once the lead guest's card is saved, "Share with your group" opens the
+  phone's share sheet with the check-in link (or copies it), with the warning to share it only with
+  people staying in the apartment, because it opens the stay (decision 168).
 - **Release access without check-in** (owner button): for a guest who will not or cannot check in
   online. Airbnb requires an alternative way in on request. The stay then behaves as if checked in,
   but without ID data. The action is logged with the time and an optional note.
@@ -250,7 +254,10 @@ setting can switch scanning off (`checkin.scan_enabled`).
 - *Assumption:* the average nightly price comes from a per-apartment default in settings, which can
   be overridden per stay. The owner decides the price source before the Beds24 invite code is
   created (question 8). *Assumption:* the tourist-package flag is always "no".
-- The owner uploads the file in the ЕСТИ portal, then marks the batch **submitted** in the admin.
+- The ЕСТИ page shows each guest’s masked name, progress and any reason the guest cannot be exported.
+  For a guest already entered in the portal, confirm **Registered by hand** before exporting.
+- The owner uploads the file in the ЕСТИ portal, then confirms **Mark submitted** in the admin.
+  **Undo submission** reopens the same batch in the app. It has no effect on the portal.
 - **Corrections:** new dates or corrected guest data give `UPD` rows. A room move gives `DEL` for
   the old place and `NEW` for the new one (*assumption* until ЕСТИ support answers question 24). A
   cancellation or a no-show gives `DEL` rows.
@@ -263,9 +270,10 @@ setting can switch scanning off (`checkin.scan_enabled`).
   arrive" and "left early (date)" produce `DEL` or `UPD` rows, or void rows not yet exported.
 - The law asks for register entries "immediately upon accommodation". *Assumption:* the owner
   uploads on the arrival day, once the guests have arrived (for example in the evening). At 20:00
-  Sofia time on the arrival day (`esti.reminder_time`) the owner is reminded of any stay whose
+  Sofia time on the arrival day (`esti.reminder_time`), or at the stay's check-in time if that is
+  earlier (decision 126), the owner is reminded of any stay whose
   guests are not yet in a submitted batch, including stays that show "guests missing" and released
-  stays with no guests entered. ЕСТИ
+  stays with no guests entered. A guest who joins later gets a separate seven-day reminder window. ЕСТИ
   night counts also feed the municipal tourist tax (Local Taxes Act, 2022 text), so accuracy
   matters.
 - **Later:** automatic submission through RegiX. That needs an application to МИДТ (formerly МЕУ)
@@ -283,7 +291,7 @@ personal use is within SwitchBot's API terms (the terms forbid commercial use; s
 |---|---|---|
 | A10 apartment door | Provider code (SwitchBot) | A unique code for the stay |
 | A11 apartment door | Provider code (SwitchBot) | A unique code for the stay |
-| Building entrance | **Unknown yet**: instructions or a static code | Text and photos, or a code from settings |
+| Building entrance | A touchscreen intercom with one fixed code for all guests (decision 166); shown after check-in, never after check-out | The code from settings, with text and photos |
 | Lockbox | Static code | **Fallback only**, shown from the arrival day to a guest who completed check-in or was released |
 
 The three methods are **provider code** (created through an API), **static code** (typed in by the
@@ -341,7 +349,7 @@ Rules:
   access page shows "your code has changed" the next time it is opened online. A cancellation
   revokes the code. An extension is a date change of the existing Beds24 booking (owner routine);
   a follow-on booking as a separate booking is not supported (decision 95).
-- **Protected codes:** if the code was already shown and the stay is near, nothing is revoked
+- **Protected codes:** if the guest saw the code on the access page or received it in the booking chat and the stay is near, nothing is revoked
   automatically, neither the code nor the guest link. The owner gets an urgent alert and decides.
   *Assumption:* "near" means from check-in time − 48 hours until check-out
   (`access.protect_hours`). If a held code's window overlaps another stay on the same door, the
@@ -359,7 +367,9 @@ Rules:
     button that reveals the lockbox code and its instructions, sends the owner an urgent alert and
     is logged. The same screen shows the owner's night contact number (`contact.emergency_phone`).
     The number is saved on the phone with the access page, so it shows without a connection;
-    revealing the lockbox code still needs one (decision 80).
+    revealing the lockbox code still needs one (decision 80). Under the night contact, here and
+    before a code shows, the emergency number 112 is offered as a secondary call link; the report
+    page (3.6) shows it too (decision 168).
   - A SwitchBot hub or keypad that is offline raises an urgent alert. A daily check alerts the
     owner (email) about a low lock or keypad battery before an arrival.
 - **Lockbox:** every guest who sees the lockbox code knows it afterwards. After the check-out of
@@ -372,16 +382,21 @@ Rules:
   falls back to the other language.
 - **Blocks:** text, steps with a photo, short video, checklist, info card with a copy button (for
   example the Wi-Fi password), and link button (for example "Open in Maps").
-- **Guides:** shared guides (building, entrance, area) plus notes for each apartment. Each guide is
+- **Guides:** shared guides (building, entrance, area) plus notes for each apartment, and check-out
+  guides, listed last; the home page links them on the departure day (decision 167). Each guide is
   marked visible **before** or **after** check-in. Apartment notes appear only once the stay has a
   real apartment. The house rules are shown from the same settings text used at check-in.
 - The block editor is in the admin. Photos and videos are stored in a Railway bucket in the EU
   region, and thumbnails are made with `sharp` (decision 78). Videos have a poster image the owner
   uploads or picks from a frame.
-- **Offline:** the guest app can be installed on the phone. After check-in, the guides, photos and
-  door code are saved on the phone. Videos load when played.
-- **Design:** a printed welcome book. Serif headings, warm paper tones, calm pacing, light theme
-  only.
+- **Offline:** the guest app can be installed on the phone ("Add to Home Screen"; a web app
+  manifest and Keycard icons, and the installed app opens the guest's own link). After check-in, the guides, photos and
+  door code are saved on the phone. Videos load when played. The first visit to the home page after
+  check-in saves the whole stay in the page's language: the home, access and report pages and every
+  guide the guest may read, also the ones never opened (decision 169).
+- **Design:** "Keycard", a quiet boutique-hotel look (decision 48). Limestone and plaster surfaces,
+  pine green actions, serif titles over a sans text face, tabs at the bottom edge on a phone, light
+  theme only.
 - **Phase 1 adds nothing for the stay, check-out or after-stay stages.** Until the guidebook ships
   (phase 2), the `GUESTLINK` message carries the directions and Wi-Fi, and the platform chat covers
   the rest (decision 85).
@@ -427,13 +442,17 @@ kept in the owner's password manager (decision 84).
 | Link | Not created · written to Beds24 · sent (only once question 14 is answered) · opened by the guest |
 | Check-in | Not started · guests missing · complete (lead guest done) · released without check-in |
 | Door code | Not due · pending · confirmed · failed (fallback shown) · waiting for an apartment · held · revoke unverified |
-| ЕСТИ | Waiting for check-in · data missing (released) · waiting for an apartment · ready · exported · submitted · correction due |
+| ЕСТИ | Waiting for check-in · data missing (released) · waiting for an apartment · blocked · ready · exported · submitted · correction due |
 
 How the app learns that Beds24 actually **sent** the message is an open question (14). Until it is
 answered, the admin shows "written" and "opened", not "sent". "Guests missing" and "waiting for an
 apartment" are derived from the stay's data, not stored (see the data model).
 
-The admin header shows when the reconciler and the Beds24 pull last succeeded.
+The admin header shows when the reconciler and the Beds24 pull last succeeded. It also lists, apart from missing setup, any
+automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and door-code messages in the booking chat
+(`GUEST_MESSAGES=off`). A paused automation is not an outage and raises no alert; the stay page says so when an action
+(for example "Revoke now") has to wait for the pause to end. The owner can set the same two pauses under Settings
+(decision 152), and the header says which switch holds each one.
 
 "Needs attention" lists: held codes whose window overlaps another stay (pinned at the top),
 unassigned Booking.com stays, "guests missing", unconfirmed, failed or "revoke unverified" codes, near-stay changes
@@ -444,7 +463,7 @@ code to change.
 
 ### 3.8 Alerts to the owner
 
-Urgent alerts go to Telegram **and** email. Everything else goes by email only.
+Urgent alerts go to Telegram **and** email. Everything else goes by email only. An urgent alert that repeats until acknowledged repeats on Telegram, or by email when Telegram is not set up (decision 126).
 
 | Event | Telegram | Email |
 |---|---|---|
@@ -459,13 +478,18 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
 | A keypad that holds our codes is missing from SwitchBot's device list | Yes | Yes |
 | Check-in not complete on the arrival day, about 3 h before check-in time (`alerts.checkin_missing_urgent_hours`) | Yes | Yes |
 | Guest link not written to Beds24 after three tries | If arrival is within 72 h (`alerts.link_failure_urgent_hours`) | Yes |
+| A confirmed stay within 72 h of check-in has no guest link written to Beds24 (`link_missing`: the link was not made or its write is failing; not raised during the shadow week, where Beds24 writes are off, or while the link-write alert is open; repeated until acknowledged) | Yes | Yes |
+| A confirmed stay within 72 h of check-in whose apartment has no active access point (`no_access_point`; repeated until acknowledged) | Yes | Yes |
 | Link not opened 48 h before arrival (`alerts.link_unopened_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | Check-in not complete 24 h before arrival (`alerts.checkin_missing_hours`); for a late booking, 60 min after the link is written | No | Yes |
 | A guest who has seen the code gets a new PIN (date change or room move) | No (yes if near: see above) | Yes |
-| Beds24 sync failing (webhook, pull or token) | No | Yes |
+| Beds24 sync failing (webhook, pull or token; for the pull, only once no pull has succeeded for 30 minutes); the alert names the cause | Yes, once (decision 126) | Yes |
+| **Beds24 token refused** (no bookings come in, no links or door-code messages go out until the token is renewed) | Yes, once | Yes |
+| **SwitchBot token refused** (door codes cannot be made, changed or checked; SwitchBot answers the same way once the day's calls are used up) | Yes, once | Yes |
+| **Guest names cannot be read** (a recent or upcoming stay has a name that cannot be decrypted, usually a wrong or changed data key) | Yes, once | Yes |
 | A booking for a room or property the app does not know | No | Yes |
 | A scheduled job has not succeeded for longer than its interval plus `jobs.monitor_grace_minutes` | No | Yes |
-| ЕСТИ: at 20:00 on the arrival day, guests not in a submitted batch | No | Yes |
+| ЕСТИ: at 20:00 on the arrival day (or at check-in time if earlier), guests not in a submitted batch | No | Yes |
 | Low lock or keypad battery before an arrival | No | Yes |
 | SwitchBot calls above half the daily limit | No | Yes |
 | A keypad near its code limit (80%, checked daily) | No | Yes |
@@ -505,7 +529,7 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
   (3.8); SwitchBot holds the door PINs under stay-named labels; Beds24 holds the booking, the link
   and the door-code message (decision 94).
 - **Purge:** ID fields, including the date of issue, are deleted automatically **2 years after
-  check-out** (`retention.id_days` = 730, provisional; decision 88). The Ministry's order asks for
+  check-out** (`retention.id_days` = 732, so a 29 February cannot cut it short; provisional, decision 88). The Ministry's order asks for
   at least 2 years, and the owner's question to ЕСТИ support and the accountant (question 7) can
   still change it. Stays and guest counts are kept.
   - **Cancelled and no-show stays:** if nothing was submitted to ЕСТИ (no registration row with
@@ -517,7 +541,7 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
     (problem-report text and photos, house-rules records) is erased (decision 101).
   - Guests entered during check-in but never confirmed are purged on the normal schedule
     (decision 92).
-  - **House-rules acceptance** is kept as long as the stay's ID fields (730 days from check-out,
+  - **House-rules acceptance** is kept as long as the stay's ID fields (732 days from check-out,
     decision 88), as evidence of what was accepted. "Erase guest data now" clears
     `house_rules_version` and `house_rules_accepted_at` too (decision 101).
 - **Audit log:** viewing, entering, editing or exporting ID data, releasing access without
@@ -537,10 +561,11 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only.
 | 4. Checked in, before arrival | Door code once confirmed ("being prepared" until then), a hint to save it, "after check-in" guides, option to save to the phone. The code also arrives in the platform chat | The reconciler confirms the code and the app sends it in the chat. The owner is alerted if it is not confirmed 24 h before arrival, or if check-in is still missing 24 h before arrival |
 | 5. Arrival day | Entrance instructions and door code. "Code not working?" reveals the lockbox code and shows the night contact number. Otherwise the lockbox code appears only as a fallback, and only to a guest who completed check-in or was released | Urgent alert about 3 h before check-in time if check-in is still missing, repeated until acknowledged. The owner exports ЕСТИ once the guests have arrived and uploads it |
 | 6. During the stay | Phase 1: the platform chat. From phase 2: all guides (also offline); from phase 3: problem report | Alerts the owner |
-| 7. Check-out day | Phase 1: nothing added. From phase 2: the apartment guide with a checklist block, visible after check-in | The code expires at check-out time |
+| 7. Check-out day | Until the check-out time, the home's next step is "Check out by HH:MM" (the stay's effective time) with the check-out guides and where to ask about a late check-out or something left behind: the booking chat on Airbnb and Booking.com, otherwise "write to us" through the report page (decision 167). The evening before, a Beds24 Auto Action gives the time and the steps | The code expires at check-out time |
 | 8. After the stay | Phase 1: nothing added; the link expires | ID data is purged 2 years after check-out |
 
-The guest pages meet WCAG 2.2 AA (decision 99). Phase 1 adds nothing for stages 6 to 8 (decision 85).
+The guest pages meet WCAG 2.2 AA (decision 99). Phase 1 adds nothing for stages 6 to 8 (decision 85), except the
+departure-day card and the "ask about early check-in or late check-out" line on the home page (decision 167).
 
 Variations:
 - **The guest declines online check-in:** the guest says so in the platform chat. The owner taps
@@ -556,8 +581,10 @@ Variations:
   everyone booked is entered (decision 81).
 - **Camera blocked in an in-app browser:** the guest sees "open this page in your browser to scan"
   with a copy-link button, then the typed form (decision 93).
-- **Early check-in or late check-out:** requested in the chat. If the owner agrees, they change the
-  time override and the code is recreated for the new window (decision 100).
+- **Early check-in or late check-out:** requested in the chat. From the arrival day the home page
+  says so in a quiet line ("write to us" for a booking without a platform chat). If the owner
+  agrees, they change the time override and the code is recreated for the new window (decision
+  100), and the departure-day card shows the new time (decision 167).
 - **Same-day booking:** bookings close at the cut-off hour set in Beds24 (*proposal:* 12:00), so the
   link message can arrive before the guest does (decision 87).
 - **Late booking** (arrival within 48 h): the code is created when check-in completes, or right
@@ -670,7 +697,12 @@ or A11 (virtual room 761531), with the owner handling exceptions.
 7. **The scanner works.** MRZ scanning is committed for v1 (decision 96), and the typed form stays as
    the permanent fallback. *Assumption (proposed bar):* on the owner's phone, at least 8 of 10 scans
    of the test documents give a valid read on the first or second try. The spike worked on the
-   owner's iPhone on 2026-12-07; the formal count was not recorded.
+   owner's iPhone on 2026-12-07; the formal count was not recorded. Since 2026-12-09 the scorecard (`pnpm scorecard`) shows the
+   share of guests entered by scan, typed or entered by the owner, and `pnpm bench:mrz` measures the read rate on public
+   specimen documents (the app's own reader in headless Chromium; CI fails below 22 of 24 reads). The first-or-second-try bar
+   on the owner's phone is not measurable from the database, because scan attempts are not stored.
+   The scorecard also counts completed check-ins by the page language stored with them (English,
+   Bulgarian, not recorded; decision 168).
 8. **The guest pages are accessible.** They meet WCAG 2.2 AA, tested in phase 1 with the largest text
    size and a screen reader (decision 99).
 

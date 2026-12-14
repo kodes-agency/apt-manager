@@ -7,7 +7,7 @@ import {
   STAY_START,
   TIMES,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { overlapsAnotherStay } from './signals'
 import type { AccessSignalKind } from './signals'
 

@@ -1,14 +1,21 @@
 // Problem report queries. Every function takes the Drizzle client or a transaction first. `client_id` is unique: a
-// replay from the phone's outbox finds the report it already made instead of making a second one. The text
-// (`message`) and the owner's note are cleared by the purge and by "Erase guest data now"; the row stays.
+// replay from the phone's outbox finds the report it already made instead of making a second one. The text and the
+// owner's note are cleared by the purge and by "Erase guest data now"; the row stays.
+//
+// A guest's free text may hold personal data, so the text and the note are stored encrypted (`message_enc`,
+// `owner_note_enc`). Reports made before that hold plaintext in `message` and `owner_note`; they still read here, and
+// `pnpm data:re-encrypt` moves them into the encrypted columns.
 import { and, count, desc, eq, gte, isNull, sql } from 'drizzle-orm'
+import type {
+  FieldCipher,
+  FieldLocation,
+} from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
-import { PROBLEM_CATEGORIES, problemReport } from './schema'
-import type { PROBLEM_REPORT_STATUSES } from './schema'
+import { PROBLEM_CATEGORIES } from './model/code-lists'
+import type { ProblemCategory, ProblemStatus } from './model/code-lists'
+import { problemReport } from './schema'
 
 export type ProblemsDb = AppDb
-export type ProblemCategory = (typeof PROBLEM_CATEGORIES)[number]
-export type ProblemStatus = (typeof PROBLEM_REPORT_STATUSES)[number]
 
 export interface ProblemReport {
   readonly id: string
@@ -31,7 +38,29 @@ function isCategory(value: string): value is ProblemCategory {
   return (PROBLEM_CATEGORIES as readonly string[]).includes(value)
 }
 
-function toReport(row: Row): ProblemReport {
+const TABLE = 'problem_report'
+const messageWhere = (rowId: string): FieldLocation => ({
+  table: TABLE,
+  column: 'message_enc',
+  rowId,
+})
+const ownerNoteWhere = (rowId: string): FieldLocation => ({
+  table: TABLE,
+  column: 'owner_note_enc',
+  rowId,
+})
+
+/** The encrypted value when there is one, otherwise the plaintext of a report written before encryption. */
+function readText(
+  cipher: FieldCipher,
+  where: FieldLocation,
+  encrypted: string | null,
+  plaintext: string | null,
+): string | null {
+  return encrypted === null ? plaintext : cipher.decrypt(where, encrypted)
+}
+
+function toReport(cipher: FieldCipher, row: Row): ProblemReport {
   // The CHECK constraints hold both lists; a row outside them is a broken database, not a guest's input.
   if (!isCategory(row.category)) {
     throw new Error(`problem_report ${row.id}: unknown category`)
@@ -42,10 +71,20 @@ function toReport(row: Row): ProblemReport {
     apartmentId: row.apartmentId,
     clientId: row.clientId,
     category: row.category,
-    message: row.message,
+    message: readText(
+      cipher,
+      messageWhere(row.id),
+      row.messageEnc,
+      row.message,
+    ),
     status: row.status === 'resolved' ? 'resolved' : 'open',
     resolvedAt: row.resolvedAt,
-    ownerNote: row.ownerNote,
+    ownerNote: readText(
+      cipher,
+      ownerNoteWhere(row.id),
+      row.ownerNoteEnc,
+      row.ownerNote,
+    ),
     purgedAt: row.purgedAt,
     createdAt: row.createdAt,
   }
@@ -68,6 +107,7 @@ export type CreateOutcome =
 
 export async function findReportByClientId(
   db: ProblemsDb,
+  cipher: FieldCipher,
   clientId: string,
 ): Promise<ProblemReport | null> {
   const rows = await db
@@ -75,11 +115,12 @@ export async function findReportByClientId(
     .from(problemReport)
     .where(eq(problemReport.clientId, clientId))
   const row = rows.at(0)
-  return row === undefined ? null : toReport(row)
+  return row === undefined ? null : toReport(cipher, row)
 }
 
 export async function getProblemReport(
   db: ProblemsDb,
+  cipher: FieldCipher,
   id: string,
 ): Promise<ProblemReport | null> {
   const rows = await db
@@ -87,12 +128,13 @@ export async function getProblemReport(
     .from(problemReport)
     .where(eq(problemReport.id, id))
   const row = rows.at(0)
-  return row === undefined ? null : toReport(row)
+  return row === undefined ? null : toReport(cipher, row)
 }
 
 /** Inserts the report, or returns the one that already holds its client id (the unique index decides). */
 export async function createProblemReport(
   db: ProblemsDb,
+  cipher: FieldCipher,
   draft: NewProblemReport,
 ): Promise<CreateOutcome> {
   const rows = await db
@@ -103,7 +145,7 @@ export async function createProblemReport(
       apartmentId: draft.apartmentId,
       clientId: draft.clientId,
       category: draft.category,
-      message: draft.message,
+      messageEnc: cipher.encrypt(messageWhere(draft.id), draft.message),
       status: 'open',
       createdAt: draft.at,
       updatedAt: draft.at,
@@ -111,8 +153,10 @@ export async function createProblemReport(
     .onConflictDoNothing({ target: problemReport.clientId })
     .returning()
   const row = rows.at(0)
-  if (row !== undefined) return { kind: 'created', report: toReport(row) }
-  const existing = await findReportByClientId(db, draft.clientId)
+  if (row !== undefined) {
+    return { kind: 'created', report: toReport(cipher, row) }
+  }
+  const existing = await findReportByClientId(db, cipher, draft.clientId)
   if (existing === null) {
     throw new Error('createProblemReport: conflict without an existing row')
   }
@@ -138,9 +182,29 @@ export async function countStayReportsSince(
   return row?.n ?? 0
 }
 
+// Guest history needs neither the message nor the private owner note.
+export async function listGuestReportHistory(db: ProblemsDb, stayId: string) {
+  const { id, category, status, createdAt, resolvedAt } = problemReport
+  const rows = await db
+    .select({ id, category, status, createdAt, resolvedAt })
+    .from(problemReport)
+    .where(eq(problemReport.stayId, stayId))
+    .orderBy(desc(createdAt), desc(id))
+  return rows.map((row) => {
+    if (!isCategory(row.category)) throw new Error('Unexpected report category')
+    return {
+      ...row,
+      category: row.category,
+      status:
+        row.status === 'resolved' ? ('resolved' as const) : ('open' as const),
+    }
+  })
+}
+
 /** The stay's reports, newest first. */
 export async function listStayReports(
   db: ProblemsDb,
+  cipher: FieldCipher,
   stayId: string,
 ): Promise<readonly ProblemReport[]> {
   const rows = await db
@@ -148,7 +212,7 @@ export async function listStayReports(
     .from(problemReport)
     .where(eq(problemReport.stayId, stayId))
     .orderBy(desc(problemReport.createdAt), desc(problemReport.id))
-  return rows.map(toReport)
+  return rows.map((row) => toReport(cipher, row))
 }
 
 export async function countOpenReports(db: ProblemsDb): Promise<number> {
@@ -180,18 +244,24 @@ export async function countOpenStayReports(
  */
 export async function resolveProblemReport(
   db: ProblemsDb,
+  cipher: FieldCipher,
   input: {
     readonly id: string
     readonly ownerNote: string | null
     readonly at: Date
   },
 ): Promise<ProblemReport | null> {
+  const noteEnc =
+    input.ownerNote === null
+      ? null
+      : cipher.encrypt(ownerNoteWhere(input.id), input.ownerNote)
   const rows = await db
     .update(problemReport)
     .set({
       status: 'resolved',
       resolvedAt: input.at,
-      ownerNote: sql`case when ${problemReport.purgedAt} is null then ${input.ownerNote}::text else null end`,
+      ownerNote: null,
+      ownerNoteEnc: sql`case when ${problemReport.purgedAt} is null then ${noteEnc}::text else null end`,
       updatedAt: input.at,
     })
     .where(
@@ -199,12 +269,14 @@ export async function resolveProblemReport(
     )
     .returning()
   const row = rows.at(0)
-  return row === undefined ? null : toReport(row)
+  return row === undefined ? null : toReport(cipher, row)
 }
 
 const CLEARED = {
   message: null,
+  messageEnc: null,
   ownerNote: null,
+  ownerNoteEnc: null,
 } as const
 
 /**

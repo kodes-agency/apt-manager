@@ -64,6 +64,62 @@
       "when": 1796687050750,
       "tag": "0008_alert_kinds_chat_failed_booking_ignored",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796770133504,
+      "tag": "0009_alert_kinds_link_missing_no_access_point",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796796331930,
+      "tag": "0010_database_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796819720804,
+      "tag": "0011_privacy_notice_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796826252266,
+      "tag": "0012_alert_kind_door_codes_paused",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796827884590,
+      "tag": "0013_access_point_label",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796828322505,
+      "tag": "0014_problem_report_encrypted_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796976565207,
+      "tag": "0015_guide_category_check_out",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797086473332,
+      "tag": "0016_clear_erased_report_fields",
+      "breakpoints": true
     }
   ]
 }

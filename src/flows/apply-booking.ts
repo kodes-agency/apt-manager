@@ -1,42 +1,39 @@
 // apply-booking (architecture 7.1): one Beds24 snapshot, from the webhook or the pull, applied in ONE transaction:
 // the beds24_event row, the stay, the stay's guest link (issue, hold, revoke, unhold, expiry) and the
-// `near_stay_changed` alert (review WR-1: the alert and the change commit or roll back together, so a failed raise
+// `near_stay_changed` alert (the alert and the change commit or roll back together, so a failed raise
 // fails the apply and the retry raises it). No network call: the GUESTLINK write-back, the door codes and the alert's
 // delivery follow on the next 5-minute run (the one Beds24 read, of a same-second tie, happens outside the
 // transaction). The caller turns `alertOwner` / `waitingForApartment` into alerts. Logs ids, kinds and change types
 // only.
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import {
   applyCancelPlan,
   findCurrentLink,
   insertLink,
-  issueLink,
   lastLinkWriteAt,
   lockStayLinks,
-  planLinkForStay,
   unholdLink,
-} from '#/modules/guest-links'
-import type {
-  GuestLinksTx,
-  LinkStatusPlan,
-  StayForLink,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { issueLink, planLinkForStay } from '#/modules/guest-links'
+import type { GuestLinksTx } from '#/modules/guest-links/index.server'
+import type { LinkStatusPlan, StayForLink } from '#/modules/guest-links'
 import {
-  decideApply,
   getStayRecord,
-  isWaitingForApartment,
   listApartments,
   loadApplyBasis,
   persistApply,
-} from '#/modules/stays'
+} from '#/modules/stays/index.server'
+import { decideApply, isWaitingForApartment } from '#/modules/stays'
 import type {
   ApplyBasis,
-  ApplyDecision,
   Beds24EventSource,
+  PersistApplyError,
+} from '#/modules/stays/index.server'
+import type {
+  ApplyDecision,
   BookingSnapshot,
   BookingSource,
   IgnoreReason,
-  PersistApplyError,
   RoomMap,
   StayChangeType,
   StayFacts,
@@ -48,8 +45,10 @@ import { isLockTimeout } from '#/platform/db/lock-timeout'
 import { logError, logInfo } from '#/platform/log'
 import type { LogFields } from '#/platform/log'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import { lockStayCheckIn } from './check-in-support'
 import { isCodeProtected, stayForLink, syncLinkExpiry } from './link-support'
 import { raiseAlertsFrom } from './raise-alerts'
+import { reopenPurgedStay } from './reopen-purged-stay'
 import type { NearStayChangedFact } from './raise-alerts'
 
 /** Settings values the caller reads (settings repo, apartment table, env) and passes in. */
@@ -78,10 +77,12 @@ export interface ApplyBookingDeps {
   readonly now: () => Date
   readonly settings: ApplyBookingSettings
   /**
-   * Reads the booking from Beds24 when two different messages share one modifiedTime (review B2). Null or left out
+   * Reads the booking from Beds24 when two different messages share one modifiedTime. Null or left out
    * (no Beds24 API configured): such a tie is a `conflict`.
    */
   readonly reader?: Pick<BookingSource, 'getBooking'> | null
+  /** How long to wait for the stay's link lock (default LOCK_WAIT_MS, 5 s); tests shorten it. */
+  readonly lockWaitMs?: number
 }
 
 /** What happened to the stay's link. `issue_failed`: the guest origin setting is invalid (logged). */
@@ -147,10 +148,11 @@ async function lockedBasis(
   tx: GuestLinksTx,
   cipher: FieldCipher,
   bookingId: number,
+  lockWaitMs: number | undefined,
 ): Promise<ApplyBasis> {
   const first = await loadApplyBasis(tx, cipher, bookingId)
   if (first.existing === null) return first
-  await lockStayLinks(tx, first.existing.id)
+  await lockStayLinks(tx, first.existing.id, lockWaitMs)
   return loadApplyBasis(tx, cipher, bookingId)
 }
 
@@ -246,8 +248,45 @@ async function nearShownChangesOf(
   return (await wayInShownNear(tx, deps, before, now)) ? near : []
 }
 
+/** The changes that may reopen a purged stay: a reinstatement, or a no-show Beds24 clears (decision 159). */
+const REOPENING_CHANGES: ReadonlySet<StayChangeType> = new Set([
+  'reinstated',
+  'no_show_cleared',
+])
+
 /**
- * Raises `near_stay_changed` for each change inside the apply's transaction (review WR-1): a failed raise throws and
+ * Reopening a purged stay writes the stay row and then the guest and check-in rows. The purge takes the stay's
+ * check-in lock, then the stay row's lock, then writes the guest, registration and check-in rows and the stay row
+ * last. So the apply takes the same check-in lock BEFORE it writes the stay row (after the link lock, which the purge
+ * never takes): both take the check-in lock first and cannot deadlock, and a purge running at that moment finishes
+ * first. Any other change takes no such lock.
+ */
+async function lockCheckInForReopening(
+  tx: AppDb,
+  decision: ApplyDecision,
+): Promise<void> {
+  if (decision.kind !== 'update') return
+  if (!decision.changes.some((c) => REOPENING_CHANGES.has(c.type))) return
+  await lockStayCheckIn(tx, decision.stay.id)
+}
+
+/**
+ * A purged stay that becomes a stay again takes check-in again: one brought back from cancelled, or one whose no-show
+ * Beds24 cleared while it is not cancelled (decision 102 purges a no-show on the cancellation grace). Nothing for a
+ * stay that was never purged.
+ */
+function reopensPurgedStay(
+  decision: ApplyDecision & { readonly kind: 'create' | 'update' },
+  changes: readonly StayChangeType[],
+): boolean {
+  if (changes.includes('reinstated')) return true
+  return (
+    changes.includes('no_show_cleared') && decision.stay.status !== 'cancelled'
+  )
+}
+
+/**
+ * Raises `near_stay_changed` for each change inside the apply's transaction: a failed raise throws and
  * rolls the apply back, so the webhook answers 500 or the pull fails and the next delivery raises it. One open alert
  * per stay and change (the dedupe key).
  */
@@ -273,7 +312,7 @@ async function raiseNearChangeAlerts(
   })
 }
 
-/** After every create/update: the link that fits the stay's status now, then its expiry (H1, H2). */
+/** After every create/update: the link that fits the stay's status now, then its expiry. */
 async function linkSteps(
   tx: AppDb,
   deps: ApplyBookingDeps,
@@ -325,11 +364,76 @@ function skippedOutcome(
  * How a message whose (booking, modifiedAt) is recorded already with other content is treated (persistApply's
  * `tie`). `refuse` for the message as it arrived: neither body's order is trusted. `apply` for the booking just read
  * from Beds24: it is the authoritative state of that second, even one that moves a cancelled stay back to booked
- * (review D4; the same-second guard holds only for a message).
+ * (the same-second guard holds only for a message).
  */
 type TieMode = 'refuse' | 'apply'
 const TIE = { kind: 'tie' } as const
 type AttemptOutcome = ApplyBookingOutcome | typeof TIE
+
+type Basis = Awaited<ReturnType<typeof lockedBasis>>
+
+/** What the booking means for the stay, from the locked basis. */
+async function decideFor(
+  tx: AppDb,
+  deps: ApplyBookingDeps,
+  snapshot: BookingSnapshot,
+  basis: Basis,
+  tie: TieMode,
+  now: Date,
+): Promise<ApplyDecision> {
+  const { settings } = deps
+  const guestLinkWrittenAt =
+    basis.existing === null
+      ? null
+      : await lastLinkWriteAt(tx, basis.existing.id)
+  return decideApply(
+    basis.existing,
+    snapshot,
+    {
+      propertyId: settings.propertyId,
+      rooms: settings.rooms,
+      stayTimes: settings.stayTimes,
+      now,
+      guestLinkWrittenAt,
+      // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included.
+      freshRead: tie === 'apply',
+      existingPurged: basis.existingPurged,
+    },
+    basis.highestSeenModifiedAt,
+  )
+}
+
+/** The work after a create or update is recorded: reopen a purged stay, bring the link and the alerts along. */
+async function followUpOf(
+  tx: AppDb,
+  deps: ApplyBookingDeps,
+  decision: ApplyDecision & { readonly kind: 'create' | 'update' },
+  basis: Basis,
+  now: Date,
+): Promise<ApplyBookingOutcome> {
+  const changes = decision.changes.map((c) => c.type)
+  if (reopensPurgedStay(decision, changes)) {
+    await reopenPurgedStay(tx, decision.stay.id)
+  }
+  const nearShownChanges = await nearShownChangesOf(
+    tx,
+    deps,
+    basis.existing,
+    changes,
+    now,
+  )
+  const steps = await linkSteps(tx, deps, decision.stay, now)
+  await raiseNearChangeAlerts(tx, deps, decision.stay.id, nearShownChanges, now)
+  return {
+    kind: 'applied',
+    stayId: decision.stay.id,
+    created: decision.kind === 'create',
+    changes,
+    ...steps,
+    waitingForApartment: isWaitingForApartment(decision.stay),
+    nearShownChanges,
+  }
+}
 
 async function attempt(
   snapshot: BookingSnapshot,
@@ -338,29 +442,17 @@ async function attempt(
   tie: TieMode,
 ): Promise<AttemptOutcome> {
   const now = deps.now()
-  const { settings } = deps
   return deps.db.transaction(async (tx): Promise<AttemptOutcome> => {
-    const basis = await lockedBasis(tx, deps.cipher, snapshot.bookingId)
-    const guestLinkWrittenAt =
-      basis.existing === null
-        ? null
-        : await lastLinkWriteAt(tx, basis.existing.id)
-    const decision = decideApply(
-      basis.existing,
-      snapshot,
-      {
-        propertyId: settings.propertyId,
-        rooms: settings.rooms,
-        stayTimes: settings.stayTimes,
-        now,
-        guestLinkWrittenAt,
-        // The tie path's snapshot is Beds24's own read: the truth of its second, a reinstatement included (D4).
-        freshRead: tie === 'apply',
-      },
-      basis.highestSeenModifiedAt,
+    const basis = await lockedBasis(
+      tx,
+      deps.cipher,
+      snapshot.bookingId,
+      deps.lockWaitMs,
     )
+    const decision = await decideFor(tx, deps, snapshot, basis, tie, now)
     // The booking read back is older than what is recorded since: nothing to record.
     if (tie === 'apply' && decision.kind === 'stale') return { kind: 'stale' }
+    await lockCheckInForReopening(tx, decision)
     const persisted = await persistApply(tx, deps.cipher, {
       decision,
       bookingId: snapshot.bookingId,
@@ -379,31 +471,7 @@ async function attempt(
     if (decision.kind !== 'create' && decision.kind !== 'update') {
       return skippedOutcome(decision, snapshot)
     }
-    const changes = decision.changes.map((c) => c.type)
-    const nearShownChanges = await nearShownChangesOf(
-      tx,
-      deps,
-      basis.existing,
-      changes,
-      now,
-    )
-    const steps = await linkSteps(tx, deps, decision.stay, now)
-    await raiseNearChangeAlerts(
-      tx,
-      deps,
-      decision.stay.id,
-      nearShownChanges,
-      now,
-    )
-    return {
-      kind: 'applied',
-      stayId: decision.stay.id,
-      created: decision.kind === 'create',
-      changes,
-      ...steps,
-      waitingForApartment: isWaitingForApartment(decision.stay),
-      nearShownChanges,
-    }
+    return followUpOf(tx, deps, decision, basis, now)
   })
 }
 
@@ -440,7 +508,7 @@ async function attemptOrRetry(
 }
 
 /**
- * Two different messages in one Beds24 second (review B2): read the booking from Beds24, outside any transaction,
+ * Two different messages in one Beds24 second: read the booking from Beds24, outside any transaction,
  * and apply what it says now. A failed read is a conflict (the webhook answers 500, the pull fails), so the message
  * is tried again later. A booking Beds24 no longer has is treated as stale: nothing to apply.
  */
@@ -470,7 +538,7 @@ async function resolveTie(
     : outcome
 }
 
-/** Logged for B8: one bad time would otherwise freeze the booking; it is recorded and ignored instead. */
+/** Logged for a change dated too far ahead: one bad time would otherwise freeze the booking; it is recorded and ignored instead. */
 function logFutureTime(snapshot: BookingSnapshot, now: Date): void {
   logInfo('beds24_future_modified_time', {
     bookingId: snapshot.bookingId,

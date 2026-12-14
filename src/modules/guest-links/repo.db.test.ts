@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, afterEach, describe, expect, inject, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../../test/support/advisory-waiters'
 import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
 import { hashToken } from '#/platform/crypto/tokens'
-import { isLockTimeout } from '#/platform/db/lock-timeout'
+import { LOCK_WAIT_MS, isLockTimeout } from '#/platform/db/lock-timeout'
 import { aLink, aStay, now } from './model/fixtures.test-util'
 import { issueLink } from './model/issue-link'
 import type { IssuedLink } from './model/issue-link'
@@ -33,6 +34,7 @@ import {
   unholdLink,
 } from './repo'
 import { guestLink } from './schema'
+import { insertStay } from '../../../test/support/insert-stay'
 
 const db = drizzle(inject('databaseUrl'))
 const cipher = createFieldCipher(
@@ -61,11 +63,10 @@ afterAll(async () => {
 
 // guest-links does not own the stay table, so the tests add stays with plain SQL.
 async function makeStay(): Promise<string> {
-  const id = randomUUID()
-  await db.execute(
-    sql`insert into stay (id, beds24_booking_id, beds24_room_id, status, arrival_on, departure_on, beds24_status, beds24_modified_at, last_synced_at)
-        values (${id}, ${nextBooking++}, 761494, 'confirmed', '2027-01-10', '2027-01-12', 'confirmed', now(), now())`,
-  )
+  const { id } = await insertStay(db, {
+    apartmentId: null,
+    beds24BookingId: nextBooking++,
+  })
   createdStays.push(id)
   return id
 }
@@ -399,7 +400,7 @@ describe('write-back', () => {
     ).toHaveLength(1)
   })
 
-  test('lists never-tried links first, then the least recently tried (D1)', async () => {
+  test('lists never-tried links first, then the least recently tried', async () => {
     const triedFirst = await seedLink()
     const triedLater = await seedLink()
     await markWriteFailed(db, triedFirst.link.id, 'network')
@@ -517,6 +518,37 @@ describe('recordLinkOpen', () => {
     await recordLinkOpen(db, link, new Date('2027-01-09T10:00:00Z'))
     expect((await rawRow(link.id))?.firstOpenedAt).toEqual(first)
   })
+
+  test('an open less than a minute after the recorded one writes nothing', async () => {
+    const { link } = await seedLink()
+    const first = new Date('2027-01-08T10:00:00Z')
+    await recordLinkOpen(db, link, first)
+
+    // The copy is stale (it says "never opened"), so only the statement itself can tell it is too soon.
+    await recordLinkOpen(db, link, new Date('2027-01-08T10:00:59Z'))
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toEqual(first)
+  })
+
+  test('an open a minute or more after the recorded one moves the last open', async () => {
+    const { link } = await seedLink()
+    await recordLinkOpen(db, link, new Date('2027-01-08T10:00:00Z'))
+    const later = new Date('2027-01-08T10:01:00Z')
+
+    await recordLinkOpen(db, link, later)
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toEqual(later)
+  })
+
+  test('a copy that already shows a recent open does not even ask the database', async () => {
+    const { link } = await seedLink()
+    // The stored row was never opened; only the in-memory copy says "30 seconds ago".
+    const copy = { ...link, lastOpenedAt: new Date('2027-01-08T10:00:30Z') }
+
+    await recordLinkOpen(db, copy, new Date('2027-01-08T10:00:45Z'))
+
+    expect((await rawRow(link.id))?.lastOpenedAt).toBeNull()
+  })
 })
 
 describe('purgeLinksExpiredBefore', () => {
@@ -536,7 +568,7 @@ describe('purgeLinksExpiredBefore', () => {
   })
 })
 
-describe('expiry follows the stay (H1)', () => {
+describe('expiry follows the stay', () => {
   test('a link past its old expiry, moved later, is listed for its write again', async () => {
     const { link } = await seedLink()
     const afterOldExpiry = new Date(link.expiresAt.getTime() + 60_000)
@@ -565,7 +597,7 @@ describe('expiry follows the stay (H1)', () => {
   })
 })
 
-describe('lastLinkWriteAt (M1 input for decideApply)', () => {
+describe('lastLinkWriteAt (input for decideApply)', () => {
   test('is null for a stay whose link was never written', async () => {
     const { stayId } = await seedLink()
     expect(await lastLinkWriteAt(db, stayId)).toBeNull()
@@ -593,24 +625,48 @@ describe('lastLinkWriteAt (M1 input for decideApply)', () => {
   })
 })
 
-describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
-  const pause = (ms: number) =>
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, ms)
-    })
+// The wait the tests use where production waits LOCK_WAIT_MS.
+const SHORT_WAIT_MS = 200
 
-  /** Holds the lock for stay `first` while a second transaction asks for stay `second`; returns the event order. */
+describe('lockStayLinks wait', () => {
+  async function lockTimeoutAfterLock(waitMs?: number): Promise<string> {
+    return db.transaction(async (tx) => {
+      await lockStayLinks(tx, randomUUID(), waitMs)
+      const result = await tx.execute(
+        sql`select current_setting('lock_timeout') as value`,
+      )
+      return String(result.rows.at(0)?.value)
+    })
+  }
+
+  test('waits 5000 ms in production (the default) and as long as the caller says in tests', async () => {
+    expect(LOCK_WAIT_MS).toBe(5_000)
+    expect(await lockTimeoutAfterLock()).toBe('5s')
+    expect(await lockTimeoutAfterLock(SHORT_WAIT_MS)).toBe('200ms')
+  })
+})
+
+describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
+  /**
+   * Holds the lock for stay `first` while a second transaction asks for stay `second`; returns the event order. The
+   * holder lets go only once the outcome is certain: for another stay when the second transaction has finished, for the
+   * same stay when the second one is seen waiting on the lock. No sleeping on a guess.
+   */
   async function race(first: string, second: string): Promise<string[]> {
     const events: string[] = []
     let locked: () => void = () => undefined
     const firstLocked = new Promise<void>((resolve) => {
       locked = resolve
     })
+    let release: () => void = () => undefined
+    const mayFinish = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const holder = db.transaction(async (tx) => {
       await lockStayLinks(tx, first)
       events.push('first locked')
       locked()
-      await pause(300)
+      await mayFinish
       events.push('first done')
     })
     await firstLocked
@@ -618,6 +674,12 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
       await lockStayLinks(tx, second)
       events.push('second locked')
     })
+    if (first === second) {
+      await waitForAdvisoryLockWaiter(db, 'the stay lock')
+    } else {
+      await waiter
+    }
+    release()
     await Promise.all([holder, waiter])
     return events
   }
@@ -641,7 +703,7 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
     ])
   })
 
-  test('a waiter gives up after about 5 s with a lock timeout', async () => {
+  test('a waiter gives up when its wait runs out, with a lock timeout', async () => {
     const stayId = await makeStay()
     let release: () => void = () => undefined
     let locked: () => void = () => undefined
@@ -660,7 +722,7 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
 
     const waited = await db
       .transaction(async (tx) => {
-        await lockStayLinks(tx, stayId)
+        await lockStayLinks(tx, stayId, SHORT_WAIT_MS)
       })
       .then(
         () => 'locked',
@@ -671,9 +733,9 @@ describe('lockStayLinks (Replace vs the 5-minute write-back)', () => {
     await holder
 
     expect(waited).toBe('timed out')
-    expect(waitedMs).toBeGreaterThanOrEqual(4_500)
-    expect(waitedMs).toBeLessThan(9_000)
-  }, 20_000)
+    expect(waitedMs).toBeGreaterThanOrEqual(SHORT_WAIT_MS - 50)
+    expect(waitedMs).toBeLessThan(SHORT_WAIT_MS * 10)
+  })
 
   test('the lock ends with the transaction, also on rollback', async () => {
     const stayId = await makeStay()

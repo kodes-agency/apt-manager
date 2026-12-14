@@ -3,13 +3,15 @@
 //
 // The browser reaches the server through a small proxy the test controls: `cut` closes it (no connection, as in
 // airplane mode), `down` answers 502 (Railway's edge during a redeploy), `hang` never answers (a dead network that
-// still looks connected), `gone` answers 410 (a replaced link), `no-store` marks every answer no-store.
+// still looks connected), `gone` answers 410 (a replaced link), `no-store` marks every answer no-store. The page head's
+// manifest and favicons are saved with the page: WebKit holds the page's load until its manifest arrives.
 // Playwright's own offline switch breaks pages served by a service worker in WebKit.
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chromium, webkit } from 'playwright'
 import type { Browser, BrowserType, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { HEAD_FILES } from '#/shared/app-icons'
 
 const { url: serverUrl } = inject('server')
 const SAVED = 'Saved on this phone'
@@ -120,10 +122,23 @@ describe.each([
     expect(savedCopy).not.toBeNull()
 
     connection.cut()
+    // Both visits must hydrate cleanly, even when WebKit and Node format dates differently.
+    expect(await page.pageErrors()).toEqual([])
     await page.reload()
 
     await page.getByText(SAVED_COPY).waitFor()
     expect(await renderedAt(page)).toBe(savedCopy)
+    expect(await page.pageErrors()).toEqual([])
+    await page.context().close()
+  })
+
+  test('the manifest and favicons are saved with the page, so a saved page never waits on them', async () => {
+    const connection = await openConnection()
+    const { page } = await visitOnce(connection)
+    expect(await savedEntries(page)).toEqual(
+      expect.arrayContaining([...HEAD_FILES]),
+    )
+    connection.cut()
     await page.context().close()
   })
 
@@ -185,6 +200,66 @@ describe.each([
     await page.context().close()
   })
 
+  /** Asks the worker to save this page again, as the page does itself (src/pwa/save-for-offline.ts). */
+  function askToSave(
+    page: Page,
+    fresh: boolean,
+    assets: string[] = [],
+  ): Promise<unknown> {
+    return page.evaluate(
+      async (options) => {
+        const { active } = await navigator.serviceWorker.ready
+        return new Promise<unknown>((resolve) => {
+          navigator.serviceWorker.addEventListener('message', (event) =>
+            resolve(event.data),
+          )
+          active?.postMessage({
+            type: 'save-page',
+            id: 'again',
+            ...options,
+          })
+        })
+      },
+      { fresh, assets },
+    )
+  }
+
+  test('a missing route script prevents a save confirmation, a missing font can fall back', async () => {
+    const connection = await openConnection()
+    const { page } = await visitOnce(connection)
+    try {
+      connection.set('down')
+      expect(
+        await askToSave(page, false, ['/assets/unavailable.js']),
+      ).toMatchObject({ saved: false })
+      expect(
+        await askToSave(page, false, ['/assets/unavailable.woff2']),
+      ).toMatchObject({ saved: true })
+    } finally {
+      connection.cut()
+      await page.context().close()
+    }
+  })
+
+  test('a save marked fresh replaces a copy saved a moment ago; a plain one keeps it', async () => {
+    const connection = await openConnection()
+    const { page, savedCopy } = await visitOnce(connection)
+
+    expect(await askToSave(page, false)).toMatchObject({ saved: true })
+    expect(await savedRender(page)).toBe(savedCopy)
+
+    expect(await askToSave(page, true)).toMatchObject({ saved: true })
+    const freshCopy = await savedRender(page)
+    expect(freshCopy).not.toBeNull()
+    expect(freshCopy).not.toBe(savedCopy)
+
+    connection.cut()
+    await page.reload()
+    await page.getByText(SAVED_COPY).waitFor()
+    expect(await renderedAt(page)).toBe(freshCopy)
+    await page.context().close()
+  })
+
   test('a page the server says is gone (a replaced link) is no longer kept', async () => {
     const connection = await openConnection()
     const { page } = await visitOnce(connection)
@@ -228,6 +303,7 @@ describe.each([
       type: 'save-page-result',
       id: 'from-admin',
       saved: false,
+      stay: false,
     })
     expect(
       (await savedEntries(page)).filter((entry) => entry.startsWith('/admin')),

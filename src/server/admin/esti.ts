@@ -12,8 +12,6 @@ import { setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
-import { rowHashKeyFromEnv } from '#/platform/crypto/derive-key'
-import { getEnv } from '#/platform/env'
 import { correctionDoneInput, setEstiIdInput } from './esti-inputs'
 import {
   correctionDoneForOwner,
@@ -22,16 +20,15 @@ import {
   exportForOwner,
   loadEstiPage,
   markSubmittedForOwner,
+  undoSubmittedForOwner,
+  registeredByHandForOwner,
 } from './esti-work'
 
 const MAX_ID_LENGTH = 64
 const id = z.string().max(MAX_ID_LENGTH)
 
 function ownerDeps() {
-  return {
-    services: getServices(),
-    hashKey: rowHashKeyFromEnv(getEnv()),
-  }
+  return { services: getServices() }
 }
 
 // Plans on load (it writes registration rows), so the route is never preloaded on hover (`preload: false`).
@@ -51,6 +48,16 @@ export const markBatchSubmittedFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(z.object({ batchId: id }))
   .handler(({ data }) => markSubmittedForOwner(getServices(), data.batchId))
+
+export const undoSubmittedFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(z.object({ batchId: z.uuid() }))
+  .handler(({ data }) => undoSubmittedForOwner(getServices(), data.batchId))
+
+export const registeredByHandFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(correctionDoneInput)
+  .handler(({ data }) => registeredByHandForOwner(ownerDeps(), data))
 
 export const discardBatchFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])

@@ -2,7 +2,7 @@
 // sees "The host has been told"; the owner sees it on /admin/problems, reads the message (audited) and resolves it,
 // which closes its alert too; a report sent without a connection is saved on the phone and sent exactly once when the
 // phone is back online. Each page at 320 and 1440 px: no CSP violation, no console error, no sideways scroll, axe
-// WCAG 2.2 AA. Made-up text only. Screenshots go to UI_SCREENS_DIR/wave-8-problems when UI_SCREENS_DIR is set.
+// WCAG 2.2 AA. Made-up text only. Screenshots go to UI_SCREENS_DIR/guest-problems when UI_SCREENS_DIR is set.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -10,6 +10,10 @@ import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import {
+  createFieldCipher,
+  keyRingFromEnv,
+} from '#/platform/crypto/field-encryption'
 import type { CookieJar } from '../support/cookie-jar'
 import {
   auditActions,
@@ -21,12 +25,16 @@ import {
 import type { SeededStay } from '../support/guest-pages-seed'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
 import '../support/locator-matchers'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
 const server = inject('server')
+const cipher = createFieldCipher(
+  keyRingFromEnv({ DATA_KEY_V1: inject('dataKeyV1') }),
+)
 const WIDTHS = [320, 1440] as const
 const HEIGHT = 900
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
-  ? join(process.env.UI_SCREENS_DIR, 'wave-8-problems')
+  ? join(process.env.UI_SCREENS_DIR, 'guest-problems')
   : undefined
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const REPORT_TEXT = 'The radiator in the bedroom stays cold since this morning.'
@@ -106,28 +114,11 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() !== 'error') return
-    if (options.ignore?.test(message.text())) return
-    errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page, { ignore: options.ignore })
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
   await hydrated(page)
   return { page, context, errors }
-}
-
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-  await page.evaluate(() => document.fonts.ready)
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -152,9 +143,7 @@ async function expectClean({ page, errors }: Visit): Promise<void> {
 }
 
 async function expectAxeClean(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
-  )
+  await settled(page)
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   expect(
     results.violations.map(
@@ -170,11 +159,27 @@ interface ReportRow {
   readonly message: string | null
 }
 
+/** The stored rows, with the text decrypted: the plaintext column stays empty, the text is in `message_enc`. */
 async function reportsOf(stay: SeededStay): Promise<ReportRow[]> {
   const result = await db.execute(
-    sql`select id, category, status, message from problem_report where stay_id = ${stay.stayId}`,
+    sql`select id, category, status, message, message_enc from problem_report where stay_id = ${stay.stayId}`,
   )
-  return result.rows as unknown as ReportRow[]
+  const rows = result.rows as unknown as Array<
+    ReportRow & { readonly message_enc: string | null }
+  >
+  return rows.map(({ message_enc: enc, message, ...row }) => {
+    expect(message).toBeNull()
+    return {
+      ...row,
+      message:
+        enc === null
+          ? null
+          : cipher.decrypt(
+              { table: 'problem_report', column: 'message_enc', rowId: row.id },
+              enc,
+            ),
+    }
+  })
 }
 
 async function problemAlerts(): Promise<
@@ -381,4 +386,70 @@ describe('every problem page at both widths', () => {
       await owner.context.close()
     },
   )
+})
+
+// A guest's phone may hold a report saved by the app as it was before a deploy. It replays it to the id it knew, with
+// the input it knew, in the wire form today's client uses. Both are written out here on purpose (not taken from
+// function-ids.ts or the validator), so a change to either fails this test.
+const SEND_REPORT_ID =
+  'ab6349ea46bea88a034a058dc0ed97e1d88ef913d6247c723c151541de52e175'
+
+/** `{ data, context: {} }` in Seroval's JSON form, as the client sends a POST server function's input. */
+function queuedPayload(data: Readonly<Record<string, string>>): string {
+  const keys = Object.keys(data)
+  const node = {
+    t: 10,
+    i: 0,
+    p: {
+      k: ['data', 'context'],
+      v: [
+        {
+          t: 10,
+          i: 1,
+          p: { k: keys, v: keys.map((key) => ({ t: 1, s: data[key] })) },
+          o: 0,
+        },
+        { t: 10, i: 2, p: { k: [], v: [] }, o: 0 },
+      ],
+    },
+    o: 0,
+  }
+  return JSON.stringify({ t: node, f: 127, m: [] })
+}
+
+describe('a report queued on a phone by the app before this build', () => {
+  test('is accepted on its frozen id with its old input, and saved once', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    const send = () =>
+      fetch(`${server.url}/_serverFn/${SEND_REPORT_ID}`, {
+        method: 'POST',
+        headers: {
+          'x-tsr-serverFn': 'true',
+          accept: 'application/json',
+          'content-type': 'application/json',
+          origin: server.origin,
+          'sec-fetch-site': 'same-origin',
+          'x-real-ip': '198.51.100.77',
+        },
+        body: queuedPayload({
+          token: stay.token,
+          clientId: '5b0c7a52-6f0e-4d47-9a8e-3f1f6c2b9d10',
+          category: 'wifi',
+          message: 'The wifi drops every few minutes.',
+        }),
+      })
+
+    const first = await send()
+    expect(first.status).toBe(200)
+    expect(await first.text()).toContain('reported')
+    // The outbox replays after a lost answer: the same client id is answered, not saved again.
+    const replay = await send()
+    expect(replay.status).toBe(200)
+    expect(await replay.text()).toContain('already_sent')
+    expect((await reportsOf(stay)).map((r) => r.category)).toEqual(['wifi'])
+  })
 })

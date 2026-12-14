@@ -3,14 +3,27 @@
 // The partial unique index (one unrevoked link per stay) is the race guard: a conflict is a typed result, never a
 // database error crossing the module boundary.
 import { createHash } from 'node:crypto'
-import { and, asc, desc, eq, gte, isNull, lt, max, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNull,
+  lt,
+  lte,
+  max,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
 import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
-import { withLockTimeout } from '#/platform/db/lock-timeout'
+import { LOCK_WAIT_MS, withLockTimeout } from '#/platform/db/lock-timeout'
+import { readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -27,8 +40,8 @@ import { recordWriteSuccess } from './model/write-back'
 import {
   GUEST_LINK_REVOKE_REASONS,
   LINK_WRITE_ERROR_KINDS,
-  guestLink,
-} from './schema'
+} from './model/code-lists'
+import { guestLink } from './schema'
 
 /** The Drizzle client or a transaction. */
 // The schema argument is `unknown`-valued so both getDb() (typed with the app schema) and a bare drizzle() fit.
@@ -55,14 +68,11 @@ const urlWhere = (rowId: string): FieldLocation => ({
 // --- Row <-> model ---------------------------------------------------------------------------------------------
 
 function revokeReasonOf(value: string | null): LinkRevokeReason | null {
-  if (value === null) return null
-  const found = GUEST_LINK_REVOKE_REASONS.find((reason) => reason === value)
-  if (found === undefined) {
-    throw new Error(
-      'guest_link.revoke_reason holds a value the app cannot read',
-    )
-  }
-  return found
+  return readEnumOrNull(
+    GUEST_LINK_REVOKE_REASONS,
+    value,
+    'guest_link.revoke_reason',
+  )
 }
 
 function isWriteErrorKind(value: unknown): value is LinkWriteErrorKind {
@@ -102,7 +112,7 @@ export type InsertLinkError = 'active_link_exists'
 /**
  * Stores an issued link: the record's row with the token hash, and the secret's URL encrypted. The token itself is
  * dropped here; the flow shows it once (or reads the URL back from Beds24 later). The secret is a separate argument
- * (L1) so a record can never carry it in by accident. A stay that does not exist is a programming error and throws.
+ * so a record can never carry it in by accident. A stay that does not exist is a programming error and throws.
  */
 export async function insertLink(
   db: GuestLinksDb,
@@ -187,7 +197,7 @@ export async function applyReplacePlan(
 
 /**
  * When the app last wrote a GUESTLINK item for the stay: the latest `written_at` of any of its links (a replaced
- * link's write still counts until the new one is written), or null. decideApply's `guestLinkWrittenAt` (M1).
+ * link's write still counts until the new one is written), or null. decideApply's `guestLinkWrittenAt`.
  */
 export async function lastLinkWriteAt(
   db: GuestLinksDb,
@@ -303,15 +313,16 @@ function stayLinksLockKey(stayId: string): string {
  * re-read the stay and its current link: a caller that waited must see what the first one did. Outside a
  * transaction it would be released at once, so it takes a transaction only.
  *
- * The wait is bounded (review B3): it sets the transaction's `lock_timeout` (LOCK_WAIT_MS, 5 s) first, so a caller
+ * The wait is bounded: it sets the transaction's `lock_timeout` (`waitMs`, default LOCK_WAIT_MS, 5 s) first, so a caller
  * behind a slow Beds24 write fails with Postgres 55P03 instead of waiting; `isLockTimeout` recognises it. The
  * timeout stays for the rest of the transaction, so later row locks are bounded too.
  */
 export async function lockStayLinks(
   tx: GuestLinksTx,
   stayId: string,
+  waitMs: number = LOCK_WAIT_MS,
 ): Promise<void> {
-  await withLockTimeout(tx)
+  await withLockTimeout(tx, waitMs)
   await tx.execute(
     sql`select pg_advisory_xact_lock(${stayLinksLockKey(stayId)}::bigint)`,
   )
@@ -349,7 +360,7 @@ const lastTriedAt = sql`case when ${guestLink.writeAttempts} = 0 then null else 
 
 /**
  * Unwritten, unrevoked, unheld, unexpired links, least recently tried first: never-tried links, oldest first, then the
- * failed ones by their last try (review D1: a link that keeps failing must not hold back the ones behind it). The
+ * failed ones by their last try (a link that keeps failing must not hold back the ones behind it). The
  * flow still asks `writeEligibility` for the stay side. A link whose URL is missing cannot be written; it is logged
  * and left out.
  */
@@ -391,7 +402,7 @@ export async function listLinksNeedingWrite(
 
 /**
  * The stored (decrypted) URL of one link: set from its issue until its Beds24 write succeeded, else null. Read it
- * under lockStayLinks right before writing, so the URL and the link it belongs to cannot drift apart (review B1).
+ * under lockStayLinks right before writing, so the URL and the link it belongs to cannot drift apart.
  */
 export async function getLinkUrl(
   db: GuestLinksDb,
@@ -458,15 +469,22 @@ export async function markWriteFailed(
 
 // --- Opens and retention ---------------------------------------------------------------------------------------
 
+/** The last open is not moved for an open less than this long after the recorded one: a page load makes many. */
+const OPEN_RECORD_INTERVAL_MS = 60_000
+
 /**
  * Bookkeeping after a successful resolve (`recordOpen`). The stored first open always wins, even over a stale copy of
- * the record. Callers may skip this for opens seconds apart to save writes.
+ * the record. An open less than a minute after the recorded one writes nothing: the copy of the record read a moment
+ * ago says so without a query, and the UPDATE's own condition settles it when the copy is stale or two opens race, so
+ * this never reads and then writes.
  */
 export async function recordLinkOpen(
   db: GuestLinksDb,
   link: GuestLinkRecord,
   now: Date,
 ): Promise<void> {
+  const staleBefore = new Date(now.getTime() - OPEN_RECORD_INTERVAL_MS)
+  if (link.lastOpenedAt !== null && link.lastOpenedAt > staleBefore) return
   const times = recordOpen(link, now)
   await db
     .update(guestLink)
@@ -474,7 +492,15 @@ export async function recordLinkOpen(
       firstOpenedAt: sql`coalesce(${guestLink.firstOpenedAt}, ${times.firstOpenedAt.toISOString()}::timestamptz)`,
       lastOpenedAt: times.lastOpenedAt,
     })
-    .where(eq(guestLink.id, link.id))
+    .where(
+      and(
+        eq(guestLink.id, link.id),
+        or(
+          isNull(guestLink.lastOpenedAt),
+          lte(guestLink.lastOpenedAt, staleBefore),
+        ),
+      ),
+    )
 }
 
 /** Retention (data-model.md): links that expired before `cutoff` (expiry + 30 days) are deleted. Returns the count. */

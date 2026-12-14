@@ -1,6 +1,6 @@
 // When each time-based alert becomes due. Pure: `now` and every setting are passed in. All times are instants; the
 // caller works out check-in time (check_in_at) from the stay and the owner's overrides.
-import { sofiaWallTime } from '#/shared/sofia-time'
+import { sofiaDateOf, sofiaWallTime } from '#/shared/sofia-time'
 
 const MS_PER_MINUTE = 60_000
 const MS_PER_HOUR = 3_600_000
@@ -75,12 +75,22 @@ export function checkinMissingUrgentDueAt(
   )
 }
 
-/** The ЕСТИ reminder: `esti.reminder_time` (Sofia) on the arrival day. */
+/**
+ * The ЕСТИ reminder: `esti.reminder_time` (Sofia) on the arrival day, or the stay's check-in time when that comes
+ * first (the law asks for the entry "immediately" on accommodation, so a check-in before the reminder time is not
+ * waited out). A check-in time that is not on the arrival day is ignored.
+ */
 export function estiReminderDueAt(
   arrivalOn: string,
   reminderTime: string,
+  checkInAt: Date | null = null,
 ): Date {
-  return sofiaWallTime(arrivalOn, reminderTime)
+  const atReminderTime = sofiaWallTime(arrivalOn, reminderTime)
+  const checkInOnArrivalDay =
+    checkInAt !== null && sofiaDateOf(checkInAt) === arrivalOn
+  return checkInOnArrivalDay && checkInAt.getTime() < atReminderTime.getTime()
+    ? checkInAt
+    : atReminderTime
 }
 
 export interface EstiReminderInput {
@@ -114,6 +124,19 @@ export function isArrivalWithin(
  * missing time can only make the alert more urgent.
  */
 export function linkFailureIsUrgent(
+  arrivalOn: string,
+  checkInAt: Date | null,
+  now: Date,
+  hours: number,
+): boolean {
+  return arrivesWithin(arrivalOn, checkInAt, now, hours)
+}
+
+/**
+ * Whether a stay's arrival is at most `hours` away, or already past. Without a check-in time the arrival day starts
+ * at midnight Sofia, which is never later than any real check-in time.
+ */
+export function arrivesWithin(
   arrivalOn: string,
   checkInAt: Date | null,
   now: Date,

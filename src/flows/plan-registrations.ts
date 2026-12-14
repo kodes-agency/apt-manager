@@ -1,17 +1,17 @@
-// Plans the ЕСТИ rows of one stay, or of every stay in a window (architecture 7.4 step 1): loads the stay with its
-// effective times, the decrypted guests, the apartments' ЕСТИ settings and the stored rows, runs
-// planRegistrationRows and writes its plan, re-planning until nothing is added or voided. Returns, per stay, the
-// blockers (field names and kinds, never a value) for the ЕСТИ page and the arrival-day alert step. The settle
-// helpers are exported so the export and the batch admin flows plan inside their own transaction.
-import { sql } from 'drizzle-orm'
-import { listGuests } from '#/modules/check-in'
-import type { GuestRecord } from '#/modules/check-in'
+// Settles the ЕСТИ rows of a stay (architecture 7.4 step 1): loads the stay with its effective times, the decrypted
+// guests, the apartments' ЕСТИ settings and the stored rows, runs planRegistrationRows and writes its plan,
+// re-planning until nothing is added or voided. Returns, per stay, the blockers (field names and kinds, never a
+// value). The export and the batch admin flows call settleStay and settleStays inside their own transaction, after
+// lockRegistrations.
+import { listRegistrationGuests } from '#/modules/check-in/index.server'
+import type { RegistrationGuest } from '#/modules/check-in/index.server'
 import {
   applyRegistrationPlan,
   listPendingRegistrations,
   listStayRegistrations,
-  planRegistrationRows,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
+import { planRegistrationRows } from '#/modules/registration'
 import type {
   ExportableRow,
   HashKey,
@@ -22,13 +22,19 @@ import type {
 } from '#/modules/registration'
 import {
   listApartments,
-  effectiveStayTimes,
   getStayRecord,
   listStaysInWindow,
-} from '#/modules/stays'
-import type { StayRecord, StayTimeSettings, StayWindow } from '#/modules/stays'
+} from '#/modules/stays/index.server'
+import { effectiveStayTimes } from '#/modules/stays'
+import type { StayRecord, StayTimeSettings } from '#/modules/stays'
+import type { StayWindow } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
+import {
+  isLockTimeout,
+  lockNamedXact,
+  withLockTimeout,
+} from '#/platform/db/lock-timeout'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -61,39 +67,45 @@ export interface SettledStay {
   readonly added: number
   readonly voided: number
   readonly blockers: readonly PlanBlocker[]
+  readonly guests: readonly SettledGuest[]
   /** Pending rows that say what today's data says, with the content to put in a file. */
   readonly exportable: readonly ExportableRow[]
 }
-
-export type PlanTarget =
-  | { readonly stayId: string }
-  /** Every stay present in the window, plus every stay that still has pending rows. */
-  | { readonly window: StayWindow }
-
-/** One stay for the ЕСТИ page and the alert step: ids, counts, kinds and field names, never a personal value. */
-export interface StayPlanState extends Omit<SettledStay, 'exportable'> {
-  /** The pending rows ready to go in a file (or onto the corrections list). */
-  readonly exportableIds: readonly string[]
-}
-
-export interface PlanSummary {
-  readonly stays: readonly StayPlanState[]
-  readonly added: number
-  readonly voided: number
-}
-
-export type PlanError = 'stay_not_found' | 'invalid_window'
 
 const LOCK_NAME = 'registration.plan'
 
 /**
  * Serialises every registration write (plan, export, batch actions) with one transaction-scoped advisory lock: two
- * runs planning the same guest at once would each add a NEW row. Call it first inside the transaction.
+ * runs planning the same guest at once would each add a NEW row. Call it first inside the transaction. The wait is
+ * bounded (LOCK_WAIT_MS unless the transaction already has a shorter bound, or `waitMs` is given: tests).
  */
-export async function lockRegistrations(tx: AppDb): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${LOCK_NAME}, 0))`,
-  )
+export async function lockRegistrations(
+  tx: AppDb,
+  waitMs?: number,
+): Promise<void> {
+  if (waitMs !== undefined) await withLockTimeout(tx, waitMs)
+  await lockNamedXact(tx, LOCK_NAME)
+}
+
+/** The registration lock stayed taken past its wait: nothing was written; the owner tries again in a moment. */
+export type RegistrationsBusy = { readonly kind: 'busy' }
+
+/**
+ * Runs an owner's registration write. When the registration lock stays taken past its wait (an export, the planning
+ * of the 5-minute run or another action in flight), the answer is `busy`, which the ЕСТИ page puts as "try again in
+ * a moment", instead of a server error.
+ */
+export async function busyOnRegistrationLock<T, TError>(
+  action: string,
+  write: () => Promise<Result<T, TError>>,
+): Promise<Result<T, TError | RegistrationsBusy>> {
+  try {
+    return await write()
+  } catch (error: unknown) {
+    if (!isLockTimeout(error)) throw error
+    logInfo('esti_busy', { action })
+    return err({ kind: 'busy' })
+  }
 }
 
 /** Every apartment with its ЕСТИ settings (place uin, floor, default night price live on the apartment row). */
@@ -133,20 +145,21 @@ export function toPlanStay(
   }
 }
 
-export function toPlanGuest(guest: GuestRecord): PlanGuest {
+export function toPlanGuest(guest: RegistrationGuest): PlanGuest {
   return {
     id: guest.id,
     status: guest.status,
     arrivalOn: guest.arrivalOn,
     departureOn: guest.departureOn,
     identity: guest.identity,
+    identityUnreadable: guest.identityUnreadable,
   }
 }
 
 interface StayInputs {
   readonly record: StayRecord
   readonly stay: PlanStay
-  readonly guests: readonly PlanGuest[]
+  readonly guests: readonly RegistrationGuest[]
 }
 
 async function loadStayInputs(
@@ -154,14 +167,78 @@ async function loadStayInputs(
   deps: RegistrationPlanDeps,
   stayId: string,
 ): Promise<StayInputs | null> {
-  const record = await getStayRecord(tx, deps.cipher, stayId)
+  // Registration rows carry the guests' own data, never the lead name, so it is not decrypted here.
+  const record = await getStayRecord(tx, deps.cipher, stayId, {
+    decryptName: false,
+  })
   if (record === null) return null
-  const guests = await listGuests(tx, deps.cipher, stayId)
+  const guests = await listRegistrationGuests(tx, deps.cipher, stayId)
   return {
     record,
     stay: toPlanStay(record, deps.stayTimes),
-    guests: guests.map(toPlanGuest),
+    guests,
   }
+}
+
+export interface SettledGuest {
+  readonly guestId: string
+  readonly stayId: string
+  readonly apartmentId: string | null
+  readonly arrivalOn: string
+  readonly position: number
+  readonly reason: PlanBlocker['kind'] | null
+  readonly registrationId: string | null
+  readonly state:
+    'blocked' | 'held' | 'pending' | 'exported' | 'submitted' | 'done_in_portal'
+}
+
+/** Only anonymous metadata leaves the planner. A stay-wide blocker applies to each confirmed guest. */
+function settledGuests(
+  inputs: StayInputs,
+  rows: readonly RegistrationRecord[],
+  blockers: readonly PlanBlocker[],
+): readonly SettledGuest[] {
+  const { stay } = inputs
+  return inputs.guests.flatMap((guest): SettledGuest[] => {
+    if (guest.purgedAt !== null) return []
+    const live = rows.filter(
+      (r) => r.guestId === guest.id && r.status !== 'void',
+    )
+    const blocker = blockers.find(
+      (b) =>
+        b.guestId === guest.id ||
+        (b.guestId === null && guest.status === 'confirmed'),
+    )
+    if (
+      !blocker &&
+      !live.length &&
+      (guest.status !== 'confirmed' ||
+        stay.isNoShow ||
+        stay.status === 'cancelled')
+    )
+      return []
+    const pending =
+      live.find((r) => r.status === 'pending' && r.action === 'NEW') ??
+      live.find((r) => r.status === 'pending')
+    const row =
+      pending ?? live.find((r) => r.status === 'exported') ?? live.at(-1)
+    const held = !row || row.status === 'void' || guest.status !== 'confirmed'
+    return [
+      {
+        guestId: guest.id,
+        stayId: stay.id,
+        apartmentId: blocker
+          ? (blocker.apartmentId ?? stay.apartmentId)
+          : (row?.apartmentId ?? stay.apartmentId),
+        arrivalOn:
+          pending?.snapshot?.arrivalOn ?? guest.arrivalOn ?? stay.arrivalOn,
+        position: guest.position,
+        reason: blocker?.kind ?? null,
+        state: blocker ? 'blocked' : held ? 'held' : row.status,
+        registrationId: blocker ? null : (pending?.id ?? null),
+      },
+    ]
+  })
 }
 
 interface Rounds {
@@ -178,11 +255,12 @@ async function settleLoaded(
 ): Promise<SettledStay> {
   let total: Rounds = { added: 0, voided: 0 }
   for (let round = 0; round < MAX_PLAN_ROUNDS; round += 1) {
+    const existingRows = await listStayRegistrations(tx, inputs.stay.id)
     const plan = planRegistrationRows({
       stay: inputs.stay,
-      guests: inputs.guests,
+      guests: inputs.guests.map(toPlanGuest),
       apartments,
-      existingRows: await listStayRegistrations(tx, inputs.stay.id),
+      existingRows,
       hashKey: deps.hashKey,
     })
     if (plan.toAdd.length === 0 && plan.toVoid.length === 0) {
@@ -193,6 +271,7 @@ async function settleLoaded(
         apartmentId: record.apartmentId,
         arrivalOn: record.arrivalOn,
         ...total,
+        guests: settledGuests(inputs, existingRows, plan.blockers),
         blockers: plan.blockers,
         exportable: plan.exportable,
       }
@@ -234,7 +313,9 @@ export async function stayIdsToPlan(
   cipher: FieldCipher,
   window: StayWindow,
 ): Promise<Result<readonly string[], 'invalid_window'>> {
-  const listed = await listStaysInWindow(tx, cipher, window)
+  const listed = await listStaysInWindow(tx, cipher, window, {
+    decryptName: false,
+  })
   if (!listed.ok) return listed
   const pending = await listPendingRegistrations(tx)
   return ok([
@@ -258,61 +339,4 @@ export async function settleStays(
     if (one !== null) settled = [...settled, one]
   }
   return settled
-}
-
-function stateOf({ exportable, ...rest }: SettledStay): StayPlanState {
-  return {
-    ...rest,
-    exportableIds: exportable.map((row) => row.registrationId),
-  }
-}
-
-function summaryOf(stays: readonly SettledStay[]): PlanSummary {
-  return {
-    stays: stays.map(stateOf),
-    added: stays.reduce((sum, s) => sum + s.added, 0),
-    voided: stays.reduce((sum, s) => sum + s.voided, 0),
-  }
-}
-
-/** One short transaction per stay, so a long window never holds the lock for long. */
-async function planInOwnTransaction(
-  deps: RegistrationPlanDeps,
-  stayId: string,
-): Promise<SettledStay | null> {
-  return deps.db.transaction(async (tx) => {
-    await lockRegistrations(tx)
-    return settleStay(tx, deps, stayId, await loadPlanApartments(tx))
-  })
-}
-
-async function stayIdsOf(
-  deps: RegistrationPlanDeps,
-  target: PlanTarget,
-): Promise<Result<readonly string[], PlanError>> {
-  if ('stayId' in target) return ok([target.stayId])
-  return stayIdsToPlan(deps.db, deps.cipher, target.window)
-}
-
-/** Plans the ЕСТИ rows of one stay or of a window (the ЕСТИ page, the stay detail, the arrival-day alert step). */
-export async function planRegistrations(
-  target: PlanTarget,
-  deps: RegistrationPlanDeps,
-): Promise<Result<PlanSummary, PlanError>> {
-  const ids = await stayIdsOf(deps, target)
-  if (!ids.ok) return ids
-  let settled: readonly SettledStay[] = []
-  for (const stayId of ids.value) {
-    const one = await planInOwnTransaction(deps, stayId)
-    if (one !== null) settled = [...settled, one]
-  }
-  if ('stayId' in target && settled.length === 0) return err('stay_not_found')
-  const summary = summaryOf(settled)
-  logInfo('registrations_planned', {
-    stays: settled.length,
-    added: summary.added,
-    voided: summary.voided,
-    blocked: settled.filter((s) => s.blockers.length > 0).length,
-  })
-  return ok(summary)
 }

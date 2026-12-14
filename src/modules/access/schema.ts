@@ -15,50 +15,15 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { guide } from '#/modules/guides/schema'
 import { apartment, stay } from '#/modules/stays/schema'
-
-export const ACCESS_POINT_KINDS = [
-  'apartment_door',
-  'building_entrance',
-  'lockbox',
-  'other',
-] as const
-export const ACCESS_POINT_METHODS = [
-  'provider_code',
-  'static_code',
-  'instructions',
-] as const
-export const ACCESS_POINT_PROVIDERS = ['switchbot'] as const
-export const ACCESS_POINT_ROLES = ['primary', 'fallback'] as const
-export const ACCESS_POINT_SHOW_FROM = [
-  'always',
-  'after_check_in',
-  'arrival_day',
-] as const
-export const ACCESS_GRANT_STATUSES = [
-  'planned',
-  'creating',
-  'confirmed',
-  'expired',
-  'failed',
-  'revoking',
-  'revoked',
-  'revoke_unverified',
-  'cancelled',
-] as const
-// The statuses that count as "live" for the one-grant-per-stay-and-point rule.
-export const ACCESS_GRANT_LIVE_STATUSES = [
-  'planned',
-  'creating',
-  'confirmed',
-] as const
-export const ACCESS_GRANT_REVOKE_REASONS = [
-  'cancelled',
-  'dates_changed',
-  'room_changed',
-  'no_show',
-  'new_code',
-  'owner',
-] as const
+import {
+  ACCESS_POINT_KINDS,
+  ACCESS_POINT_METHODS,
+  ACCESS_POINT_PROVIDERS,
+  ACCESS_POINT_ROLES,
+  ACCESS_POINT_SHOW_FROM,
+  ACCESS_GRANT_STATUSES,
+  ACCESS_GRANT_REVOKE_REASONS,
+} from './model/code-lists'
 
 export const accessPoint = pgTable(
   'access_point',
@@ -69,6 +34,8 @@ export const accessPoint = pgTable(
       onDelete: 'restrict',
     }),
     name: text().notNull(),
+    // The name guests see, bilingual: { en, bg }. Empty = `name` in both languages.
+    label: jsonb(),
     kind: text().notNull(),
     method: text().notNull(),
     provider: text(),
@@ -152,6 +119,12 @@ export const accessGrant = pgTable(
     check(
       'access_grant_revoke_reason_check',
       oneOf(table.revokeReason, ACCESS_GRANT_REVOKE_REASONS),
+    ),
+    // Never ends before it starts. An empty window is allowed: the reconciler used to store a start rounded up to
+    // the end in the last minute, and such old rows must stay writable (a CHECK applies to every later update).
+    check(
+      'access_grant_window_check',
+      sql`${table.endsAt} >= ${table.startsAt}`,
     ),
     // One live grant per stay and access point. A held or revoking grant does not block its replacement.
     uniqueIndex('access_grant_one_live_per_stay_point_uq')

@@ -2,6 +2,7 @@
 // on a building-wide point, is refused (guests of the point would never see it); shared guides always fit.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, expect, test } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { db } from '#/flows/access-flows.test-support'
 import { testServices } from '#/flows/scheduled/jobs.test-support'
 import { newId } from '#/shared/ids'
@@ -40,11 +41,11 @@ const WRONG = {
 }
 
 beforeEach(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   await db.execute(sql`delete from guide`)
 })
 afterAll(async () => {
-  await db.execute(sql`truncate access_grant, access_point, audit_log cascade`)
+  await resetDatabase(db)
   await db.execute(sql`delete from guide`)
   await db.$client.end()
 })

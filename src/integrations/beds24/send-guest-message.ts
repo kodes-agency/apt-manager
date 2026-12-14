@@ -12,10 +12,10 @@ import type { Result } from '#/shared/result'
 import { apiUrl } from './api'
 import type { Beds24HttpDeps } from './api'
 import { createBeds24Client } from './client'
-import type { Beds24Client } from './client'
-import type { Beds24Credits } from './credits'
+import type { Beds24Client, CreditsListener } from './client'
 import { createTokenCache } from './token-cache'
 import type { TokenStore } from './token-store'
+import { WRITES_DISABLED_DETAIL } from './write-guest-link'
 
 /** guessed: Beds24 does not document a message length limit; long enough for the door-code message in two languages. */
 export const MAX_MESSAGE_LENGTH = 5_000
@@ -26,19 +26,29 @@ const inputSchema = z.object({
   bookingId: z.number().int().positive(),
   text: z.string().min(1).max(MAX_MESSAGE_LENGTH),
 })
+/** Whether a message can be sent (the same check the fake guest messenger applies). */
+export const isValidGuestMessage = (message: unknown): boolean =>
+  inputSchema.safeParse(message).success
 const replySchema = z.array(z.looseObject({ success: z.boolean() })).min(1)
 
 export interface Beds24GuestMessengerConfig extends Beds24HttpDeps {
   readonly refreshToken: string
   readonly tokenStore: TokenStore
   readonly now?: () => Date
-  readonly onCredits?: (credits: Beds24Credits) => void
+  readonly onCredits?: CreditsListener
+  /**
+   * Required, with no default, so a new construction site cannot message real guests by forgetting it. False (every
+   * environment but production): no HTTP call, the answer is WRITES_DISABLED.
+   */
+  readonly writesEnabled: boolean
 }
 
 const messengerError = (
   kind: GuestMessengerError['kind'],
   detail: string,
 ): GuestMessengerError => Object.freeze({ kind, detail })
+
+const WRITES_DISABLED = messengerError('rejected', WRITES_DISABLED_DETAIL)
 
 const NOT_SENT = messengerError(
   'rejected',
@@ -50,11 +60,11 @@ const fromSourceError = (error: SourceError): GuestMessengerError =>
   messengerError(error.kind, error.detail)
 
 /** Posts one message with an existing client (the booking source's, or the messenger's own). */
-export async function sendBeds24Message(
+async function sendBeds24Message(
   client: Beds24Client,
   message: { readonly bookingId: number; readonly text: string },
 ): Promise<Result<void, GuestMessengerError>> {
-  if (!inputSchema.safeParse(message).success) return err(NOT_SENT)
+  if (!isValidGuestMessage(message)) return err(NOT_SENT)
   const reply = await client.send('POST', apiUrl(MESSAGES_PATH), [
     { bookingId: message.bookingId, message: message.text },
   ])
@@ -84,9 +94,13 @@ export function createBeds24GuestMessenger(
     sleep: config.sleep,
     onCredits: config.onCredits,
   })
+  const { writesEnabled } = config
   return Object.freeze({
     sendGuestMessage: (
       message: Parameters<GuestMessenger['sendGuestMessage']>[0],
-    ) => sendBeds24Message(client, message),
+    ) =>
+      writesEnabled
+        ? sendBeds24Message(client, message)
+        : Promise.resolve(err(WRITES_DISABLED)),
   })
 }

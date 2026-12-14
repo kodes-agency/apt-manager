@@ -2,7 +2,7 @@
 // the "needs attention" list on top (pinned stays first), past stays behind a filter. The phase 0 webhook count sits
 // small at the foot until P0.2 drops it. Data from admin server functions (adminAuth); nothing secret on the page.
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { z } from 'zod'
+import * as z from 'zod/mini'
 import type { StayListItem } from '#/server/admin/stays-work'
 import { getAdminOverview, getStaysList } from '#/server/admin/stays'
 import {
@@ -20,8 +20,9 @@ import { StayPills } from './-stay/StayPills'
 import { STAY_STATUS_WORDS, stayDates } from './-stay/status-words'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
+// zod/mini, not zod: this schema is in the bundle every page loads, and the mini build is a fraction of the size.
 const searchSchema = z.object({
-  show: z.enum(['current', 'past']).optional().catch(undefined),
+  show: z.catch(z.optional(z.enum(['current', 'past'])), undefined),
 })
 
 export const Route = createFileRoute('/admin/')({

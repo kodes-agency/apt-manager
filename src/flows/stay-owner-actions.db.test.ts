@@ -3,6 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { applyBooking } from './apply-booking'
+import { lockStayCheckIn } from './check-in-support'
+import { purgeStayPersonal } from './purge-expired'
 import {
   DEFAULT_EXPIRY,
   NOW,
@@ -12,6 +14,7 @@ import {
   auditRows,
   cipher,
   db,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   newBookingId,
   onlyLink,
@@ -49,6 +52,10 @@ async function bookedStay(): Promise<string> {
   return stayIdOf(bookingId)
 }
 
+async function rows(query: ReturnType<typeof sql>) {
+  return (await db.execute(query)).rows
+}
+
 async function marksOf(stayId: string) {
   const result = await db.execute(
     sql`select no_show_by, left_early_on, times_overridden, check_out_at from stay where id = ${stayId}`,
@@ -64,9 +71,9 @@ async function marksOf(stayId: string) {
 }
 
 describe('time override', () => {
-  test('a late check-out past the grace day moves the link expiry (audited); clearing moves it back', async () => {
+  test('a late check-out on the departure day is saved (audited) and keeps the link expiry; clearing goes back', async () => {
     const stayId = await bookedStay()
-    const lateCheckOut = at('2027-01-14T10:00:00Z')
+    const lateCheckOut = at('2027-01-12T14:00:00Z')
 
     const set = await setStayTimeOverride(
       stayId,
@@ -74,9 +81,12 @@ describe('time override', () => {
       deps,
     )
 
-    expect(set).toEqual({ ok: true, value: { expiryMoved: true } })
-    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: lateCheckOut })
-    expect(await marksOf(stayId)).toMatchObject({ timesOverridden: true })
+    expect(set).toEqual({ ok: true, value: { expiryMoved: false } })
+    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
+    expect(await marksOf(stayId)).toMatchObject({
+      timesOverridden: true,
+      checkOutAt: lateCheckOut,
+    })
     expect(await auditRows()).toEqual([
       {
         actor: 'owner',
@@ -88,7 +98,7 @@ describe('time override', () => {
     ])
 
     const cleared = await clearStayTimeOverride(stayId, deps)
-    expect(cleared).toEqual({ ok: true, value: { expiryMoved: true } })
+    expect(cleared).toEqual({ ok: true, value: { expiryMoved: false } })
     expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
     expect(await marksOf(stayId)).toMatchObject({ timesOverridden: false })
     expect((await auditRows()).at(-1)).toEqual({
@@ -98,6 +108,39 @@ describe('time override', () => {
       subjectId: stayId,
       details: { fields: ['check_out'] },
     })
+  })
+
+  // ЕСТИ takes the booked day with the override's time (decision 100), so a moved day would report the wrong date.
+  test('a time on another Sofia day than the booked one is refused without writes', async () => {
+    const stayId = await bookedStay()
+
+    const results = [
+      await setStayTimeOverride(
+        stayId,
+        { checkInAt: at('2027-01-09T10:00:00Z'), checkOutAt: null },
+        deps,
+      ),
+      await setStayTimeOverride(
+        stayId,
+        { checkInAt: null, checkOutAt: at('2027-01-14T10:00:00Z') },
+        deps,
+      ),
+      await setStayTimeOverride(
+        stayId,
+        {
+          checkInAt: at('2027-01-10T08:00:00Z'),
+          checkOutAt: at('2027-01-13T09:00:00Z'),
+        },
+        deps,
+      ),
+    ]
+
+    for (const result of results) {
+      expect(result).toEqual({ ok: false, error: 'not_booked_day' })
+    }
+    expect(await marksOf(stayId)).toMatchObject({ timesOverridden: false })
+    expect(await onlyLink(stayId)).toMatchObject({ expiresAt: DEFAULT_EXPIRY })
+    expect(await auditRows()).toEqual([])
   })
 
   test('clearing when there is no override writes no audit row', async () => {
@@ -189,6 +232,82 @@ describe('no-show', () => {
   })
 })
 
+describe('no-show cleared on a stay the purge already cleared', () => {
+  /** A booked stay with a completed check-in, marked "did not arrive" by the owner, then purged (decision 102). */
+  async function noShowAndPurged(): Promise<string> {
+    const stayId = await bookedStay()
+    await db.execute(sql`
+      insert into check_in (id, stay_id, status, completed_at, completed_by, guests_scanned)
+      values ('ci-1', ${stayId}, 'completed', now(), 'guest', 1)`)
+    await db.execute(sql`
+      insert into guest (id, stay_id, check_in_id, position, is_lead, entry_method, status, citizenship_group)
+      values ('g-lead', ${stayId}, 'ci-1', 1, true, 'typed', 'confirmed', 'bg')`)
+    await markStayNoShow(stayId, deps)
+    await db.transaction((tx) => purgeStayPersonal(tx, stayId, NOW))
+    return stayId
+  }
+
+  test('reopens it as a reinstatement does: purged_at cleared, the purged guests gone, check-in started over', async () => {
+    const stayId = await noShowAndPurged()
+
+    expect(await clearStayNoShow(stayId, deps)).toMatchObject({ ok: true })
+
+    expect(
+      await rows(sql`select purged_at from stay where id = ${stayId}`),
+    ).toEqual([{ purged_at: null }])
+    expect(
+      await rows(sql`select id from guest where stay_id = ${stayId}`),
+    ).toEqual([])
+    expect(
+      await rows(
+        sql`select status, completed_at from check_in where stay_id = ${stayId}`,
+      ),
+    ).toEqual([{ status: 'not_started', completed_at: null }])
+  })
+
+  test('a cancelled stay stays purged', async () => {
+    const stayId = await noShowAndPurged()
+    await db.execute(
+      sql`update stay set status = 'cancelled' where id = ${stayId}`,
+    )
+
+    expect(await clearStayNoShow(stayId, deps)).toMatchObject({ ok: true })
+
+    expect(
+      await rows(
+        sql`select purged_at is not null as purged from stay where id = ${stayId}`,
+      ),
+    ).toEqual([{ purged: true }])
+  })
+
+  test("answers busy and changes nothing while the stay's check-in lock is held", async () => {
+    const stayId = await noShowAndPurged()
+    let release: () => void = () => undefined
+    let held: () => void = () => undefined
+    const isHeld = new Promise<void>((resolve) => {
+      held = resolve
+    })
+    const holder = db.transaction(async (tx) => {
+      await lockStayCheckIn(tx, stayId)
+      held()
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    await isHeld
+
+    const result = await clearStayNoShow(stayId, {
+      ...deps,
+      lockWaitMs: SHORT_LOCK_WAIT_MS,
+    })
+    release()
+    await holder
+
+    expect(result).toEqual({ ok: false, error: 'busy' })
+    expect(await marksOf(stayId)).toMatchObject({ noShowBy: 'owner' })
+  })
+})
+
 describe('left early', () => {
   test('marks a day inside the stay (audited) and clears it', async () => {
     const stayId = await bookedStay()
@@ -227,16 +346,19 @@ describe('left early', () => {
   })
 })
 
-describe('the stay lock held too long (B3)', () => {
-  test('an owner action answers busy after about 5 s and changes nothing', async () => {
+describe('the stay lock held too long', () => {
+  test('an owner action answers busy when the lock wait runs out and changes nothing', async () => {
     const stayId = await bookedStay()
     const lock = await holdStayLock(stayId)
 
-    const result = await markStayNoShow(stayId, deps)
+    const result = await markStayNoShow(stayId, {
+      ...deps,
+      lockWaitMs: SHORT_LOCK_WAIT_MS,
+    })
     await lock.release()
 
     expect(result).toEqual({ ok: false, error: 'busy' })
     expect(await marksOf(stayId)).toMatchObject({ noShowBy: null })
     expect(await auditRows()).toEqual([])
-  }, 20_000)
+  })
 })

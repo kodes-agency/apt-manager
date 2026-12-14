@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { deleteGuideFn, publishGuideFn } from '#/server/admin/guides'
 import type { GuideEditorView } from '#/server/admin/guides-work'
 import { Button, Cluster, Dialog, Stack, Text } from '#/ui'
-import { ActionStatus, useAction } from '../-ops/use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 import { GuideStatusPill } from './GuideStatusPill'
 
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
@@ -16,7 +17,7 @@ const REFUSALS: Readonly<Partial<Record<string, string>>> = {
 export function GuideActions({ view }: { readonly view: GuideEditorView }) {
   const router = useRouter()
   const navigate = useNavigate()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [isDeleting, setIsDeleting] = useState(false)
   const { guide } = view
   const isPublished = guide.status === 'published'
@@ -65,7 +66,7 @@ export function GuideActions({ view }: { readonly view: GuideEditorView }) {
           Delete guide
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
       <Dialog
         isOpen={isDeleting}
         onClose={() => setIsDeleting(false)}

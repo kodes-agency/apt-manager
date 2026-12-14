@@ -1,12 +1,12 @@
 // The reconciler against a real Postgres and the fake keypad: whole scenarios over several runs, with failures in
-// the middle, and the stored grant rows checked after each run.
+// the middle, and the stored grant rows checked after each run. The race and outage scenarios are in
+// reconcile-access-sending.db.test.ts and reconcile-access-environment.db.test.ts.
+import { markChatSent } from '#/modules/access/index.server'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import {
   FAKE_PROVIDER_ERRORS,
   createFakeAccessProvider,
 } from '#/integrations/fakes/access-provider'
-import type { FakeAccessProvider } from '#/integrations/fakes/access-provider'
-import type { AccessProvider } from '#/modules/access'
 import {
   A11_ID,
   CHECK_IN,
@@ -15,10 +15,7 @@ import {
   DEV_A10,
   DEV_A11,
   PREFIX,
-  SETTINGS,
-  TIMES,
   captureLogs,
-  cipher,
   completeCheckIn,
   confirmCodes,
   db,
@@ -30,37 +27,16 @@ import {
   onlyGrant,
   resetTables,
   sequenceRandom,
-  setGrantStatus,
   updateStay,
 } from './access-flows.test-support'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from './integration-state'
-import { newDoorCodeFlow } from './new-door-code'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
+import { reconcileAlertInput } from './access-alert-facts'
 import { reconcileAccess } from './reconcile-access'
-import type { ReconcileAccessDeps } from './reconcile-access'
 import { z } from 'zod'
-
-function depsAt(
-  provider: FakeAccessProvider,
-  now: Date,
-  over: Partial<ReconcileAccessDeps> = {},
-): ReconcileAccessDeps {
-  return {
-    db,
-    cipher,
-    provider,
-    now: () => now,
-    settings: SETTINGS,
-    stayTimes: TIMES,
-    prefix: PREFIX,
-    random: sequenceRandom('4829157'),
-    ...over,
-  }
-}
-
-const keypads = (...devices: string[]) =>
-  createFakeAccessProvider({
-    keypads: Object.fromEntries(devices.map((d) => [d, []])),
-  })
+import { depsAt, keypads } from './reconcile-access.test-support'
 
 beforeEach(resetTables)
 afterAll(async () => {
@@ -166,7 +142,7 @@ describe('reconcileAccess', () => {
     expect((await onlyGrant(stay.id)).status).toBe('creating')
   })
 
-  test('a create refused by an offline hub records the error kind and stops the other calls', async () => {
+  test('a create refused by an offline hub records the error kind and stops only that keypad', async () => {
     await insertPoint()
     await insertPoint({
       apartmentId: A11_ID,
@@ -182,20 +158,103 @@ describe('reconcileAccess', () => {
 
     expect(result.providerError).toBe('hub_offline')
     const created = provider.calls.filter((c) => c.method === 'createCode')
-    expect(created).toHaveLength(1)
+    // The other keypad's create still went out: one offline hub does not hold the other apartment's code back.
+    expect(created).toHaveLength(2)
     expect(result.providerErrorDeviceId).toBe(created[0]?.device)
     const grants = [
       ...(await grantsOf(first.id)),
       ...(await grantsOf(second.id)),
     ]
-    // The refused grant was recorded as sent before the call (A1); the other one was never tried. A hub that is
-    // down gives the attempt back (C1), so the try is not counted toward the cap.
-    expect(grants.map((g) => g.status).sort()).toEqual(['creating', 'planned'])
-    expect(grants.find((g) => g.status === 'creating')).toMatchObject({
-      attempts: 0,
-      lastError: 'hub_offline',
-      lastAttemptAt: DAY_BEFORE,
+    // Both grants were recorded as sent before their call. A hub that is down gives the attempt back, so
+    // the refused try is not counted toward the cap.
+    expect(grants.map((g) => g.status)).toEqual(['creating', 'creating'])
+    expect(grants.filter((g) => g.attempts === 0)).toEqual([
+      expect.objectContaining({ lastError: 'hub_offline' }),
+    ])
+  })
+
+  test('two offline keypads in one run are both reported', async () => {
+    await insertPoint()
+    await insertPoint({
+      apartmentId: A11_ID,
+      name: 'A11 door',
+      deviceId: DEV_A11,
     })
+    await insertStay()
+    await insertStay({ apartmentId: A11_ID })
+    const provider = keypads(DEV_A10, DEV_A11)
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.hubOffline)
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.deviceOffline)
+
+    const result = await reconcileAccess(depsAt(provider, DAY_BEFORE))
+
+    const created = provider.calls.filter((c) => c.method === 'createCode')
+    expect(created).toHaveLength(2)
+    expect(result.offlineDevices).toEqual([
+      { deviceId: created[0]?.device, kind: 'hub_offline' },
+      { deviceId: created[1]?.device, kind: 'device_offline' },
+    ])
+    expect(reconcileAlertInput(result).facts).toEqual([
+      expect.objectContaining({
+        kind: 'device_offline',
+        deviceId: created[0]?.device,
+        device: 'hub',
+      }),
+      expect.objectContaining({
+        kind: 'device_offline',
+        deviceId: created[1]?.device,
+        device: 'keypad',
+      }),
+    ])
+  })
+
+  test('an unauthorized refusal still stops every call of the run', async () => {
+    await insertPoint()
+    await insertPoint({
+      apartmentId: A11_ID,
+      name: 'A11 door',
+      deviceId: DEV_A11,
+    })
+    await insertStay()
+    await insertStay({ apartmentId: A11_ID })
+    const provider = keypads(DEV_A10, DEV_A11)
+    provider.failNext('createCode', FAKE_PROVIDER_ERRORS.unauthorized)
+
+    const result = await reconcileAccess(depsAt(provider, DAY_BEFORE))
+
+    expect(result.providerError).toBe('unauthorized')
+    expect(
+      provider.calls.filter((c) => c.method === 'createCode'),
+    ).toHaveLength(1)
+  })
+
+  test("a delete that finds its keypad offline does not hold back another apartment's create", async () => {
+    await insertPoint()
+    const first = await insertStay()
+    const provider = keypads(DEV_A10, DEV_A11)
+    await confirmCodes(provider)
+    // The first stay is cancelled; the second apartment gets a stay (and a keypad) that is newer than the delete.
+    await updateStay(first.id, { status: 'cancelled' })
+    await insertPoint({
+      apartmentId: A11_ID,
+      name: 'A11 door',
+      deviceId: DEV_A11,
+    })
+    const second = await insertStay({ apartmentId: A11_ID })
+    provider.failNext('deleteCode', FAKE_PROVIDER_ERRORS.hubOffline)
+
+    const result = await reconcileAccess(
+      depsAt(provider, minutesAfter(DAY_BEFORE, 10)),
+    )
+
+    expect(result.providerError).toBe('hub_offline')
+    expect(result.providerErrorDeviceId).toBe(DEV_A10)
+    expect((await onlyGrant(second.id)).status).toBe('creating')
+    expect(
+      provider.calls.filter(
+        (c) => c.method === 'createCode' && c.device === DEV_A11,
+      ),
+    ).toHaveLength(1)
   })
 
   test('answeredDeviceIds lists each keypad whose call came back without a stop error', async () => {
@@ -269,31 +328,41 @@ describe('reconcileAccess', () => {
     })
   })
 
-  test('a later check-out while the guest is inside: the shown code is held and a new code is made for the new window', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const provider = keypads(DEV_A10)
-    await reconcileAccess(depsAt(provider, DAY_BEFORE))
-    await reconcileAccess(depsAt(provider, minutesAfter(DAY_BEFORE, 5)))
-    const old = await onlyGrant(stay.id)
-    const inside = new Date('2027-01-11T10:00:00Z')
-    await markShown(old.id, CHECK_IN)
-    const lateCheckOut = new Date('2027-01-12T12:00:00Z')
-    await updateStay(stay.id, { checkOutAt: lateCheckOut })
+  test.each(['chat', 'page'])(
+    'a later check-out holds the PIN given by %s and alerts the owner about the replacement',
+    async (via) => {
+      await insertPoint()
+      const stay = await insertStay()
+      const provider = keypads(DEV_A10)
+      await reconcileAccess(depsAt(provider, DAY_BEFORE))
+      await reconcileAccess(depsAt(provider, minutesAfter(DAY_BEFORE, 5)))
+      const old = await onlyGrant(stay.id)
+      const inside = new Date('2027-01-11T10:00:00Z')
+      if (via === 'chat') await markChatSent(db, old.id, CHECK_IN)
+      else await markShown(old.id, CHECK_IN)
+      const lateCheckOut = new Date('2027-01-12T12:00:00Z')
+      await updateStay(stay.id, { checkOutAt: lateCheckOut })
 
-    const result = await reconcileAccess(depsAt(provider, inside))
+      const result = await reconcileAccess(depsAt(provider, inside))
 
-    const grants = await grantsOf(stay.id)
-    const kept = grants.find((g) => g.id === old.id)
-    const replacement = grants.find((g) => g.id !== old.id)
-    expect(kept).toMatchObject({ status: 'confirmed', revokeHeld: true })
-    expect(replacement).toMatchObject({
-      status: 'creating',
-      replacesGrantId: old.id,
-      endsAt: lateCheckOut,
-    })
-    expect(result.signals.some((s) => s.kind === 'held_code')).toBe(true)
-  })
+      expect(result.codeChanges).toEqual([
+        { stayId: stay.id, replacedGrantId: old.id, urgent: true },
+      ])
+      expect(result.signals.some((s) => s.kind === 'code_unconfirmed')).toBe(
+        false,
+      )
+      const grants = await grantsOf(stay.id)
+      const kept = grants.find((g) => g.id === old.id)
+      const replacement = grants.find((g) => g.id !== old.id)
+      expect(kept).toMatchObject({ status: 'confirmed', revokeHeld: true })
+      expect(replacement).toMatchObject({
+        status: 'creating',
+        replacesGrantId: old.id,
+        endsAt: lateCheckOut,
+      })
+      expect(result.signals.some((s) => s.kind === 'held_code')).toBe(true)
+    },
+  )
 
   test('the keypad lists our code name with another PIN: not confirmed, a code_unconfirmed fact', async () => {
     await insertPoint()
@@ -388,7 +457,7 @@ describe('reconcileAccess', () => {
     expect((await onlyGrant(stay.id)).status).toBe('creating')
   })
 
-  test('stores the SwitchBot calls as per-run deltas added up per UTC day: a restarted adapter does not overwrite them (A7)', async () => {
+  test('stores the SwitchBot calls as per-run deltas added up per UTC day: a restarted adapter does not overwrite them', async () => {
     await insertPoint()
     await insertStay()
     const provider = keypads(DEV_A10)
@@ -491,420 +560,5 @@ describe('reconcileAccess', () => {
     expect(grant.pin).toMatch(/^\d{6}$/)
     expect(logs).toContain('access_reconciled')
     expect(logs).not.toContain(String(grant.pin))
-  })
-})
-
-/** The fake keypad, but createCode lands the code and then reports `kind` (a timeout or 5xx after delivery). */
-function landsButFails(
-  fake: FakeAccessProvider,
-  kind: 'network' | 'unknown' = 'network',
-  times = Number.POSITIVE_INFINITY,
-): AccessProvider {
-  let left = times
-  return {
-    ...fake,
-    createCode: async (device, code) => {
-      const result = await fake.createCode(device, code)
-      if (left <= 0) return result
-      left -= 1
-      return {
-        ok: false,
-        error:
-          kind === 'network'
-            ? FAKE_PROVIDER_ERRORS.network
-            : { kind: 'unknown', detail: 'fake unknown' },
-      }
-    },
-  }
-}
-
-const createCalls = (provider: FakeAccessProvider) =>
-  provider.calls.filter((c) => c.method === 'createCode')
-
-async function keypadNames(provider: FakeAccessProvider) {
-  const listed = await provider.listCodes()
-  if (!listed.ok) throw new Error('list failed')
-  return (listed.value.get(DEV_A10) ?? []).map((c) => c.name)
-}
-
-describe('record before sending (A1)', () => {
-  test('a create that times out still counts as sent: the grant is creating with the attempt and its time', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = createFakeAccessProvider({
-      keypads: { [DEV_A10]: [] },
-      landAfterLists: 1,
-    })
-
-    await reconcileAccess(
-      depsAt(fake, DAY_BEFORE, { provider: landsButFails(fake) }),
-    )
-
-    expect(await onlyGrant(stay.id)).toMatchObject({
-      status: 'creating',
-      attempts: 1,
-      lastAttemptAt: DAY_BEFORE,
-      lastError: 'network',
-    })
-  })
-
-  test('a timed-out create that lands after the stay is cancelled is deleted, not left on the keypad (P1)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = createFakeAccessProvider({
-      keypads: { [DEV_A10]: [] },
-      landAfterLists: 1,
-    })
-    await reconcileAccess(
-      depsAt(fake, DAY_BEFORE, { provider: landsButFails(fake) }),
-    )
-    await updateStay(stay.id, { status: 'cancelled' })
-
-    for (const minutes of [5, 10, 60])
-      await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, minutes)))
-
-    expect(await onlyGrant(stay.id)).toMatchObject({
-      status: 'revoked',
-      revokeReason: 'cancelled',
-    })
-    expect(fake.calls.filter((c) => c.method === 'deleteCode')).toHaveLength(1)
-    expect(await keypadNames(fake)).toEqual([])
-  })
-
-  test('a timed-out create that lands late is not sent a second time (P2)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = createFakeAccessProvider({
-      keypads: { [DEV_A10]: [] },
-      landAfterLists: 1,
-    })
-    const flaky = landsButFails(fake, 'network', 1)
-
-    for (const minutes of [0, 5, 10])
-      await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, minutes), { provider: flaky }),
-      )
-
-    expect(createCalls(fake)).toHaveLength(1)
-    expect(await keypadNames(fake)).toHaveLength(1)
-    expect((await onlyGrant(stay.id)).status).toBe('confirmed')
-  })
-
-  test('a second keypad code with the grant name is deleted; the grant keeps one', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    const twice: AccessProvider = {
-      ...fake,
-      createCode: async (device, code) => {
-        await fake.createCode(device, code)
-        return fake.createCode(device, code)
-      },
-    }
-    await reconcileAccess(depsAt(fake, DAY_BEFORE, { provider: twice }))
-    expect(await keypadNames(fake)).toHaveLength(2)
-
-    await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, 5)))
-
-    const grant = await onlyGrant(stay.id)
-    expect(grant.status).toBe('confirmed')
-    expect(await keypadNames(fake)).toEqual([grant.providerKeyName])
-  })
-
-  test('a copy whose delete does not stick: capped deletes with back-off, then revoke_unverified; state dropped once gone (C3)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = createFakeAccessProvider({
-      keypads: { [DEV_A10]: [] },
-      deletesStick: true,
-    })
-    await confirmCodes(fake)
-    const grant = await onlyGrant(stay.id)
-    // A late second landing of the same createKey (A1's timeout case): same name, same PIN.
-    await fake.createCode(DEV_A10, {
-      name: grant.providerKeyName,
-      pin: grant.pin ?? '000000',
-      startsAt: grant.startsAt,
-      endsAt: grant.endsAt,
-    })
-    const deletes = () =>
-      fake.calls.filter((c) => c.method === 'deleteCode').length
-    const kinds = new Set<string>()
-    for (let m = 10; m <= 6 * 60; m += 5) {
-      const r = await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, m)))
-      r.signals.forEach((s) => kinds.add(s.kind))
-    }
-    expect(deletes()).toBeLessThanOrEqual(SETTINGS.deleteAttempts)
-    expect(kinds.has('revoke_unverified')).toBe(false)
-
-    await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, 8 * 60)))
-    let last = await reconcileAccess(
-      depsAt(fake, minutesAfter(DAY_BEFORE, 8 * 60 + 20)),
-    )
-    expect(deletes()).toBe(SETTINGS.deleteAttempts)
-    expect(last.signals).toContainEqual({
-      kind: 'revoke_unverified',
-      grantId: grant.id,
-      stayId: stay.id,
-      overlapsAnotherStay: false,
-    })
-    expect((await onlyGrant(stay.id)).status).toBe('confirmed')
-
-    // The owner deletes the copy by hand: the signal goes and the stored count is dropped.
-    const listedNow = await fake.listCodes()
-    if (!listedNow.ok) throw new Error('list failed')
-    const copyId = listedNow.value
-      .get(DEV_A10)
-      ?.find((c) => c.id !== grant.providerKeyId)?.id
-    const byHand: AccessProvider = {
-      ...fake,
-      listCodes: async () => {
-        const all = await fake.listCodes()
-        if (!all.ok) return all
-        const kept = [...all.value].map(
-          ([device, codes]) =>
-            [device, codes.filter((c) => c.id !== copyId)] as const,
-        )
-        return { ok: true, value: new Map(kept) }
-      },
-    }
-    last = await reconcileAccess(
-      depsAt(fake, minutesAfter(DAY_BEFORE, 8 * 60 + 25), {
-        provider: byHand,
-      }),
-    )
-    expect(last.signals.map((s) => s.kind)).not.toContain('revoke_unverified')
-    expect(
-      await readStateValue(db, `access.dup.${grant.id}`, z.unknown()),
-    ).toBeNull()
-  })
-
-  test('a create that keeps failing reaches failed and the code_failed fact (A9)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    const refusing: AccessProvider = {
-      ...fake,
-      createCode: () =>
-        Promise.resolve({
-          ok: false,
-          error: { kind: 'unknown', detail: 'fake unknown' },
-        }),
-    }
-
-    let last = await reconcileAccess(
-      depsAt(fake, DAY_BEFORE, { provider: refusing }),
-    )
-    for (const minutes of [10, 20, 30, 40, 50, 60])
-      last = await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, minutes), { provider: refusing }),
-      )
-
-    const grant = await onlyGrant(stay.id)
-    expect(grant).toMatchObject({ status: 'failed', attempts: 5 })
-    expect(last.signals).toContainEqual({
-      kind: 'code_failed',
-      stayId: stay.id,
-      accessPointId: grant.accessPointId,
-      grantId: grant.id,
-    })
-  })
-
-  test('a hub offline for an hour does not fail the grant: once it is back the code is made (C1)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    let hubDown = true
-    // Real SwitchBot: the key list comes from the cloud and still answers; createKey says the hub is offline.
-    const provider: AccessProvider = {
-      ...fake,
-      createCode: (device, code) =>
-        hubDown
-          ? Promise.resolve({
-              ok: false,
-              error: FAKE_PROVIDER_ERRORS.hubOffline,
-            })
-          : fake.createCode(device, code),
-    }
-    for (let m = 0; m <= 60; m += 5)
-      await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, m), { provider }),
-      )
-
-    const during = await onlyGrant(stay.id)
-    expect(during).toMatchObject({
-      status: 'creating',
-      attempts: 0,
-      lastError: 'hub_offline',
-    })
-
-    hubDown = false
-    for (let m = 65; m <= 90; m += 5)
-      await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, m), { provider }),
-      )
-
-    expect(await onlyGrant(stay.id)).toMatchObject({
-      status: 'confirmed',
-      lastError: null,
-    })
-  })
-
-  test.each(['unauthorized', 'rate_limited', 'device_offline'] as const)(
-    'a create refused with %s does not count toward the cap either (C1)',
-    async (kind) => {
-      await insertPoint()
-      const stay = await insertStay()
-      const fake = keypads(DEV_A10)
-      const refusing: AccessProvider = {
-        ...fake,
-        createCode: () =>
-          Promise.resolve({ ok: false, error: { kind, detail: 'fake' } }),
-      }
-      for (let m = 0; m <= 120; m += 10)
-        await reconcileAccess(
-          depsAt(fake, minutesAfter(DAY_BEFORE, m), { provider: refusing }),
-        )
-
-      expect(await onlyGrant(stay.id)).toMatchObject({
-        status: 'creating',
-        attempts: 0,
-        lastError: kind,
-      })
-    },
-  )
-
-  test('a create refused for a keypad SwitchBot does not know still counts and ends failed (C1)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    const refusing: AccessProvider = {
-      ...fake,
-      createCode: () =>
-        Promise.resolve({
-          ok: false,
-          error: FAKE_PROVIDER_ERRORS.deviceNotFound,
-        }),
-    }
-    for (let m = 0; m <= 60; m += 10)
-      await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, m), { provider: refusing }),
-      )
-
-    expect(await onlyGrant(stay.id)).toMatchObject({
-      status: 'failed',
-      attempts: 5,
-      lastError: 'device_not_found',
-    })
-  })
-})
-
-describe('owner actions racing the create (A2)', () => {
-  const newCodeDeps = (now: Date) => ({
-    db,
-    cipher,
-    now: () => now,
-    settings: SETTINGS,
-    stayTimes: TIMES,
-    prefix: PREFIX,
-    random: sequenceRandom('7351924'),
-  })
-
-  test('"New door code" while createKey is on its way: the old code is deleted once it lands (P3)', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    let raced = false
-    const racing: AccessProvider = {
-      ...fake,
-      createCode: async (device, code) => {
-        if (!raced) {
-          raced = true
-          const renewed = await newDoorCodeFlow(
-            { stayId: stay.id },
-            newCodeDeps(DAY_BEFORE),
-          )
-          expect(renewed.ok).toBe(true)
-        }
-        return fake.createCode(device, code)
-      },
-    }
-
-    await reconcileAccess(depsAt(fake, DAY_BEFORE, { provider: racing }))
-    for (const minutes of [5, 10, 15, 60])
-      await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, minutes)))
-
-    const grants = await grantsOf(stay.id)
-    const live = grants.find((g) => g.status === 'confirmed')
-    expect(grants.map((g) => g.status).sort()).toEqual(['confirmed', 'revoked'])
-    expect(await keypadNames(fake)).toEqual([live?.providerKeyName])
-  })
-
-  test('"New door code" between the key list and the create: the old grant is not sent at all', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    let raced = false
-    const racing: AccessProvider = {
-      ...fake,
-      listCodes: async () => {
-        const listed = await fake.listCodes()
-        if (!raced) {
-          raced = true
-          await newDoorCodeFlow({ stayId: stay.id }, newCodeDeps(DAY_BEFORE))
-        }
-        return listed
-      },
-    }
-
-    const first = await reconcileAccess(
-      depsAt(fake, DAY_BEFORE, { provider: racing }),
-    )
-    expect(createCalls(fake)).toHaveLength(0)
-    expect(first.counts.conflicts).toBe(1)
-    for (const minutes of [5, 10])
-      await reconcileAccess(depsAt(fake, minutesAfter(DAY_BEFORE, minutes)))
-
-    const grants = await grantsOf(stay.id)
-    const live = grants.find((g) => g.status === 'confirmed')
-    expect(grants.map((g) => g.status).sort()).toEqual([
-      'cancelled',
-      'confirmed',
-    ])
-    expect(await keypadNames(fake)).toEqual([live?.providerKeyName])
-  })
-
-  test('a grant cancelled while its createKey succeeded goes back to revoking, so the code is deleted', async () => {
-    await insertPoint()
-    const stay = await insertStay()
-    const fake = keypads(DEV_A10)
-    let raced = false
-    const racing: AccessProvider = {
-      ...fake,
-      createCode: async (device, code) => {
-        if (!raced) {
-          raced = true
-          await setGrantStatus((await onlyGrant(stay.id)).id, 'cancelled')
-        }
-        return fake.createCode(device, code)
-      },
-    }
-
-    await reconcileAccess(depsAt(fake, DAY_BEFORE, { provider: racing }))
-
-    const old = await onlyGrant(stay.id)
-    expect(old).toMatchObject({
-      status: 'revoking',
-      lastAttemptAt: DAY_BEFORE,
-      deleteAttempts: 0,
-    })
-    for (const minutes of [5, 10, 15])
-      await reconcileAccess(
-        depsAt(fake, minutesAfter(DAY_BEFORE, minutes), { provider: racing }),
-      )
-    const grants = await grantsOf(stay.id)
-    const live = grants.find((g) => g.status === 'confirmed')
-    expect(grants.find((g) => g.id === old.id)?.status).toBe('revoked')
-    expect(await keypadNames(fake)).toEqual([live?.providerKeyName])
   })
 })

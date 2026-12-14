@@ -1,6 +1,6 @@
 // The owner's side of problem reports against a real Postgres: the list (open first, no text), opening the text
 // (audited as `problem_report_viewed`), resolving with a note (also resolves the report's alert; audited as
-// `problem_resolved` without the note), and the alert resolved alone leaving the report open (ADM-1).
+// `problem_resolved` without the note), and the alert resolved alone leaving the report open.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { stayShortId } from '#/shared/ids'
@@ -73,7 +73,7 @@ describe('listProblemsForAdmin', () => {
     const first = await send(stayId, 'wifi', T0)
     const second = await send(stayId, 'water', later(5))
     const third = await send(stayId, 'other', later(10))
-    await resolveProblemByOwner(db, {
+    await resolveProblemByOwner(db, cipher, {
       reportId: second,
       ownerNote: null,
       now: later(20),
@@ -118,7 +118,7 @@ describe('readProblemText', () => {
   test('returns the text and writes one problem_report_viewed row with no details', async () => {
     const stayId = await insertStay()
     const id = await send(stayId)
-    const read = await readProblemText(db, { reportId: id })
+    const read = await readProblemText(db, cipher, { reportId: id })
     expect(read).toEqual({
       ok: true,
       value: { message: 'Tap drips', ownerNote: null, purged: false },
@@ -139,11 +139,11 @@ describe('readProblemText', () => {
 
   test('an unknown or malformed id is not found and writes nothing', async () => {
     expect(
-      await readProblemText(db, {
+      await readProblemText(db, cipher, {
         reportId: '01a00000-0000-7000-8000-000000000000',
       }),
     ).toEqual({ ok: false, error: 'not_found' })
-    expect(await readProblemText(db, { reportId: 'nope' })).toEqual({
+    expect(await readProblemText(db, cipher, { reportId: 'nope' })).toEqual({
       ok: false,
       error: 'not_found',
     })
@@ -156,7 +156,7 @@ describe('resolveProblemByOwner', () => {
     const stayId = await insertStay()
     const id = await send(stayId)
     expect(await openAlertCount()).toBe(1)
-    const result = await resolveProblemByOwner(db, {
+    const result = await resolveProblemByOwner(db, cipher, {
       reportId: id,
       ownerNote: '  Washer replaced ',
       now: later(30),
@@ -166,10 +166,11 @@ describe('resolveProblemByOwner', () => {
     const row = (
       await rawRows(sql`select * from problem_report where id = ${id}`)
     )[0]
-    expect(row).toMatchObject({
-      status: 'resolved',
-      owner_note: 'Washer replaced',
-    })
+    expect(row).toMatchObject({ status: 'resolved', owner_note: null })
+    // The note is stored encrypted, and reads back trimmed.
+    expect(JSON.stringify(row)).not.toContain('Washer')
+    const read = await readProblemText(db, cipher, { reportId: id })
+    expect(read.ok && read.value.ownerNote).toBe('Washer replaced')
     const audit = (await auditRows()).filter(
       (r) => r.action === 'problem_resolved',
     )
@@ -189,22 +190,26 @@ describe('resolveProblemByOwner', () => {
     const stayId = await insertStay()
     const id = await send(stayId)
     expect(
-      await resolveProblemByOwner(db, {
+      await resolveProblemByOwner(db, cipher, {
         reportId: id,
         ownerNote: 'a'.repeat(1001),
         now: T0,
       }),
     ).toEqual({ ok: false, error: 'invalid' })
-    await resolveProblemByOwner(db, { reportId: id, ownerNote: null, now: T0 })
+    await resolveProblemByOwner(db, cipher, {
+      reportId: id,
+      ownerNote: null,
+      now: T0,
+    })
     expect(
-      await resolveProblemByOwner(db, {
+      await resolveProblemByOwner(db, cipher, {
         reportId: id,
         ownerNote: null,
         now: T0,
       }),
     ).toEqual({ ok: false, error: 'not_found' })
     expect(
-      await resolveProblemByOwner(db, {
+      await resolveProblemByOwner(db, cipher, {
         reportId: 'x',
         ownerNote: null,
         now: T0,
@@ -225,7 +230,7 @@ describe('resolveProblemByOwner', () => {
     )
     expect((await listProblemsForAdmin(db))[0]?.status).toBe('open')
     expect(
-      await resolveProblemByOwner(db, {
+      await resolveProblemByOwner(db, cipher, {
         reportId: id,
         ownerNote: null,
         now: later(2),

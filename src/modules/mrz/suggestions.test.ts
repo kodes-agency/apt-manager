@@ -6,7 +6,7 @@ import {
   DE_PASSPORT,
   egn,
   parsedMrz,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 
 const TODAY = '2026-11-22'
 const suggest = (mrz = parsedMrz()) => suggestCheckIn(mrz, { today: TODAY })

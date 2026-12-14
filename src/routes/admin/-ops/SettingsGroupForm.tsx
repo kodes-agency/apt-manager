@@ -1,12 +1,21 @@
 // One group of settings keys as one form. All of its keys are sent together; the server checks each against the
-// key's own schema and stores nothing if one is wrong, so the messages here name fields, never a stored value.
+// key's own schema and stores nothing if one is wrong, so the messages here name fields, never a stored value. The
+// form sends back the values its inputs were filled from, not the page's newest data (use-loaded-snapshot.ts).
 import { useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
+import { CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE } from '#/shared/changed-elsewhere'
 import { saveSettingsFn } from '#/server/admin/settings'
 import type { SettingGroupView } from '#/server/admin/settings-work'
 import { Button, Card, CheckboxField, Stack, Text, TextField } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
+import { ActionStatus } from '../-shared/ActionStatus'
+import type { SnapshotRules } from '../-shared/loaded-snapshot'
+import { useAdminAction } from '../-shared/use-admin-action'
+import {
+  useFocusFirstField,
+  useLoadedSnapshot,
+  useRestart,
+} from '../-shared/use-loaded-snapshot'
 
 type FieldView = SettingGroupView['fields'][number]
 
@@ -64,19 +73,62 @@ function Field({
   )
 }
 
-export function SettingsGroupForm({
-  group,
-}: {
+/** The group's values in its own order: they are the version, as the server compares them key by key. */
+const groupVersion = (group: SettingGroupView): string =>
+  JSON.stringify(group.fields.map((field) => field.value))
+
+const RULES: SnapshotRules<SettingGroupView> = {
+  versionOf: groupVersion,
+  isSameContent: (a, b) => groupVersion(a) === groupVersion(b),
+}
+
+interface Props {
   readonly group: SettingGroupView
+}
+
+export function SettingsGroupForm({ group }: Props) {
+  const { generation, restart } = useRestart()
+  return (
+    <SettingsGroupFields
+      key={generation}
+      group={group}
+      onLoadLatest={restart}
+      isRestarted={generation > 0}
+    />
+  )
+}
+
+function SettingsGroupFields({
+  group,
+  onLoadLatest,
+  isRestarted,
+}: Props & {
+  readonly onLoadLatest: () => Promise<void>
+  readonly isRestarted: boolean
 }) {
   const router = useRouter()
-  const { isBusy, result, run, clear } = useAction()
+  const formRef = useRef<HTMLFormElement>(null)
+  useFocusFirstField(formRef, isRestarted)
+  const { isBusy, line, run, clear } = useAdminAction()
+  const { loaded: shown, confirmSaved } = useLoadedSnapshot(group, RULES)
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const values = valuesOf(event.currentTarget, group.fields)
+    const values = valuesOf(event.currentTarget, shown.fields)
+    // What the inputs were filled from: the server refuses the save if any of these keys was saved again since.
+    const loaded = Object.fromEntries(
+      shown.fields.map((field) => [field.key, field.value]),
+    )
     void run(async () => {
-      const outcome = await saveSettingsFn({ data: { values } })
+      const outcome = await saveSettingsFn({ data: { values, loaded } })
+      if (!outcome.ok && 'kind' in outcome) {
+        // No reload here: it would put the newer values over what was typed. "Load the latest" does, when asked.
+        return {
+          tone: 'danger',
+          text: CHANGED_ELSEWHERE_LOAD_LATEST_MESSAGE,
+          loadLatest: true,
+        }
+      }
       if (!outcome.ok) {
         setErrors(outcome.errors)
         return {
@@ -85,6 +137,13 @@ export function SettingsGroupForm({
         }
       }
       setErrors({})
+      confirmSaved({
+        ...shown,
+        fields: shown.fields.map((field) => ({
+          ...field,
+          value: outcome.values[field.key] ?? field.value,
+        })),
+      })
       await router.invalidate()
       return {
         tone: 'success',
@@ -96,26 +155,27 @@ export function SettingsGroupForm({
     })
   }
   return (
-    <Card as="section" title={group.title} titleLevel={2}>
+    <Card as="section" title={shown.title} titleLevel={2}>
       <form
+        ref={formRef}
         className="ui-stack ui-gap-md"
         onSubmit={submit}
         onChange={clear}
-        aria-label={group.title}
+        aria-label={shown.title}
         noValidate
       >
-        <Text tone="soft">{group.intro}</Text>
+        <Text tone="soft">{shown.intro}</Text>
         <Stack gap="md">
-          {group.fields.map((field) => (
+          {shown.fields.map((field) => (
             <Field key={field.key} field={field} error={errors[field.key]} />
           ))}
         </Stack>
         <div>
           <Button type="submit" variant="primary" isLoading={isBusy}>
-            Save {group.title.toLowerCase()}
+            Save {shown.title.toLowerCase()}
           </Button>
         </div>
-        <ActionStatus result={result} />
+        <ActionStatus line={line} onLoadLatest={onLoadLatest} />
       </form>
     </Card>
   )

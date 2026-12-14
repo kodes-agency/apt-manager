@@ -27,7 +27,10 @@ import {
 } from './access-flows.test-support'
 import { runDailyAccessChecks } from './daily-access-checks'
 import type { DailyAccessChecksDeps } from './daily-access-checks'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from './integration-state'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
 import { reconcileAccess } from './reconcile-access'
 import { z } from 'zod'
 
@@ -208,7 +211,7 @@ describe('runDailyAccessChecks', () => {
     ).toHaveLength(1)
   })
 
-  test('adds its SwitchBot calls to the stored count of the day (A7)', async () => {
+  test('adds its SwitchBot calls to the stored count of the day', async () => {
     await insertPoint()
     const provider = createFakeAccessProvider({ keypads: { [DEV_A10]: [] } })
     await db.execute(

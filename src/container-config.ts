@@ -1,9 +1,14 @@
 // Which integrations this process has (pure: env in, plain config out). container.ts builds an adapter for each
 // non-null entry; a null entry means "not configured", and the job step that needs it is skipped and logged.
+import {
+  PRODUCTION_CODE_PREFIX,
+  PRODUCTION_ENVIRONMENT_NAME,
+} from '#/platform/env'
 import type { Env } from '#/platform/env'
 
-/** The production environment's door-code prefix (architecture 7.3, "Code name"). */
-export const PRODUCTION_CODE_PREFIX = 'aptm-p-'
+export { PRODUCTION_CODE_PREFIX }
+
+const LOCAL_ENVIRONMENT_NAME = 'local'
 
 export interface SwitchBotSetup {
   readonly token: string
@@ -11,10 +16,20 @@ export interface SwitchBotSetup {
   /** `ACCESS_CODE_PREFIX`: only codes with this prefix are ever changed. */
   readonly prefix: string
   /**
-   * The daily delete of expired and orphan codes runs in production only (decision 75). The app has no other clean
-   * production signal (NODE_ENV is also 'production' in the e2e build), so it is derived from the prefix.
+   * The daily delete of expired and orphan codes runs in production only (decision 75): the Railway production
+   * environment (`isProduction`) with the production code prefix. A local or one-off run that holds the production
+   * SwitchBot keys and prefix has no grants of its own, so every real code would look like an orphan to it.
    */
   readonly cleanupEnabled: boolean
+}
+
+export interface Beds24Setup {
+  readonly refreshToken: string
+  /**
+   * Guest links and door-code messages are written to Beds24 in production only. A staging or local run that has the
+   * production token must never reach a real guest; reads (the pull, the webhook) are unaffected.
+   */
+  readonly writesEnabled: boolean
 }
 
 export interface ContainerConfig {
@@ -23,7 +38,7 @@ export interface ContainerConfig {
   /** `GUEST_ORIGIN`; null when unset (guest links cannot be issued: logged per apply, never the admin origin). */
   readonly guestOrigin: string | null
   readonly webhookSecret: string
-  readonly beds24: { readonly refreshToken: string } | null
+  readonly beds24: Beds24Setup | null
   readonly switchbot: SwitchBotSetup | null
   readonly telegram: {
     readonly botToken: string
@@ -35,16 +50,28 @@ export interface ContainerConfig {
     readonly to: string
   } | null
   readonly healthcheckUrl: string | null
+  /**
+   * True only when Railway says this is the production environment (`RAILWAY_ENVIRONMENT_NAME`, injected by the
+   * platform, so a copied or reset variable cannot change it). NODE_ENV cannot tell: the e2e build is 'production' too.
+   */
+  readonly isProduction: boolean
+  /** `RAILWAY_ENVIRONMENT_NAME`, or 'local' when it is not set; for the start-up log line. */
+  readonly environmentName: string
+  /** False when `DOOR_CODES=off`: door codes are paused on purpose (no SwitchBot call from the jobs). */
+  readonly doorCodesEnabled: boolean
+  /** False when `GUEST_MESSAGES=off`: door-code messages in the booking chat are paused on purpose. */
+  readonly guestMessagesEnabled: boolean
 }
 
-function switchbotOf(env: Env): SwitchBotSetup | null {
+function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
   const { SWITCHBOT_TOKEN, SWITCHBOT_SECRET, ACCESS_CODE_PREFIX } = env
   if (!SWITCHBOT_TOKEN || !SWITCHBOT_SECRET || !ACCESS_CODE_PREFIX) return null
   return {
     token: SWITCHBOT_TOKEN,
     secret: SWITCHBOT_SECRET,
     prefix: ACCESS_CODE_PREFIX,
-    cleanupEnabled: ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX,
+    cleanupEnabled:
+      isProduction && ACCESS_CODE_PREFIX === PRODUCTION_CODE_PREFIX,
   }
 }
 
@@ -61,30 +88,64 @@ function telegramOf(env: Env): ContainerConfig['telegram'] {
 }
 
 export function containerConfig(env: Env): ContainerConfig {
+  const isProduction =
+    env.RAILWAY_ENVIRONMENT_NAME === PRODUCTION_ENVIRONMENT_NAME
   return {
     adminOrigin: env.BETTER_AUTH_URL,
     guestOrigin: env.GUEST_ORIGIN ?? null,
     webhookSecret: env.BEDS24_WEBHOOK_SECRET,
     beds24: env.BEDS24_REFRESH_TOKEN
-      ? { refreshToken: env.BEDS24_REFRESH_TOKEN }
+      ? {
+          refreshToken: env.BEDS24_REFRESH_TOKEN,
+          writesEnabled: isProduction,
+        }
       : null,
-    switchbot: switchbotOf(env),
+    switchbot: switchbotOf(env, isProduction),
     telegram: telegramOf(env),
     email: emailOf(env),
     healthcheckUrl: env.HEALTHCHECK_PING_URL ?? null,
+    isProduction,
+    environmentName: env.RAILWAY_ENVIRONMENT_NAME ?? LOCAL_ENVIRONMENT_NAME,
+    doorCodesEnabled: env.DOOR_CODES !== 'off',
+    guestMessagesEnabled: env.GUEST_MESSAGES !== 'off',
   }
 }
 
-/** For the start-up log line: which integrations are on (names and booleans only, never a value). */
+/**
+ * What a production start cannot do without and does not have (names only): Beds24, SwitchBot, the external monitor
+ * (nobody would hear that the server stopped) and at least one alert channel (alerts would reach nobody).
+ */
+export function missingRequiredIntegrations(
+  config: ContainerConfig,
+): readonly string[] {
+  if (!config.isProduction) return []
+  return [
+    ...(config.beds24 === null ? ['beds24'] : []),
+    ...(config.switchbot === null ? ['switchbot'] : []),
+    ...(config.healthcheckUrl === null ? ['healthcheck'] : []),
+    ...(config.telegram === null && config.email === null
+      ? ['alert_channel']
+      : []),
+  ]
+}
+
+/**
+ * For the start-up log line: the environment name and which integrations are on (names and booleans only, never a
+ * value). `beds24Writes` says whether guest links and door-code messages may be written to Beds24 here.
+ */
 export function integrationSwitches(
   config: ContainerConfig,
-): Readonly<Record<string, boolean>> {
+): Readonly<Record<string, boolean | string>> {
   return {
+    environment: config.environmentName,
+    beds24Writes: config.beds24?.writesEnabled ?? false,
     beds24: config.beds24 !== null,
     switchbot: config.switchbot !== null,
     telegram: config.telegram !== null,
     email: config.email !== null,
     healthcheck: config.healthcheckUrl !== null,
     guestOrigin: config.guestOrigin !== null,
+    doorCodes: config.doorCodesEnabled,
+    guestMessages: config.guestMessagesEnabled,
   }
 }

@@ -27,10 +27,10 @@ export interface ReplacePlan {
     readonly revokedAt: Date
     readonly reason: 'rotated'
   }
-  /** The new link's row; the secret is kept apart (L1) and goes to insertLink explicitly. */
+  /** The new link's row; the secret is kept apart and goes to insertLink explicitly. */
   readonly record: GuestLinkRecord
   readonly secret: LinkSecret
-  /** Run under lockStayLinks; `look_up_first` means getBooking, then writeAfterLookUp (M1). */
+  /** Run under lockStayLinks; `look_up_first` means getBooking, then writeAfterLookUp. */
   readonly write: WriteInstruction
 }
 
@@ -39,7 +39,7 @@ export type ReplaceError =
 
 /**
  * Refused for a revoked or held link (a held one belongs to a cancelled stay; planLinkForStay unholds it first).
- * A link past its stored expiry is replaceable when the stay's current dates still give a future expiry (H1).
+ * A link past its stored expiry is replaceable when the stay's current dates still give a future expiry.
  */
 export function planReplace(
   input: ReplaceInput,

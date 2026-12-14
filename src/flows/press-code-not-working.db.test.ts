@@ -25,7 +25,7 @@ import {
 } from './alert-flows.test-support'
 import { loadGuestAccess } from './load-guest-access'
 import { pressCodeNotWorking } from './press-code-not-working'
-import { acknowledgeAlert } from '#/modules/alerts'
+import { acknowledgeAlert } from '#/modules/alerts/index.server'
 
 const LOCKBOX = '7319'
 const AT_THE_DOOR = minutesAfter(CHECK_IN, 30)

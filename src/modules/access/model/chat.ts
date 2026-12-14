@@ -3,6 +3,9 @@
 // window is the stay's). A changed code is not re-sent automatically (the owner gets a ready message, decision 67),
 // except after the owner's "New door code" (decision 98). "Changed" means: it replaces a code on the SAME door that
 // was sent in the chat; a second door's first code, or a code for a new apartment after a room move, is sent.
+// Only bookings from a platform with a chat Beds24 can post to get it (decision 94): a direct or other booking has no
+// such chat, so a send would fail and raise a false "code not sent" alert, or be stored where the guest never looks.
+import type { StayChannel } from '#/modules/stays'
 import { windowMatches } from './timing'
 import type { AccessPoint, AccessStay, CodeWindow, Grant } from './types'
 
@@ -13,9 +16,23 @@ export type ChatDecision =
   | 'not_confirmed'
   | 'ended'
   | 'check_in_not_complete'
-  /** The stay no longer wants this code (cancelled, no-show, moved, dates changed): the reconciler retires it. */
+  /**
+   * The stay no longer wants this code (cancelled, no-show, moved, dates changed: the reconciler retires it), or its
+   * booking came through a channel with no platform chat.
+   */
   | 'not_wanted'
   | 'changed_code'
+
+/** The booking channels whose platform chat Beds24's message API posts to (an allow-list: a new channel stays out). */
+export const PLATFORM_CHAT_CHANNELS: readonly StayChannel[] = [
+  'airbnb',
+  'booking',
+]
+
+/** Whether a booking's channel has that platform chat; the guest home words "ask in the chat" by it (decision 167). */
+export function hasPlatformChat(channel: StayChannel): boolean {
+  return PLATFORM_CHAT_CHANNELS.includes(channel)
+}
 
 export interface ChatInput {
   readonly grant: Grant
@@ -25,6 +42,8 @@ export interface ChatInput {
     AccessStay,
     'status' | 'noShowAt' | 'apartmentId' | 'checkInStatus'
   >
+  /** The stay's booking channel: only `PLATFORM_CHAT_CHANNELS` get the message. */
+  readonly channel: StayChannel
   /** The stay's code window (timing.codeWindow); null when its times are not set. */
   readonly window: CodeWindow | null
   readonly accessPoints: readonly AccessPoint[]
@@ -67,6 +86,7 @@ export function chatDecision(input: ChatInput): ChatDecision {
   if (grant.status !== 'confirmed') return 'not_confirmed'
   if (now.getTime() >= grant.endsAt.getTime()) return 'ended'
   if (input.stay.checkInStatus !== 'completed') return 'check_in_not_complete'
+  if (!hasPlatformChat(input.channel)) return 'not_wanted'
   if (!stillWanted(input)) return 'not_wanted'
   const byId = new Map(input.stayGrants.map((g) => [g.id, g]))
   const replaced = byId.get(grant.replacesGrantId ?? '')

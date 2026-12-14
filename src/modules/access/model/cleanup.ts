@@ -5,7 +5,7 @@ import { sofiaDateOf } from '#/shared/sofia-time'
 import type { DeviceId, ProviderCode } from '../provider'
 import { isOwnCode } from './key-name'
 import type { AccessSignal } from './signals'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import type { Grant, GrantStatus } from './types'
 
 /** Assumption (P0.1 step 16 measures it; a search snippet said 100): codes one keypad holds. */

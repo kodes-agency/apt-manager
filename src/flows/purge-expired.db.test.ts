@@ -4,8 +4,9 @@
 // changes nothing; no personal value is logged.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listAudit } from '#/modules/audit'
+import { listAudit } from '#/modules/audit/index.server'
 import {
+  A10_ID,
   BG_LEAD,
   DE_ADULT,
   NOW,
@@ -23,6 +24,7 @@ import {
   resetTables,
   stayRow,
 } from './check-in-flows.test-support'
+import { waitForLockWaiter } from '../../test/support/advisory-waiters'
 import { purgeExpired } from './purge-expired'
 import type { PurgeExpiredDeps, PurgeStepReport } from './purge-expired'
 import {
@@ -32,9 +34,9 @@ import {
   submitCheckIn,
 } from './submit-check-in'
 
-const RETENTION = { idDays: 730, cancelledGraceDays: 7, problemDays: 90 }
-/** 2027-01-12 (default check-out) + 730 days, noon Sofia. */
-const AFTER_RETENTION = new Date('2029-01-11T10:00:00Z')
+const RETENTION = { idDays: 732, cancelledGraceDays: 7, problemDays: 90 }
+/** 2027-01-12 (default check-out) + 732 days (2028 is a leap year), noon Sofia. */
+const AFTER_RETENTION = new Date('2029-01-13T10:00:00Z')
 const BEFORE_RETENTION = new Date('2029-01-09T10:00:00Z')
 
 const depsAt = (now: Date): PurgeExpiredDeps => ({
@@ -151,6 +153,64 @@ describe('stay personal data', () => {
     ])
   })
 
+  test('the owner note of a released access and the OTA reference are cleared too', async () => {
+    const stayId = await insertStay()
+    await checkedIn(stayId)
+    await db.execute(
+      sql`update check_in set released_note = 'Guest phoned from Munich' where stay_id = ${stayId}`,
+    )
+    await db.execute(
+      sql`update stay set ota_reference = 'HMABC12345' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(AFTER_RETENTION))
+
+    expect((await checkInRow(stayId))?.released_note).toBeNull()
+    expect((await stayRow(stayId))?.ota_reference).toBeNull()
+  })
+
+  test('an OTA reference written again after the purge is cleared on the next run', async () => {
+    const stayId = await insertStay()
+    await purgeExpired(depsAt(AFTER_RETENTION))
+    await db.execute(
+      sql`update stay set ota_reference = 'HMABC12345' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(daysAfter(AFTER_RETENTION, 1)))
+
+    expect((await stayRow(stayId))?.ota_reference).toBeNull()
+  })
+
+  test('one unreadable lead name does not stop the purge: the other stays go and the bad value is cleared', async () => {
+    const bad = await insertStay()
+    const good = await insertStay()
+    await db.execute(
+      sql`update stay set lead_name_enc = 'v1:garbage' where id = ${bad}`,
+    )
+
+    const result = await purgeExpired(depsAt(AFTER_RETENTION))
+
+    expect(step(result.steps, 'stay_personal_data')).toMatchObject({
+      status: 'done',
+      counts: { staysPurged: 2, failedStays: 0 },
+    })
+    expect((await stayRow(bad))?.lead_name_enc).toBeNull()
+    expect((await stayRow(bad))?.purged_at).not.toBeNull()
+    expect((await stayRow(good))?.purged_at).not.toBeNull()
+  })
+
+  test('an already purged stay that still holds an unreadable value is cleaned on the next run', async () => {
+    const stayId = await insertStay()
+    await purgeExpired(depsAt(AFTER_RETENTION))
+    await db.execute(
+      sql`update stay set lead_name_enc = 'v1:garbage' where id = ${stayId}`,
+    )
+
+    await purgeExpired(depsAt(daysAfter(AFTER_RETENTION, 1)))
+
+    expect((await stayRow(stayId))?.lead_name_enc).toBeNull()
+  })
+
   test('before retention ends nothing is touched', async () => {
     const stayId = await insertStay()
     await checkedIn(stayId)
@@ -199,6 +259,125 @@ describe('stay personal data', () => {
     expect((await stayRow(reported))?.purged_at).not.toBeNull()
   })
 
+  test('a stay reinstated after the listing but before its turn keeps its data and gets no audit row', async () => {
+    const cancelledAt = new Date('2027-01-02T10:00:00Z')
+    const stayId = await insertStay({ status: 'cancelled', cancelledAt })
+    const [leadId] = await checkedInCancelled(stayId)
+    // A Beds24 reinstatement that commits while the purge is between its listing and this stay's transaction.
+    const racing = dbWithHookBeforeFirstTransaction(async () => {
+      await db.execute(
+        sql`update stay set status = 'confirmed' where id = ${stayId}`,
+      )
+    })
+
+    const result = await purgeExpired({
+      ...depsAt(daysAfter(cancelledAt, 7)),
+      db: racing,
+    })
+
+    expect(step(result.steps, 'stay_personal_data')?.counts).toMatchObject({
+      staysPurged: 0,
+      failedStays: 0,
+    })
+    expect((await stayRow(stayId))?.purged_at).toBeNull()
+    expect((await stayRow(stayId))?.lead_name_enc).not.toBeNull()
+    expect(
+      (await guestRows(stayId)).find((g) => g.id === leadId)?.identity_enc,
+    ).not.toBeNull()
+    expect(
+      (await auditRows()).filter((r) => r.action === 'guest_data_erased'),
+    ).toEqual([])
+  })
+
+  test('a no-show cleared while the purge is judging the stay keeps its data', async () => {
+    const noShowAt = new Date('2027-01-11T10:00:00Z')
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    await db.execute(
+      sql`update stay set no_show_at = ${noShowAt.toISOString()}, no_show_by = 'owner' where id = ${stayId}`,
+    )
+    // A write has cleared the no-show but not committed yet: it holds the stay row and took no check-in lock. (The
+    // owner's "Undo did not arrive" and a Beds24 clear do take it now; this stands for any stay write that does not.)
+    let commitClear = (): void => undefined
+    const clearCommitted = new Promise<void>((resolve) => {
+      commitClear = resolve
+    })
+    let clearWritten = (): void => undefined
+    const written = new Promise<void>((resolve) => {
+      clearWritten = resolve
+    })
+    const clearing = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`update stay set no_show_at = null, no_show_by = null where id = ${stayId}`,
+      )
+      clearWritten()
+      await clearCommitted
+    })
+    await written
+
+    const purging = purgeExpired(depsAt(daysAfter(noShowAt, 7)))
+    await waitForLockWaiter(db, 'the stay row')
+    commitClear()
+    await clearing
+    const result = await purging
+
+    expect(step(result.steps, 'stay_personal_data')?.counts).toMatchObject({
+      staysPurged: 0,
+      failedStays: 0,
+    })
+    expect((await stayRow(stayId))?.purged_at).toBeNull()
+    expect((await stayRow(stayId))?.lead_name_enc).not.toBeNull()
+    expect(
+      (await guestRows(stayId)).find((g) => g.id === leadId)?.identity_enc,
+    ).not.toBeNull()
+  })
+
+  // The ЕСТИ plan voids a row (locking it) and inserts its replacement, whose key on the stay row only needs a key-share
+  // lock. The purge locks the stay row without blocking that, so neither is aborted, and the replacement, inserted
+  // after the purge's row-hash statement began, is cleared once every stay is done.
+  test('a registration plan that voids a row and inserts its replacement meanwhile: both finish, no row hash is left', async () => {
+    const stayId = await insertStay()
+    const [leadId] = await checkedIn(stayId)
+    const regId = await insertRegistration(stayId, leadId, 'pending')
+    let insertNow = (): void => undefined
+    const mayInsert = new Promise<void>((resolve) => {
+      insertNow = resolve
+    })
+    let voided = (): void => undefined
+    const isVoided = new Promise<void>((resolve) => {
+      voided = resolve
+    })
+    const planning = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`update registration set status = 'void', void_reason = 'values_changed' where id = ${regId}`,
+      )
+      voided()
+      await mayInsert
+      await tx.execute(sql`
+        insert into registration (id, stay_id, guest_id, apartment_id, place_uin, register_uin, action, status, row_hash)
+        values (gen_random_uuid()::text, ${stayId}, ${leadId}, ${A10_ID}, '123456', gen_random_uuid()::text, 'NEW', 'pending', ${'h'.repeat(64)})`)
+    })
+    await isVoided
+
+    const purging = purgeExpired(depsAt(AFTER_RETENTION))
+    await waitForLockWaiter(db, 'the voided registration row')
+    insertNow()
+    await planning
+    const result = await purging
+
+    expect(step(result.steps, 'stay_personal_data')).toMatchObject({
+      status: 'done',
+      counts: { staysPurged: 1, failedStays: 0 },
+    })
+    expect(
+      (
+        await db.execute(
+          sql`select count(*)::int as n from registration where stay_id = ${stayId} and row_hash is not null`,
+        )
+      ).rows,
+    ).toEqual([{ n: 0 }])
+  })
+
   test('a second run is a no-op: same state, zero counts, no second audit row', async () => {
     const stayId = await insertStay()
     const [leadId] = await checkedIn(stayId)
@@ -233,6 +412,28 @@ describe('stay personal data', () => {
     expect(again?.failedSteps).toBe(0)
   })
 })
+
+/** The database, with `hook` run once just before the first transaction opens (a change committed by someone else). */
+function dbWithHookBeforeFirstTransaction(
+  hook: () => Promise<void>,
+): typeof db {
+  let fired = false
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'transaction') {
+        return async (...args: Parameters<typeof db.transaction>) => {
+          if (!fired) {
+            fired = true
+            await hook()
+          }
+          return target.transaction(...args)
+        }
+      }
+      const value: unknown = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
 
 /** Seeds a check-in on a cancelled stay by flipping it to confirmed for the guest steps and back. */
 async function checkedInCancelled(
@@ -323,19 +524,28 @@ describe('the other steps', () => {
   })
 
   test('one failing step does not stop the others, and is reported', async () => {
-    const stayId = await insertStay()
-    // A lead name that cannot be decrypted makes the stay listing (and so the stay step) fail.
+    await insertStay()
+    // A stay write that fails makes that stay, and so the stay step, fail.
+    await db.execute(sql`
+      create or replace function refuse_stay_update() returns trigger language plpgsql as
+      $$ begin raise exception 'stay update refused for the test'; end $$`)
     await db.execute(
-      sql`update stay set lead_name_enc = 'v1.broken.value' where id = ${stayId}`,
+      sql`create trigger refuse_stay_update before update on stay for each row execute function refuse_stay_update()`,
     )
     await db.execute(sql`
       insert into beds24_event (id, booking_id, modified_at, source, received_at, outcome)
       values ('e-old', 1, now(), 'pull', '2020-01-01T00:00:00Z', 'applied')`)
 
     let result: Awaited<ReturnType<typeof purgeExpired>> | undefined
-    const logs = await captureLogs(async () => {
-      result = await purgeExpired(depsAt(AFTER_RETENTION))
-    })
+    let logs: string
+    try {
+      logs = await captureLogs(async () => {
+        result = await purgeExpired(depsAt(AFTER_RETENTION))
+      })
+    } finally {
+      await db.execute(sql`drop trigger refuse_stay_update on stay`)
+      await db.execute(sql`drop function refuse_stay_update()`)
+    }
 
     expect(step(result?.steps ?? [], 'stay_personal_data')?.status).toBe(
       'failed',
@@ -347,7 +557,6 @@ describe('the other steps', () => {
     })
     expect(result?.failedSteps).toBe(1)
     expect(logs).toContain('purge_step_failed')
-    expect(logs).not.toContain('v1.broken.value')
   })
 })
 

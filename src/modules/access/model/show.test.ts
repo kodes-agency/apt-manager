@@ -11,10 +11,10 @@ import {
   makeGrant,
   makePoint,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { FRESH_CHECK_IN_GRACE_MINUTES, guestAccessView } from './show'
 import type { ShowInput } from './show'
-import type { StayOver } from './test-fixtures'
+import type { StayOver } from './test-fixtures.test-support'
 import type { Grant } from './types'
 
 const BEFORE = at('2027-01-08T10:00:00Z') // two days before arrival
@@ -115,6 +115,42 @@ describe('after check-in', () => {
   })
 })
 
+describe('after check-out no code shows, a fixed one included', () => {
+  const AFTER_OUT = at('2027-01-12T09:30:00Z') // just after the 11:00 Sofia check-out
+  const checkedIn = { checkInStatus: 'completed' } as const
+  const codes = (v: ReturnType<typeof view>) => v.items.map((i) => i.code.kind)
+
+  test('before check-out the fixed code and the door PIN still show', () => {
+    const v = view(checkedIn, [confirmed()], at('2027-01-12T08:30:00Z'))
+    expect(codes(v)).toEqual(expect.arrayContaining(['static', 'grant']))
+  })
+
+  test('after check-out: no fixed code, no PIN, no lockbox', () => {
+    const v = view(checkedIn, [confirmed()], AFTER_OUT)
+    expect(v.items.filter((i) => i.code.kind !== 'none')).toEqual([])
+    expect(ids(v)).not.toContain(LOCKBOX.id)
+    expect(v.kind === 'access' && v.fallback).toBeNull()
+  })
+
+  test('after check-out with no code confirmed: not "being prepared" either', () => {
+    expect(codes(view(checkedIn, [], AFTER_OUT))).not.toContain('preparing')
+  })
+
+  test('after check-out a guest who never checked in is not told to check in for a code', () => {
+    expect(codes(view({}, [], AFTER_OUT))).not.toContain('after_check_in')
+  })
+
+  test('with times unknown, the fixed code shows on the departure day and not the day after', () => {
+    const noWindow = { window: null }
+    expect(
+      codes(view(checkedIn, [], at('2027-01-12T20:00:00Z'), noWindow)),
+    ).toContain('static')
+    expect(
+      codes(view(checkedIn, [], at('2027-01-13T08:00:00Z'), noWindow)),
+    ).not.toContain('static')
+  })
+})
+
 describe('lockbox fallback (decisions 42, 70)', () => {
   test('on the arrival day without a confirmed code: lockbox shows to a checked-in guest, and the owner is alerted', () => {
     const v = view(
@@ -197,7 +233,7 @@ describe('"Code not working?" (decision 68)', () => {
   })
 })
 
-describe('the "Code not working?" window the page re-checks against its clock (GST-4)', () => {
+describe('the "Code not working?" window the page re-checks against its clock', () => {
   const windowOf = (
     now: Date,
     stay: StayOver = { checkInStatus: 'completed' },
@@ -407,7 +443,7 @@ describe('lockbox fallback with several doors', () => {
   })
 })
 
-describe('a stay that is not booked keeps only its held codes (A8)', () => {
+describe('a stay that is not booked keeps only its held codes', () => {
   const SWITCHBOT_ENTRANCE = makePoint({
     id: 'ap-entrance-switchbot',
     apartmentId: null,
@@ -463,7 +499,7 @@ describe('a stay that is not booked keeps only its held codes (A8)', () => {
   })
 })
 
-describe('a confirmed code whose PIN cannot be read (A10)', () => {
+describe('a confirmed code whose PIN cannot be read', () => {
   test('shows "being prepared" and counts as waiting: the lockbox fallback shows', () => {
     const unreadable = confirmed({ pin: null })
     const v = view({ checkInStatus: 'completed' }, [unreadable], IN_WINDOW)
@@ -477,7 +513,47 @@ describe('a confirmed code whose PIN cannot be read (A10)', () => {
   })
 })
 
-describe('a door code still being made right after check-in (GR-2)', () => {
+describe('a confirmed code that one bad key-list read sent back to creating', () => {
+  // `missing` puts a confirmed grant back to creating and keeps `confirmedAt`; the re-create uses the same PIN.
+  const demoted = makeGrant({
+    status: 'creating',
+    attempts: 0,
+    confirmedAt: at('2027-01-09T12:05:00Z'),
+    providerKeyId: '17',
+  })
+
+  test('the page keeps showing the PIN the guest already has: no "being prepared", no lockbox', () => {
+    const v = view({ checkInStatus: 'completed' }, [demoted], IN_WINDOW)
+    expect(v.items).toContainEqual({
+      accessPointId: A10_DOOR.id,
+      isFallback: false,
+      code: { kind: 'grant', grantId: demoted.id },
+    })
+    expect(v.kind === 'access' && v.fallback).toBeNull()
+    expect(ids(v)).not.toContain(LOCKBOX.id)
+  })
+
+  test('a creating grant that was never confirmed is still "being prepared"', () => {
+    const fresh = makeGrant({ status: 'creating', attempts: 1 })
+    const v = view({ checkInStatus: 'completed' }, [fresh], IN_WINDOW)
+    expect(v.items).toContainEqual({
+      accessPointId: A10_DOOR.id,
+      isFallback: false,
+      code: { kind: 'preparing' },
+    })
+  })
+
+  test('with an unreadable PIN it still waits like any unconfirmed code', () => {
+    const v = view(
+      { checkInStatus: 'completed' },
+      [{ ...demoted, pin: null }],
+      IN_WINDOW,
+    )
+    expect(v.kind === 'access' && v.fallback).toBe('code_not_confirmed')
+  })
+})
+
+describe('a door code still being made right after check-in', () => {
   const COMPLETED = IN_WINDOW
   const minutesAfter = (date: Date, minutes: number) =>
     new Date(date.getTime() + minutes * 60_000)

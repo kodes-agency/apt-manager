@@ -1,35 +1,39 @@
 // The alerts step (architecture 7.5): turns the FACTS other flows report into owner alerts. Each source (a flow that
 // checks something) reports every condition that holds now; this opens one alert per condition (`raiseAlert`
 // dedupes and upgrades in place) and then resolves the open alerts of the kinds that source owns which it no longer
-// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone (D4).
+// reports. A source never resolves another source's kinds. Severity is decided by the alerts module alone.
 // Logs counts, kinds and fixed reasons only: never a stay's data, a device id that failed its check, or text.
+import { DEVICE_ID_PATTERN } from '#/modules/access'
 import {
-  DEVICE_ID_PATTERN,
   KEYPAD_DEVICES,
+  SOURCE_KINDS,
   buildAlert,
   dedupeKeyOf,
+} from '#/modules/alerts'
+import {
   raiseAlert,
   resolveAlertsByDedupeKey,
   resolveAlertsOfKindsExcept,
-} from '#/modules/alerts'
+} from '#/modules/alerts/index.server'
 import type {
   AlertKind,
+  AlertSource,
   AlertSubject,
   BookingIgnoredReason,
   JobName,
   KeypadDevice,
   NearStayChange,
-  RaiseOutcome,
   StayRef,
+  SyncFailureReason,
 } from '#/modules/alerts'
+import type { Alert, RaiseOutcome } from '#/modules/alerts/index.server'
 import type { AccessSignal } from '#/modules/access'
-import { listAccessPoints } from '#/modules/access'
+import { listAccessPoints } from '#/modules/access/index.server'
 import type { LinkFailureSignal } from '#/modules/guest-links'
-import { getStayRecord } from '#/modules/stays'
+import { getApartmentCode, getStayRecord } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
-import { apartmentCodeOf } from './access-support'
 
 /** A shown PIN changed (decision 67). An event, not a state: raised once, never resolved by absence. */
 export interface CodeChangedFact {
@@ -64,14 +68,33 @@ export type AccessFact =
 export type DailyAccessFact =
   | Extract<AccessSignal, { readonly kind: 'keypad_nearly_full' }>
   | BatteryLowFact
-/** The Beds24 pull failed this run (architecture 7.1; lead decision: one bad booking fails the pull). */
+/**
+ * The Beds24 pull failed this run (architecture 7.1; lead decision: one bad booking fails the pull). `reason`: the
+ * vendor error kind or why the pull stopped; absent for an unexpected error.
+ */
 export interface PullFailedFact {
   readonly kind: 'sync_failing'
+  readonly reason?: SyncFailureReason
+}
+/** SwitchBot refused the credentials (or the day's calls are used up: SwitchBot answers both the same way). */
+export interface SwitchBotRefusedFact {
+  readonly kind: 'sync_failing'
+  readonly source: 'switchbot'
+  readonly reason: 'unauthorized'
+}
+/** Stays in the alert-check window have a guest name that cannot be decrypted (a wrong or changed data key). */
+export interface NamesUnreadableFact {
+  readonly kind: 'sync_failing'
+  readonly source: 'data_key'
 }
 export type TimeCheckFact =
   | {
       readonly kind:
-        'link_not_opened' | 'checkin_missing' | 'checkin_missing_arrival_day'
+        | 'link_not_opened'
+        | 'checkin_missing'
+        | 'checkin_missing_arrival_day'
+        | 'link_missing'
+        | 'no_access_point'
       readonly stayId: string
     }
   | {
@@ -116,20 +139,36 @@ export interface LockboxCodeChangeFact {
   readonly stayId: string
 }
 
+/** Door codes are paused while a stay arrives soon or a code waits to be removed (door-code-pause-alerts.ts). */
+export interface DoorCodesPausedFact {
+  readonly kind: 'door_codes_paused'
+  readonly staysArrivingSoon: number
+  readonly codesToRemove: number
+  readonly firstArrivalOn: string | null
+}
+
 /** What each source reports. */
 export interface AlertFactsBySource {
   readonly reconcile_access: AccessFact
   readonly daily_access: DailyAccessFact
   readonly link_write: LinkFailureSignal
   readonly pull: PullFailedFact
+  readonly switchbot_credentials: SwitchBotRefusedFact
+  readonly stored_names: NamesUnreadableFact
   readonly time_checks: TimeCheckFact
   readonly job_health: JobStaleFact
   readonly code_chat: CodeChatFailedFact
   readonly beds24_ignored: BookingIgnoredFact
   readonly beds24_changes: NearStayChangedFact
   readonly lockbox: LockboxCodeChangeFact
+  readonly door_code_pause: DoorCodesPausedFact
 }
 export type AlertSourceName = keyof AlertFactsBySource
+// Fails to compile when the sources here and the alerts module's ALERT_SOURCES drift apart.
+type SourceDrift =
+  Exclude<AlertSourceName, AlertSource> | Exclude<AlertSource, AlertSourceName>
+const NO_SOURCE_DRIFT: [SourceDrift] extends [never] ? true : never = true
+void NO_SOURCE_DRIFT
 
 type LinkFailureFact = LinkFailureSignal & { readonly kind: 'link_not_written' }
 type AnyFact =
@@ -137,53 +176,70 @@ type AnyFact =
   | DailyAccessFact
   | LinkFailureFact
   | PullFailedFact
+  | SwitchBotRefusedFact
+  | NamesUnreadableFact
   | TimeCheckFact
   | JobStaleFact
   | CodeChatFailedFact
   | BookingIgnoredFact
   | NearStayChangedFact
   | LockboxCodeChangeFact
+  | DoorCodesPausedFact
 
 /**
- * The kinds each source owns: their open alerts are resolved when the source no longer reports them. Event kinds
- * (`code_changed`) are not listed: nothing reports them again, so absence says nothing.
+ * `sync_failing` is shared by several sources, so each of these resolves only its own keys, never another's. The pull
+ * owns two: a failure for any cause, and a refused token (its own alert, see the alerts module's build-alert.ts).
  */
-export const SOURCE_KINDS: Readonly<
-  Record<AlertSourceName, readonly AlertKind[]>
-> = {
-  reconcile_access: [
-    'stay_unassigned',
-    'times_not_set',
-    'window_invalid',
-    'code_unconfirmed',
-    'code_failed',
-    'held_code',
-    'revoke_unverified',
-    'pin_unavailable',
-    'device_missing',
-    'device_offline',
-    'switchbot_calls_high',
+const KEYED_SOURCES: Partial<Record<AlertSourceName, readonly string[]>> = {
+  pull: [
+    dedupeKeyOf({ kind: 'sync_failing', source: 'pull' }),
+    dedupeKeyOf({
+      kind: 'sync_failing',
+      source: 'pull',
+      reason: 'unauthorized',
+    }),
   ],
-  daily_access: ['keypad_nearly_full', 'battery_low'],
-  link_write: ['link_not_written'],
-  pull: ['sync_failing'],
-  time_checks: [
-    'link_not_opened',
-    'checkin_missing',
-    'checkin_missing_arrival_day',
-    'esti_reminder',
+  switchbot_credentials: [
+    dedupeKeyOf({ kind: 'sync_failing', source: 'switchbot' }),
   ],
-  job_health: ['job_stale'],
-  code_chat: ['code_chat_failed'],
-  // Derived each run from the recorded Beds24 events, so absence means the booking is no longer ignored.
-  beds24_ignored: ['booking_ignored'],
-  // Event kinds: never reported again, so these sources resolve nothing (the owner or the departure does).
-  beds24_changes: [],
-  lockbox: [],
+  stored_names: [dedupeKeyOf({ kind: 'sync_failing', source: 'data_key' })],
 }
 
-/** `sync_failing` is shared by webhook, pull and token: the pull source resolves only its own key. */
-const PULL_KEY = dedupeKeyOf({ kind: 'sync_failing', source: 'pull' })
+/**
+ * Kinds the reconciler owns that are about the stay or the settings, not the keypad (no room, no stay times, a window
+ * that cannot be built). The owner fixes them in Beds24 or the settings whether or not door codes are paused, so their
+ * repeats go on during a pause, and the stay judgement (`judgeStaysOnly`) still raises and resolves them then.
+ */
+const NOT_KEYPAD_KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>([
+  'stay_unassigned',
+  'times_not_set',
+  'window_invalid',
+])
+/** The keypad kinds only the door-code steps judge (reconcile and daily keypad checks), and SwitchBot's token alert. */
+const DOOR_CODE_KINDS: ReadonlySet<AlertKind> = new Set(
+  [...SOURCE_KINDS.reconcile_access, ...SOURCE_KINDS.daily_access].filter(
+    (kind) => !NOT_KEYPAD_KINDS.has(kind),
+  ),
+)
+/** The reconciler's kinds that need the keypad: a pause leaves their open alerts as they are. */
+export const RECONCILE_KEYPAD_KINDS: readonly AlertKind[] =
+  SOURCE_KINDS.reconcile_access.filter((kind) => !NOT_KEYPAD_KINDS.has(kind))
+const DOOR_CODE_KEYS: ReadonlySet<string> = new Set(
+  KEYED_SOURCES.switchbot_credentials,
+)
+
+/**
+ * Whether only the door-code steps re-check this alert: while door codes are paused (`DOOR_CODES=off`) nothing
+ * resolves or confirms it, so its repeats are held until the pause ends.
+ */
+export function isDoorCodeAlert(
+  alert: Pick<Alert, 'kind' | 'dedupeKey'>,
+): boolean {
+  return DOOR_CODE_KINDS.has(alert.kind) || DOOR_CODE_KEYS.has(alert.dedupeKey)
+}
+
+/** Every `sync_failing` key the pull owns, for a failed pull that must not resolve the other one. */
+export const PULL_ALERT_KEYS: readonly string[] = KEYED_SOURCES.pull ?? []
 
 export interface RaiseAlertsDeps {
   readonly db: AppDb
@@ -244,11 +300,11 @@ function createLoader(db: AppDb, cipher: FieldCipher): Loader {
   const loadStay = async (stayId: string): Promise<StayRef | null> => {
     const record = await getStayRecord(db, cipher, stayId)
     if (record === null) return null
-    const code = await apartmentCodeOf(db, record.apartmentId)
+    const code = await getApartmentCode(db, record.apartmentId)
     return {
       id: record.id,
       beds24BookingId: record.beds24BookingId,
-      apartmentCode: code ?? null,
+      apartmentCode: code,
       arrivalOn: record.arrivalOn,
       departureOn: record.departureOn,
     }
@@ -267,7 +323,7 @@ function createLoader(db: AppDb, cipher: FieldCipher): Loader {
         (p) => p.providerDeviceId === deviceId && p.apartmentId !== null,
       )
       if (point === undefined) return null
-      return (await apartmentCodeOf(db, point.apartmentId)) ?? null
+      return getApartmentCode(db, point.apartmentId)
     },
   }
 }
@@ -350,10 +406,17 @@ async function subjectOf(
     case 'times_not_set':
       return subjectOk({ kind: fact.kind })
     case 'sync_failing':
-      return subjectOk({ kind: fact.kind, source: 'pull' })
+      return subjectOk({
+        kind: fact.kind,
+        source: 'source' in fact ? fact.source : 'pull',
+        ...('reason' in fact && fact.reason !== undefined
+          ? { reason: fact.reason }
+          : {}),
+      })
     case 'job_stale':
     case 'booking_ignored':
     case 'switchbot_calls_high':
+    case 'door_codes_paused':
       return subjectOk(fact)
     case 'device_missing':
     case 'keypad_nearly_full':
@@ -458,7 +521,8 @@ async function resolveUnreported(
   const unchecked = options.uncheckedKinds ?? []
   const kinds = SOURCE_KINDS[source].filter((k) => !unchecked.includes(k))
   const kept = [...new Set([...reportedKeys, ...(options.uncheckedKeys ?? [])])]
-  if (source !== 'pull') {
+  const ownKeys = KEYED_SOURCES[source]
+  if (ownKeys === undefined) {
     const byKind = await resolveAlertsOfKindsExcept(
       deps.db,
       kinds,
@@ -474,10 +538,12 @@ async function resolveUnreported(
     )
     return byKind + byDevice
   }
-  const stillFailing = kept.includes(PULL_KEY)
-  return kinds.length === 0 || stillFailing
-    ? 0
-    : resolveAlertsByDedupeKey(deps.db, PULL_KEY, deps.now())
+  if (kinds.length === 0) return 0
+  let resolved = 0
+  for (const key of ownKeys.filter((k) => !kept.includes(k))) {
+    resolved += await resolveAlertsByDedupeKey(deps.db, key, deps.now())
+  }
+  return resolved
 }
 
 const countOf = (

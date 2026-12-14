@@ -1,291 +1,60 @@
 // The online check-in page (/s/<token>/check-in) in Chromium against the production build: the whole path at 320 px
-// and 1440 px, in English and Bulgarian, a late guest, the generic page for a dead link, keyboard, axe (WCAG 2.2 AA),
-// CSP violations, console errors and sideways scroll. Only made-up people (obviously fake values). Set UI_SCREENS_DIR
-// to save screenshots (they show form fields filled with fake values only).
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import AxeBuilder from '@axe-core/playwright'
+// and 1440 px in English, axe (WCAG 2.2 AA), CSP violations, console errors and sideways scroll. Only made-up people
+// (obviously fake values). Set UI_SCREENS_DIR to save screenshots (they show form fields filled with fake values only).
+// The Bulgarian path, a late guest, dead links, keyboard and the step in the address are in
+// guest-check-in-variants.e2e.test.ts; the house rules signs in guest-check-in-rules.e2e.test.ts.
 import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { chromium } from 'playwright'
-import type { Browser, BrowserContext, Locator, Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { insertLink, issueLink } from '#/modules/guest-links'
+import type { BrowserContext, Page } from 'playwright'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { hydrated, settled } from '../support/page-helpers'
 import {
-  createFieldCipher,
-  keyRingFromEnv,
-} from '#/platform/crypto/field-encryption'
-import { newId } from '#/shared/ids'
-import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+  db,
+  MIDDLE,
+  FAKE_DE,
+  FAKE_LATE,
+  stayWithLink,
+  visit,
+  shot,
+  labelled,
+  SHOW_MS,
+  shows,
+  hasCount,
+  hasValue,
+  expectAxeClean,
+  expectClean,
+  waitForDraftSaved,
+  start,
+  toDocument,
+  fillForeignCard,
+  noticeBeforeCitizenship,
+  startSuite,
+  endSuite,
+} from './guest-check-in.test-support'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
 
-const server = inject('server')
-const db = drizzle(inject('databaseUrl'))
-const cipher = createFieldCipher(
-  keyRingFromEnv({ DATA_KEY_V1: inject('dataKeyV1') }),
-)
-const SCREENS_DIR = process.env.UI_SCREENS_DIR
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
-const RULES = {
-  version: 4,
-  text: {
-    en: 'Quiet hours start at 22:00.\n\nPlease leave the keys inside.',
-    bg: 'Тихите часове започват в 22:00.\n\nМоля, оставете ключовете вътре.',
-  },
-}
-const TODAY = sofiaDateOf(new Date())
-const ARRIVAL = addDays(TODAY, 1)
-const DEPARTURE = addDays(TODAY, 4)
-const MIDDLE = addDays(TODAY, 2)
+beforeAll(() => startSuite(BOOKING_ID_START.guestCheckIn))
+afterAll(endSuite)
 
-// Made-up values: none belongs to a real person or document.
-const FAKE_DE = {
-  firstName: 'Testa',
-  lastName: 'Beispiel',
-  birthDate: '1990-05-17',
-  documentNumber: 'XX0000000',
-  documentIssuedOn: '2021-03-04',
-}
-const FAKE_BG = {
-  firstName: 'Тест',
-  middleName: 'Пробов',
-  lastName: 'Примеров',
-  birthDate: '1985-03-07',
-  egn: '0000000000',
-  documentNumber: 'XX1111111',
-  documentIssuedOn: '2020-05-01',
-}
-const FAKE_LATE = {
-  firstName: 'Otto',
-  lastName: 'Muster',
-  birthDate: '1992-01-02',
-  documentNumber: 'XX2222222',
-  documentIssuedOn: '2022-02-02',
-}
-
-declare global {
-  interface Window {
-    __cspViolations?: Array<string>
-  }
-}
-
-interface Visit {
-  readonly page: Page
-  readonly context: BrowserContext
-  readonly errors: Array<string>
-}
-
-let browser: Browser
-let bookingId = 71_000_000
-
-beforeAll(async () => {
-  browser = await chromium.launch()
-  for (const [key, value] of [
-    ['checkin.house_rules', RULES],
-    ['stay.check_in_time', '15:00'],
-    ['stay.check_out_time', '11:00'],
-  ] as const) {
-    await db.execute(sql`
-      insert into setting (key, value) values (${key}, ${JSON.stringify(value)}::jsonb)
-      on conflict (key) do update set value = excluded.value`)
-  }
-})
-
-afterAll(async () => {
-  await browser.close()
-  await db.$client.end()
-})
-
-/** A booked stay with a live guest link; returns the link token and the stay id. */
-async function stayWithLink(
-  over: { numAdult?: number; numChild?: number } = {},
-): Promise<{ stayId: string; token: string }> {
-  const stayId = newId()
-  bookingId += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${ARRIVAL}, ${DEPARTURE}, ${over.numAdult ?? 2}, ${over.numChild ?? 0}, now(), now())`)
-  const issued = issueLink({
-    stayId,
-    departureOn: DEPARTURE,
-    checkOutAt: null,
-    graceDays: 1,
-    origin: 'https://stay.example.test',
-  })
-  if (!issued.ok) throw new Error(issued.error)
-  const inserted = await insertLink(
-    db,
-    cipher,
-    issued.value.record,
-    issued.value.secret,
-  )
-  if (!inserted.ok) throw new Error(inserted.error)
-  return { stayId, token: issued.value.secret.token }
-}
-
-async function visit(
-  path: string,
-  width: number,
-  expectedStatus = 200,
-  /** The browser's locale; it decides the order of a date field's parts. */
-  locale = 'en-GB',
-): Promise<Visit> {
-  const context = await browser.newContext({
-    viewport: { width, height: 900 },
-    locale,
-  })
-  const page = await context.newPage()
-  page.setDefaultTimeout(SHOW_MS)
-  await page.addInitScript(() => {
-    window.__cspViolations = []
-    document.addEventListener('securitypolicyviolation', (event) => {
-      window.__cspViolations?.push(
-        `${event.violatedDirective} ${event.blockedURI}`,
-      )
-    })
-  })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
-  const response = await page.goto(`${server.url}${path}`)
-  expect(response?.status()).toBe(expectedStatus)
-  await hydrated(page)
-  return { page, context, errors }
-}
-
-/** React has marked <main>: clicks and typing are handled. */
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
-}
-
-async function shot(page: Page, name: string): Promise<void> {
-  if (!SCREENS_DIR) return
-  await mkdir(SCREENS_DIR, { recursive: true })
-  await page.screenshot({
-    path: join(SCREENS_DIR, `${name}.png`),
-    fullPage: true,
-  })
-}
-
-/** A field by the start of its label (the label also carries the "required" mark). */
-function labelled(page: Page, name: string): Locator {
-  return page.getByLabel(new RegExp(`^${name}`))
-}
-
-async function chooseSex(page: Page, label: string): Promise<void> {
-  await page.getByRole('radio', { name: label, exact: true }).check()
-}
-
-async function noSidewaysScroll(page: Page): Promise<void> {
-  const pixels = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth -
-      document.documentElement.clientWidth,
-  )
-  expect(pixels).toBeLessThanOrEqual(0)
-}
-
-/** Playwright's own `expect` is not installed: these poll with vitest's. */
-const SHOW_MS = 10_000
-async function shows(locator: Locator): Promise<void> {
-  await expect
-    .poll(() => locator.first().isVisible(), { timeout: SHOW_MS })
-    .toBe(true)
-}
-async function hasCount(locator: Locator, count: number): Promise<void> {
-  await expect.poll(() => locator.count(), { timeout: SHOW_MS }).toBe(count)
-}
-async function hasValue(locator: Locator, value: string): Promise<void> {
-  await expect
-    .poll(() => locator.inputValue(), { timeout: SHOW_MS })
-    .toBe(value)
-}
-
-async function expectAxeClean(page: Page): Promise<void> {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-  const summary = results.violations.map(
-    (violation) =>
-      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-  )
-  expect(summary).toEqual([])
-}
-
-async function expectClean(opened: Visit): Promise<void> {
-  expect(
-    await opened.page.evaluate(() => window.__cspViolations ?? []),
-  ).toEqual([])
-  expect(opened.errors).toEqual([])
-  await noSidewaysScroll(opened.page)
-}
-
-async function waitForDraftSaved(page: Page): Promise<void> {
-  await expect
-    .poll(() => page.getByRole('status').allTextContents(), { timeout: 10_000 })
-    .toContainEqual(
-      expect.stringMatching(/saved on the server|запазена на сървъра/),
-    )
-}
-
-/** Presses Tab until the focused control has this `name` (or, for a button, this text); a few presses at most. */
-async function tabTo(page: Page, target: string): Promise<void> {
-  for (let presses = 0; presses < 30; presses += 1) {
-    const isThere = await page.evaluate((wanted) => {
-      const active = document.activeElement
-      return (
-        active?.getAttribute('name') === wanted ||
-        (active?.tagName === 'BUTTON' && active.textContent.trim() === wanted)
-      )
-    }, target)
-    if (isThere) return
-    await page.keyboard.press('Tab')
-  }
-  throw new Error(`Tab never reached ${target}`)
-}
-
-/** Fills the foreign adult card (group eea_ch) the way a guest would, tabbing out of each field. */
-async function fillForeignCard(
+/**
+ * "Share the link" in a browser without a share sheet: the link to the check-in page is copied, without the
+ * language, and the page says so.
+ */
+async function shareByCopy(
   page: Page,
-  person: typeof FAKE_DE,
-  country = 'DE',
+  context: BrowserContext,
+  token: string,
 ): Promise<void> {
-  await labelled(page, 'Citizenship').selectOption(country)
-  await labelled(page, 'First name').fill(person.firstName)
-  await labelled(page, 'Last name').fill(person.lastName)
-  await labelled(page, 'Date of birth').fill(person.birthDate)
-  await chooseSex(page, 'Male')
-  await labelled(page, 'Document type').selectOption('PAS')
-  await labelled(page, 'Document number').fill(person.documentNumber)
-  await labelled(page, 'Date of issue').fill(person.documentIssuedOn)
-  await labelled(page, 'Document number').focus()
-}
-
-/** The privacy notice's heading comes before the citizenship field in the page (GDPR Art. 13: before any data). */
-function noticeBeforeCitizenship(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const heading = [...document.querySelectorAll('h3')].find(
-      (h) => h.textContent === 'How we use your data',
-    )
-    const field = document.querySelector('select[name="citizenship"]')
-    return (
-      heading !== undefined &&
-      field !== null &&
-      Boolean(
-        heading.compareDocumentPosition(field) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      )
-    )
-  })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'share', { value: undefined }),
+  )
+  await page.getByRole('button', { name: 'Share the link' }).click()
+  await shows(
+    page.getByText('Link copied. Send it to the people staying with you.'),
+  )
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(new URL(copied).pathname).toBe(`/s/${token}/check-in`)
+  expect(new URL(copied).search).toBe('')
 }
 
 describe('the whole path in English', () => {
@@ -300,22 +69,35 @@ describe('the whole path in English', () => {
         page.getByRole('heading', { level: 1, name: 'Online check-in' }),
       )
       await shows(page.getByText('Guests in the booking: 2 adults'))
-      // The privacy notice comes before the first field, readable without opening anything (GDPR Art. 13).
+      // The short privacy notice is on the first screen, readable without opening anything, and no field is on
+      // that screen: nothing can be typed before it has been shown (GDPR Art. 13).
       const notice = page.getByRole('heading', {
         level: 3,
         name: 'How we use your data',
       })
       await shows(notice)
       await shows(page.getByText(/The controller is „Ел енд Ди“ ООД/))
-      expect(await noticeBeforeCitizenship(page)).toBe(true)
-      await page.getByText(/^The full notice/).click()
+      await hasCount(page.getByLabel('Citizenship'), 0)
+      await shot(page, `${tag}-1-start`)
+      await expectAxeClean(page)
+      // The full notice opens from it: the complete text, what is kept (one card per kind of data) and the rights.
+      await page.getByRole('button', { name: 'Read the full notice' }).click()
+      const full = page.getByRole('dialog', { name: 'Privacy notice' })
       await shows(
-        page.getByRole('region', {
+        full.getByRole('list', {
           name: 'What we keep, why, on what basis and for how long',
         }),
       )
-      await shot(page, `${tag}-1-start`)
+      await shows(full.getByText(/Tourism Act, Art. 116/))
+      await shows(full.getByText(/Our processors are Railway/))
+      await shows(full.getByText(/Commission for Personal Data Protection/))
+      // The retention lines come from the settings (the defaults here: 732 and 90 days).
+      await shows(full.getByText('Kept: 3 months after check-out'))
+      await shows(full.getByText('Kept: 2 years after check-out').first())
       await expectAxeClean(page)
+      await shot(page, `${tag}-1b-full-notice`)
+      await full.getByRole('button', { name: 'Back to check-in' }).click()
+      await start(page)
 
       // Citizenship first: nothing else is asked before it.
       await hasCount(page.getByLabel('First name'), 0)
@@ -326,6 +108,8 @@ describe('the whole path in English', () => {
 
       await fillForeignCard(page, FAKE_DE)
       await waitForDraftSaved(page)
+      // Nothing to share before the lead guest's card is saved.
+      await hasCount(page.getByRole('button', { name: 'Share the link' }), 0)
       await shot(page, `${tag}-2-card`)
       await expectAxeClean(page)
 
@@ -333,11 +117,18 @@ describe('the whole path in English', () => {
       await page.reload()
       await hydrated(page)
       await hasValue(labelled(page, 'First name'), FAKE_DE.firstName)
+      await toDocument(page)
       await hasValue(labelled(page, 'Document number'), FAKE_DE.documentNumber)
 
       await page.getByRole('button', { name: 'Save guest' }).click()
       await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
       await shows(page.getByText('Guests missing: 1'))
+      await shows(
+        page.getByText(
+          'Share only with people staying with you. The link opens your stay.',
+        ),
+      )
+      await shareByCopy(v.page, v.context, token)
       await shot(page, `${tag}-3-guests`)
       await expectAxeClean(page)
 
@@ -359,7 +150,18 @@ describe('the whole path in English', () => {
       await shows(
         page.getByRole('heading', { level: 2, name: 'Tell the other guests' }),
       )
-      await hasCount(page.getByText(/The controller is/), 0)
+      await expect
+        .poll(
+          () =>
+            page
+              .getByText(/The controller is/)
+              .first()
+              .isVisible(),
+          {
+            timeout: SHOW_MS,
+          },
+        )
+        .toBe(false)
       await shot(page, `${tag}-5-privacy`)
       await expectAxeClean(page)
       await page
@@ -375,11 +177,21 @@ describe('the whole path in English', () => {
       await page.getByRole('button', { name: 'Submit check-in' }).click()
 
       await shows(page.getByText('Check-in complete').first())
-      expect(
-        await page
-          .getByRole('link', { name: 'Back to your stay' })
-          .getAttribute('href'),
-      ).toBe(`/s/${token}?lang=en`)
+      // The way on is the door code's page, as the main action; the stay's home is the second one.
+      const toAccess = page.getByRole('link', {
+        name: 'Door code and how to get in',
+      })
+      expect(await toAccess.getAttribute('href')).toBe(
+        `/s/${token}/access?lang=en`,
+      )
+      expect(await toAccess.getAttribute('class')).toContain(
+        'ui-button--primary',
+      )
+      const toStay = page.getByRole('link', { name: 'Back to your stay' })
+      expect(await toStay.getAttribute('href')).toBe(`/s/${token}?lang=en`)
+      expect(await toStay.getAttribute('class')).toContain(
+        'ui-button--secondary',
+      )
       await shot(page, `${tag}-7-done`)
       await expectAxeClean(page)
       const body = await page.locator('body').innerText()
@@ -442,7 +254,7 @@ describe('the whole path in English', () => {
     await v.context.close()
   })
 
-  test('another guest who opens the link later reads the privacy notice before the first field (GR-1)', async () => {
+  test('another guest who opens the link later reads the privacy notice before the first field', async () => {
     const { token } = await stayWithLink({ numAdult: 2 })
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)
     const { page } = v
@@ -461,12 +273,55 @@ describe('the whole path in English', () => {
     await v.context.close()
   })
 
+  test('a draft started on another phone opens on the card, with the privacy notice above it', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const first = await visit(`/s/${token}/check-in?lang=en`, 320)
+    await fillForeignCard(first.page, FAKE_DE)
+    await waitForDraftSaved(first.page)
+    await first.context.close()
+
+    // A second browser context is a second phone: nothing of the first screen was ever shown here.
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await hasValue(labelled(page, 'First name'), FAKE_DE.firstName)
+    await hasCount(page.getByRole('button', { name: 'Start', exact: true }), 0)
+    await shows(
+      page.getByRole('heading', { level: 3, name: 'How we use your data' }),
+    )
+    expect(await noticeBeforeCitizenship(page)).toBe(true)
+    await shot(page, 'check-in-en-320-resumed-draft')
+    await expectAxeClean(page)
+    await expectClean(v)
+    await v.context.close()
+  })
+
+  test('on a phone the tab bar gives way during check-in and Exit leads back home', async () => {
+    const { token } = await stayWithLink({ numAdult: 1 })
+    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
+    const { page } = v
+    await start(page)
+    await shows(labelled(page, 'Citizenship'))
+    await expect
+      .poll(() => page.locator('.ui-shell__nav').isVisible())
+      .toBe(false)
+    const exit = page.getByRole('link', { name: 'Exit', exact: true })
+    await shows(exit)
+    await settled(page)
+    await exit.click()
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/s/${token}`)
+    await shows(page.locator('.ui-shell__nav'))
+    await expectClean(v)
+    await v.context.close()
+  })
+
   test('Save guest names the fields that need attention and moves focus to the list', async () => {
     const { token } = await stayWithLink()
     const v = await visit(`/s/${token}/check-in?lang=en`, 320)
     const { page } = v
+    await start(page)
     await labelled(page, 'Citizenship').selectOption('DE')
     await labelled(page, 'First name').fill('Testa')
+    await toDocument(page)
     await page.getByRole('button', { name: 'Save guest' }).click()
     const summary = page.getByText('Please check these fields:')
     await shows(summary)
@@ -474,181 +329,11 @@ describe('the whole path in English', () => {
     await shows(page.getByText('This is needed.').first())
     await shot(page, 'check-in-en-320-errors')
     await expectAxeClean(page)
-    // The radio field's link lands on its first radio (GST-3).
+    // The radio field's link opens the screen it is on and lands on its first radio.
     await page.getByRole('link', { name: 'Sex as in the document' }).click()
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.id ?? ''))
       .toBe('guest-lead-sex')
-    await v.context.close()
-  })
-})
-
-describe('a Bulgarian citizen in Bulgarian', () => {
-  test.each([320, 1440])(
-    'asks for Cyrillic names and the ЕГН, warns softly, and still saves at %i px',
-    async (width) => {
-      const { token } = await stayWithLink()
-      const v = await visit(`/s/${token}/check-in?lang=bg`, width)
-      const { page } = v
-      const tag = `check-in-bg-${width}`
-      await shows(
-        page.getByRole('heading', { level: 1, name: 'Онлайн настаняване' }),
-      )
-      await labelled(page, 'Гражданство').selectOption('BG')
-      await shows(page.getByLabel('Бащино име'))
-      await shows(page.getByLabel('ЕГН'))
-      await labelled(page, 'Собствено име').fill(FAKE_BG.firstName)
-      // The father's name is left empty on purpose: a soft warning, never a block.
-      await labelled(page, 'Фамилия').fill(FAKE_BG.lastName)
-      await labelled(page, 'Дата на раждане').fill(FAKE_BG.birthDate)
-      await chooseSex(page, 'Мъж')
-      await labelled(page, 'ЕГН').fill(FAKE_BG.egn)
-      await labelled(page, 'Вид документ').selectOption('ICA')
-      await labelled(page, 'Номер на документа').fill(FAKE_BG.documentNumber)
-      await labelled(page, 'Дата на издаване').fill(FAKE_BG.documentIssuedOn)
-      await page.getByLabel('Бащино име').focus()
-      await labelled(page, 'Фамилия').focus()
-      await shows(page.getByText('Това ЕГН изглежда сгрешено. Проверете го.'))
-      await shows(
-        page.getByText('Оставили сте това празно. Проверете документа.'),
-      )
-      await shot(page, `${tag}-1-warnings`)
-      await expectAxeClean(page)
-
-      await page.getByRole('button', { name: 'Запази госта' }).click()
-      await shows(page.getByRole('heading', { level: 2, name: 'Други гости' }))
-      await shot(page, `${tag}-2-guests`)
-      await expectAxeClean(page)
-      await expectClean(v)
-      await v.context.close()
-    },
-  )
-
-  test('Latin names for a Bulgarian are refused with a Bulgarian message', async () => {
-    const { token } = await stayWithLink()
-    const v = await visit(`/s/${token}/check-in?lang=bg`, 320)
-    const { page } = v
-    await labelled(page, 'Гражданство').selectOption('BG')
-    await labelled(page, 'Собствено име').fill('Test')
-    await labelled(page, 'Фамилия').focus()
-    await shows(page.getByText('Пишете това с кирилица.'))
-    await v.context.close()
-  })
-})
-
-describe('a minor', () => {
-  test('a child under 18 can be saved with no document', async () => {
-    const { token } = await stayWithLink({ numAdult: 1, numChild: 1 })
-    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
-    const { page } = v
-    await fillForeignCard(page, FAKE_DE)
-    await page.getByRole('button', { name: 'Save guest' }).click()
-    await page.getByRole('button', { name: 'Add a guest' }).click()
-    const born = addDays(TODAY, -365 * 8)
-    await labelled(page, 'Citizenship').selectOption('DE')
-    await labelled(page, 'First name').fill('Kid')
-    await labelled(page, 'Last name').fill('Beispiel')
-    await labelled(page, 'Date of birth').fill(born)
-    await chooseSex(page, 'Male')
-    await shows(page.getByText(/Not needed for a guest under 18/))
-    // A type chosen and cleared again takes the suggested issuing country with it (GR-4).
-    await labelled(page, 'Document type').selectOption('PAS')
-    await hasValue(labelled(page, 'Issuing country'), 'DE')
-    await labelled(page, 'Document type').selectOption('')
-    await hasValue(labelled(page, 'Issuing country'), '')
-    await page.getByRole('button', { name: 'Save guest' }).click()
-    // Saved: the card closes and the list shows both guests as saved, the child by name.
-    await shows(page.getByText('Kid Beispiel'))
-    await hasCount(page.getByText('Saved', { exact: true }), 2)
-    await hasCount(page.getByText('Guests missing'), 0)
-    await hasCount(page.getByLabel('Citizenship'), 0)
-    await v.context.close()
-  })
-})
-
-describe('a link that cannot be used', () => {
-  test.each([
-    ['an unknown link', `/s/${'A'.repeat(43)}/check-in`],
-    ['a malformed link', '/s/not-a-token/check-in'],
-  ])('%s shows one generic page', async (_name, path) => {
-    const v = await visit(path, 320, 404)
-    await shows(
-      v.page.getByRole('heading', { name: 'This page is not available' }),
-    )
-    await hasCount(v.page.getByLabel('Citizenship'), 0)
-    await expectAxeClean(v.page)
-    await shot(v.page, 'check-in-unavailable-320')
-    await v.context.close()
-  })
-})
-
-describe('the failure limit (decision 121)', () => {
-  test('one load of a dead check-in link counts as one failure', async () => {
-    const { token } = await stayWithLink()
-    // An address of its own (the limiter counts per address), so no other test shares its count.
-    const load = async (path: string): Promise<number> =>
-      (
-        await fetch(`${server.url}${path}`, {
-          headers: { 'x-real-ip': '203.0.113.121' },
-        })
-      ).status
-    const dead = `/s/${'B'.repeat(43)}/check-in`
-    for (let loads = 0; loads < 9; loads += 1)
-      expect(await load(dead)).toBe(404)
-    // Nine refused loads are nine failures, one under the limit of ten: a live link still opens.
-    expect(await load(`/s/${token}/check-in`)).toBe(200)
-    // The tenth reaches the limit; then every link is refused for this address (direct calls included).
-    expect(await load(dead)).toBe(404)
-    expect(await load(`/s/${token}/check-in`)).toBe(404)
-  })
-})
-
-describe('keyboard', () => {
-  test('the card can be filled and saved with the keyboard alone', async () => {
-    const { token } = await stayWithLink()
-    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
-    const { page } = v
-    await tabTo(page, 'citizenship')
-    await page.keyboard.type('Germany')
-    await hasValue(labelled(page, 'Citizenship'), 'DE')
-    await tabTo(page, 'firstName')
-    await page.keyboard.type(FAKE_DE.firstName)
-    await tabTo(page, 'lastName')
-    await page.keyboard.type(FAKE_DE.lastName)
-    await tabTo(page, 'birthDate')
-    // Day equal to month: the native date field orders its parts by the browser's own locale (day first on a
-    // British Mac, month first on Linux CI whatever the context locale), so only such a date types the same in both.
-    await page.keyboard.type('05051990')
-    await tabTo(page, 'sex')
-    await page.keyboard.press('Space')
-    await tabTo(page, 'documentType')
-    await page.keyboard.type('Passport')
-    await tabTo(page, 'documentNumber')
-    await page.keyboard.type(FAKE_DE.documentNumber)
-    await tabTo(page, 'documentIssuedOn')
-    await page.keyboard.type('03032021')
-    await hasValue(labelled(page, 'Date of birth'), '1990-05-05')
-    await hasValue(labelled(page, 'Date of issue'), '2021-03-03')
-    await hasValue(labelled(page, 'Issuing country'), 'DE')
-    await tabTo(page, 'Save guest')
-    await page.keyboard.press('Enter')
-    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
-    await shows(page.getByText('Guests missing: 1'))
-    await v.context.close()
-  })
-
-  test('after a step change focus moves to the new heading', async () => {
-    const { token } = await stayWithLink()
-    const v = await visit(`/s/${token}/check-in?lang=en`, 320)
-    const { page } = v
-    await fillForeignCard(page, FAKE_DE)
-    await page.getByRole('button', { name: 'Save guest' }).click()
-    await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
-    await expect
-      .poll(() =>
-        page.evaluate(() => document.activeElement?.textContent.trim() ?? ''),
-      )
-      .toBe('Other guests')
     await v.context.close()
   })
 })

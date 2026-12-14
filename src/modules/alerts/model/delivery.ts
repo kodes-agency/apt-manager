@@ -25,8 +25,6 @@ const CHANNELS_BY_SEVERITY: Readonly<
   normal: ['email'],
 }
 
-const REPEAT_CHANNELS: readonly NotifyChannel[] = ['telegram']
-
 function sentAtOf(state: DeliveryState, channel: NotifyChannel): Date | null {
   return channel === 'telegram' ? state.telegramSentAt : state.emailSentAt
 }
@@ -41,9 +39,27 @@ export function channelsToSend(
   )
 }
 
-/** Repeats go to Telegram only. */
-export function repeatChannels(): readonly NotifyChannel[] {
-  return REPEAT_CHANNELS
+/**
+ * Where an urgent repeat goes: Telegram when it is configured, email when it is the only channel, so an urgent alert
+ * is never a single email. Never both: email every few minutes next to a working Telegram would be spam.
+ */
+export function repeatChannels(
+  configured: readonly NotifyChannel[],
+): readonly NotifyChannel[] {
+  return configured.includes('telegram') ? ['telegram'] : ['email']
+}
+
+/** Email repeats are at most this often: a mailbox is not a pager, and a mail plan has a daily quota. */
+export const EMAIL_REPEAT_MIN_MINUTES = 30
+
+/** How long to wait between repeats on these channels: `alerts.repeat_minutes`, but never under 30 by email. */
+export function repeatIntervalMinutes(
+  via: readonly NotifyChannel[],
+  repeatMinutes: number,
+): number {
+  return via.includes('telegram')
+    ? repeatMinutes
+    : Math.max(repeatMinutes, EMAIL_REPEAT_MIN_MINUTES)
 }
 
 const FAILURE_SEPARATOR = '; '

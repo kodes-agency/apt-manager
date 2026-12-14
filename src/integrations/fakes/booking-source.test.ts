@@ -36,12 +36,15 @@ describe('createFakeBookingSource', () => {
       modifiedSince: new Date('2026-12-01T00:00:00Z'),
       departureFrom: '2026-12-06',
     })
-    expect(result).toEqual({ ok: true, value: [BASE] })
+    expect(result).toEqual({
+      ok: true,
+      value: { snapshots: [BASE], invalid: [] },
+    })
     const all = await fake.listChanged({
       modifiedSince: new Date('2026-01-01T00:00:00Z'),
       departureFrom: '2026-01-01',
     })
-    expect(all.ok && all.value.length).toBe(2)
+    expect(all.ok && all.value.snapshots.length).toBe(2)
   })
 
   test('getBooking returns a seeded booking or null', async () => {

@@ -5,23 +5,24 @@
 // stay's minor flags are re-derived (syncMinorFlags) and, when the lead guest is now confirmed, the check-in completes
 // (a released stay completes by the owner, decision 81). Nothing else ЕСТИ-related happens here: the export flow
 // re-plans the registration rows (an edit after export becomes a UPD there).
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { GUEST_FIELDS } from '#/modules/audit'
+import { IDENTITY_FIELDS, confirmGuest } from '#/modules/check-in'
 import {
-  IDENTITY_FIELDS,
   addGuest,
-  confirmGuest,
   getOrCreateCheckIn,
   listGuests,
   syncMinorFlags,
   updateGuest,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type {
   CheckInRecord,
+  GuestRecord,
+} from '#/modules/check-in/index.server'
+import type {
   ConfirmedGuest,
   FieldError,
   FieldWarning,
-  GuestRecord,
   IdentityField,
 } from '#/modules/check-in'
 import type { StayRecord } from '#/modules/stays'
@@ -31,6 +32,7 @@ import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import {
+  busyOnLockTimeout,
   completeIfReady,
   guestStatusViewOf,
   lockStayCheckIn,
@@ -51,6 +53,8 @@ export interface AdminGuestsDeps {
   readonly now: () => Date
   /** `checkin.house_rules` version: a not-started check-in still needs the guest's acceptance to complete. */
   readonly currentHouseRulesVersion: number | null
+  /** How long to wait for the stay's check-in lock (default LOCK_WAIT_MS, 5 s); then the answer is `busy`. */
+  readonly lockWaitMs?: number
 }
 
 export type GuestAuditField = (typeof GUEST_FIELDS)[number]
@@ -67,6 +71,8 @@ export interface EditedGuestResult extends OwnerGuestResult {
 }
 export type AdminGuestError =
   | { readonly kind: StayGateError }
+  /** Another write of this stay's check-in held its lock past the wait. */
+  | { readonly kind: 'busy' }
   | { readonly kind: 'invalid'; readonly issues: readonly FieldError[] }
   | {
       readonly kind:
@@ -139,7 +145,7 @@ async function prepare(
   },
   deps: AdminGuestsDeps,
 ): Promise<Result<Prepared, AdminGuestError>> {
-  await lockStayCheckIn(tx, input.stayId)
+  await lockStayCheckIn(tx, input.stayId, deps.lockWaitMs)
   const stay = await openStay(tx, deps.cipher, input.stayId, {
     requireBooked: false,
   })
@@ -224,7 +230,11 @@ export async function enterGuest(
 ): Promise<Result<OwnerGuestResult, AdminGuestError>> {
   const dateIssues = ownDateIssues(input)
   if (dateIssues.length > 0) return err({ kind: 'invalid', issues: dateIssues })
-  const result = await deps.db.transaction((tx) => enterInTx(tx, input, deps))
+  const result = await busyOnLockTimeout(
+    { action: 'enter_guest', stayId: input.stayId },
+    { kind: 'busy' },
+    () => deps.db.transaction((tx) => enterInTx(tx, input, deps)),
+  )
   if (result.ok) {
     logInfo('guest_entered', {
       stayId: input.stayId,
@@ -321,7 +331,11 @@ export async function editGuest(
 ): Promise<Result<EditedGuestResult, AdminGuestError>> {
   const dateIssues = ownDateIssues(input)
   if (dateIssues.length > 0) return err({ kind: 'invalid', issues: dateIssues })
-  const result = await deps.db.transaction((tx) => editInTx(tx, input, deps))
+  const result = await busyOnLockTimeout(
+    { action: 'edit_guest', stayId: input.stayId },
+    { kind: 'busy' },
+    () => deps.db.transaction((tx) => editInTx(tx, input, deps)),
+  )
   if (result.ok && result.value.changedFields.length > 0) {
     logInfo('guest_edited', {
       stayId: input.stayId,

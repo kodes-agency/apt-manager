@@ -3,7 +3,9 @@
 // and the text never reaching the alert, the audit log or a log line.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { lockNamedXact } from '#/platform/db/lock-timeout'
 import {
+  SHORT_LOCK_WAIT_MS,
   auditRows,
   captureLogs,
   cipher,
@@ -74,9 +76,12 @@ describe('reportProblem', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       category: 'water',
-      message: TEXT,
+      message: null,
       status: 'open',
     })
+    // The guest's words are stored encrypted only.
+    expect(String(rows[0]?.message_enc)).toMatch(/^v1\./)
+    expect(JSON.stringify(rows[0])).not.toContain(TEXT)
     const alerts = await alertRows()
     expect(alerts).toHaveLength(1)
     expect(alerts[0]).toMatchObject({
@@ -116,6 +121,35 @@ describe('reportProblem', () => {
     expect(again.report.id).toBe(first.report.id)
     expect(await problemRows(stayId)).toHaveLength(1)
     expect(await alertRows()).toHaveLength(1)
+  })
+
+  test('a stay whose report lock stays taken answers busy and saves nothing', async () => {
+    const stayId = await insertStay()
+    let release: () => void = () => undefined
+    let held: () => void = () => undefined
+    const isHeld = new Promise<void>((resolve) => {
+      held = resolve
+    })
+    const holder = db.transaction(async (tx) => {
+      await lockNamedXact(tx, `problem_report:${stayId}`)
+      held()
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    await isHeld
+    try {
+      const answer = await reportProblem(
+        { stayId, held: false, report: report() },
+        { ...depsAt(ARRIVAL_DAY), lockWaitMs: SHORT_LOCK_WAIT_MS },
+      )
+      expect(answer).toEqual({ kind: 'busy' })
+    } finally {
+      release()
+      await holder
+    }
+    expect(await problemRows(stayId)).toHaveLength(0)
+    expect(await alertRows()).toHaveLength(0)
   })
 
   test('a client id another stay already used is refused, and nothing of that stay is shown', async () => {

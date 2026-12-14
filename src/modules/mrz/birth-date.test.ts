@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { expiryDateOf, resolveBirthDate } from './birth-date'
-import { BG_PASSPORT, egn, parsedMrz } from './test-fixtures'
+import { BG_PASSPORT, egn, parsedMrz } from './test-fixtures.test-support'
 
 const TODAY = '2026-11-22'
 
@@ -148,7 +148,7 @@ describe('expiryDateOf', () => {
       expiryDateOf(parsedMrz({ fields: { expirationDate: null } }), TODAY),
     ).toBe('')
   })
-  test('gives nothing for a day the calendar does not have, even when the check digits pass (MR-2)', () => {
+  test('gives nothing for a day the calendar does not have, even when the check digits pass', () => {
     for (const expirationDate of ['340431', '340230', '330229'])
       expect(
         expiryDateOf(parsedMrz({ fields: { expirationDate } }), TODAY),

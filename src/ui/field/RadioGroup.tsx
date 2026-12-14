@@ -1,4 +1,6 @@
 // A choice of one, as a fieldset of large tappable options. Controlled (value + onChange) or not (defaultValue).
+// The fieldset is the radiogroup, named by its legend; an error marks the group, since ARIA has no aria-invalid on a
+// single radio.
 import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { cx } from '../class-names'
@@ -41,14 +43,18 @@ export function RadioGroup({
 }: RadioGroupProps) {
   const ids = useFieldIds({ hint, error })
   const optionBase = useId()
+  const legendId = `${optionBase}legend`
   return (
     <fieldset
       className="ui-choice"
+      role="radiogroup"
+      aria-labelledby={legendId}
       aria-describedby={ids.describedBy}
+      aria-invalid={error ? true : undefined}
       data-invalid={error ? true : undefined}
       disabled={disabled}
     >
-      <legend className="ui-field__label">
+      <legend id={legendId} className="ui-field__label">
         {label}
         {required ? <RequiredMark /> : null}
       </legend>
@@ -70,7 +76,6 @@ export function RadioGroup({
                 name={name}
                 value={option.value}
                 required={required}
-                aria-invalid={error ? true : undefined}
                 aria-describedby={optionHintId}
                 {...(value === undefined
                   ? { defaultChecked: option.value === defaultValue }

@@ -3,7 +3,7 @@
 // every secret column. Each change writes `access_point_changed` with the field names only, in the same transaction.
 import { asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAudit } from '#/modules/audit'
+import { recordAudit } from '#/modules/audit/index.server'
 import type { AuditDetails } from '#/modules/audit'
 import {
   decryptJson,
@@ -14,6 +14,7 @@ import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
+import { readEnum } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -24,7 +25,14 @@ import type {
   AccessPointInstructions,
   AccessPointIssue,
 } from './model/point-input'
+import type { AccessPointLabel } from './model/label'
 import type { AccessDb } from './repo'
+import {
+  ACCESS_POINT_KINDS,
+  ACCESS_POINT_METHODS,
+  ACCESS_POINT_ROLES,
+  ACCESS_POINT_SHOW_FROM,
+} from './model/code-lists'
 import { accessPoint } from './schema'
 import type {
   AccessPointKind,
@@ -37,6 +45,7 @@ const POINT_TABLE = 'access_point'
 const FOREIGN_KEY_VIOLATION = '23503'
 const staticCodeSchema = z.string().min(1)
 const instructionsSchema = z.object({ en: z.string(), bg: z.string() })
+const labelSchema = z.object({ en: z.string(), bg: z.string() })
 
 type PointRow = typeof accessPoint.$inferSelect
 type AuditedField = AuditDetails<'access_point_changed'>['fields'][number]
@@ -46,6 +55,8 @@ export interface AccessPointAdminRecord {
   readonly id: string
   readonly apartmentId: string | null
   readonly name: string
+  /** The name in both languages, when the owner gave a Bulgarian one. */
+  readonly label: AccessPointLabel | null
   readonly kind: AccessPointKind
   readonly method: AccessPointMethod
   readonly providerDeviceId: string | null
@@ -89,26 +100,28 @@ function readInstructions(row: PointRow): AccessPointInstructions | null {
   return parsed.success ? parsed.data : null
 }
 
+function readLabel(row: PointRow): AccessPointLabel | null {
+  const parsed = labelSchema.safeParse(row.label)
+  return parsed.success ? parsed.data : null
+}
+
 function recordOf(row: PointRow): AccessPointAdminRecord {
-  const found = <T extends string>(list: readonly T[], value: string): T => {
-    const hit = list.find((item) => item === value)
-    if (hit === undefined) throw new Error('Stored access point value unknown')
-    return hit
-  }
   return {
     id: row.id,
     apartmentId: row.apartmentId,
     name: row.name,
-    kind: found(
-      ['apartment_door', 'building_entrance', 'lockbox', 'other'],
-      row.kind,
-    ),
-    method: found(['provider_code', 'static_code', 'instructions'], row.method),
+    label: readLabel(row),
+    kind: readEnum(ACCESS_POINT_KINDS, row.kind, 'access_point.kind'),
+    method: readEnum(ACCESS_POINT_METHODS, row.method, 'access_point.method'),
     providerDeviceId: row.providerDeviceId,
     hasStaticCode: row.staticCodeEnc !== null,
     instructions: readInstructions(row),
-    role: found(['primary', 'fallback'], row.role),
-    showFrom: found(['always', 'after_check_in', 'arrival_day'], row.showFrom),
+    role: readEnum(ACCESS_POINT_ROLES, row.role, 'access_point.role'),
+    showFrom: readEnum(
+      ACCESS_POINT_SHOW_FROM,
+      row.showFrom,
+      'access_point.show_from',
+    ),
     active: row.active,
     sortOrder: row.sortOrder,
     guideId: row.guideId,
@@ -169,6 +182,7 @@ function columnsOf(input: AccessPointInput) {
   return {
     apartmentId: input.apartmentId,
     name: input.name,
+    label: input.label,
     kind: input.kind,
     method: input.method,
     provider: input.method === 'provider_code' ? 'switchbot' : null,
@@ -232,6 +246,7 @@ function createdFields(
     ['provider', input.providerDeviceId !== null],
     ['provider_device_id', input.providerDeviceId !== null],
     ['static_code', Boolean(input.staticCode)],
+    ['label', input.label !== null],
     ['instructions', input.instructions !== null],
     ['guide_id', input.guideId !== null],
   ]
@@ -247,9 +262,9 @@ function createdFields(
   ]
 }
 
-function sameInstructions(
-  a: AccessPointInstructions | null,
-  b: AccessPointInstructions | null,
+function sameBilingual(
+  a: AccessPointInstructions | AccessPointLabel | null,
+  b: AccessPointInstructions | AccessPointLabel | null,
 ): boolean {
   return a === null || b === null ? a === b : a.en === b.en && a.bg === b.bg
 }
@@ -264,6 +279,7 @@ function changedFields(
   const checks: ReadonlyArray<readonly [AuditedField, boolean]> = [
     ['apartment_id', row.apartmentId !== next.apartmentId],
     ['name', row.name !== next.name],
+    ['label', !sameBilingual(readLabel(row), next.label)],
     ['kind', row.kind !== next.kind],
     ['method', row.method !== next.method],
     ['provider', row.provider !== next.provider],
@@ -272,10 +288,7 @@ function changedFields(
       'static_code',
       input.staticCode !== undefined && input.staticCode !== oldCode,
     ],
-    [
-      'instructions',
-      !sameInstructions(readInstructions(row), next.instructions),
-    ],
+    ['instructions', !sameBilingual(readInstructions(row), next.instructions)],
     ['role', row.role !== next.role],
     ['show_from', row.showFrom !== next.showFrom],
     ['active', row.active !== next.active],

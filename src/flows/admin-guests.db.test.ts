@@ -7,7 +7,7 @@ import {
   getOrCreateCheckIn,
   listGuests,
   markCheckInReleased,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import { editGuest, enterGuest } from './admin-guests'
 import type { AdminGuestsDeps } from './admin-guests'
 import {
@@ -20,7 +20,9 @@ import {
   checkInRow,
   cipher,
   db,
+  SHORT_LOCK_WAIT_MS,
   guestRows,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
   resetTables,
@@ -165,6 +167,29 @@ describe('enterGuest', () => {
   })
 })
 
+describe('a stay whose check-in is being written elsewhere', () => {
+  test('entering or editing a guest answers busy once the lock wait runs out, and writes nothing', async () => {
+    const stayId = await releasedStay()
+    const lock = await holdCheckInLock(stayId)
+    const shortWait = { ...deps, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    try {
+      const entered = await enterGuest(
+        { stayId, isLead: true, identity: BG_LEAD },
+        shortWait,
+      )
+      const edited = await editGuest(
+        { stayId, guestId: UNKNOWN_ID, identity: BG_LEAD },
+        shortWait,
+      )
+      expect(entered).toEqual({ ok: false, error: { kind: 'busy' } })
+      expect(edited).toEqual({ ok: false, error: { kind: 'busy' } })
+    } finally {
+      await lock.release()
+    }
+    expect(await guestRows(stayId)).toEqual([])
+  })
+})
+
 describe('editGuest', () => {
   test('audits the changed field names in snake_case, never the values', async () => {
     const stayId = await insertStay({
@@ -205,6 +230,32 @@ describe('editGuest', () => {
       },
     ])
     expect(JSON.stringify(audit)).not.toContain('BB7654321')
+  })
+
+  test('the owner records a document that prints no date of issue instead of a date', async () => {
+    const stayId = await insertStay()
+    const leadId = await guestCheckedIn(stayId)
+    const { documentIssuedOn: _issuedOn, ...withoutDate } = BG_LEAD
+
+    const refused = await editGuest(
+      { stayId, guestId: leadId, identity: withoutDate },
+      deps,
+    )
+    valueOf(
+      await editGuest(
+        {
+          stayId,
+          guestId: leadId,
+          identity: { ...withoutDate, issueDateNotPrinted: 'yes' },
+        },
+        deps,
+      ),
+    )
+
+    expect(refused.ok).toBe(false)
+    const stored = (await listGuests(db, cipher, stayId))[0]?.identity
+    expect(stored?.documentIssuedOn).toBeUndefined()
+    expect(stored?.issueDateNotPrinted).toBe('yes')
   })
 
   test('an edit that changes nothing writes nothing', async () => {

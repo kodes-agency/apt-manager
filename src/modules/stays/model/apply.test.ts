@@ -86,7 +86,7 @@ describe('decideApply: new bookings', () => {
     })
   })
 
-  test('a booking first seen as a no-show says so in its changes, not only `created` (L2)', () => {
+  test('a booking first seen as a no-show says so in its changes, not only `created`', () => {
     const decision = applied(
       decideApply(null, { ...SNAPSHOT, subStatus: 'noShow' }, CONTEXT, null),
     )
@@ -112,7 +112,7 @@ describe('decideApply: new bookings', () => {
   })
 })
 
-describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
+describe('decideApply: the GUESTLINK info item id', () => {
   const withItem = (): ReturnType<typeof stored> =>
     stored({ guestLinkItem: { id: 555, text: 'https://x.test/s/a' } })
 
@@ -135,7 +135,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     expect(decision.stay.beds24LinkItemId).toBe(555)
   })
 
-  // M1: the app wrote the item 3 minutes after the stored change; Beds24 messages from before that write do not
+  // The app wrote the item 3 minutes after the stored change; Beds24 messages from before that write do not
   // know the item yet, so their missing GUESTLINK says nothing about it.
   const writtenAt = (): Date =>
     new Date(SNAPSHOT.modifiedAt.getTime() + 3 * 60_000)
@@ -144,7 +144,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     guestLinkWrittenAt: writtenAt(),
   })
 
-  test('a late message from before the app wrote the item keeps the stored id (M1)', () => {
+  test('a late message from before the app wrote the item keeps the stored id', () => {
     const decision = applied(
       decideApply(
         withItem(),
@@ -157,7 +157,7 @@ describe('decideApply: the GUESTLINK info item id (D17, M4)', () => {
     expect(decision.stay.numAdult).toBe(2)
   })
 
-  test('a message from the very second of the write keeps the stored id too (M1)', () => {
+  test('a message from the very second of the write keeps the stored id too', () => {
     const decision = applied(
       decideApply(
         withItem(),
@@ -263,7 +263,7 @@ describe('decideApply: ignored and stale', () => {
     expect(decision.stay.lastSyncedAt).toEqual(nextDay())
   })
 
-  test('cancelled seen first (ignored), then the older confirmed message arrives late: stale (D17, H1)', () => {
+  test('cancelled seen first (ignored), then the older confirmed message arrives late: stale', () => {
     const cancelledSeen = change({ status: 'cancelled' }, 10).modifiedAt
     expect(decideApply(null, SNAPSHOT, CONTEXT, cancelledSeen)).toEqual({
       kind: 'stale',
@@ -385,8 +385,8 @@ describe('decideApply: status changes', () => {
   })
 })
 
-describe('decideApply: review wave 4 guards', () => {
-  test('a message dated more than 5 minutes ahead of now is ignored as future_time (B8)', () => {
+describe('decideApply: same-second and future-dated messages', () => {
+  test('a message dated more than 5 minutes ahead of now is ignored as future_time', () => {
     const ahead = (minutes: number) =>
       new Date(CONTEXT.now.getTime() + minutes * 60_000)
     expect(
@@ -398,7 +398,7 @@ describe('decideApply: review wave 4 guards', () => {
     ).toBe('create')
   })
 
-  test('a same-second message never moves a cancelled stay back (B2)', () => {
+  test('a same-second message never moves a cancelled stay back', () => {
     const cancelled: StayFacts = {
       ...stored(),
       status: 'cancelled',
@@ -418,7 +418,7 @@ describe('decideApply: review wave 4 guards', () => {
     ).toBe('confirmed')
   })
 
-  test('a fresh read from Beds24 of the same second is the truth, a reinstatement included (D4)', () => {
+  test('a fresh read from Beds24 of the same second is the truth, a reinstatement included', () => {
     const cancelled: StayFacts = {
       ...stored(),
       status: 'cancelled',
@@ -448,7 +448,7 @@ describe('decideApply: review wave 4 guards', () => {
   })
 })
 
-describe('decideApply: a cancelled booking is not news (D5)', () => {
+describe('decideApply: a cancelled booking is not news', () => {
   test.each([
     ['an unknown room', { roomId: 5 }],
     ['another property', { propertyId: 1 }],
@@ -492,4 +492,58 @@ describe('decideApply: a cancelled booking is not news (D5)', () => {
       })
     },
   )
+})
+
+describe('decideApply: a stay whose personal data was purged', () => {
+  const purgedCancelled = (): StayFacts => ({
+    ...stored(),
+    status: 'cancelled',
+    leadName: null,
+    otaReference: null,
+  })
+  const purgedContext = { ...later, existingPurged: true }
+
+  test('a message with the same status does not bring the lead name or OTA reference back', () => {
+    const existing = purgedCancelled()
+
+    const decision = applied(
+      decideApply(
+        existing,
+        change({ status: 'cancelled', leadName: 'Ivana Petrova' }),
+        purgedContext,
+        null,
+      ),
+    )
+
+    expect(decision.stay).toMatchObject({ leadName: null, otaReference: null })
+    expect(decision.changes).toEqual([])
+  })
+
+  test('a reinstatement writes them again', () => {
+    const decision = applied(
+      decideApply(purgedCancelled(), change({}), purgedContext, null),
+    )
+
+    expect(decision.stay).toMatchObject({
+      leadName: 'Ivana Petrova',
+      otaReference: 'HMABC123',
+    })
+    expect(decision.changes.map((c) => c.type)).toContain('reinstated')
+  })
+
+  test('a stay that was not purged takes them as before', () => {
+    const decision = applied(
+      decideApply(
+        purgedCancelled(),
+        change({ status: 'cancelled' }),
+        later,
+        null,
+      ),
+    )
+
+    expect(decision.stay).toMatchObject({
+      leadName: 'Ivana Petrova',
+      otaReference: 'HMABC123',
+    })
+  })
 })

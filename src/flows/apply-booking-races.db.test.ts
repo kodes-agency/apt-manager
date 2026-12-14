@@ -1,7 +1,8 @@
-// apply-booking against a real Postgres in the awkward orders (review wave 4, B2/B3/B8/B9): two messages inside one
+// apply-booking against a real Postgres in the awkward orders: two messages inside one
 // Beds24 second (resolved by reading the booking), a webhook waiting behind a Beds24 write that holds the stay's lock,
 // a message dated in the future, and one message delivered twice at the same moment.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
+import { waitForAdvisoryLockWaiter } from '../../test/support/advisory-waiters'
 import { applyBooking } from './apply-booking'
 import {
   CUTOVER_ON,
@@ -14,6 +15,7 @@ import {
   db,
   eventsOf,
   fakeSource,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   linksOf,
   minutesAfter,
@@ -38,7 +40,7 @@ const LATER = at('2027-01-01T11:00:00Z')
 const getBookingCalls = (source: ReturnType<typeof fakeSource>) =>
   source.calls().filter((c) => c.method === 'getBooking').length
 
-describe('two messages inside one Beds24 second (B2)', () => {
+describe('two messages inside one Beds24 second', () => {
   test('a re-delivered older message does not bring back a cancelled stay or issue a new link', async () => {
     const bookingId = newBookingId()
     const modify = snapshot({ bookingId, modifiedAt: T, numAdult: 3 })
@@ -85,7 +87,7 @@ describe('two messages inside one Beds24 second (B2)', () => {
     expect(await eventsOf(bookingId)).toHaveLength(1)
   })
 
-  test('a fresh read of a same-second reinstatement wins: the stay is booked again with a new link (D4)', async () => {
+  test('a fresh read of a same-second reinstatement wins: the stay is booked again with a new link', async () => {
     const bookingId = newBookingId()
     const T0 = at('2027-01-01T09:00:00Z')
     await applyBooking(
@@ -113,7 +115,7 @@ describe('two messages inside one Beds24 second (B2)', () => {
     expect(await eventsOf(bookingId)).toHaveLength(2)
   })
 
-  test('a re-delivered reinstatement message alone never brings back a cancelled stay: Beds24 is read (D4)', async () => {
+  test('a re-delivered reinstatement message alone never brings back a cancelled stay: Beds24 is read', async () => {
     const bookingId = newBookingId()
     const confirmed = snapshot({ bookingId, modifiedAt: T })
     const cancelled = { ...confirmed, status: 'cancelled' as const }
@@ -173,8 +175,8 @@ describe('two messages inside one Beds24 second (B2)', () => {
       { ...applyDeps(NOW, {}, beds24), source: beds24 },
     )
 
-    expect(response.status).toBe(500)
-    expect(retry.status).toBe(200)
+    expect(response).toEqual({ kind: 'retry_later' })
+    expect(retry).toEqual({ kind: 'accepted' })
     expect(await stayOf(bookingId)).toMatchObject({ status: 'cancelled' })
   })
 
@@ -192,7 +194,7 @@ describe('two messages inside one Beds24 second (B2)', () => {
   })
 })
 
-describe('one message delivered twice at the same moment (B9)', () => {
+describe('one message delivered twice at the same moment', () => {
   test('one is applied, the other is already recorded: one stay, one link, one event', async () => {
     const bookingId = newBookingId()
     const message = snapshot({ bookingId, modifiedAt: T })
@@ -233,8 +235,8 @@ describe('one message delivered twice at the same moment (B9)', () => {
   })
 })
 
-describe('waiting for the stay lock (B3)', () => {
-  test('an apply waits about 5 s behind a write-back holding the lock, then reports a conflict', async () => {
+describe('waiting for the stay lock', () => {
+  test('an apply waits for the lock wait behind a write-back holding the lock, then reports a conflict', async () => {
     const beds24 = fakeSource()
     const booking = snapshot({ bookingId: newBookingId(), modifiedAt: T })
     beds24.seed(booking)
@@ -270,15 +272,15 @@ describe('waiting for the stay lock (B3)', () => {
     const outcome = await applyBooking(
       { ...booking, modifiedAt: LATER, status: 'cancelled' },
       'webhook',
-      applyDeps(),
+      { ...applyDeps(), lockWaitMs: SHORT_LOCK_WAIT_MS },
     )
     const waitedMs = Date.now() - startedAt
     open()
     await run
 
     expect(outcome).toEqual({ kind: 'conflict', reason: 'lock_timeout' })
-    expect(waitedMs).toBeGreaterThanOrEqual(4_500)
-    expect(waitedMs).toBeLessThan(9_000)
+    expect(waitedMs).toBeGreaterThanOrEqual(SHORT_LOCK_WAIT_MS - 50)
+    expect(waitedMs).toBeLessThan(SHORT_LOCK_WAIT_MS * 10)
     expect(await stayOf(booking.bookingId)).toMatchObject({
       status: 'confirmed',
     })
@@ -289,7 +291,7 @@ describe('waiting for the stay lock (B3)', () => {
       applyDeps(),
     )
     expect(retried).toMatchObject({ kind: 'applied', link: 'revoked' })
-  }, 20_000)
+  })
 
   test('an apply that waits less than the timeout goes ahead once the lock is free', async () => {
     const bookingId = newBookingId()
@@ -305,7 +307,8 @@ describe('waiting for the stay lock (B3)', () => {
       'webhook',
       applyDeps(),
     )
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    // Free the lock only once the apply is seen waiting for it.
+    await waitForAdvisoryLockWaiter(db, 'the stay lock')
     await lock.release()
 
     expect(await applying).toMatchObject({ kind: 'applied' })
@@ -313,7 +316,7 @@ describe('waiting for the stay lock (B3)', () => {
   })
 })
 
-describe('a message dated in the future (B8)', () => {
+describe('a message dated in the future', () => {
   test('is recorded as ignored and does not freeze the booking', async () => {
     const bookingId = newBookingId()
     await applyBooking(

@@ -7,23 +7,24 @@
 // One open alert per stay already dedupes a second press: it changes nothing and the guest is told the host knows
 // (`already_reported`). If the owner acknowledged the alert and the guest presses again a few minutes later, the code
 // is failing again: the old alert is closed and a new one raised (`reported`), so the owner is called again.
+import { codeWindow, guestAccessView } from '#/modules/access'
+import { loadGuestAccessData } from '#/modules/access/index.server'
+import { buildAlert } from '#/modules/alerts'
 import {
-  codeWindow,
-  guestAccessView,
-  loadGuestAccessData,
-} from '#/modules/access'
-import {
-  buildAlert,
   raiseAlert,
   resolveAlertsByDedupeKey,
-} from '#/modules/alerts'
-import type { Alert, AlertDraft } from '#/modules/alerts'
-import { recordAudit } from '#/modules/audit'
-import { markFallbackShown } from '#/modules/stays'
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { AlertDraft } from '#/modules/alerts'
+import { recordAudit } from '#/modules/audit/index.server'
+import {
+  getApartmentCode,
+  markFallbackShown,
+} from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
-import { apartmentCodeOf, loadAccessStay } from './access-support'
+import { loadAccessStay } from './access-support'
 
 /** An acknowledged alert is raised again only when the guest presses at least this long after the owner's tap. */
 export const REPORT_AGAIN_AFTER_MINUTES = 5
@@ -96,11 +97,11 @@ export async function pressCodeNotWorking(
     grants: data.grants,
     now,
   })
-  const apartmentCode = await apartmentCodeOf(deps.db, record.apartmentId)
+  const apartmentCode = await getApartmentCode(deps.db, record.apartmentId)
   if (
     view.kind !== 'access' ||
     !view.canReportCodeNotWorking ||
-    apartmentCode === undefined
+    apartmentCode === null
   ) {
     return { kind: 'not_available' }
   }

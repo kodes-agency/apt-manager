@@ -1,12 +1,12 @@
-// The "booking ignored" owner alerts (spec 7.1 "Other room or property: ignore and alert"; review wave 4, B4, decision
+// The "booking ignored" owner alerts (spec 7.1 "Other room or property: ignore and alert"; decision
 // 120), derived on every alert-check run from the recorded Beds24 events rather than from one apply's outcome: an
 // alert survives a failed pull, a lost webhook answer and every later `already_recorded` delivery, and resolves by
 // absence once the booking is applied normally (or its events age out of the 30-day window).
 // One alert per booking: this replaces the old one-shot `unknown_room` alert of the webhook and pull. The events keep
 // no room id, so the alert's room is null (the owner opens the booking by its id).
 import type { BookingIgnoredReason } from '#/modules/alerts'
-import { listIgnoredBookings } from '#/modules/stays'
-import type { AlertedIgnoreReason } from '#/modules/stays'
+import { listIgnoredBookings } from '#/modules/stays/index.server'
+import type { AlertedIgnoreReason } from '#/modules/stays/index.server'
 import { raiseAlertsFrom } from './raise-alerts'
 import type {
   BookingIgnoredFact,

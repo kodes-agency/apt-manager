@@ -15,7 +15,7 @@ import {
   unpublishGuide,
   updateBlock,
   updateGuide,
-} from '#/modules/guides'
+} from '#/modules/guides/index.server'
 import type {
   Bilingual,
   BlockIssue,
@@ -24,9 +24,9 @@ import type {
   GuideIssue,
   GuideStatus,
   GuideVisibility,
-  MoveDirection,
 } from '#/modules/guides'
-import { listApartments } from '#/modules/stays'
+import type { MoveDirection } from '#/modules/guides/index.server'
+import { listApartments } from '#/modules/stays/index.server'
 import type { ApartmentOption } from './access-points-work'
 
 export interface GuideListItem {
@@ -80,6 +80,8 @@ export async function loadGuidesList(
 export interface EditorBlock {
   readonly id: string
   readonly type: string
+  /** When the block was last saved; sent back with an edit, which is refused if the block changed since. */
+  readonly updatedAt: string
   /** Null for a block the editor cannot show (a video, coming with the media module). */
   readonly content: GuideBlockContent | null
 }
@@ -96,6 +98,8 @@ export interface GuideEditorView {
     readonly status: GuideStatus
     readonly sortOrder: number
     readonly publishedAt: string | null
+    /** When the guide was last saved; sent back with a save, which is refused if the guide changed since. */
+    readonly updatedAt: string
   }
   readonly blocks: readonly EditorBlock[]
   readonly apartments: readonly ApartmentOption[]
@@ -122,10 +126,12 @@ export async function loadGuideEditor(
       status: record.status,
       sortOrder: record.sortOrder,
       publishedAt: record.publishedAt?.toISOString() ?? null,
+      updatedAt: record.updatedAt.toISOString(),
     },
-    blocks: record.blocks.map(({ id, type, content }) => ({
+    blocks: record.blocks.map(({ id, type, content, updatedAt }) => ({
       id,
       type,
+      updatedAt: updatedAt.toISOString(),
       content,
     })),
     apartments: apartments.map(({ id, code }) => ({ id, code })),
@@ -159,21 +165,61 @@ function refused(
   }
 }
 
-/** `guideId` set: edit that guide; null: create a draft. */
+/** An ISO time from a page as a Date; missing (a page from before the check) or unreadable means no check. */
+function loadedAt(iso: string | undefined): Date | undefined {
+  if (iso === undefined) return undefined
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? undefined : at
+}
+
+export interface SavedGuideAnswer {
+  readonly id: string
+  readonly changed: boolean
+  /** The guide's `updatedAt` after an edit, which the page sends with its next save; null for a new guide. */
+  readonly updatedAt: string | null
+  /** The fields as stored after an edit, which the page records with that `updatedAt`; null for a new guide. */
+  readonly fields: Pick<
+    GuideEditorView['guide'],
+    'title' | 'category' | 'apartmentId' | 'visibility' | 'sortOrder'
+  > | null
+}
+
+/**
+ * `guideId` set: edit that guide; null: create a draft. `loadedUpdatedAt` is the guide's `updatedAt` the page
+ * loaded: when the guide was saved again since, the save is refused as `changed_elsewhere`.
+ */
 export async function saveGuide(
   services: AppServices,
   guideId: string | null,
   values: unknown,
-): Promise<SaveOutcome<{ readonly id: string; readonly changed: boolean }>> {
+  loadedUpdatedAt?: string,
+): Promise<SaveOutcome<SavedGuideAnswer>> {
   if (guideId === null) {
-    const made = await createGuide(services.db, values)
+    const made = await createGuide(services.db, values, {
+      lockWaitMs: services.lockWaitMs,
+    })
     return made.ok
-      ? { ok: true, id: made.value.id, changed: true }
+      ? {
+          ok: true,
+          id: made.value.id,
+          changed: true,
+          updatedAt: null,
+          fields: null,
+        }
       : refused(made.error)
   }
-  const saved = await updateGuide(services.db, guideId, values)
+  const saved = await updateGuide(services.db, guideId, values, {
+    lockWaitMs: services.lockWaitMs,
+    expectedUpdatedAt: loadedAt(loadedUpdatedAt),
+  })
   return saved.ok
-    ? { ok: true, id: guideId, changed: saved.value.changed }
+    ? {
+        ok: true,
+        id: guideId,
+        changed: saved.value.changed,
+        updatedAt: saved.value.updatedAt.toISOString(),
+        fields: saved.value.fields,
+      }
     : refused(saved.error)
 }
 
@@ -198,18 +244,24 @@ export async function removeGuide(
   return result.ok ? { ok: true } : refused(result.error)
 }
 
-/** `blockId` set: edit that block; null: add one at the end. */
+/**
+ * `blockId` set: edit that block; null: add one at the end. `loadedUpdatedAt` is the block's `updatedAt` the page
+ * loaded: when the block was saved again since, the edit is refused as `changed_elsewhere`.
+ */
 export async function saveBlock(
   services: AppServices,
   guideId: string,
   blockId: string | null,
   value: unknown,
+  loadedUpdatedAt?: string,
 ): Promise<SaveOutcome<{ readonly changed: boolean }>> {
   if (blockId === null) {
     const added = await addBlock(services.db, guideId, value)
     return added.ok ? { ok: true, changed: true } : refused(added.error)
   }
-  const saved = await updateBlock(services.db, guideId, blockId, value)
+  const saved = await updateBlock(services.db, guideId, blockId, value, {
+    expectedUpdatedAt: loadedAt(loadedUpdatedAt),
+  })
   return saved.ok
     ? { ok: true, changed: saved.value.changed }
     : refused(saved.error)

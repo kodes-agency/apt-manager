@@ -66,7 +66,7 @@ describe('check-in status', () => {
   })
 })
 
-describe('a cancelled stay (AR-8)', () => {
+describe('a cancelled stay', () => {
   test('shows the neutral cancelled check-in, never guests missing', () => {
     const status = stayAdminStatus(
       facts({
@@ -215,7 +215,7 @@ describe('needs attention', () => {
   })
 })
 
-// Final admin review (ADM-2..6), from the reviewer's probes.
+// Stays the owner pages got wrong once, each pinned as a case.
 type GrantFact = StayStatusFacts['grants'][number]
 const doorGrant = (
   status: GrantFact['status'],
@@ -235,7 +235,7 @@ const regRow = (
 ): RowFact => ({ status, action, due })
 const ALERT = { kind: 'code_changed', severity: 'normal', repeats: 0 } as const
 
-describe('door code: the worst live door (ADM-4)', () => {
+describe('door code: the worst live door', () => {
   test('a failed code on one door is not hidden by a confirmed code on another door', () => {
     const status = stayAdminStatus(
       facts({
@@ -271,7 +271,7 @@ describe('door code: the worst live door (ADM-4)', () => {
     expect(confirmed.doorCode.value).toBe('confirmed')
   })
 
-  test('a failed code replaced by one that was then removed or ended shows no code, not "not due" (AR-8)', () => {
+  test('a failed code replaced by one that was then removed or ended shows no code, not "not due"', () => {
     for (const later of ['revoked', 'expired'] as const) {
       const status = stayAdminStatus(
         facts({
@@ -311,7 +311,7 @@ describe('door code: the worst live door (ADM-4)', () => {
   })
 })
 
-describe('cancelled and no-show stays get no check-in or guest reasons (ADM-3)', () => {
+describe('cancelled and no-show stays get no check-in or guest reasons', () => {
   test('a cancelled stay does not need attention for guests missing', () => {
     const status = stayAdminStatus(
       facts({
@@ -337,7 +337,7 @@ describe('cancelled and no-show stays get no check-in or guest reasons (ADM-3)',
   })
 })
 
-describe('ЕСТИ follows esti.corrections_in_csv (ADM-5)', () => {
+describe('ЕСТИ follows esti.corrections_in_csv', () => {
   test('with corrections in the CSV, a pending UPD or DEL is ready, not a correction due', () => {
     for (const action of ['UPD', 'DEL'] as const) {
       const status = stayAdminStatus(
@@ -357,7 +357,7 @@ describe('ЕСТИ follows esti.corrections_in_csv (ADM-5)', () => {
   })
 })
 
-describe('ЕСТИ rows waiting for the export need attention (ADM-6)', () => {
+describe('ЕСТИ rows waiting for the export need attention', () => {
   test('a pending NEW row from its arrival day puts the stay in needs attention', () => {
     const status = stayAdminStatus(
       facts({
@@ -392,7 +392,7 @@ describe('ЕСТИ rows waiting for the export need attention (ADM-6)', () => {
   })
 })
 
-describe('a departed stay keeps only what is still open (ADM-2)', () => {
+describe('a departed stay keeps only what is still open', () => {
   test('an open alert, a correction due, a row waiting or a code left on the keypad still need attention', () => {
     const departed = (over: Partial<StayStatusFacts>) =>
       stayAdminStatus(facts({ departed: true, ...over })).attention
@@ -428,7 +428,7 @@ describe('a departed stay keeps only what is still open (ADM-2)', () => {
   })
 })
 
-describe('a departed stay whose guests were never entered stays on the list (AR-5)', () => {
+describe('a departed stay whose guests were never entered stays on the list', () => {
   const departed = (over: Partial<StayStatusFacts>) =>
     stayAdminStatus(facts({ departed: true, ...over })).attention
 

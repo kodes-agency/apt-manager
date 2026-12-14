@@ -1,29 +1,20 @@
 // Owner app layout. Redirects to sign-in without a session, and to Security if the authenticator app is off (it is
 // on from the owner set-up) unless OWNER_SECOND_FACTOR=off, which a banner then points out on every page. This only
 // steers the pages: each admin server function checks the session (adminAuth).
-// The header carries the navigation, the open urgent alert count, job health, and a banner while no alert channel
-// is set up (alerts review A10), all from one admin server function that runs on every navigation.
-import {
-  Link,
-  Outlet,
-  createFileRoute,
-  useRouter,
-} from '@tanstack/react-router'
+// The shell carries the navigation (AdminNav), the open urgent alert count, job health, and a banner while no alert
+// channel is set up, all from one admin server function that runs on every navigation.
+import { Outlet, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { authClient } from '#/platform/auth/client'
 import { getAdminLayout } from '#/server/admin/layout'
 import type { AdminLayoutView } from '#/server/admin/layout-work'
-import {
-  Notice,
-  PageShell,
-  Stack,
-  VisuallyHidden,
-  buttonClassName,
-  cx,
-} from '#/ui'
+import { Icon, Notice, PageShell, Stack } from '#/ui'
 import { JobHealth } from './-ops/JobHealth'
 import { requireOwner } from './-owner-status'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
+import { AdminNav } from './-shared/AdminNav'
+import { MissingSetupNotice } from './-shared/MissingSetupNotice'
+import { ADMIN_BRAND } from '#/shared/brand'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ location }) => requireOwner(location.pathname),
@@ -42,8 +33,8 @@ function AdminLayout() {
   return (
     <PageShell
       variant="admin"
-      brand="Elegance Expo"
-      brandNote="Ledger"
+      brand={ADMIN_BRAND}
+      brandNote="Owner"
       navLabel="Admin"
       languageSwitch={
         layout ? (
@@ -51,39 +42,17 @@ function AdminLayout() {
         ) : undefined
       }
       nav={
-        <>
-          <Link to="/admin" activeOptions={{ exact: true }}>
-            Stays
-          </Link>
-          <Link to="/admin/alerts">
-            Alerts
-            {layout && layout.urgentAlerts > 0 ? (
-              <span className="ops-badge">
-                {layout.urgentAlerts}
-                <VisuallyHidden> urgent open</VisuallyHidden>
-              </span>
-            ) : null}
-          </Link>
-          <Link to="/admin/problems">
-            Problems
-            {layout && layout.openProblems > 0 ? (
-              <span className="ops-badge">
-                {layout.openProblems}
-                <VisuallyHidden> open</VisuallyHidden>
-              </span>
-            ) : null}
-          </Link>
-          <Link to="/admin/esti">ЕСТИ</Link>
-          <Link to="/admin/guides">Guides</Link>
-          <Link to="/admin/settings">Settings</Link>
-          <Link to="/admin/security">Security</Link>
-          <SignOutButton />
-        </>
+        <AdminNav
+          urgentAlerts={layout?.urgentAlerts ?? 0}
+          openProblems={layout?.openProblems ?? 0}
+          signOut={<SignOutButton />}
+        />
       }
     >
       <Stack gap="lg">
         {secondFactorOff ? <SecondFactorOffNotice /> : null}
         <LayoutNotices layout={layout} />
+        <MissingSetupNotice layout={layout} />
         <Outlet />
       </Stack>
     </PageShell>
@@ -147,16 +116,9 @@ function SignOutButton() {
     await router.navigate({ to: '/admin/login' })
   }
   return (
-    <button
-      type="button"
-      className={cx(
-        buttonClassName({ variant: 'quiet', size: 'sm' }),
-        'ui-shell__nav-end',
-      )}
-      onClick={signOut}
-      disabled={isBusy}
-    >
-      Sign out
+    <button type="button" onClick={signOut} disabled={isBusy}>
+      <Icon name="exit" />
+      <span>Sign out</span>
     </button>
   )
 }

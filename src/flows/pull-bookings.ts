@@ -1,22 +1,29 @@
-// The reconcile pull (architecture 7.1 step 2), every 15 minutes (assumption until P0.2 measures credit costs): one
-// GET /bookings from a cursor kept in integration_state minus an overlap, with departures from yesterday on, each
-// booking applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed
-// booking was applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay)
-// and is returned as a fact for the owner alert. One exception (review D6): a booking whose stay lock stays busy
-// for 5 s (a Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at
-// that booking's modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
+// The reconcile pull (architecture 7.1 step 2), every 15 minutes (assumption until P0.2 measures credit costs): one GET
+// /bookings from a cursor kept in integration_state minus an overlap, with departures from yesterday on, each booking
+// applied in order of its modifiedTime. The cursor moves to the pull's start time only when every listed booking was
+// applied; one failure fails the whole pull (adapter contract: a skipped booking could be a guest's stay) and is
+// returned as a fact for the owner alert. A booking that does not map (the adapter lists it as `invalid`) does not hide
+// the others: the valid ones are applied, but the cursor stays where it was and the pull fails naming
+// the booking ids (no personal data), so a systematic parsing problem stays recoverable by a deploy and the very first
+// pull still imports every readable booking. One exception: a booking whose stay lock stays busy for 5 s (a
+// Beds24 write in flight) is skipped, counted and logged, and the pull goes on; the cursor then stops at that booking's
+// modifiedTime, so the next pull lists it again. The call also keeps the Beds24 refresh token alive.
 import { z } from 'zod'
 import type {
   BookingSnapshot,
   BookingSource,
   IgnoreReason,
+  InvalidBooking,
   SourceError,
 } from '#/modules/stays'
 import { logInfo } from '#/platform/log'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import { applyBooking } from './apply-booking'
 import type { ApplyBookingDeps, ApplyBookingOutcome } from './apply-booking'
-import { readStateValue, writeStateValue } from './integration-state'
+import {
+  readStateValue,
+  writeStateValue,
+} from '#/platform/state/integration-state'
 
 /** `{ at: ISO instant }`: when the last pull that applied everything started. */
 export const PULL_CURSOR_KEY = 'beds24.pull_cursor'
@@ -40,11 +47,18 @@ export interface PullBookingsDeps extends ApplyBookingDeps {
 export type PullFailure =
   | { readonly reason: 'source_error'; readonly kind: SourceError['kind'] }
   | { readonly reason: 'apply_conflict'; readonly bookingId: number }
+  | {
+      /** The readable bookings were applied; these did not map. Ids only, never personal data. */
+      readonly reason: 'unreadable_booking'
+      readonly bookingIds: readonly number[]
+      /** Bookings in the list with no readable id, so they cannot be named. */
+      readonly unnamed: number
+    }
 
 /**
  * A booking that needs the owner: in the virtual room, or ignored with an alert (other property, unknown room, a stay
  * turned owner block). A changed near stay whose way in was shown is not a fact here: apply-booking raises its alert
- * in the apply's own transaction (review WR-1).
+ * in the apply's own transaction.
  */
 export type OwnerFact =
   | {
@@ -63,7 +77,7 @@ export interface PullCounts {
   readonly alreadyRecorded: number
   readonly stale: number
   readonly ignored: number
-  /** Not applied: the stay's lock stayed busy (review D6). The next pull lists them again. */
+  /** Not applied: the stay's lock stayed busy. The next pull lists them again. */
   readonly skipped: number
 }
 
@@ -76,7 +90,7 @@ export type PullBookingsResult =
   | {
       readonly ok: false
       readonly failure: PullFailure
-      /** The facts of the bookings applied before the failure (review B4); empty when listing failed. */
+      /** The facts of the bookings applied before the failure; empty when listing failed. */
       readonly ownerFacts: readonly OwnerFact[]
     }
 
@@ -113,11 +127,17 @@ export function ownerFactsOf(
     : []
 }
 
-function countOf(outcomes: readonly ApplyBookingOutcome[]): PullCounts {
+/** One listed booking and what applying it did. */
+interface AppliedBooking {
+  readonly booking: BookingSnapshot
+  readonly outcome: ApplyBookingOutcome
+}
+
+function countOf(applied: readonly AppliedBooking[]): PullCounts {
   const count = (kind: ApplyBookingOutcome['kind']) =>
-    outcomes.filter((o) => o.kind === kind).length
+    applied.filter((a) => a.outcome.kind === kind).length
   return {
-    listed: outcomes.length,
+    listed: applied.length,
     applied: count('applied'),
     alreadyRecorded: count('already_recorded'),
     stale: count('stale'),
@@ -126,7 +146,7 @@ function countOf(outcomes: readonly ApplyBookingOutcome[]): PullCounts {
   }
 }
 
-/** A conflict the pull steps over: the stay was locked by a Beds24 write, not a race or a failed read (D6). */
+/** A conflict the pull steps over: the stay was locked by a Beds24 write, not a race or a failed read. */
 const isSkippable = (outcome: ApplyBookingOutcome): boolean =>
   outcome.kind === 'conflict' && outcome.reason === 'lock_timeout'
 
@@ -134,14 +154,10 @@ const isSkippable = (outcome: ApplyBookingOutcome): boolean =>
  * The next cursor: the pull's start, but never past a skipped booking's change, so the next pull (from the cursor
  * minus the overlap) lists it again whatever its age.
  */
-function nextCursor(
-  startedAt: Date,
-  bookings: readonly BookingSnapshot[],
-  outcomes: readonly ApplyBookingOutcome[],
-): Date {
-  const skippedTimes = bookings
-    .filter((_, index) => isSkippable(outcomes[index]))
-    .map((b) => b.modifiedAt.getTime())
+function nextCursor(startedAt: Date, applied: readonly AppliedBooking[]): Date {
+  const skippedTimes = applied
+    .filter((a) => isSkippable(a.outcome))
+    .map((a) => a.booking.modifiedAt.getTime())
   return new Date(Math.min(startedAt.getTime(), ...skippedTimes))
 }
 
@@ -150,7 +166,7 @@ const byModifiedTime = (a: BookingSnapshot, b: BookingSnapshot): number =>
 
 /**
  * Applies the bookings one by one (oldest change first); stops at the first conflict, keeping the facts so far, but
- * steps over a booking whose stay lock stayed busy. `bookings` and `outcomes` come back in the same order.
+ * steps over a booking whose stay lock stayed busy. Each booking comes back with its own outcome.
  */
 async function applyAll(
   listed: readonly BookingSnapshot[],
@@ -158,8 +174,7 @@ async function applyAll(
 ): Promise<
   | {
       readonly ok: true
-      readonly bookings: readonly BookingSnapshot[]
-      readonly outcomes: readonly ApplyBookingOutcome[]
+      readonly results: readonly AppliedBooking[]
       readonly facts: readonly OwnerFact[]
     }
   | {
@@ -168,7 +183,7 @@ async function applyAll(
       readonly ownerFacts: readonly OwnerFact[]
     }
 > {
-  const outcomes: ApplyBookingOutcome[] = []
+  const results: AppliedBooking[] = []
   const facts: OwnerFact[] = []
   const applyDeps: ApplyBookingDeps = { ...deps, reader: deps.source }
   const bookings = [...listed].sort(byModifiedTime)
@@ -186,10 +201,23 @@ async function applyAll(
         ownerFacts: facts,
       }
     }
-    outcomes.push(outcome)
+    results.push({ booking, outcome })
     facts.push(...ownerFactsOf(booking, outcome))
   }
-  return { ok: true, bookings, outcomes, facts }
+  return { ok: true, results, facts }
+}
+
+function unreadableFailure(
+  invalid: readonly InvalidBooking[],
+): Extract<PullFailure, { reason: 'unreadable_booking' }> {
+  const ids = invalid.flatMap((b) =>
+    b.bookingId === null ? [] : [b.bookingId],
+  )
+  return {
+    reason: 'unreadable_booking',
+    bookingIds: ids,
+    unnamed: invalid.length - ids.length,
+  }
 }
 
 /**
@@ -212,15 +240,27 @@ export async function pullBookings(
       ownerFacts: [],
     }
   }
-  const applied = await applyAll(listed.value, deps)
+  const { snapshots, invalid } = listed.value
+  const applied = await applyAll(snapshots, deps)
   if (!applied.ok) {
     logInfo('beds24_pull_failed', { reason: applied.failure.reason })
     return applied
   }
+  if (invalid.length > 0) {
+    // The valid bookings are applied above; the cursor stays so the next pull lists the odd booking again.
+    const failure = unreadableFailure(invalid)
+    logInfo('beds24_pull_failed', {
+      reason: failure.reason,
+      bookingIds: failure.bookingIds.join(','),
+      unnamed: failure.unnamed,
+      ...countOf(applied.results),
+    })
+    return { ok: false, failure, ownerFacts: applied.facts }
+  }
   await writeStateValue(deps.db, PULL_CURSOR_KEY, {
-    at: nextCursor(startedAt, applied.bookings, applied.outcomes).toISOString(),
+    at: nextCursor(startedAt, applied.results).toISOString(),
   })
-  const counts = countOf(applied.outcomes)
+  const counts = countOf(applied.results)
   logInfo('beds24_pull_done', { ...counts })
   return { ok: true, counts, ownerFacts: applied.facts }
 }

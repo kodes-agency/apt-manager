@@ -10,8 +10,9 @@ import type {
   FieldWarning,
   RequiredFieldsTable,
 } from '#/modules/check-in'
-import { getSetting } from '#/modules/settings'
-import { getStayRecord } from '#/modules/stays'
+import { getSetting, getSettings } from '#/modules/settings/index.server'
+import type { RuleHighlight } from '#/modules/settings'
+import { getStayRecord } from '#/modules/stays/index.server'
 import type { AppServices } from '#/flows/services'
 import {
   reconcileAfterCheckIn,
@@ -46,6 +47,8 @@ export type PageLocale = 'en' | 'bg'
 export interface HouseRulesView {
   readonly version: number
   readonly text: { readonly en: string; readonly bg: string }
+  /** The rules shown as signs, in the owner's order; empty when the owner highlighted none. */
+  readonly highlights: readonly RuleHighlight[]
 }
 export interface CountryView {
   readonly code: string
@@ -69,9 +72,20 @@ export interface CheckInFormView {
   readonly countries: readonly CountryView[]
   /** The `checkin.scan_enabled` setting: whether the guest is offered the document scanner. */
   readonly scanEnabled: boolean
+  /** How long data is kept after check-out, in days, for the privacy notice's retention lines. */
+  readonly retention: RetentionView
+}
+
+export interface RetentionView {
+  /** `retention.id_days`: identity details and the house-rules acceptance. */
+  readonly idDays: number
+  /** `retention.problem_days`: problem reports. */
+  readonly problemDays: number
 }
 
 export type Unavailable = { readonly kind: 'unavailable' }
+/** Another write of this stay held its lock past the wait: nothing was saved; the page says "try again in a moment". */
+export type Busy = { readonly kind: 'busy' }
 export type Invalid = {
   readonly kind: 'invalid'
   readonly issues: readonly FieldError[]
@@ -102,6 +116,7 @@ export type GuestOutcome =
       readonly warnings: readonly FieldWarning[]
     }
   | Unavailable
+  | Busy
   | Invalid
   | Refused
 
@@ -117,9 +132,12 @@ export type DraftOutcome =
   | Refused
 
 export type SimpleOutcome = { readonly kind: 'ok' } | Unavailable | Refused
+/** Accepting the house rules takes the stay's check-in lock, so it may also be busy. */
+export type RulesOutcome = SimpleOutcome | Busy
 export type SubmitOutcome =
   | { readonly kind: 'ok'; readonly newlyCompleted: boolean }
   | Unavailable
+  | Busy
   | Refused
 
 const COUNTRIES: readonly CountryView[] = [
@@ -128,14 +146,19 @@ const COUNTRIES: readonly CountryView[] = [
 ].map((code) => ({ code, group: citizenshipGroupOf(code) }))
 
 const UNAVAILABLE: Unavailable = { kind: 'unavailable' }
+const BUSY: Busy = { kind: 'busy' }
 
-async function houseRulesOf(
-  services: AppServices,
+export async function houseRulesOf(
+  services: Pick<AppServices, 'db'>,
 ): Promise<HouseRulesView | null> {
   const rules = await getSetting(services.db, 'checkin.house_rules')
   return rules === null
     ? null
-    : { version: rules.version, text: { en: rules.text.en, bg: rules.text.bg } }
+    : {
+        version: rules.version,
+        text: { en: rules.text.en, bg: rules.text.bg },
+        highlights: rules.highlights,
+      }
 }
 
 function depsOf(
@@ -147,6 +170,7 @@ function depsOf(
     cipher: services.cipher,
     now: services.now,
     currentHouseRulesVersion: houseRules?.version ?? null,
+    lockWaitMs: services.lockWaitMs,
   }
 }
 
@@ -165,21 +189,33 @@ function gateOrRefused(kind: string): Unavailable | Refused {
   }
 }
 
+/** A writing step's refusal: busy (its own answer), or as gateOrRefused. */
+function writeRefusal(kind: string): Unavailable | Busy | Refused {
+  return kind === 'busy' ? BUSY : gateOrRefused(kind)
+}
+
 /** Opens the form: the check-in is created on the first visit, in the page language. */
 export async function loadCheckInForm(
   services: AppServices,
   stayId: string,
   locale: PageLocale,
 ): Promise<FormOutcome> {
-  const houseRules = await houseRulesOf(services)
+  // Three reads that need nothing from each other, each on its own pooled connection; the check-in starts after them
+  // because it needs the house-rules version. None of them reads what starting the check-in writes.
+  const [houseRules, settings, stay] = await Promise.all([
+    houseRulesOf(services),
+    getSettings(services.db, [
+      'checkin.scan_enabled',
+      'retention.id_days',
+      'retention.problem_days',
+    ]),
+    getStayRecord(services.db, services.cipher, stayId),
+  ])
   const started = await startCheckIn(
     { stayId, locale },
     depsOf(services, houseRules),
   )
-  if (!started.ok) return UNAVAILABLE
-  const stay = await getStayRecord(services.db, services.cipher, stayId)
-  if (stay === null) return UNAVAILABLE
-  const scanEnabled = await getSetting(services.db, 'checkin.scan_enabled')
+  if (!started.ok || stay === null) return UNAVAILABLE
   return {
     kind: 'ok',
     form: {
@@ -194,7 +230,11 @@ export async function loadCheckInForm(
       houseRules,
       rules: REQUIRED_FIELDS,
       countries: COUNTRIES,
-      scanEnabled,
+      scanEnabled: settings['checkin.scan_enabled'],
+      retention: {
+        idDays: settings['retention.id_days'],
+        problemDays: settings['retention.problem_days'],
+      },
     },
   }
 }
@@ -231,7 +271,7 @@ export async function saveGuestCard(
   if (result.ok) return { kind: 'ok', ...result.value }
   return result.error.kind === 'invalid'
     ? { kind: 'invalid', issues: result.error.issues }
-    : gateOrRefused(result.error.kind)
+    : writeRefusal(result.error.kind)
 }
 
 /** "Save guest": the draft becomes confirmed when the rules pass. */
@@ -253,7 +293,7 @@ export async function confirmGuestCard(
     }
   return result.error.kind === 'invalid'
     ? { kind: 'invalid', issues: result.error.issues }
-    : gateOrRefused(result.error.kind)
+    : writeRefusal(result.error.kind)
 }
 
 /** The guest accepts the house rules the page showed (`version`). */
@@ -261,13 +301,13 @@ export async function acceptRules(
   services: AppServices,
   stayId: string,
   version: number,
-): Promise<SimpleOutcome> {
+): Promise<RulesOutcome> {
   const houseRules = await houseRulesOf(services)
   const result = await acceptCheckInHouseRules(
     { stayId, version },
     depsOf(services, houseRules),
   )
-  return result.ok ? { kind: 'ok' } : gateOrRefused(result.error.kind)
+  return result.ok ? { kind: 'ok' } : writeRefusal(result.error.kind)
 }
 
 /** The lead guest confirms the other guests were told about the privacy notice. */
@@ -297,6 +337,7 @@ export async function submitForm(
       startLater(() => reconcileAfterCheckIn(services, stayId, startLater))
     return { kind: 'ok', newlyCompleted: result.value.newlyCompleted }
   }
+  if (result.error.kind === 'busy') return BUSY
   return result.error.kind === 'blocked'
     ? {
         kind: 'refused',

@@ -1,7 +1,7 @@
 // Tests for the alert catalogue: severity, repeat mode, dedupe key and the "no personal data" rule for every kind.
 import { describe, expect, test } from 'vitest'
 import { stayShortId } from '#/shared/ids'
-import { ALERT_KINDS } from '../schema'
+import { ALERT_KINDS } from './code-lists'
 import { ALERT_CATALOGUE } from './alert-kinds'
 import type { AlertKind } from './alert-kinds'
 import type { AlertSubject, StayRef } from './alert-subject'
@@ -122,6 +122,14 @@ const SAMPLES: Readonly<Record<AlertKind, AlertSubject>> = Object.freeze({
     roomId: 123456,
     reason: 'unknown_room',
   },
+  link_missing: { kind: 'link_missing', stay: STAY },
+  no_access_point: { kind: 'no_access_point', stay: STAY },
+  door_codes_paused: {
+    kind: 'door_codes_paused',
+    staysArrivingSoon: 1,
+    codesToRemove: 0,
+    firstArrivalOn: '2026-12-10',
+  },
 })
 
 function build(subject: AlertSubject, context: AlertContext = CONTEXT) {
@@ -149,7 +157,7 @@ describe('catalogue', () => {
     ['battery_low', 'normal', 0],
     ['keypad_nearly_full', 'normal', 0],
     ['switchbot_calls_high', 'normal', 0],
-    ['sync_failing', 'normal', 0],
+    ['sync_failing', 'urgent', 0],
     ['job_stale', 'normal', 0],
     ['esti_reminder', 'normal', 0],
     ['lockbox_code_change', 'normal', 0],
@@ -160,6 +168,9 @@ describe('catalogue', () => {
     ['device_missing', 'urgent', 0],
     ['code_chat_failed', 'normal', 0],
     ['booking_ignored', 'normal', 0],
+    ['link_missing', 'urgent', 1],
+    ['no_access_point', 'urgent', 1],
+    ['door_codes_paused', 'urgent', 1],
   ] as const)('%s is %s with repeat mode %i', (kind, severity, repeats) => {
     const alert = build(SAMPLES[kind])
     expect(alert.severity).toBe(severity)
@@ -407,6 +418,19 @@ describe('text', () => {
 
   test('a missing device alert names the device', () => {
     expect(build(SAMPLES.device_missing).body).toContain('E7A1F0A2B3C4')
+  })
+
+  test('a missing device alert covers both causes: not in the device list, or listed without its codes', () => {
+    const { body } = build(SAMPLES.device_missing)
+    expect(body).toContain('not in the device list')
+    expect(body).toContain('without its list of codes')
+  })
+
+  test('a missing link alert no longer blames GUEST_ORIGIN or an unset cut-over date', () => {
+    const { body } = build(SAMPLES.link_missing)
+    expect(body).not.toContain('GUEST_ORIGIN')
+    expect(body).not.toContain('is not set')
+    expect(body).toContain('links.cutover_on')
   })
 
   test('a chat send that failed tells the owner to send the code by hand', () => {

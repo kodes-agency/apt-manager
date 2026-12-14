@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { aLink, aStay, now } from './fixtures.test-util'
-import { LINK_WRITE_ERROR_KINDS } from '../schema'
+import { LINK_WRITE_ERROR_KINDS } from './code-lists'
 import {
   linkFailureSignal,
   MAX_WRITE_TRIES,
@@ -107,7 +107,7 @@ describe('writeEligibility', () => {
 })
 
 describe('recordWriteFailure', () => {
-  test('counts the try and keeps only the error kind (D12)', () => {
+  test('counts the try and keeps only the error kind', () => {
     expect(recordWriteFailure(aLink({ writeAttempts: 1 }), 'network')).toEqual({
       writeAttempts: 2,
       lastWriteError: 'network',
@@ -165,7 +165,7 @@ describe('linkFailureSignal', () => {
     expect(signal(failing({ writeAttempts: MAX_WRITE_TRIES - 1 }))).toBeNull()
   })
 
-  test('at the limit: facts only, no severity (alerts decides, D4)', () => {
+  test('at the limit: facts only, no severity (alerts decides)', () => {
     expect(signal()).toEqual({
       stayId: 'stay-1',
       linkId: 'link-1',
@@ -182,7 +182,7 @@ describe('linkFailureSignal', () => {
     )
   })
 
-  test('a missing check-in time is passed on as null, never replaced by a later instant (M1)', () => {
+  test('a missing check-in time is passed on as null, never replaced by a later instant', () => {
     const result = signal(failing({ writeAttempts: 5 }))
     expect(result).not.toHaveProperty('severity')
     expect(result?.checkInAt).toBeNull()
@@ -194,13 +194,13 @@ describe('linkFailureSignal', () => {
   })
 
   test.each(['pending', 'cancelled'] as const)(
-    'no signal for a %s stay (M2)',
+    'no signal for a %s stay',
     (status) => {
       expect(signal(failing(), aStay({ status }))).toBeNull()
     },
   )
 
-  test('no signal for a revoked link of a cancelled stay (M2)', () => {
+  test('no signal for a revoked link of a cancelled stay', () => {
     const link = failing({ revokedAt: now(), revokeReason: 'cancelled' })
     expect(signal(link, aStay({ status: 'cancelled' }))).toBeNull()
   })
@@ -221,7 +221,7 @@ describe('linkFailureSignal', () => {
   })
 })
 
-describe('writeAfterLookUp (M1: never a second GUESTLINK item)', () => {
+describe('writeAfterLookUp (never a second GUESTLINK item)', () => {
   test('the booking already has a GUESTLINK item: update it', () => {
     expect(writeAfterLookUp({ id: 55, text: 'https://x.test/s/old' })).toEqual({
       kind: 'update',

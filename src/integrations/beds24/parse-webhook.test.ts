@@ -5,7 +5,11 @@ import {
   noInfoItemsWebhook,
 } from '../../../test/fixtures/beds24/webhook'
 import { malformed } from '../../../test/fixtures/beds24/bookings'
-import { MAX_WEBHOOK_BYTES, parseBeds24Webhook } from './parse-webhook'
+import {
+  MAX_WEBHOOK_BYTES,
+  WEBHOOK_READ_TIMEOUT_MS,
+  parseBeds24Webhook,
+} from './parse-webhook'
 import { WEBHOOK_SECRET_HEADER } from './webhook'
 
 const SECRET = 's'.repeat(64)
@@ -172,6 +176,66 @@ describe('parseBeds24Webhook', () => {
       error: { kind: 'invalid_body', detail: 'Webhook body too large' },
     })
     expect(pulled * chunk.byteLength).toBeLessThan(MAX_WEBHOOK_BYTES * 2)
+  })
+
+  describe('a body that is slow or never ends', () => {
+    const stalledRequest = (
+      sent: string,
+    ): { request: Request; cancelled: () => boolean } => {
+      let cancelled = false
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(sent))
+          // Never closes and never sends more: a sender that holds the request open.
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      const request = new Request('https://apt.example.test/webhooks/beds24', {
+        method: 'POST',
+        headers: { [WEBHOOK_SECRET_HEADER]: SECRET },
+        body,
+        duplex: 'half',
+      } as RequestInit)
+      return { request, cancelled: () => cancelled }
+    }
+
+    test('gives up at the deadline and lets go of the stream', async () => {
+      vi.useFakeTimers()
+      try {
+        const { request, cancelled } = stalledRequest('{"booking":')
+        const pending = parseBeds24Webhook(request, SECRET)
+        await vi.advanceTimersByTimeAsync(WEBHOOK_READ_TIMEOUT_MS - 1)
+        expect(cancelled()).toBe(false)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(await pending).toMatchObject({
+          ok: false,
+          error: { kind: 'invalid_body', detail: 'Webhook body took too long' },
+        })
+        expect(cancelled()).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    test('a body that arrives in time is read as before and leaves no timer behind', async () => {
+      vi.useFakeTimers()
+      try {
+        const result = await parseBeds24Webhook(
+          webhook(confirmedWebhook),
+          SECRET,
+        )
+        expect(result.ok).toBe(true)
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    test('the deadline is seconds, not minutes', () => {
+      expect(WEBHOOK_READ_TIMEOUT_MS).toBe(10_000)
+    })
   })
 
   test('the limit is a sane 256 KB, far above a real booking webhook', () => {

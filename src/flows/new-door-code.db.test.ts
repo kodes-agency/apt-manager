@@ -31,7 +31,7 @@ import {
 } from './access-flows.test-support'
 import { reconcileAccess } from './reconcile-access'
 import { revokeDoorCode } from './revoke-door-code'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import type { NewDoorCodeDeps } from './new-door-code'
 
 const NOW = minutesAfter(DAY_BEFORE, 30)
@@ -57,7 +57,7 @@ afterAll(async () => {
   await db.$client.end()
 })
 
-describe('newDoorCodeFlow', () => {
+describe('newDoorCode', () => {
   test('revokes the protected, shown code and plans a new one with a new PIN and the next key name; audited', async () => {
     await insertPoint()
     const stay = await insertStay()
@@ -65,7 +65,7 @@ describe('newDoorCodeFlow', () => {
     const old = await onlyGrant(stay.id)
     await markShown(old.id, DAY_BEFORE)
 
-    const result = await newDoorCodeFlow({ stayId: stay.id }, deps())
+    const result = await newDoorCode({ stayId: stay.id }, deps())
 
     expect(result.ok).toBe(true)
     const grants = await grantsOf(stay.id)
@@ -110,7 +110,7 @@ describe('newDoorCodeFlow', () => {
       }),
     )
 
-    const result = await newDoorCodeFlow({ stayId: stay.id }, deps())
+    const result = await newDoorCode({ stayId: stay.id }, deps())
 
     expect(result.ok ? result.value.length : result.error).toBe(2)
     const planned = (await grantsOf(stay.id)).filter(
@@ -132,7 +132,7 @@ describe('newDoorCodeFlow', () => {
     const old = await onlyGrant(stay.id)
     expect(old.status).toBe('planned')
 
-    await newDoorCodeFlow({ stayId: stay.id }, deps())
+    await newDoorCode({ stayId: stay.id }, deps())
 
     const retired = (await grantsOf(stay.id)).find((g) => g.id === old.id)
     expect(retired).toMatchObject({
@@ -145,13 +145,13 @@ describe('newDoorCodeFlow', () => {
     await insertPoint()
     const stay = await insertStay()
 
-    const result = await newDoorCodeFlow({ stayId: stay.id }, deps())
+    const result = await newDoorCode({ stayId: stay.id }, deps())
 
     expect(result).toEqual({ ok: false, error: 'no_live_grant' })
     expect(await auditRows()).toEqual([])
   })
 
-  test('after "Revoke now", a booking confirmed again gets a code only when the owner asks: "New door code" plans one (A3)', async () => {
+  test('after "Revoke now", a booking confirmed again gets a code only when the owner asks: "New door code" plans one', async () => {
     await insertPoint()
     const stay = await insertStay()
     const provider = keypad()
@@ -171,7 +171,7 @@ describe('newDoorCodeFlow', () => {
     await reconcileAccess(reconcileDepsAt(provider, minutesAfter(NOW, 5)))
     expect(await grantsOf(stay.id)).toHaveLength(1)
 
-    const result = await newDoorCodeFlow(
+    const result = await newDoorCode(
       { stayId: stay.id },
       deps({ now: () => minutesAfter(NOW, 6) }),
     )
@@ -194,7 +194,7 @@ describe('newDoorCodeFlow', () => {
     ).toBe('confirmed')
   })
 
-  test('two doors, the entrance revoked by the owner and the apartment door live again: both get new codes (C4)', async () => {
+  test('two doors, the entrance revoked by the owner and the apartment door live again: both get new codes', async () => {
     const entranceId = await insertPoint({
       apartmentId: null,
       name: 'Entrance',
@@ -226,7 +226,7 @@ describe('newDoorCodeFlow', () => {
     await reconcileAccess(reconcileDepsAt(provider, minutesAfter(NOW, 5)))
     const before = await grantsOf(stay.id)
 
-    const result = await newDoorCodeFlow(
+    const result = await newDoorCode(
       { stayId: stay.id },
       deps({ now: () => minutesAfter(NOW, 6) }),
     )
@@ -267,7 +267,7 @@ describe('newDoorCodeFlow', () => {
       { db, cipher, now: () => NOW, settings: SETTINGS },
     )
 
-    const result = await newDoorCodeFlow({ stayId: stay.id }, deps())
+    const result = await newDoorCode({ stayId: stay.id }, deps())
 
     expect(result).toEqual({ ok: false, error: 'no_live_grant' })
   })
@@ -278,8 +278,8 @@ describe('newDoorCodeFlow', () => {
     await confirmCodes(keypad())
 
     const results = await Promise.all([
-      newDoorCodeFlow({ stayId: stay.id }, deps()),
-      newDoorCodeFlow(
+      newDoorCode({ stayId: stay.id }, deps()),
+      newDoorCode(
         { stayId: stay.id },
         deps({ random: sequenceRandom('2648173') }),
       ),
@@ -300,9 +300,9 @@ describe('newDoorCodeFlow', () => {
     const stay = await insertStay()
     await confirmCodes(keypad())
     const first = await onlyGrant(stay.id)
-    const once = await newDoorCodeFlow({ stayId: stay.id }, deps())
+    const once = await newDoorCode({ stayId: stay.id }, deps())
 
-    const again = await newDoorCodeFlow(
+    const again = await newDoorCode(
       { stayId: stay.id },
       deps({ now: () => minutesAfter(NOW, 1) }),
     )
@@ -325,7 +325,7 @@ describe('newDoorCodeFlow', () => {
     await confirmCodes(keypad())
 
     const logs = await captureLogs(async () => {
-      await newDoorCodeFlow({ stayId: stay.id }, deps())
+      await newDoorCode({ stayId: stay.id }, deps())
     })
 
     const pins = (await grantsOf(stay.id)).map((g) => String(g.pin))

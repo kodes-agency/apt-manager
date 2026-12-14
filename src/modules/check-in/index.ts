@@ -1,34 +1,18 @@
-// Public API of the check-in module's pure rules (online check-in validation, item 1.4). Import from here, not from
-// model/ files, so the module's internals can move. Age and calendar-day checks live in #/shared (age, sofia-time);
-// the ЕСТИ length limits in #/shared/esti-limits.
-export {
-  CHECK_IN_COMPLETED_BY,
-  CHECK_IN_LOCALES,
-  CHECK_IN_STATUSES,
-  CITIZENSHIP_GROUPS,
-  GUEST_ENTRY_METHODS,
-  GUEST_STATUSES,
-} from './schema'
-export type { CheckInLocale } from './model/completion'
+// The pure door of the check-in module (online check-in validation, item 1.4): the guest and completion rules, the
+// identity fields and the required-fields table. These rules import no Drizzle and no repo, so the check-in pages
+// can use the same rules as the server. Age and calendar-day checks live in #/shared (age, sofia-time); the ЕСТИ
+// length limits in #/shared/esti-limits. The queries are behind index.server.ts.
 export { ADULT_AGE, isMinorOn } from './model/calendar'
+export { FIELD_ERROR_CODES, FIELD_WARNING_CODES } from './model/code-lists'
 export {
   evaluateCheckIn,
   guestCountStatus,
+  type CheckInLocale,
   type CheckInStatus,
-  type CompletedBy,
   type CompletionBlocker,
-  type CompletionInput,
-  type CompletionResult,
   type GuestCountStatus,
   type GuestEntryMethod,
-  type GuestSummary,
 } from './model/completion'
-export {
-  effectiveGuestDates,
-  validateGuestDates,
-  type GuestOwnDates,
-  type StayDates,
-} from './model/guest-dates'
 export {
   confirmGuest,
   type ConfirmedGuest,
@@ -38,52 +22,29 @@ export {
   DOCUMENT_TYPES,
   IDENTITY_FIELDS,
   SEXES,
-  identitySchema,
   parseIdentity,
   type DocumentType,
   type FieldError,
-  type FieldName,
+  type FieldErrorCode,
   type FieldWarning,
+  type FieldWarningCode,
   type Identity,
   type IdentityField,
-  type Sex,
 } from './model/identity'
 export {
+  PRIVACY_NOTICE_TEXT_HASH,
+  PRIVACY_NOTICE_VERSION,
+} from './model/privacy-notice'
+export {
   REQUIRED_FIELDS,
-  type FieldRequirement,
-  type GroupRules,
-  type NameScript,
+  fieldNeed,
+  type FieldNeed,
+  type GuestFacts,
   type RequiredFieldsTable,
   type RuleField,
 } from './model/required-fields'
 export {
   assessGuest,
   validateGuest,
-  type GuestAssessment,
-  type GuestValidation,
   type ValidationContext,
 } from './model/validate-guest'
-export {
-  IdentityDecryptionError,
-  acceptHouseRules,
-  addGuest,
-  clearHouseRulesRecord,
-  confirmPrivacy,
-  eraseGuestIdentity,
-  getCheckIn,
-  getOrCreateCheckIn,
-  listGuests,
-  markCheckInCompleted,
-  markCheckInReleased,
-  purgeStayGuestIdentities,
-  syncMinorFlags,
-  updateGuest,
-} from './repo'
-export type {
-  CheckInDb,
-  CheckInRecord,
-  GuestChanges,
-  GuestRecord,
-  GuestRef,
-  NewGuest,
-} from './repo'

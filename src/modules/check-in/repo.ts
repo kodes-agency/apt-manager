@@ -1,7 +1,16 @@
 // Check-in queries: the stay's check-in row, its guests (identity encrypted in `identity_enc`, decision 92 and
 // architecture section 9) and the purge that empties identities. Every function takes the Drizzle client or a
 // transaction first, so a flow composes them in one transaction. Identity values never reach errors or logs.
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm'
 import {
   FieldDecryptionError,
   decryptJson,
@@ -14,6 +23,8 @@ import type {
 } from '#/platform/crypto/field-encryption'
 import type { CitizenshipGroup } from '#/shared/countries'
 import type { AppDb } from '#/platform/db/client'
+import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
+import { logError } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import type {
   CheckInLocale,
@@ -25,6 +36,7 @@ import { isMinorOn } from './model/calendar'
 import { effectiveGuestDates } from './model/guest-dates'
 import type { GuestStatus } from './model/guest-status'
 import { identitySchema } from './model/identity'
+import { PRIVACY_NOTICE_VERSION } from './model/privacy-notice'
 import type { Identity } from './model/identity'
 import {
   CHECK_IN_COMPLETED_BY,
@@ -33,9 +45,8 @@ import {
   CITIZENSHIP_GROUPS,
   GUEST_ENTRY_METHODS,
   GUEST_STATUSES,
-  checkIn,
-  guest,
-} from './schema'
+} from './model/code-lists'
+import { checkIn, guest } from './schema'
 
 /** The Drizzle client or a transaction: the platform's AppDb (accepts getDb() and its transactions). */
 export type CheckInDb = AppDb
@@ -47,6 +58,8 @@ export interface CheckInRecord {
   readonly houseRulesVersion: number | null
   readonly houseRulesAcceptedAt: Date | null
   readonly privacyConfirmedAt: Date | null
+  /** The privacy notice version confirmed; null for confirmations from before it was stored. */
+  readonly privacyNoticeVersion: number | null
   readonly completedAt: Date | null
   readonly completedBy: CompletedBy | null
   readonly releasedAt: Date | null
@@ -126,42 +139,24 @@ export class IdentityDecryptionError extends Error {
 type CheckInRow = typeof checkIn.$inferSelect
 type GuestRow = typeof guest.$inferSelect
 
-/** CHECK constraints guard these columns; a value outside the list means the schema and code drifted apart. */
-function known<T extends string>(
-  values: readonly T[],
-  value: string,
-  column: string,
-): T {
-  const found = values.find((v) => v === value)
-  if (found === undefined) throw new Error(`Unexpected value in ${column}`)
-  return found
-}
-
-function knownOrNull<T extends string>(
-  values: readonly T[],
-  value: string | null,
-  column: string,
-): T | null {
-  return value === null ? null : known(values, value, column)
-}
-
 function toCheckIn(row: CheckInRow): CheckInRecord {
   return {
     id: row.id,
     stayId: row.stayId,
-    status: known(CHECK_IN_STATUSES, row.status, 'check_in.status'),
+    status: readEnum(CHECK_IN_STATUSES, row.status, 'check_in.status'),
     houseRulesVersion: row.houseRulesVersion,
     houseRulesAcceptedAt: row.houseRulesAcceptedAt,
     privacyConfirmedAt: row.privacyConfirmedAt,
+    privacyNoticeVersion: row.privacyNoticeVersion,
     completedAt: row.completedAt,
-    completedBy: knownOrNull(
+    completedBy: readEnumOrNull(
       CHECK_IN_COMPLETED_BY,
       row.completedBy,
       'check_in.completed_by',
     ),
     releasedAt: row.releasedAt,
     releasedNote: row.releasedNote,
-    locale: knownOrNull(CHECK_IN_LOCALES, row.locale, 'check_in.locale'),
+    locale: readEnumOrNull(CHECK_IN_LOCALES, row.locale, 'check_in.locale'),
     guestsScanned: row.guestsScanned,
   }
 }
@@ -211,17 +206,17 @@ function toGuest(cipher: FieldCipher, row: GuestRow): GuestRecord {
     position: row.position,
     isLead: row.isLead,
     isMinor: row.isMinor,
-    citizenshipGroup: knownOrNull(
+    citizenshipGroup: readEnumOrNull(
       CITIZENSHIP_GROUPS,
       row.citizenshipGroup,
       'guest.citizenship_group',
     ),
-    entryMethod: known(
+    entryMethod: readEnum(
       GUEST_ENTRY_METHODS,
       row.entryMethod,
       'guest.entry_method',
     ),
-    status: known(GUEST_STATUSES, row.status, 'guest.status'),
+    status: readEnum(GUEST_STATUSES, row.status, 'guest.status'),
     arrivalOn: row.arrivalOn,
     departureOn: row.departureOn,
     identity: decryptIdentity(cipher, row.id, row.identityEnc),
@@ -295,12 +290,61 @@ export async function listGuests(
   cipher: FieldCipher,
   stayId: string,
 ): Promise<readonly GuestRecord[]> {
-  const rows = await db
+  return (await guestRows(db, stayId)).map((row) => toGuest(cipher, row))
+}
+
+function guestRows(db: CheckInDb, stayId: string) {
+  return db
     .select()
     .from(guest)
     .where(eq(guest.stayId, stayId))
     .orderBy(asc(guest.position), asc(guest.id))
-  return rows.map((row) => toGuest(cipher, row))
+}
+
+// Reminders only need dates and counts. They can still run when one encrypted identity is damaged.
+export async function listGuestReminderFacts(db: CheckInDb, stayId: string) {
+  const rows = await db
+    .select({
+      id: guest.id,
+      status: guest.status,
+      arrivalOn: guest.arrivalOn,
+      createdAt: guest.createdAt,
+      purgedAt: guest.purgedAt,
+    })
+    .from(guest)
+    .where(eq(guest.stayId, stayId))
+  return rows.map((row) => ({
+    ...row,
+    status: readEnum(GUEST_STATUSES, row.status, 'guest.status'),
+  }))
+}
+
+export interface RegistrationGuest extends GuestRecord {
+  readonly identityUnreadable: boolean
+}
+
+/** Only for registration and masked admin views. A damaged ID must never be treated as a purge or an editable blank. */
+export async function listRegistrationGuests(
+  db: CheckInDb,
+  cipher: FieldCipher,
+  stayId: string,
+): Promise<readonly RegistrationGuest[]> {
+  const rows = await guestRows(db, stayId)
+  return rows.map((row) => {
+    try {
+      return { ...toGuest(cipher, row), identityUnreadable: false }
+    } catch (error) {
+      if (!(error instanceof IdentityDecryptionError)) throw error
+      logError('registration_identity_unreadable', error, {
+        stayId,
+        reason: error.reason,
+      })
+      return {
+        ...toGuest(cipher, { ...row, identityEnc: null }),
+        identityUnreadable: true,
+      }
+    }
+  })
 }
 
 /**
@@ -322,7 +366,6 @@ export async function updateGuest(
         ...(identity === undefined
           ? {}
           : { identityEnc: encryptIdentity(cipher, ref.guestId, identity) }),
-        updatedAt: new Date(),
       })
       .where(
         and(
@@ -344,7 +387,7 @@ async function updateCheckIn(
   const row = (
     await db
       .update(checkIn)
-      .set({ ...values, updatedAt: new Date() })
+      .set(values)
       .where(eq(checkIn.id, checkInId))
       .returning()
   ).at(0)
@@ -363,13 +406,19 @@ export async function acceptHouseRules(
   })
 }
 
-/** The lead guest confirmed that the other guests were told about the privacy notice. */
+/**
+ * The lead guest confirmed that the other guests were told about the privacy notice: when, and which version of the
+ * notice this build shows (PRIVACY_NOTICE_VERSION), as the house-rules acceptance records its version.
+ */
 export async function confirmPrivacy(
   db: CheckInDb,
   checkInId: string,
   at: Date,
 ): Promise<CheckInRecord | null> {
-  return updateCheckIn(db, checkInId, { privacyConfirmedAt: at })
+  return updateCheckIn(db, checkInId, {
+    privacyConfirmedAt: at,
+    privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+  })
 }
 
 /**
@@ -387,7 +436,6 @@ export async function markCheckInCompleted(
       status: 'completed',
       completedBy: completion.completedBy,
       completedAt: completion.at,
-      updatedAt: new Date(),
     })
     .where(and(eq(checkIn.id, checkInId), ne(checkIn.status, 'completed')))
     .returning({ id: checkIn.id })
@@ -406,14 +454,16 @@ export async function markCheckInReleased(
       status: 'released',
       releasedAt: release.at,
       releasedNote: release.note ?? null,
-      updatedAt: new Date(),
     })
     .where(and(eq(checkIn.id, checkInId), eq(checkIn.status, 'not_started')))
     .returning({ id: checkIn.id })
   return rows.length > 0
 }
 
-/** Purge and "erase guest data now": empties the house-rules evidence of the stay. Returns the rows changed. */
+/**
+ * Purge and "erase guest data now": empties the house-rules evidence of the stay and the owner's free-text release
+ * note (it can hold a name or a reason). Returns the rows changed.
+ */
 export async function clearHouseRulesRecord(
   db: CheckInDb,
   stayId: string,
@@ -423,25 +473,11 @@ export async function clearHouseRulesRecord(
     .set({
       houseRulesVersion: null,
       houseRulesAcceptedAt: null,
-      updatedAt: new Date(),
+      releasedNote: null,
     })
     .where(eq(checkIn.stayId, stayId))
     .returning({ id: checkIn.id })
   return rows.length
-}
-
-/** Empties one guest's identity and sets `purged_at`; status, group, minor flag and dates stay. False if already. */
-export async function eraseGuestIdentity(
-  db: CheckInDb,
-  guestId: string,
-  at: Date,
-): Promise<boolean> {
-  const rows = await db
-    .update(guest)
-    .set({ identityEnc: null, purgedAt: at, updatedAt: new Date() })
-    .where(and(eq(guest.id, guestId), isNull(guest.purgedAt)))
-    .returning({ id: guest.id })
-  return rows.length > 0
 }
 
 /** The retention purge for a stay: every guest not yet purged, drafts included. Returns how many were purged. */
@@ -452,10 +488,61 @@ export async function purgeStayGuestIdentities(
 ): Promise<number> {
   const rows = await db
     .update(guest)
-    .set({ identityEnc: null, purgedAt: at, updatedAt: new Date() })
+    .set({ identityEnc: null, purgedAt: at })
     .where(and(eq(guest.stayId, stayId), isNull(guest.purgedAt)))
     .returning({ id: guest.id })
   return rows.length
+}
+
+export interface ReopenedCheckIn {
+  /** Purged guest rows deleted. */
+  readonly guestsRemoved: number
+  /** Purged guest rows kept because another table refers to them; they are now non-lead drafts. */
+  readonly guestsKept: number
+}
+
+/**
+ * A stay whose personal data was purged is reinstated: the guest enters their data again. The purged
+ * guest rows hold no identity, so they are deleted, except those in `keepGuestIds` (an ЕСТИ registration row still
+ * refers to them): these stay as purged drafts that are not the lead, so they count for nothing and block no one
+ * (the guest cap skips them). A completed check-in starts over (`not_started`); a released one stays released (the owner's decision). The
+ * privacy confirmation is cleared in every case, so the guest confirms the notice again. Rows that were not purged
+ * are not touched.
+ */
+export async function reopenPurgedCheckIn(
+  db: CheckInDb,
+  stayId: string,
+  keepGuestIds: readonly string[],
+): Promise<ReopenedCheckIn> {
+  const purged = and(eq(guest.stayId, stayId), isNotNull(guest.purgedAt))
+  const removed = await db
+    .delete(guest)
+    .where(
+      keepGuestIds.length === 0
+        ? purged
+        : and(purged, notInArray(guest.id, [...keepGuestIds])),
+    )
+    .returning({ id: guest.id })
+  const kept = await db
+    .update(guest)
+    .set({ status: 'draft', isLead: false })
+    .where(purged)
+    .returning({ id: guest.id })
+  // The privacy confirmation belongs to the data that was purged: the guest is asked for it again.
+  await db
+    .update(checkIn)
+    .set({ privacyConfirmedAt: null, privacyNoticeVersion: null })
+    .where(eq(checkIn.stayId, stayId))
+  await db
+    .update(checkIn)
+    .set({
+      status: 'not_started',
+      completedAt: null,
+      completedBy: null,
+      guestsScanned: 0,
+    })
+    .where(and(eq(checkIn.stayId, stayId), eq(checkIn.status, 'completed')))
+  return { guestsRemoved: removed.length, guestsKept: kept.length }
 }
 
 /** The guest's minor flag as it should be stored: under 18 on their own (or the stay's) arrival day. */
@@ -470,8 +557,8 @@ function minorNow(record: GuestRecord, stayArrivalOn: string): boolean | null {
 }
 
 /**
- * After the stay's dates change, re-derives each guest's stored `is_minor` from the birth date on their arrival day
- * (review L3), so counts and rules never keep a flag that was true for the old dates. Purged guests and guests with
+ * After the stay's dates change, re-derives each guest's stored `is_minor` from the birth date on their arrival day,
+ * so counts and rules never keep a flag that was true for the old dates. Purged guests and guests with
  * no birth date are left alone. Returns the rows changed. Throws IdentityDecryptionError like listGuests.
  */
 export async function syncMinorFlags(
@@ -489,7 +576,7 @@ export async function syncMinorFlags(
   for (const { id, isMinor } of changed) {
     await db
       .update(guest)
-      .set({ isMinor, updatedAt: new Date() })
+      .set({ isMinor })
       .where(and(eq(guest.id, id), eq(guest.stayId, stay.id)))
   }
   return changed.length

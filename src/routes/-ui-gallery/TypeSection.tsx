@@ -1,4 +1,5 @@
 import { Heading, Kicker, Lede, Prose, Text, useT } from '#/ui'
+import { PROPERTY_BRAND } from '#/shared/brand'
 import { BothLanguages, GallerySection, Specimen } from './Specimen'
 import { galleryMessages } from './gallery-messages'
 
@@ -23,10 +24,10 @@ function TypeSample() {
 
 export function TypeSection() {
   return (
-    <GallerySection title="Type" kicker="Alegreya and Alegreya Sans">
+    <GallerySection title="Type" kicker="Cormorant Garamond and Manrope">
       <Specimen name="Heading sizes">
         <Heading level={3} size="display">
-          Display: Elegance Expo
+          Display: {PROPERTY_BRAND}
         </Heading>
         <Heading level={3} size="xl">
           Extra large: Your stay
@@ -40,7 +41,7 @@ export function TypeSection() {
         <Heading level={4} size="sm">
           Small: Wi-Fi
         </Heading>
-        <Kicker>Kicker: a small gilt label</Kicker>
+        <Kicker>Kicker: a small brass label</Kicker>
       </Specimen>
       <Specimen name="Text tones and numbers">
         <Text>

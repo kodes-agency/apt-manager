@@ -1,6 +1,6 @@
 // The stay's open alerts, urgent first. "Acknowledge" stops a way-in alert repeating (mode 1); an alert that repeats
 // until resolved (mode 2) says so instead of offering a button that would do nothing. "Resolve" closes an event alert
-// no check would ever close (final admin review ADM-1); the others say they clear by themselves when fixed.
+// no check would ever close; the others say they clear by themselves when fixed.
 import {
   acknowledgeStayAlertFn,
   resolveStayAlertFn,
@@ -8,15 +8,15 @@ import {
 import type { StayAlertView } from '#/server/admin/stays-work'
 import { Button, Card, Cluster, Text, formatSofiaDateTime } from '#/ui'
 import { ActionAnswer } from './ActionAnswer'
-import { useStayAction } from './use-stay-action'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 export function StayAlerts({
   alerts,
 }: {
   readonly alerts: readonly StayAlertView[]
 }) {
-  const action = useStayAction()
-  if (alerts.length === 0 && action.answer === null) return null
+  const action = useAdminAction({ refresh: true })
+  if (alerts.length === 0 && action.line === null) return null
   return (
     <Card
       as="section"
@@ -86,7 +86,7 @@ export function StayAlerts({
           </li>
         ))}
       </ul>
-      <ActionAnswer answer={action.answer} />
+      <ActionAnswer line={action.line} />
     </Card>
   )
 }

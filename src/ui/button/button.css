@@ -1,24 +1,29 @@
-/* Buttons: letterpress. A printed block with a pressed bottom edge that sinks when pressed. */
+/* Buttons: pills. Pine for the one main action on a screen, an outlined pill for the rest. */
 
 .ui-button {
   position: relative;
   display: inline-grid;
   place-items: center;
   min-height: 2.75rem;
-  padding: var(--space-xs) var(--space-lg);
+  /* Side padding gives its room to the label as the phone's text grows: at default text it is the token (24px),
+     each px the token gains comes off, down to a floor. At 200% text on a 320 px phone the label then breaks
+     between words, not a letter per line (decision 99; WCAG 1.4.4, 1.4.10). */
+  padding: var(--space-xs) max(12px, calc(2 * 24px - var(--space-lg)));
   border: 1.5px solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   font-weight: 700;
   line-height: 1.2;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform var(--duration-fast) var(--ease-out);
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out);
 }
 
 .ui-button__label {
@@ -35,7 +40,7 @@
 }
 
 .ui-button:active:not(:disabled, [aria-disabled='true']) {
-  transform: translateY(1px);
+  transform: scale(0.98);
   box-shadow: none;
 }
 
@@ -52,13 +57,13 @@
 
 .ui-button--sm {
   min-height: 2.75rem; /* still a full touch target */
-  padding-inline: var(--space-md);
+  padding-inline: max(8px, calc(2 * 16px - var(--space-md)));
   font-size: var(--text-xs);
 }
 
 .ui-button--lg {
   min-height: 3.25rem;
-  padding-inline: var(--space-xl);
+  padding-inline: max(16px, calc(2 * 36px - var(--space-xl)));
   font-size: var(--text-base);
 }
 
@@ -78,26 +83,24 @@
 .ui-button--primary {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow:
-    0 1px 0 oklch(100% 0 0 / 0.18) inset,
-    0 2px 0 var(--accent-strong);
+  box-shadow: 0 8px 18px -10px oklch(30% 0.05 170 / 0.7);
 }
 
 .ui-button--primary:hover {
   background: var(--accent-strong);
   color: var(--on-accent);
+  box-shadow: 0 12px 22px -10px oklch(30% 0.05 170 / 0.8);
 }
 
 .ui-button--secondary {
   background: var(--paper-raised);
-  border-color: var(--ink);
-  color: var(--ink);
-  box-shadow: 0 2px 0 var(--paper-rule);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .ui-button--secondary:hover {
-  background: var(--paper-sunk);
-  color: var(--ink);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
 }
 
 .ui-button--quiet {
@@ -119,9 +122,6 @@
 .ui-button--danger {
   background: var(--danger);
   color: var(--on-danger);
-  box-shadow:
-    0 1px 0 oklch(100% 0 0 / 0.18) inset,
-    0 2px 0 var(--danger-strong);
 }
 
 .ui-button--danger:hover {

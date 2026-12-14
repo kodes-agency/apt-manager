@@ -6,7 +6,7 @@ import type {
   REGISTRATION_ACTIONS,
   REGISTRATION_STATUSES,
   REGISTRATION_VOID_REASONS,
-} from '../schema'
+} from './code-lists'
 
 export type RegistrationAction = (typeof REGISTRATION_ACTIONS)[number]
 export type RegistrationStatus = (typeof REGISTRATION_STATUSES)[number]
@@ -18,13 +18,14 @@ export interface PlanGuest {
   readonly status: GuestStatus
   /**
    * Own dates of a guest added later (decision 81); null = the stay's dates. Clamped to the stay's dates; a guest
-   * whose own dates no longer overlap the stay is held with an `invalid_dates`/`guestDates` blocker (L3/M4). The
+   * whose own dates no longer overlap the stay is held with an `invalid_dates`/`guestDates` blocker. The
    * minor flag is not an input: it is worked out from the birth date on the guest's arrival day.
    */
   readonly arrivalOn: string | null
   readonly departureOn: string | null
   /** The decrypted `identity_enc`. Null once purged: such a guest is left alone (the purge is not a cancellation). */
   readonly identity: Identity | null
+  readonly identityUnreadable?: boolean
 }
 
 export interface PlanStay {
@@ -49,7 +50,7 @@ export interface PlanStay {
   /**
    * Whether each time is the stay's own (early check-in, late check-out) rather than the settings default. The flow
    * fills them as `times_overridden && check_in_at !== null` (and the same for check-out): effectiveStayTimes falls
-   * back to the settings for a side the owner left empty, and that side must stay frozen after export (D8).
+   * back to the settings for a side the owner left empty, and that side must stay frozen after export.
    */
   readonly checkInOverridden: boolean
   readonly checkOutOverridden: boolean
@@ -75,7 +76,7 @@ export interface SnapshotOverrides {
 /**
  * The non-personal copy of what a row reports (the registration snapshot columns). Times are Sofia wall times
  * 'HH:MM'; the flow stores `check_in_at` as sofiaWallTime(arrivalOn, checkInTime) and reads it back with
- * sofiaTimeOf. Once a row is exported, settings defaults (price, times, room code) are taken from here (D8).
+ * sofiaTimeOf. Once a row is exported, settings defaults (price, times, room code) are taken from here.
  */
 export interface RowSnapshot {
   readonly arrivalOn: string

@@ -6,7 +6,7 @@ import {
   TIMES,
   at,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import {
   clampStart,
   codeWindow,
@@ -218,6 +218,7 @@ describe('unconfirmedAlertAt', () => {
 describe('isProtected', () => {
   const shown = {
     firstShownAt: at('2027-01-05T10:00:00Z'),
+    chatSentAt: null,
     startsAt: STAY_START,
     endsAt: STAY_END,
   }
@@ -241,22 +242,29 @@ describe('isProtected', () => {
   })
 })
 
-describe('isStayCodeProtected (review WR-3)', () => {
+describe('isStayCodeProtected', () => {
   const DOOR = 'point-a10'
   const NOW_IN_WINDOW = at('2027-01-11T09:00:00Z')
   const shownGrant = {
     accessPointId: DOOR,
     firstShownAt: at('2027-01-05T10:00:00Z'),
+    chatSentAt: null,
     startsAt: STAY_START,
     endsAt: STAY_END,
   }
   const laterWindow = {
+    chatSentAt: null,
     startsAt: at('2027-01-12T13:00:00Z'),
     endsAt: at('2027-01-14T09:00:00Z'),
   }
 
   test('a shown grant inside its protection window protects the stay, whatever its status', () => {
     expect(isStayCodeProtected([shownGrant], NOW_IN_WINDOW, 48)).toBe(true)
+  })
+
+  test('a code sent only by chat protects the stay and its link', () => {
+    const sent = { ...shownGrant, firstShownAt: null, chatSentAt: STAY_START }
+    expect(isStayCodeProtected([sent], NOW_IN_WINDOW, 48)).toBe(true)
   })
 
   test('nothing shown on any grant: not protected', () => {

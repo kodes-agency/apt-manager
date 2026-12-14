@@ -15,7 +15,10 @@ import {
 } from '../access-flows.test-support'
 import { alertRows, openRows, raiseDirect } from '../alert-flows.test-support'
 import type { AccessRun } from '../services'
-import { readStateValue, SWITCHBOT_CALLS_KEY } from '../integration-state'
+import {
+  readStateValue,
+  SWITCHBOT_CALLS_KEY,
+} from '#/platform/state/integration-state'
 import { dailyJob, runDailyJob } from './daily-job'
 import { every5Minutes } from './every-5-minutes'
 import {
@@ -121,7 +124,7 @@ describe('the daily job', () => {
     expect(provider.calls.map((c) => c.method)).not.toContain('deleteCode')
   })
 
-  test('SwitchBot unauthorized: the purge still runs, but no daily-checks success', async () => {
+  test('SwitchBot unauthorized: the purge still runs and the token alert opens, but no daily-checks success', async () => {
     const provider = createFakeAccessProvider({ keypads: { [KEYPAD_A10]: [] } })
     provider.failAlways(FAKE_PROVIDER_ERRORS.unauthorized)
     await resolvedAlertDaysAgo(91)
@@ -133,9 +136,30 @@ describe('the daily job', () => {
       dailyAccessChecks: 'failed',
       purgeExpired: 'ok',
     })
-    expect(await alertRows()).toEqual([])
+    // The resolved alert is purged; only the "renew the token" alert is there.
+    expect((await alertRows()).map((r) => r.dedupeKey)).toEqual([
+      'sync_failing:switchbot:credentials',
+    ])
     expect(await lastSuccess('daily-checks')).toBeNull()
     expect(await lastSuccess('purge-expired')).toBe(NOW.toISOString())
+  })
+
+  test('a second run the same day makes no SwitchBot call and leaves the "token refused" alert open', async () => {
+    const t = testServices(NOW)
+    await dailyJob(t.services)
+    const callsAfterFirst = t.provider.calls.length
+    await raiseDirect(
+      { kind: 'sync_failing', source: 'switchbot', reason: 'unauthorized' },
+      NOW,
+    )
+
+    // The keypad check already ran this Sofia day and no arrival needs a battery reading: nothing is called.
+    await dailyJob(t.services)
+
+    expect(t.provider.calls).toHaveLength(callsAfterFirst)
+    expect((await openRows()).map((r) => r.dedupeKey)).toContain(
+      'sync_failing:switchbot:credentials',
+    )
   })
 
   test('without SwitchBot the access checks are skipped and logged; the run still counts', async () => {
@@ -151,7 +175,52 @@ describe('the daily job', () => {
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
   })
 
-  test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls (C2)', async () => {
+  test('in production a missing SwitchBot fails the access checks and the daily run does not count', async () => {
+    const t = testServices(NOW, { access: null, isProduction: true })
+    let result: Awaited<ReturnType<typeof dailyJob>> | undefined
+    const logs = await captureLogs(async () => {
+      result = await dailyJob(t.services)
+    })
+    expect(result?.steps.dailyAccessChecks).toBe('failed')
+    expect(logs).toMatch(
+      /required_integration_missing.*"integration":"switchbot"/,
+    )
+    expect(await lastSuccess('daily-checks')).toBeNull()
+  })
+
+  test('paused door codes: the keypad checks make no call and report paused; the run still counts', async () => {
+    const t = testServices(NOW, { doorCodesEnabled: false, isProduction: true })
+
+    const result = await dailyJob(t.services)
+
+    expect(result.steps).toEqual({
+      dailyAccessChecks: 'paused',
+      purgeExpired: 'ok',
+    })
+    expect(t.provider.calls).toEqual([])
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
+  })
+
+  test("the owner's pause setting stops the keypad checks as the environment switch does, and unticking it resumes them", async () => {
+    await putSetting('automation.door_codes_paused', true)
+    const t = testServices(NOW, { isProduction: true })
+
+    const pausedRun = await dailyJob(t.services)
+
+    expect(pausedRun.steps).toEqual({
+      dailyAccessChecks: 'paused',
+      purgeExpired: 'ok',
+    })
+    expect(t.provider.calls).toEqual([])
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
+
+    await putSetting('automation.door_codes_paused', false)
+    const resumed = await dailyJob(t.services)
+
+    expect(resumed.steps.dailyAccessChecks).toBe('ok')
+  })
+
+  test('the daily job and the 5-minute job at once: each stores only its own SwitchBot calls', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()
     const fake = createFakeAccessProvider({

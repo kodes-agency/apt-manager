@@ -6,9 +6,11 @@ import {
   BG_LEAD,
   DE_ADULT,
   NOW,
+  SHORT_LOCK_WAIT_MS,
   UNKNOWN_ID,
   cipher,
   db,
+  holdCheckInLock,
   insertStay,
   personalValuesIn,
 } from '#/flows/check-in-flows.test-support'
@@ -31,6 +33,7 @@ import {
   submitForm,
 } from './check-in-work'
 import type { CheckInFormView } from './check-in-work'
+import { PRIVACY_NOTICE_VERSION } from '#/modules/check-in'
 
 // The stays are written with the check-in test support's cipher, so the services use it too.
 const { services, provider } = testServices(NOW, { cipher })
@@ -89,7 +92,8 @@ describe('loadCheckInForm', () => {
       numChild: 1,
     })
     expect(form.today).toBe('2027-01-09')
-    expect(form.houseRules).toEqual(RULES)
+    // Rules saved before the signs existed carry none.
+    expect(form.houseRules).toEqual({ ...RULES, highlights: [] })
     expect(form.rules.bg.fields.egn).toBe('required')
     expect(form.rules.eea_ch.fields.egn).toBe('not_asked')
     expect(form.countries).toContainEqual({ code: 'BG', group: 'bg' })
@@ -102,6 +106,65 @@ describe('loadCheckInForm', () => {
     await putSetting('checkin.scan_enabled', false)
     expect((await formOf(await insertStay())).scanEnabled).toBe(false)
     await putSetting('checkin.scan_enabled', true)
+  })
+
+  test('carries the retention settings for the privacy notice: the defaults, then what the owner stored', async () => {
+    expect((await formOf(await insertStay())).retention).toEqual({
+      idDays: 732,
+      problemDays: 90,
+    })
+    await putSetting('retention.id_days', 730)
+    await putSetting('retention.problem_days', 30)
+    expect((await formOf(await insertStay())).retention).toEqual({
+      idDays: 730,
+      problemDays: 30,
+    })
+  })
+
+  test('the privacy confirmation stores the notice version once, with its time', async () => {
+    const stayId = await insertStay()
+    await formOf(stayId)
+    const stored = async () =>
+      (
+        await db.execute<{ version: number | null; confirmed: boolean }>(sql`
+          select privacy_notice_version as version, privacy_confirmed_at is not null as confirmed
+          from check_in where stay_id = ${stayId}`)
+      ).rows[0]
+
+    expect(await stored()).toEqual({ version: null, confirmed: false })
+    expect(await confirmPrivacy(services, stayId)).toEqual({ kind: 'ok' })
+    expect(await stored()).toEqual({
+      version: PRIVACY_NOTICE_VERSION,
+      confirmed: true,
+    })
+    expect(await confirmPrivacy(services, stayId)).toEqual({ kind: 'ok' })
+    expect(await stored()).toEqual({
+      version: PRIVACY_NOTICE_VERSION,
+      confirmed: true,
+    })
+  })
+
+  test('carries the rules the owner picked out as signs, in their order', async () => {
+    const highlights = [
+      {
+        sign: 'smoking',
+        kind: 'forbidden',
+        title: { en: 'No smoking inside', bg: 'Не се пуши вътре' },
+        detail: { en: 'The balcony is fine.', bg: '' },
+      },
+      {
+        sign: 'quiet',
+        kind: 'asked',
+        title: { en: 'Quiet after 22:00', bg: 'Тишина след 22:00' },
+        detail: { en: '', bg: '' },
+      },
+    ]
+    await putSetting('checkin.house_rules', { ...RULES, highlights })
+
+    const form = await formOf(await insertStay())
+
+    expect(form.houseRules).toEqual({ ...RULES, highlights })
+    await putSetting('checkin.house_rules', RULES)
   })
 
   test('has no house rules while the owner has written none', async () => {
@@ -209,6 +272,38 @@ describe('guests', () => {
   })
 })
 
+describe('a busy stay', () => {
+  test('saving, confirming, accepting and submitting answer busy, so the page can say "try again"', async () => {
+    const stayId = await insertStay()
+    const leadId = await leadOf(stayId)
+    const busyServices = { ...services, lockWaitMs: SHORT_LOCK_WAIT_MS }
+    const lock = await holdCheckInLock(stayId)
+    try {
+      expect(
+        await saveGuestCard(busyServices, stayId, {
+          guestId: leadId,
+          entryMethod: 'typed',
+          identity: BG_LEAD,
+        }),
+      ).toEqual({ kind: 'busy' })
+      expect(
+        await confirmGuestCard(busyServices, stayId, {
+          guestId: leadId,
+          identity: BG_LEAD,
+        }),
+      ).toEqual({ kind: 'busy' })
+      expect(await acceptRules(busyServices, stayId, RULES.version)).toEqual({
+        kind: 'busy',
+      })
+      expect(await submitForm(busyServices, stayId, later)).toEqual({
+        kind: 'busy',
+      })
+    } finally {
+      await lock.release()
+    }
+  })
+})
+
 describe('loadGuestDraft', () => {
   test('gives the draft back as text values, and only a draft of this stay', async () => {
     const mine = await insertStay()
@@ -304,7 +399,7 @@ describe('the whole path', () => {
     const grants = await db.execute<{ status: string }>(
       sql`select status from access_grant where stay_id = ${stayId}`,
     )
-    // The follow-up run read the key list and confirmed the code (GR-2).
+    // The follow-up run read the key list and confirmed the code.
     expect(grants.rows.map((row) => row.status)).toEqual(['confirmed'])
     expect(
       provider.calls.slice(callsBefore).map((call) => call.method),

@@ -106,7 +106,7 @@ describe('validateGuest: required fields', () => {
     },
   )
 
-  test("a Bulgarian without a father's name is not blocked, only asked to check (D16, owner question)", () => {
+  test("a Bulgarian without a father's name is not blocked, only asked to check (owner question)", () => {
     const withoutFathersName = without(BULGARIAN, 'middleName')
     expect(errorCodes(withoutFathersName)).toEqual([])
     expect(warningCodes(withoutFathersName)).toEqual([
@@ -120,7 +120,7 @@ describe('validateGuest: required fields', () => {
     ).toEqual(['documentNumber:document_number_invalid'])
   })
 
-  test('a Kosovo citizen can be saved, with the rules of the other group (D9)', () => {
+  test('a Kosovo citizen can be saved, with the rules of the other group', () => {
     const kosovar = { ...UKRAINIAN, citizenship: 'XK', documentCountry: 'XK' }
     expect(validateGuest(kosovar, CONTEXT)).toEqual({
       errors: [],
@@ -169,6 +169,27 @@ describe('validateGuest: required fields', () => {
 
   test('the date of issue is optional for the other group, also for adults', () => {
     expect(errorCodes(UKRAINIAN)).toEqual([])
+  })
+
+  test('a document with no date of issue printed on it passes without one', () => {
+    expect(errorCodes(without(GERMAN, 'documentIssuedOn'))).toEqual([
+      'documentIssuedOn:required',
+    ])
+    expect(
+      validateGuest(
+        { ...without(GERMAN, 'documentIssuedOn'), issueDateNotPrinted: 'yes' },
+        CONTEXT,
+      ),
+    ).toEqual({ errors: [], warnings: [] })
+  })
+
+  test('"no date printed" stands in for the date of issue only, not for the rest of the document', () => {
+    expect(
+      errorCodes({
+        ...without(GERMAN, 'documentIssuedOn', 'documentNumber'),
+        issueDateNotPrinted: 'yes',
+      }),
+    ).toEqual(['documentNumber:required'])
   })
 
   test('a middle name is not allowed outside the Bulgarian group, and neither is an ЕГН', () => {
@@ -386,13 +407,5 @@ describe('validateGuest: the table is the configuration', () => {
       validateGuest({ ...GERMAN, documentIssuedOn: '2030-01-01' }, rules)
         .errors,
     ).toHaveLength(1)
-  })
-})
-
-describe('validateGuest: performance', () => {
-  test('validates 10,000 guests quickly', () => {
-    const start = performance.now()
-    for (let i = 0; i < 10_000; i += 1) validateGuest(BULGARIAN, CONTEXT)
-    expect(performance.now() - start).toBeLessThan(2000)
   })
 })

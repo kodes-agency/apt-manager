@@ -3,19 +3,7 @@ import { index, pgTable, text, timestamp, check } from 'drizzle-orm/pg-core'
 import { createdAt, oneOf, updatedAt } from '#/platform/db/columns'
 import { media } from '#/modules/media/schema'
 import { apartment, stay } from '#/modules/stays/schema'
-
-// The categories a guest can pick; a fixed list keeps free text out (product spec 3.7, an assumption).
-export const PROBLEM_CATEGORIES = [
-  'door_access',
-  'heating_cooling',
-  'water',
-  'electricity',
-  'wifi',
-  'appliance',
-  'cleanliness',
-  'other',
-] as const
-export const PROBLEM_REPORT_STATUSES = ['open', 'resolved'] as const
+import { PROBLEM_CATEGORIES, PROBLEM_REPORT_STATUSES } from './model/code-lists'
 
 export const problemReport = pgTable(
   'problem_report',
@@ -30,15 +18,19 @@ export const problemReport = pgTable(
     // From the phone's offline outbox, so a replay does not create a second report.
     clientId: text('client_id').notNull().unique(),
     category: text().notNull(),
-    // Cleared by the purge.
+    // The guest's text. Written to `message_enc` only (it may hold personal data); `message` holds the plaintext of
+    // reports made before the column existed, until `pnpm data:re-encrypt` moves them. Both are cleared by the purge.
     message: text(),
+    messageEnc: text('message_enc'),
     // The purge deletes the media row; the report stays.
     mediaId: text('media_id').references(() => media.id, {
       onDelete: 'set null',
     }),
     status: text().notNull().default('open'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    // Like the message: new notes go to `owner_note_enc`, `owner_note` holds only notes written before it.
     ownerNote: text('owner_note'),
+    ownerNoteEnc: text('owner_note_enc'),
     purgedAt: timestamp('purged_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

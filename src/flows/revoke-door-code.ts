@@ -4,17 +4,18 @@
 // wants the code again, so it is the guest's working code now), the stale click is refused as `not_held`.
 import {
   hasLiveGrant,
-  isLiveStatus,
   loadGrantsForStay,
   transitionGrant,
-} from '#/modules/access'
-import type { AccessSettings, ApplyError, Grant } from '#/modules/access'
-import { recordAudit } from '#/modules/audit'
+} from '#/modules/access/index.server'
+import { isLiveStatus } from '#/modules/access'
+import type { AccessSettings, Grant } from '#/modules/access'
+import type { ApplyError } from '#/modules/access/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
 import {
   applyCancelPlan,
   findCurrentLink,
-  planReleaseHeld,
-} from '#/modules/guest-links'
+} from '#/modules/guest-links/index.server'
+import { planReleaseHeld } from '#/modules/guest-links'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logError, logInfo } from '#/platform/log'

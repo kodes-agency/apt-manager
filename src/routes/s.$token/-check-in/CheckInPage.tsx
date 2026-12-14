@@ -1,44 +1,51 @@
-// The online check-in page (product spec 3.2): the lead guest's card, other guests, house rules, the privacy notice
-// and a review, then "complete". Once submitted, only names and a "complete" mark show (spec 3.1, 3.2); the other
-// guests can still be added through the link. The container holds the form view and re-reads it after each change.
-import { useCallback, useEffect, useRef, useState } from 'react'
+// The online check-in page (product spec 3.2): a "before you start" screen with the short privacy notice, the lead
+// guest's card, other guests, house rules, the privacy notice and a review, then "complete". One short screen at a
+// time; on a phone the tab bar gives way to the step's own action at the bottom edge (check-in.css). Once submitted, only names and a "complete" mark show (spec 3.1, 3.2); the other
+// guests can still be added through the link. The container holds the form view and re-reads it after each change
+// (use-check-in-form.ts); the step is in the address (check-in-steps.ts).
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
   Cluster,
   Heading,
   Lede,
-  Notice,
   Stack,
   Stepper,
   Text,
-  formatDay,
-  useLocale,
   useT,
 } from '#/ui'
-import { getCheckInForm } from '#/server/guest/check-in'
 import type { CheckInFormView } from '#/server/guest/check-in'
 import type { Locale } from '#/ui'
 import { GuestLink } from '../-guest/guest-link'
-import { DraftCard } from './DraftCard'
+import { CheckInDone } from './CheckInDone'
+import { CheckInIntro } from './CheckInIntro'
 import { GuestsSection } from './GuestsSection'
-import { PrivacyNotice } from './PrivacyNotice'
+import { LeadStep } from './LeadStep'
 import { PrivacyStep } from './PrivacyStep'
 import { ReviewStep } from './ReviewStep'
 import { RulesStep } from './RulesStep'
-import { displayName } from './form-model'
-import { bookedParty, checkInMessages } from './messages'
+import {
+  LAST_STEP,
+  STEP_IDS,
+  progressOf,
+  stepFromSearch,
+} from './check-in-steps'
+import type { Refreshed, StepId, StepMove } from './check-in-steps'
+import { checkInMessages } from './messages'
+import type { CheckInT } from './messages'
+import { useCheckInForm } from './use-check-in-form'
 
 interface CheckInPageProps {
   readonly token: string
   /** The guest's language choice from the address, kept on links to the other guest pages. */
   readonly lang: Locale | undefined
   readonly initial: CheckInFormView
+  /** The step in the address; the page holds it back until the steps before it are done. */
+  readonly requestedStep: StepId | undefined
+  /** Moves from the shown step to another (check-in-steps.ts: forward, the page's Back, or settling the address). */
+  readonly onStep: (move: StepMove, from: StepId, to: StepId) => void
 }
-
-const STEP_IDS = ['you', 'guests', 'rules', 'privacy', 'review'] as const
-type StepId = (typeof STEP_IDS)[number]
-const LAST_STEP = STEP_IDS.length - 1
 
 /** The page for a link that cannot be used: one generic text for every reason (decision 119). */
 export function UnavailableView() {
@@ -51,105 +58,119 @@ export function UnavailableView() {
   )
 }
 
-export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
-  const t = useT(checkInMessages)
-  const locale = useLocale()
-  const [form, setForm] = useState(initial)
-  const [isUnavailable, setIsUnavailable] = useState(false)
-  const lead = form.checkIn.guests.find(
-    (guest) => guest.isLead && !guest.purged,
-  )
-  const [step, setStep] = useState(lead?.status === 'confirmed' ? 1 : 0)
-  const stepHeading = useRef<HTMLDivElement>(null)
-  const isFirstRender = useRef(true)
-
-  const refresh = useCallback(async () => {
-    try {
-      const outcome = await getCheckInForm({ data: { token } })
-      if (outcome.kind === 'ok') setForm(outcome.form)
-      else setIsUnavailable(true)
-    } catch {
-      // The page keeps what it has; the next action reports the problem.
-    }
-  }, [token])
-  const onUnavailable = useCallback(() => setIsUnavailable(true), [])
-
-  // After a step change, keyboard and screen reader users land on the new step's heading.
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false
-      return
-    }
-    stepHeading.current?.focus()
-  }, [step])
-
-  if (isUnavailable) return <UnavailableView />
-
-  const isComplete = form.checkIn.status === 'completed'
-  const next = () => setStep((current) => Math.min(current + 1, LAST_STEP))
-  const back = () => setStep((current) => Math.max(current - 1, 0))
-  const stepProps = { token, form, refresh, onUnavailable }
-
-  const intro = (
-    <>
-      <Heading level={1} kicker={t('kicker')}>
-        {t('pageTitle')}
-      </Heading>
-      <Lede>
-        {t('stayDates', {
-          arrival: formatDay(form.stay.arrivalOn, locale),
-          departure: formatDay(form.stay.departureOn, locale),
-        })}
-        {' · '}
-        {t('bookedGuests', {
-          party: bookedParty(t, form.stay.numAdult, form.stay.numChild),
-        })}
-      </Lede>
-    </>
-  )
-
-  if (isComplete) {
-    return (
-      <Stack gap="lg">
-        {intro}
-        <Notice tone="success" title={t('doneTitle')}>
-          {t('doneBody')}
-        </Notice>
-        <Stack gap="md" as="section" labelledBy="done-guests">
-          <Heading level={2} id="done-guests" size="md">
-            {t('doneGuests')}
-          </Heading>
-          <GuestsSection {...stepProps} />
-        </Stack>
-        <Cluster>
-          <GuestLink
-            to="/s/$token"
-            token={token}
-            lang={lang}
-            look={{ variant: 'secondary' }}
-          >
-            {t('doneToStay')}
-          </GuestLink>
-        </Cluster>
-      </Stack>
-    )
-  }
-
-  const titles: Record<StepId, string> = {
-    you: t('leadTitle'),
+function stepTitles(t: CheckInT, isAtStart: boolean): Record<StepId, string> {
+  return {
+    you: isAtStart ? t('startTitle') : t('leadTitle'),
     guests: t('guestsTitle'),
     rules: t('rulesTitle'),
     privacy: t('othersToldTitle'),
     review: t('reviewTitle'),
   }
-  const labels: Record<StepId, string> = {
+}
+
+function stepLabels(t: CheckInT): Record<StepId, string> {
+  return {
     you: t('stepYou'),
     guests: t('stepGuests'),
     rules: t('stepRules'),
     privacy: t('stepPrivacy'),
     review: t('stepReview'),
   }
+}
+
+interface StepProps {
+  readonly token: string
+  readonly form: CheckInFormView
+  readonly refresh: () => Promise<Refreshed>
+  readonly onUnavailable: () => void
+}
+
+/** The other guests' step: the list, then on to the house rules. */
+function GuestsStep({
+  onBack,
+  onNext,
+  ...stepProps
+}: StepProps & { readonly onBack: () => void; readonly onNext: () => void }) {
+  const t = useT(checkInMessages)
+  return (
+    <Stack gap="lg">
+      <Text>{t('guestsLede')}</Text>
+      <GuestsSection {...stepProps} />
+      <Cluster gap="sm" className="check-in-actions">
+        <Button variant="quiet" onClick={onBack}>
+          {t('back')}
+        </Button>
+        <Button variant="primary" onClick={onNext}>
+          {t('continue')}
+        </Button>
+      </Cluster>
+    </Stack>
+  )
+}
+
+/** After a step change, keyboard and screen reader users land on the new step's heading. */
+function useStepFocus(step: number, hasStarted: boolean) {
+  const stepHeading = useRef<HTMLDivElement>(null)
+  const isFirstRender = useRef(true)
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    stepHeading.current?.focus()
+  }, [step, hasStarted])
+  return stepHeading
+}
+
+export function CheckInPage({
+  token,
+  lang,
+  initial,
+  requestedStep,
+  onStep,
+}: CheckInPageProps) {
+  const t = useT(checkInMessages)
+  const { form, isUnavailable, refresh, onUnavailable } = useCheckInForm(
+    token,
+    initial,
+  )
+  const lead = form.checkIn.guests.find(
+    (guest) => guest.isLead && !guest.purged,
+  )
+  const step = stepFromSearch(requestedStep, progressOf(form))
+  const [hasLeadRefreshFailed, setHasLeadRefreshFailed] = useState(false)
+  // A guest who comes back to a draft goes straight to the card. The draft may have been started on another phone,
+  // so this one may never have shown the first screen: the card then carries the short privacy notice itself
+  // (GDPR Art. 13, before anything is typed here).
+  const [isResumed] = useState(lead !== undefined)
+  const [hasStarted, setHasStarted] = useState(isResumed)
+  const stepHeading = useStepFocus(step, hasStarted)
   const current = STEP_IDS[step] ?? 'you'
+  const isDone = isUnavailable || form.checkIn.status === 'completed'
+  // The address names the step on screen (in place of its entry): an address with no step, or one held back, would
+  // otherwise leave an entry that Back returns to showing the same screen.
+  useEffect(() => {
+    if (!isDone && requestedStep !== current) onStep('settle', current, current)
+  }, [isDone, requestedStep, current, onStep])
+
+  if (isUnavailable) return <UnavailableView />
+
+  const stepProps = { token, form, refresh, onUnavailable }
+  if (form.checkIn.status === 'completed')
+    return <CheckInDone {...stepProps} lang={lang} />
+
+  const next = () =>
+    onStep('forward', current, STEP_IDS[Math.min(step + 1, LAST_STEP)] ?? 'you')
+  const back = () =>
+    onStep('back', current, STEP_IDS[Math.max(step - 1, 0)] ?? 'you')
+  const onLeadSaved = async () => {
+    const refreshed = await refresh()
+    setHasLeadRefreshFailed(refreshed === 'failed')
+    if (refreshed === 'ok') next()
+  }
+
+  const isAtStart = step === 0 && !hasStarted
+  const labels = stepLabels(t)
 
   let body: ReactNode
   switch (current) {
@@ -158,26 +179,17 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
         <LeadStep
           {...stepProps}
           lead={lead}
-          onSaved={() => void refresh().then(next)}
+          hasStarted={hasStarted}
+          isResumed={isResumed}
+          onStart={() => setHasStarted(true)}
+          hasRefreshFailed={hasLeadRefreshFailed}
+          onSaved={() => void onLeadSaved()}
           onNext={next}
         />
       )
       break
     case 'guests':
-      body = (
-        <Stack gap="lg">
-          <Text>{t('guestsLede')}</Text>
-          <GuestsSection {...stepProps} />
-          <Cluster gap="sm">
-            <Button variant="quiet" onClick={back}>
-              {t('back')}
-            </Button>
-            <Button variant="primary" onClick={next}>
-              {t('continue')}
-            </Button>
-          </Cluster>
-        </Stack>
-      )
+      body = <GuestsStep {...stepProps} onBack={back} onNext={next} />
       break
     case 'rules':
       body = <RulesStep {...stepProps} onBack={back} onNext={next} />
@@ -191,8 +203,19 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
   }
 
   return (
-    <Stack gap="lg">
-      {intro}
+    <Stack gap="lg" className="check-in-flow">
+      <div className="check-in-exit">
+        <GuestLink to="/s/$token" token={token} lang={lang}>
+          {t('exit')}
+        </GuestLink>
+      </div>
+      {isAtStart ? (
+        <CheckInIntro stay={form.stay} />
+      ) : (
+        <Heading level={1} size="md" kicker={t('kicker')}>
+          {t('pageTitle')}
+        </Heading>
+      )}
       <Stepper
         label={t('stepsLabel')}
         current={step}
@@ -206,66 +229,12 @@ export function CheckInPage({ token, lang, initial }: CheckInPageProps) {
             className="check-in-step-heading"
           >
             <Heading level={2} size="lg" id="check-in-step-heading">
-              {titles[current]}
+              {stepTitles(t, isAtStart)[current]}
             </Heading>
           </div>
           {body}
         </Stack>
       </section>
-    </Stack>
-  )
-}
-
-interface LeadStepProps {
-  readonly token: string
-  readonly form: CheckInFormView
-  readonly lead: CheckInFormView['checkIn']['guests'][number] | undefined
-  readonly onSaved: () => void
-  readonly onNext: () => void
-  readonly onUnavailable: () => void
-}
-
-/**
- * The lead guest's own card, with the privacy notice above its first field (GDPR Art. 13: before any ID data is
- * typed); once saved, a short note (saved details are never shown again).
- */
-function LeadStep({
-  token,
-  form,
-  lead,
-  onSaved,
-  onNext,
-  onUnavailable,
-}: LeadStepProps) {
-  const t = useT(checkInMessages)
-  if (lead?.status === 'confirmed') {
-    const name = displayName(lead.names)
-    return (
-      <Stack gap="lg">
-        <Notice tone="success" title={t('leadSaved')}>
-          {name === null ? null : <p>{t('leadSavedFor', { name })}</p>}
-          <p>{t('savedNoCorrections')}</p>
-        </Notice>
-        <Cluster>
-          <Button variant="primary" onClick={onNext}>
-            {t('continue')}
-          </Button>
-        </Cluster>
-      </Stack>
-    )
-  }
-  return (
-    <Stack gap="lg">
-      <PrivacyNotice />
-      <Text>{t('leadLede')}</Text>
-      <DraftCard
-        token={token}
-        form={form}
-        isLead
-        guestId={lead?.id ?? null}
-        onConfirmed={onSaved}
-        onUnavailable={onUnavailable}
-      />
     </Stack>
   )
 }

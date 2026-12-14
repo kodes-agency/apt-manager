@@ -9,9 +9,10 @@ import {
   makeGrant,
   makePoint,
   makeStay,
-} from './test-fixtures'
-import { chatDecision } from './chat'
+} from './test-fixtures.test-support'
+import { chatDecision, hasPlatformChat } from './chat'
 import type { AccessStay, Grant } from './types'
+import type { StayChannel } from '#/modules/stays'
 
 const NOW = at('2027-01-09T10:00:00Z')
 const confirmed = (over: Partial<Grant> = {}) =>
@@ -33,11 +34,13 @@ function decide(
   checkInStatus: 'not_started' | 'completed' | 'released' = 'completed',
   now = NOW,
   stay: AccessStay = makeStay({ checkInStatus }),
+  channel: StayChannel = 'airbnb',
 ) {
   return chatDecision({
     grant,
     stayGrants,
     stay: { ...stay, checkInStatus },
+    channel,
     window: WINDOW,
     accessPoints: POINTS,
     now,
@@ -48,6 +51,24 @@ describe('door code in the platform chat (decision 94)', () => {
   test('sent once check-in is complete and the code is confirmed', () => {
     expect(decide(confirmed())).toBe('send')
   })
+
+  test.each(['airbnb', 'booking'] as const)(
+    'sent for a %s booking: the platform has a chat Beds24 can post to',
+    (channel) => {
+      expect(
+        decide(confirmed(), undefined, 'completed', NOW, undefined, channel),
+      ).toBe('send')
+    },
+  )
+
+  test.each(['direct', 'vrbo', 'other'] as const)(
+    'not for a %s booking: no platform chat to post to, so no send and no failure alert',
+    (channel) => {
+      expect(
+        decide(confirmed(), undefined, 'completed', NOW, undefined, channel),
+      ).toBe('not_wanted')
+    },
+  )
 
   test('not before check-in is complete', () => {
     expect(decide(confirmed(), undefined, 'not_started')).toBe(
@@ -111,7 +132,7 @@ describe('door code in the platform chat (decision 94)', () => {
     expect(decide(replacement, [old, replacement])).toBe('send')
   })
 
-  test("a second door's first code is sent, even after the first door's code went out (A4)", () => {
+  test("a second door's first code is sent, even after the first door's code went out", () => {
     const door = confirmed({
       id: 'g-door',
       chatSentAt: at('2027-01-09T09:00:00Z'),
@@ -171,7 +192,7 @@ describe('door code in the platform chat (decision 94)', () => {
   })
 })
 
-describe('only codes the stay still wants go out in the chat (A5)', () => {
+describe('only codes the stay still wants go out in the chat', () => {
   const grant = confirmed()
 
   test('not for a cancelled stay', () => {
@@ -207,6 +228,7 @@ describe('only codes the stay still wants go out in the chat (A5)', () => {
         grant,
         stayGrants: [grant],
         stay: { ...stay, checkInStatus: 'completed' },
+        channel: 'airbnb',
         window: { startsAt: STAY_START, endsAt: at('2027-01-12T12:00:00Z') },
         accessPoints: POINTS,
         now: NOW,
@@ -220,10 +242,23 @@ describe('only codes the stay still wants go out in the chat (A5)', () => {
         grant,
         stayGrants: [grant],
         stay: makeStay({ checkInStatus: 'completed' }),
+        channel: 'airbnb',
         window: null,
         accessPoints: POINTS,
         now: NOW,
       }),
     ).toBe('not_wanted')
+  })
+})
+
+describe('hasPlatformChat', () => {
+  test.each([
+    ['airbnb', true],
+    ['booking', true],
+    ['vrbo', false],
+    ['direct', false],
+    ['other', false],
+  ] as const)('%s: %s', (channel: StayChannel, expected) => {
+    expect(hasPlatformChat(channel)).toBe(expected)
   })
 })

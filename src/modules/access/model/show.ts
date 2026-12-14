@@ -1,6 +1,7 @@
 // What the guest's access page shows, by stage (product spec 3.4, architecture 7.3; decisions 41, 42, 70, 82, 97).
-// Text shows by each access point's `show_from`; any code shows only after check-in (or release); the lockbox is
-// a fallback from the arrival day. The result names grants and points only: the server decrypts what it shows.
+// Text shows by each access point's `show_from`; any code shows only after check-in (or release) and never after
+// check-out; the lockbox is a fallback from the arrival day. The result names grants and points only: the server
+// decrypts what it shows.
 import { compareDays, sofiaDateOf, sofiaWallTime } from '#/shared/sofia-time'
 import { windowsOverlap } from './timing'
 import type { AccessPoint, AccessStay, CodeWindow, Grant } from './types'
@@ -35,6 +36,8 @@ export type GuestAccessView =
   | {
       readonly kind: 'access'
       readonly items: readonly ShownAccessPoint[]
+      /** The stay is over: no code shows any more, so the page must not promise one after check-in. */
+      readonly isAfterCheckOut: boolean
       readonly fallback: FallbackReason | null
       readonly canReportCodeNotWorking: boolean
       /**
@@ -100,6 +103,18 @@ function stillServes(g: Grant, input: ShowInput): boolean {
 }
 
 /**
+ * A grant whose code the guest may be shown: confirmed, or sent back to `creating` by a `missing` key-list read after
+ * it was confirmed (`confirmedAt` is kept). The re-create uses the same PIN, so the page keeps showing the PIN the
+ * guest already has instead of "being prepared" and the lockbox for one bad read.
+ */
+function isShowable(g: Grant): boolean {
+  return (
+    g.status === 'confirmed' ||
+    (g.status === 'creating' && g.confirmedAt !== null)
+  )
+}
+
+/**
  * The grant to show for a door: a confirmed, not held grant. Else a held one: for a cancelled or no-show stay
  * (decision 67 keeps it), and for a booked stay while its replacement is not confirmed yet, if the held code still
  * serves the stay's dates. A guest inside keeps seeing a working code instead of "being prepared" and the lockbox.
@@ -111,7 +126,7 @@ function doorCode(
   booked: boolean,
 ): ShownCode {
   const ofPoint = input.grants.filter(
-    (g) => g.accessPointId === p.id && g.status === 'confirmed',
+    (g) => g.accessPointId === p.id && isShowable(g),
   )
   const grant =
     ofPoint.find((g) => !g.revokeHeld) ??
@@ -129,6 +144,8 @@ function codeFor(
   booked: boolean,
 ): ShownCode {
   if (p.method === 'instructions') return { kind: 'none' }
+  // The link outlives the stay by a day, but a code (a fixed one too) is for the stay only: none after check-out.
+  if (!stage.beforeCheckOut) return { kind: 'none' }
   if (!stage.checkedIn) return { kind: 'after_check_in' }
   return p.method === 'static_code'
     ? { kind: 'static' }
@@ -200,7 +217,7 @@ function reportWindowOf(
 }
 
 /** Whether `now` is inside the "Code not working?" window. */
-export function isReportOpen(window: CodeWindow | null, now: Date): boolean {
+function isReportOpen(window: CodeWindow | null, now: Date): boolean {
   return (
     window !== null &&
     now.getTime() >= window.startsAt.getTime() &&
@@ -229,6 +246,7 @@ function accessView(
     return {
       kind: 'access',
       items: main.filter((i) => i.code.kind !== 'preparing'),
+      isAfterCheckOut: !stage.beforeCheckOut,
       fallback: null,
       canReportCodeNotWorking: false,
       reportWindow: null,
@@ -258,6 +276,7 @@ function accessView(
   return {
     kind: 'access',
     items: [...main, ...shownFallback],
+    isAfterCheckOut: !stage.beforeCheckOut,
     fallback,
     canReportCodeNotWorking: isReportOpen(reportWindow, input.now),
     reportWindow,

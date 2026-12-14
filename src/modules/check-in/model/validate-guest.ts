@@ -16,11 +16,13 @@ import type { GuestOwnDates, StayDates } from './guest-dates'
 import { IDENTITY_FIELDS, parseIdentity } from './identity'
 import type {
   FieldError,
+  FieldErrorCode,
   FieldWarning,
+  FieldWarningCode,
   Identity,
   IdentityField,
 } from './identity'
-import { REQUIRED_FIELDS } from './required-fields'
+import { REQUIRED_FIELDS, fieldNeed } from './required-fields'
 import type {
   GroupRules,
   NameScript,
@@ -57,12 +59,6 @@ const DOCUMENT_FIELDS = [
   'documentCountry',
   'documentIssuedOn',
 ] as const
-// A document is identified by these three; a minor who gives any document data must give all of them.
-const DOCUMENT_IDENTIFYING_FIELDS = [
-  'documentType',
-  'documentNumber',
-  'documentCountry',
-] as const
 
 // Letters of one script, joined by single separators: space, apostrophes, full stop, hyphen. No stray edges.
 const SEPARATORS = String.raw`[ '’.-]`
@@ -74,41 +70,45 @@ const NAME_PATTERNS: Readonly<Record<NameScript, RegExp>> = {
   cyrillic: namePattern('Cyrillic'),
   latin: namePattern('Latin'),
 }
-const NAME_ERROR_CODES: Readonly<Record<NameScript, string>> = {
+const NAME_ERROR_CODES: Readonly<Record<NameScript, FieldErrorCode>> = {
   cyrillic: 'name_not_cyrillic',
   latin: 'name_not_latin',
 }
 const PLAIN_LATIN = /^[A-Za-z '’.-]*$/
 
-const issue = (field: IdentityField, code: string): FieldError => ({
+const issue = (field: IdentityField, code: FieldErrorCode): FieldError => ({
   field,
   code,
 })
+const warning = (
+  field: IdentityField,
+  code: FieldWarningCode,
+): FieldWarning => ({ field, code })
 
 const RULE_FIELDS: readonly RuleField[] = IDENTITY_FIELDS.filter(
   (f): f is RuleField => f !== 'citizenship',
 )
+
+/** A field left empty that the guest answered another way: the date of issue of a document that prints none. */
+function answeredOtherwise(identity: Identity, field: RuleField): boolean {
+  return field === 'documentIssuedOn' && identity.issueDateNotPrinted === 'yes'
+}
 
 function requirementErrors(
   identity: Identity,
   rules: GroupRules,
   isMinor: boolean,
 ): readonly FieldError[] {
-  const hasDocumentData = DOCUMENT_FIELDS.some((f) => identity[f] !== undefined)
+  const facts = {
+    isMinor,
+    hasDocumentData: DOCUMENT_FIELDS.some((f) => identity[f] !== undefined),
+  }
   return RULE_FIELDS.flatMap((field) => {
-    const requirement = rules.fields[field]
+    const need = fieldNeed(rules, field, facts)
     const given = identity[field] !== undefined
-    if (requirement === 'not_asked')
-      return given ? [issue(field, 'not_allowed')] : []
-    if (given) return []
-    if (requirement === 'required') return [issue(field, 'required')]
-    if (requirement !== 'required_for_adults') return []
-    if (!isMinor) return [issue(field, 'required')]
-    // A minor may have no document at all, but a half-given one cannot be exported.
-    const mustCompleteDocument =
-      hasDocumentData &&
-      (DOCUMENT_IDENTIFYING_FIELDS as readonly string[]).includes(field)
-    return mustCompleteDocument ? [issue(field, 'required')] : []
+    if (need === 'not_asked') return given ? [issue(field, 'not_allowed')] : []
+    const missing = !given && !answeredOtherwise(identity, field)
+    return need === 'required' && missing ? [issue(field, 'required')] : []
   })
 }
 
@@ -120,7 +120,7 @@ function requirementWarnings(
   return RULE_FIELDS.filter(
     (field) =>
       rules.fields[field] === 'recommended' && identity[field] === undefined,
-  ).map((field) => issue(field, 'recommended_missing'))
+  ).map((field) => warning(field, 'recommended_missing'))
 }
 
 function nameErrors(
@@ -146,7 +146,7 @@ function nameWarnings(
     return value !== undefined &&
       NAME_PATTERNS.latin.test(value) &&
       !PLAIN_LATIN.test(value)
-      ? [issue(field, 'name_has_diacritics')]
+      ? [warning(field, 'name_has_diacritics')]
       : []
   })
 }
@@ -165,17 +165,17 @@ function egnWarnings(identity: Identity): readonly FieldWarning[] {
   return [
     ...(hasValidEgnChecksum(egn)
       ? []
-      : [issue('egn', 'egn_checksum_mismatch')]),
+      : [warning('egn', 'egn_checksum_mismatch')]),
     ...(encodedBirth === null
-      ? [issue('egn', 'egn_birth_date_unreadable')]
+      ? [warning('egn', 'egn_birth_date_unreadable')]
       : []),
     ...(encodedBirth !== null &&
     birthDate !== undefined &&
     birthDate !== encodedBirth
-      ? [issue('birthDate', 'egn_birth_date_mismatch')]
+      ? [warning('birthDate', 'egn_birth_date_mismatch')]
       : []),
     ...(sex !== undefined && sex !== egnSex(egn)
-      ? [issue('sex', 'egn_sex_mismatch')]
+      ? [warning('sex', 'egn_sex_mismatch')]
       : []),
   ]
 }
@@ -204,7 +204,7 @@ function ageWarnings(
 ): readonly FieldWarning[] {
   return identity.birthDate !== undefined &&
     ageOn(identity.birthDate, arrivalOn) > IMPLAUSIBLE_AGE
-    ? [issue('birthDate', 'birth_date_implausible')]
+    ? [warning('birthDate', 'birth_date_implausible')]
     : []
 }
 

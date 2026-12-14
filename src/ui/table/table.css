@@ -1,4 +1,4 @@
-/* Ledger tables: ruled lines, small-capital headings, figures in columns. */
+/* Tables: a soft head bar, hairlines between rows, figures in columns. */
 
 .ui-table-frame {
   /* The containing block for screen-reader-only text inside, so the frame's scrolling clips it too. */
@@ -19,7 +19,7 @@
 .ui-table__caption {
   padding-bottom: var(--space-xs);
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   font-weight: 700;
   text-align: start;
@@ -35,8 +35,7 @@
 
 .ui-table thead th {
   padding-block: var(--space-xs);
-  border-top: 2px solid var(--ink);
-  border-bottom: 1px solid var(--ink);
+  border-bottom: 0;
   background: var(--paper-sunk);
   color: var(--ink-soft);
   font-size: var(--text-2xs);
@@ -44,6 +43,16 @@
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+.ui-table thead th:first-child {
+  border-start-start-radius: var(--radius-control);
+  border-end-start-radius: var(--radius-control);
+}
+
+.ui-table thead th:last-child {
+  border-start-end-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
 }
 
 .ui-table .ui-table__cell--title {
@@ -60,7 +69,7 @@
 }
 
 .ui-table__row:hover {
-  background: oklch(93.2% 0.022 80 / 0.55);
+  background: oklch(93.1% 0.014 89 / 0.55);
 }
 
 .ui-table__row:has(:focus-visible) {
@@ -116,7 +125,7 @@
     margin-bottom: var(--space-2xs);
     padding-bottom: var(--space-xs);
     border-bottom: 1px solid var(--paper-rule);
-    font-family: var(--font-serif);
+    font-family: var(--font-sans);
     font-size: var(--text-base);
   }
 

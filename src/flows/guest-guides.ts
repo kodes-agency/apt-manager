@@ -5,18 +5,18 @@
 // one, falling back to the other when a text is empty.
 import {
   getPublishedGuideBySlug,
-  isGuideVisible,
   listGuidesByIds,
   listPublishedGuides,
   readableGuideIds,
-} from '#/modules/guides'
+} from '#/modules/guides/index.server'
+import { isGuideVisible } from '#/modules/guides'
 import type {
   Bilingual,
   GuestGuideStage,
   GuideBlockContent,
   GuideCategory,
-  GuideSummary,
 } from '#/modules/guides'
+import type { GuideSummary } from '#/modules/guides/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -104,17 +104,6 @@ export async function listGuidesForStage(
   if (stage === null) return []
   const guides = await listPublishedGuides(db, stage.apartmentId)
   return guides.filter((guide) => isGuideVisible(guide, stage)).map(linkOf)
-}
-
-/** The guides the stay sees now, in the owner's order. */
-export async function listGuestGuides(
-  input: { readonly stayId: string; readonly held: boolean },
-  deps: GuestGuidesDeps,
-): Promise<readonly GuestGuideLink[]> {
-  return listGuidesForStage(
-    deps.db,
-    await stageForStay(deps, input.stayId, input.held),
-  )
 }
 
 /** One guide by its address, with the blocks a guest can see; null when the stay may not see it (or it is unknown). */

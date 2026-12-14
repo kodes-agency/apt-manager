@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { tokenReply } from '../../../test/fixtures/beds24/auth'
 import { createBeds24GuestMessenger } from './send-guest-message'
+import { WRITES_DISABLED_DETAIL } from './write-guest-link'
 import { createMemoryTokenStore } from './token-store'
 
 const PIN = '482915'
@@ -14,7 +15,11 @@ const json = (status: number, body: unknown): Response =>
     headers: { 'content-type': 'application/json' },
   })
 
-function setup(posts: readonly Reply[], tokens: readonly Reply[] = []) {
+function setup(
+  posts: readonly Reply[],
+  tokens: readonly Reply[] = [],
+  extra: { readonly writesEnabled?: boolean } = {},
+) {
   const tokenQueue = [...tokens, json(200, tokenReply), json(200, tokenReply)]
   const postQueue = [...posts]
   const fetchImpl = vi.fn<typeof fetch>((input) => {
@@ -32,6 +37,8 @@ function setup(posts: readonly Reply[], tokens: readonly Reply[] = []) {
     fetchImpl,
     sleep: () => Promise.resolve(),
     now: () => new Date('2026-12-08T10:00:00Z'),
+    writesEnabled: true,
+    ...extra,
   })
   const posted = () =>
     fetchImpl.mock.calls
@@ -145,5 +152,19 @@ describe('createBeds24GuestMessenger', () => {
       .join('')
     expect(logged).not.toContain(PIN)
     expect(logged).not.toContain('door code')
+  })
+})
+
+describe('createBeds24GuestMessenger: writes off outside production', () => {
+  test('sendGuestMessage makes no HTTP call at all and answers with the fixed disabled outcome', async () => {
+    const { messenger, fetchImpl } = setup([], [], { writesEnabled: false })
+
+    const result = await messenger.sendGuestMessage(MESSAGE)
+
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: 'rejected', detail: WRITES_DISABLED_DETAIL },
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 })

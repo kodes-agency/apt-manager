@@ -3,7 +3,7 @@
 // Times are instants (Date); calendar days are 'YYYY-MM-DD' in Europe/Sofia.
 import type { CheckInStatus } from '#/modules/check-in'
 import type { StayStatus, StayTimes } from '#/modules/stays'
-import { ACCESS_GRANT_LIVE_STATUSES } from '../schema'
+import { ACCESS_GRANT_LIVE_STATUSES } from './code-lists'
 import type {
   ACCESS_GRANT_REVOKE_REASONS,
   ACCESS_GRANT_STATUSES,
@@ -11,7 +11,7 @@ import type {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-} from '../schema'
+} from './code-lists'
 import type { DeviceId } from '../provider'
 
 export type { CheckInStatus, DeviceId, StayStatus, StayTimes }
@@ -99,6 +99,7 @@ export interface GrantState {
   readonly startsAt: Date
   readonly endsAt: Date
   readonly firstShownAt: Date | null
+  readonly chatSentAt: Date | null
   readonly revokeReason: GrantRevokeReason | null
   readonly revokedAt: Date | null
 }
@@ -113,7 +114,6 @@ export interface Grant extends GrantState {
   readonly replacesGrantId: string | null
   readonly providerKeyName: string
   readonly pin: string | null
-  readonly chatSentAt: Date | null
   readonly createdAt: Date
 }
 

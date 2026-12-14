@@ -1,6 +1,7 @@
 // Pure OCR text -> validated MRZ parse (no I/O, no DOM). The `mrz` package is injected as `parse`: it may load
 // only through a dynamic import() when the guest taps Scan, so this file must not import it, not even its types.
 // The raw code lines never leave this file: the result holds only the parsed fields and flags (decision 77).
+import { egnBirthDate, hasValidEgnChecksum } from '#/shared/egn'
 import type { ParsedMrz, ParsedMrzFields } from './types'
 
 /** The part of the `mrz` package's parse() result that is read here (mrz 5.0.2). */
@@ -12,6 +13,7 @@ export interface MrzParseResult {
   readonly documentNumber?: string | null
   readonly details: ReadonlyArray<{
     readonly field: string | null
+    readonly autocorrect?: readonly unknown[]
     readonly valid: boolean
   }>
 }
@@ -193,7 +195,13 @@ function tryParse(candidate: MrzCandidate, parse: MrzParse): Ranked | null {
     documentNumber:
       result.documentNumber ?? result.fields.documentNumber ?? null,
     invalidFields: Object.freeze(invalidFields),
-    nameLineRepaired: originalNameLine !== repairedNameLine,
+    nameLineRepaired:
+      originalNameLine !== repairedNameLine ||
+      result.details.some(
+        (detail) =>
+          (detail.field === 'firstName' || detail.field === 'lastName') &&
+          Boolean(detail.autocorrect?.length),
+      ),
     nameMayBeTruncated:
       originalNameLine.length >= repairedNameLine.length &&
       /[A-Z]$/.test(repairedNameLine),
@@ -202,6 +210,45 @@ function tryParse(candidate: MrzCandidate, parse: MrzParse): Ranked | null {
     ),
   })
   return { parsed, nameCutUnlikeOthers: nameCutUnlikeOthers(candidate) }
+}
+
+// These slots are alphanumeric internationally, so the general parser leaves
+// look-alike letters alone. Only Bulgarian ЕГН slots are known to be numeric.
+const DIGITS: Readonly<Record<string, string>> = {
+  O: '0',
+  I: '1',
+  Z: '2',
+  S: '5',
+  G: '6',
+  B: '8',
+}
+
+function retryEgn(
+  candidate: MrzCandidate,
+  original: ParsedMrz,
+  parse: MrzParse,
+): Ranked | null {
+  const { fields, format } = original
+  if (fields.issuingState !== 'BGR' || fields.nationality !== 'BGR') return null
+  if (format !== 'TD1' && format !== 'TD3') return null
+  const raw = format === 'TD1' ? fields.optional2 : fields.personalNumber
+  if (!raw || raw.length !== 10 || !/[OIZSGB]/.test(raw)) return null
+  const digits = raw.replace(/[OIZSGB]/g, (letter) => DIGITS[letter] ?? letter)
+  if (!hasValidEgnChecksum(digits)) return null
+  const birth = egnBirthDate(digits)
+  if (!birth || birth.slice(2).replaceAll('-', '') !== fields.birthDate)
+    return null
+
+  // Reparse the complete strip, preserving every printed check digit.
+  const start = format === 'TD1' ? 18 : 28
+  const line = candidate.lines[1] ?? ''
+  if (line.slice(start, start + 10) !== raw) return null
+  const fixed = line.slice(0, start) + digits + line.slice(start + 10)
+  const lines = candidate.lines.map((value, index) =>
+    index === 1 ? fixed : value,
+  )
+  const retry = tryParse({ ...candidate, lines }, parse)
+  return retry?.parsed.valid ? retry : null
 }
 
 /**
@@ -223,7 +270,8 @@ function rank(a: Ranked, b: Ranked): number {
 export function parseMrzText(text: string, parse: MrzParse): ParsedMrz | null {
   const ranked = findMrzCandidates(cleanOcrText(text)).flatMap((candidate) => {
     const one = tryParse(candidate, parse)
-    return one ? [one] : []
+    if (!one) return []
+    return [retryEgn(candidate, one.parsed, parse) ?? one]
   })
   const best = [...ranked].sort(rank).at(0)
   return best ? best.parsed : null

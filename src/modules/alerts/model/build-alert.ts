@@ -91,6 +91,25 @@ export function classifyAlert(
   }
 }
 
+/**
+ * A refused Beds24 credential is its own alert (`:unauthorized`): an alert already open for another cause keeps its
+ * text, so without its own key the "renew the token" words would never reach the owner.
+ */
+function syncFailingId(
+  subject: Extract<AlertSubject, { kind: 'sync_failing' }>,
+): string {
+  switch (subject.source) {
+    case 'switchbot':
+      return 'switchbot:credentials'
+    case 'data_key':
+      return 'data_key:lead_names'
+    default:
+      return subject.reason === 'unauthorized'
+        ? `beds24:${subject.source}:unauthorized`
+        : `beds24:${subject.source}`
+  }
+}
+
 /** What the alert row points at. Together with the kind it forms the dedupe key. */
 export function subjectKey(subject: AlertSubject): SubjectKey {
   switch (subject.kind) {
@@ -107,10 +126,12 @@ export function subjectKey(subject: AlertSubject): SubjectKey {
       return { type: 'integration', id: `switchbot:device:${subject.deviceId}` }
     case 'times_not_set':
       return { type: 'integration', id: 'settings:stay_times' }
+    case 'door_codes_paused':
+      return { type: 'integration', id: 'automation:door_codes' }
     case 'switchbot_calls_high':
       return { type: 'integration', id: `switchbot:${subject.day}` }
     case 'sync_failing':
-      return { type: 'integration', id: `beds24:${subject.source}` }
+      return { type: 'integration', id: syncFailingId(subject) }
     case 'job_stale':
       return { type: 'job', id: subject.job }
     case 'unknown_room':

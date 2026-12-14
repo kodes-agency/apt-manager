@@ -13,7 +13,7 @@ import {
   digitsSource,
   makeGrant,
   makeStay,
-} from './test-fixtures'
+} from './test-fixtures.test-support'
 import { diffGrants } from './diff'
 import type { DiffInput } from './diff'
 import type { Grant } from './types'
@@ -41,6 +41,21 @@ const confirmed = (over: Partial<Grant> = {}) =>
   makeGrant({ status: 'confirmed', attempts: 1, providerKeyId: '17', ...over })
 
 describe('planning new grants', () => {
+  test('extending an in-house stay holds a PIN sent only by chat and urgently flags its replacement', () => {
+    const now = at('2027-01-11T09:00:00Z')
+    const stay = makeStay({
+      checkInStatus: 'completed',
+      departureOn: '2027-01-14',
+    })
+    const old = confirmed({ chatSentAt: IN_LEAD })
+    const result = run({ stays: [stay], grants: [old], now })
+    expect(result.actions).toMatchObject([
+      { kind: 'transition', grantId: old.id, event: { type: 'hold' } },
+      { kind: 'plan', pinChange: { replacedGrantId: old.id, urgent: true } },
+    ])
+    expect(result.signals.map((s) => s.kind)).not.toContain('code_unconfirmed')
+  })
+
   test('a missing code is planned with a fresh PIN and the first key name', () => {
     expect(run().actions).toEqual([
       {
@@ -131,7 +146,7 @@ describe('planning new grants', () => {
     expect(run({ grants: [revoked] }).actions).toEqual([])
   })
 
-  test('the owner block holds whatever the window does: a later check-out plans nothing (decision 118, C5)', () => {
+  test('the owner block holds whatever the window does: a later check-out plans nothing (decision 118)', () => {
     const revoked = makeGrant({
       status: 'revoked',
       attempts: 1,

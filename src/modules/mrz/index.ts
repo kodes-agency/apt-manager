@@ -4,7 +4,7 @@
 // types are exported statically. The rules' own files (suggestions.ts, issue-date.ts, cyrillic.ts, name-votes.ts,
 // flow.ts, guide.ts) are tested where they are.
 
-/** The live scanner and its rules, loaded on demand (one chunk; tesseract.js and mrz load in turn when it starts). */
+/** The live scanner and its rules, loaded on demand (one chunk; tesseract.js and mrz load on the shutter tap). */
 export const loadLiveScanner = () => import('./live-scanner')
 
 export type { IsoDate, ParsedMrz, ParsedMrzFields } from './types'

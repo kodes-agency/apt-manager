@@ -7,6 +7,7 @@ import { getEstiPage } from '#/server/admin/esti'
 import { Button, Heading, Lede, Notice, Stack } from '#/ui'
 import { EstiApartments } from './-ops/EstiApartments'
 import { BatchHistory, OpenBatches } from './-ops/EstiBatches'
+import { EstiGuests } from './-ops/EstiGuests'
 import { EstiCorrections } from './-ops/EstiCorrections'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
@@ -52,9 +53,14 @@ function Esti() {
           Export a file for each apartment, upload it in the ЕСТИ portal, then
           mark the batch submitted.
         </Lede>
+        <Notice tone="info" announce="none">
+          The file holds the guests' ID data as plain text. Upload it, then
+          delete it from your device, including the Recently Deleted folder.
+        </Notice>
         {view.busy ? null : <EstiApartments apartments={view.apartments} />}
       </Stack>
       {view.busy ? <NotChecked /> : null}
+      <EstiGuests guests={view.guests} />
       <OpenBatches batches={view.openBatches} />
       {view.busy ? null : (
         <EstiCorrections

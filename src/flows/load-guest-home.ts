@@ -1,16 +1,16 @@
 // What the guest home page shows (product spec 3.1 and 4): where the stay is (before arrival, arrival day, during,
-// after), the one next step for that stage, the stay's dates, the apartment, and the directions and entrance
-// instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
+// after), the one next step for that stage (on the departure day, check-out: decision 167), the stay's dates, the
+// apartment, and the directions and entrance instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
 // that. Nothing personal: no names, no ID data.
 import type { AccessStay } from '#/modules/access'
+import { codeWindow, guestAccessView, hasPlatformChat } from '#/modules/access'
 import {
-  codeWindow,
-  guestAccessView,
   loadAccessPointContent,
   loadGuestAccessData,
-} from '#/modules/access'
+} from '#/modules/access/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
-import { isWaitingForApartment, listApartments } from '#/modules/stays'
+import { isWaitingForApartment } from '#/modules/stays'
+import { listApartments } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
@@ -25,7 +25,7 @@ export const HOME_STAGES = [
 export type HomeStage = (typeof HOME_STAGES)[number]
 
 export type HomeNextStep =
-  'check_in' | 'see_code' | 'enjoy' | 'confirming' | 'thanks'
+  'check_in' | 'see_code' | 'enjoy' | 'check_out' | 'confirming' | 'thanks'
 
 export interface LoadGuestHomeDeps {
   readonly db: AppDb
@@ -36,6 +36,8 @@ export interface LoadGuestHomeDeps {
 
 export interface HomeDirection {
   readonly name: string
+  /** The name in both languages; the page shows it with accessPointTitle, falling back to `name`. */
+  readonly label: { readonly en: string; readonly bg: string } | null
   readonly instructions: { readonly en: string; readonly bg: string }
 }
 
@@ -51,6 +53,11 @@ export interface GuestHome {
   readonly apartmentName: string | null
   readonly waitingForApartment: boolean
   readonly checkInDone: boolean
+  /**
+   * The booking came through a platform whose chat the host answers in (the door-code chat's rule, decision 94), so
+   * the page says "ask in the booking chat"; otherwise it says "write to us" (decision 167).
+   */
+  readonly hasBookingChat: boolean
   /** Directions and entrance instructions; empty after the stay. */
   readonly directions: readonly HomeDirection[]
 }
@@ -87,16 +94,31 @@ export function homeStage(stay: StageInput, now: Date): HomeStage {
     : 'before_arrival'
 }
 
-/** The one thing the home page asks the guest to do next. */
+/**
+ * True on the departure day (its Sofia calendar day) while the stay is under way: from midnight, or from check-in on
+ * a same-day stay, until the effective check-out time (the owner's override, else the settings time). Without a
+ * check-out time the whole day counts. After check-out the home's post-stay state takes over (decision 167).
+ */
+export function isDepartureDay(stay: StageInput, now: Date): boolean {
+  return (
+    sofiaDateOf(now) === stay.departureOn &&
+    homeStage(stay, now) === 'during_stay'
+  )
+}
+
+/** The one thing the home page asks the guest to do next. Getting in comes before the check-out card. */
 export function homeNextStep(input: {
   readonly stage: HomeStage
   readonly checkInDone: boolean
   readonly waitingForApartment: boolean
+  /** isDepartureDay at the same instant. */
+  readonly departureDay: boolean
 }): HomeNextStep {
   if (input.stage === 'after_stay') return 'thanks'
   if (!input.checkInDone) return 'check_in'
   if (input.waitingForApartment) return 'confirming'
-  return input.stage === 'during_stay' ? 'enjoy' : 'see_code'
+  if (input.stage !== 'during_stay') return 'see_code'
+  return input.departureDay ? 'check_out' : 'enjoy'
 }
 
 async function apartmentNameOf(
@@ -136,16 +158,15 @@ async function directionsOf(
   return ids.flatMap((id) => {
     const content = contents.get(id)
     return content?.instructions
-      ? [{ name: content.name, instructions: content.instructions }]
+      ? [
+          {
+            name: content.name,
+            label: content.label,
+            instructions: content.instructions,
+          },
+        ]
       : []
   })
-}
-
-export async function loadGuestHome(
-  input: { readonly stayId: string; readonly held: boolean },
-  deps: LoadGuestHomeDeps,
-): Promise<GuestHomeResult | null> {
-  return (await loadGuestHomePage(input, deps))?.result ?? null
 }
 
 /** The home page and the stay it was built from, so the page's other lists need not load the stay again. */
@@ -173,18 +194,30 @@ export async function loadGuestHomePage(
   const checkInDone =
     stay.checkInStatus === 'completed' || stay.checkInStatus === 'released'
   const waitingForApartment = isWaitingForApartment(stay)
+  // The apartment's name and the directions do not depend on each other: read them together.
+  const [apartmentName, directions] = await Promise.all([
+    apartmentNameOf(deps.db, stay.apartmentId),
+    stage === 'after_stay'
+      ? Promise.resolve<readonly HomeDirection[]>([])
+      : directionsOf(deps, loaded, now),
+  ])
   const home: GuestHome = {
     stage,
-    nextStep: homeNextStep({ stage, checkInDone, waitingForApartment }),
+    nextStep: homeNextStep({
+      stage,
+      checkInDone,
+      waitingForApartment,
+      departureDay: isDepartureDay(stay, now),
+    }),
     arrivalOn: stay.arrivalOn,
     departureOn: stay.departureOn,
     checkInAt: stay.checkInAt?.toISOString() ?? null,
     checkOutAt: stay.checkOutAt?.toISOString() ?? null,
-    apartmentName: await apartmentNameOf(deps.db, stay.apartmentId),
+    apartmentName,
     waitingForApartment,
     checkInDone,
-    directions:
-      stage === 'after_stay' ? [] : await directionsOf(deps, loaded, now),
+    hasBookingChat: hasPlatformChat(loaded.record.channel),
+    directions,
   }
   return { result: { kind: 'home', home }, stay }
 }

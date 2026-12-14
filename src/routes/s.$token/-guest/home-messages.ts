@@ -7,6 +7,11 @@ export const homeMessages = defineCatalogue({
     kickerArrival: 'Arrival day',
     kickerDuring: 'During your stay',
     kickerAfter: 'After your stay',
+    kickerDeparture: 'Departure day',
+    rulesTitle: 'House rules',
+    rulesAll: 'All rules',
+    rulesVersion: 'Version {version}',
+    rulesDone: 'Done',
     welcome: 'Welcome',
     welcomeApartment: 'Welcome to {apartment}',
     arrival: 'Arrival',
@@ -21,6 +26,8 @@ export const homeMessages = defineCatalogue({
     checkInText:
       'Registering your stay is required by Bulgarian law. Do it before you arrive, and your door code then appears on your phone.',
     checkInButton: 'Start check-in',
+    checkInOtherWay:
+      'If you cannot or would rather not check in online, write to the host in the booking chat. They can let you in another way.',
     seeCodeTitle: 'See your door code',
     seeCodeText:
       'Open the Access page to see your code and save it on your phone, so that it works at the door without internet.',
@@ -31,6 +38,16 @@ export const homeMessages = defineCatalogue({
     enjoyTitle: 'Enjoy your stay',
     enjoyText:
       'Your door code is on the Access page. If anything is wrong, write to the host in the booking chat.',
+    checkOutTitle: 'Check out by {time}',
+    checkOutTitleToday: 'Check out today',
+    checkOutText: 'We hope you enjoyed your stay.',
+    checkOutGuides: 'Before you leave',
+    askEarlyOrLate: 'Early check-in or late check-out?',
+    askLate: 'Need a late check-out?',
+    askLateOrLeftBehind: 'Late check-out or something left behind?',
+    askInChat: 'Ask in the booking chat.',
+    askWriteToUs: 'Write to us',
+    askWriteToHost: 'Write to the host.',
     thanksTitle: 'Thank you for staying with us',
     thanksText:
       'We hope you enjoyed your stay and will be glad to welcome you again.',
@@ -44,6 +61,11 @@ export const homeMessages = defineCatalogue({
     kickerArrival: 'Денят на пристигане',
     kickerDuring: 'По време на престоя',
     kickerAfter: 'След престоя',
+    kickerDeparture: 'Денят на напускане',
+    rulesTitle: 'Правила за дома',
+    rulesAll: 'Всички правила',
+    rulesVersion: 'Версия {version}',
+    rulesDone: 'Готово',
     welcome: 'Добре дошли',
     welcomeApartment: 'Добре дошли в {apartment}',
     arrival: 'Пристигане',
@@ -58,6 +80,8 @@ export const homeMessages = defineCatalogue({
     checkInText:
       'Регистрацията на престоя е задължителна по българското законодателство. Направете я преди пристигане и кодът за вратата ще се появи на телефона Ви.',
     checkInButton: 'Започнете регистрацията',
+    checkInOtherWay:
+      'Ако не можете или не искате да се регистрирате онлайн, пишете на домакина в чата на резервацията. Той може да Ви пусне по друг начин.',
     seeCodeTitle: 'Вижте кода за вратата',
     seeCodeText:
       'Отворете страницата „Достъп“, за да видите кода и да го запазите на телефона си, така че да работи пред вратата и без интернет.',
@@ -68,6 +92,16 @@ export const homeMessages = defineCatalogue({
     enjoyTitle: 'Приятен престой',
     enjoyText:
       'Кодът за вратата е на страницата „Достъп“. Ако нещо не е наред, пишете на домакина в чата на резервацията.',
+    checkOutTitle: 'Освободете апартамента до {time} ч.',
+    checkOutTitleToday: 'Днес освобождавате апартамента',
+    checkOutText: 'Надяваме се престоят да Ви е харесал.',
+    checkOutGuides: 'Преди да тръгнете',
+    askEarlyOrLate: 'Ранно настаняване или късно напускане?',
+    askLate: 'Нужно Ви е късно напускане?',
+    askLateOrLeftBehind: 'Късно напускане или забравена вещ?',
+    askInChat: 'Попитайте в чата на резервацията.',
+    askWriteToUs: 'Пишете ни',
+    askWriteToHost: 'Пишете на домакина.',
     thanksTitle: 'Благодарим, че отседнахте при нас',
     thanksText:
       'Надяваме се престоят да Ви е харесал и ще се радваме да Ви посрещнем отново.',

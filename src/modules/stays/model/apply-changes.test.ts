@@ -156,7 +156,7 @@ describe('decideApply: no-show and personal fields', () => {
     expect(decision.stay.noShowBy).toBe('owner')
   })
 
-  test('owner marks, Beds24 marks and then clears: the owner mark stays (D17, L1)', () => {
+  test('owner marks, Beds24 marks and then clears: the owner mark stays', () => {
     const ownerMarked = {
       ...stored(),
       noShowAt: now(),

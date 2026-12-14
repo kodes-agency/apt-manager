@@ -1,29 +1,47 @@
-// The owner's actions on the stay page as POST admin server functions (see stay-actions-work.ts). Input is checked
+// The owner's actions on the stay page as POST admin server functions (the work is in the stay-*-work.ts files). Input is checked
 // with Zod here and again by the flows; each answers an ActionResult the page shows in plain words.
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { afterOwnerChange } from '#/flows/scheduled/run-now'
+import type { AppServices } from '#/flows/services'
+import type { ActionResult } from './action-result'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
 import {
-  acknowledgeStayAlertAction,
-  clearLeftEarlyAction,
-  clearNoShowAction,
-  clearTimeOverrideAction,
   editGuestAction,
   enterGuestAction,
   eraseGuestDataAction,
-  markLeftEarlyAction,
+} from './stay-guest-work'
+import {
   markCodeSentByHandAction,
-  markNoShowAction,
   newDoorCodeAction,
   releaseAccessAction,
-  replaceLinkAction,
-  resendLinkAction,
-  resolveStayAlertAction,
   retryCodeAction,
   revokeNowAction,
+} from './stay-access-work'
+import {
+  acknowledgeStayAlertAction,
+  resolveStayAlertAction,
+} from './stay-alert-work'
+import { replaceLinkAction, resendLinkAction } from './stay-link-work'
+import {
+  clearLeftEarlyAction,
+  clearNoShowAction,
+  clearTimeOverrideAction,
+  markLeftEarlyAction,
+  markNoShowAction,
   setTimeOverrideAction,
-} from './stay-actions-work'
+} from './stay-times-work'
+
+async function changeAccess(
+  stayId: string,
+  action: (services: AppServices) => Promise<ActionResult>,
+) {
+  const services = getServices()
+  const result = await action(services)
+  if (result.ok) afterOwnerChange(services, stayId)
+  return result
+}
 
 const MAX_ID_LENGTH = 64
 const MAX_FIELD_LENGTH = 100
@@ -47,22 +65,38 @@ const guestInput = stayInput.extend({
 export const markNoShowFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput)
-  .handler(({ data }) => markNoShowAction(getServices(), data.stayId))
+  .handler(({ data }) =>
+    changeAccess(data.stayId, (services) =>
+      markNoShowAction(services, data.stayId),
+    ),
+  )
 
 export const clearNoShowFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput)
-  .handler(({ data }) => clearNoShowAction(getServices(), data.stayId))
+  .handler(({ data }) =>
+    changeAccess(data.stayId, (services) =>
+      clearNoShowAction(services, data.stayId),
+    ),
+  )
 
 export const clearLeftEarlyFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput)
-  .handler(({ data }) => clearLeftEarlyAction(getServices(), data.stayId))
+  .handler(({ data }) =>
+    changeAccess(data.stayId, (services) =>
+      clearLeftEarlyAction(services, data.stayId),
+    ),
+  )
 
 export const clearTimeOverrideFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput)
-  .handler(({ data }) => clearTimeOverrideAction(getServices(), data.stayId))
+  .handler(({ data }) =>
+    changeAccess(data.stayId, (services) =>
+      clearTimeOverrideAction(services, data.stayId),
+    ),
+  )
 
 export const resendLinkFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
@@ -77,7 +111,11 @@ export const replaceLinkFn = createServerFn({ method: 'POST' })
 export const newDoorCodeFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput)
-  .handler(({ data }) => newDoorCodeAction(getServices(), data.stayId))
+  .handler(({ data }) =>
+    changeAccess(data.stayId, (services) =>
+      newDoorCodeAction(services, data.stayId),
+    ),
+  )
 
 export const markCodeSentByHandFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
@@ -88,7 +126,9 @@ export const markLeftEarlyFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(stayInput.extend({ day: z.string().max(MAX_ID_LENGTH) }))
   .handler(({ data }) =>
-    markLeftEarlyAction(getServices(), data.stayId, data.day),
+    changeAccess(data.stayId, (services) =>
+      markLeftEarlyAction(services, data.stayId, data.day),
+    ),
   )
 
 export const setTimeOverrideFn = createServerFn({ method: 'POST' })
@@ -103,7 +143,9 @@ export const setTimeOverrideFn = createServerFn({ method: 'POST' })
   )
   .handler(({ data }) => {
     const { stayId, ...times } = data
-    return setTimeOverrideAction(getServices(), stayId, times)
+    return changeAccess(stayId, (services) =>
+      setTimeOverrideAction(services, stayId, times),
+    )
   })
 
 export const releaseAccessFn = createServerFn({ method: 'POST' })
@@ -112,21 +154,27 @@ export const releaseAccessFn = createServerFn({ method: 'POST' })
     stayInput.extend({ note: z.string().max(MAX_NOTE_LENGTH).nullable() }),
   )
   .handler(({ data }) =>
-    releaseAccessAction(getServices(), data.stayId, data.note),
+    changeAccess(data.stayId, (services) =>
+      releaseAccessAction(services, data.stayId, data.note),
+    ),
   )
 
 export const revokeNowFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(grantInput)
   .handler(({ data }) =>
-    revokeNowAction(getServices(), data.stayId, data.grantId),
+    changeAccess(data.stayId, (services) =>
+      revokeNowAction(services, data.stayId, data.grantId),
+    ),
   )
 
 export const retryCodeFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(grantInput)
   .handler(({ data }) =>
-    retryCodeAction(getServices(), data.stayId, data.grantId),
+    changeAccess(data.stayId, (services) =>
+      retryCodeAction(services, data.stayId, data.grantId),
+    ),
   )
 
 export const enterGuestFn = createServerFn({ method: 'POST' })

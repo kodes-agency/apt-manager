@@ -1,5 +1,5 @@
 // The composition root's SwitchBot wiring, with no network: each job run gets its own adapter, so the calls one run
-// stores are its own even when the daily job and the 5-minute job run at once (C2).
+// stores are its own even when the daily job and the 5-minute job run at once.
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, expect, test } from 'vitest'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
@@ -20,6 +20,10 @@ const CONFIG: ContainerConfig = {
   telegram: null,
   email: null,
   healthcheckUrl: null,
+  isProduction: false,
+  environmentName: 'local',
+  doorCodesEnabled: true,
+  guestMessagesEnabled: true,
 }
 
 // Never connected: building the services makes no query.
@@ -28,10 +32,20 @@ const cipher = createFieldCipher({
   current: 'v1',
   keys: { v1: Buffer.alloc(32, 7) },
 })
+const ROW_HASH_KEY = new Uint8Array(32).fill(9)
+
+describe('buildServices: ЕСТИ', () => {
+  test('the export gets its channel and row-hash key from the services, not from env', () => {
+    const services = buildServices(CONFIG, db, cipher, ROW_HASH_KEY)
+
+    expect(services.rowHashKey).toBe(ROW_HASH_KEY)
+    expect(services.estiChannel.mode).toBe('manual_file')
+  })
+})
 
 describe('buildServices: SwitchBot', () => {
   test('each run opens its own adapter with its own call count (C2)', () => {
-    const access = buildServices(CONFIG, db, cipher).access
+    const access = buildServices(CONFIG, db, cipher, ROW_HASH_KEY).access
     if (access === null) throw new Error('switchbot not configured')
 
     const first = access.openRun()
@@ -44,7 +58,62 @@ describe('buildServices: SwitchBot', () => {
 
   test('no SwitchBot env: no access services', () => {
     expect(
-      buildServices({ ...CONFIG, switchbot: null }, db, cipher).access,
+      buildServices({ ...CONFIG, switchbot: null }, db, cipher, ROW_HASH_KEY)
+        .access,
     ).toBeNull()
+  })
+})
+
+describe('buildServices: Beds24 writes', () => {
+  const withBeds24 = (writesEnabled: boolean): ContainerConfig => ({
+    ...CONFIG,
+    isProduction: writesEnabled,
+    beds24: { refreshToken: 'r'.repeat(40), writesEnabled },
+  })
+
+  test('carry the environment into the services', () => {
+    const on = buildServices(withBeds24(true), db, cipher, ROW_HASH_KEY)
+    const off = buildServices(withBeds24(false), db, cipher, ROW_HASH_KEY)
+    expect([on.isProduction, on.beds24WritesEnabled]).toEqual([true, true])
+    expect([off.isProduction, off.beds24WritesEnabled]).toEqual([false, false])
+  })
+
+  test('outside production the writers make no HTTP call', async () => {
+    const calls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (input) => {
+      calls.push(String(input))
+      return Promise.reject(new Error('no network in tests'))
+    }
+    try {
+      const services = buildServices(
+        withBeds24(false),
+        db,
+        cipher,
+        ROW_HASH_KEY,
+      )
+      const write = {
+        bookingId: 81000001,
+        infoItemId: null,
+        url: 'https://stay.example.test/s/abc',
+      }
+      const results = [
+        await services.bookingSource?.(369898).writeGuestLink(write),
+        await services.linkWriter?.(369898).writeGuestLink(write),
+        await services.guestMessenger?.sendGuestMessage({
+          bookingId: 81000001,
+          text: 'code 123456',
+        }),
+      ]
+      for (const result of results) {
+        expect(result).toMatchObject({
+          ok: false,
+          error: { kind: 'rejected' },
+        })
+      }
+      expect(calls).toEqual([])
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })

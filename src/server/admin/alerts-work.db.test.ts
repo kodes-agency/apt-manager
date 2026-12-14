@@ -1,7 +1,7 @@
 // The alerts page's data against a real Postgres: ordering, the 30-day resolved list, links from the subject, the
 // link line left off the body, and acknowledge (mode 1 only gets the button).
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { resolveAlertsByDedupeKey } from '#/modules/alerts'
+import { resolveAlertsByDedupeKey } from '#/modules/alerts/index.server'
 import { db } from '#/flows/access-flows.test-support'
 import {
   fakeStayRef,
@@ -28,18 +28,24 @@ afterAll(async () => {
 
 describe('loadAlertsView', () => {
   test('lists urgent alerts first, then normal ones, newest first inside each', async () => {
-    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, daysAgo(3))
+    await raiseDirect(
+      { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+      daysAgo(3),
+    )
     await raiseDirect({ kind: 'times_not_set' }, daysAgo(2))
-    await raiseDirect({ kind: 'sync_failing', source: 'webhook' }, daysAgo(1))
+    await raiseDirect(
+      { kind: 'job_stale', job: 'purge-expired', minutesSinceSuccess: 1500 },
+      daysAgo(1),
+    )
 
     const view = await loadAlertsView(testServices(NOW).services, NOW)
 
     expect(view.open.map((a) => [a.severity, a.kind])).toEqual([
       ['urgent', 'times_not_set'],
-      ['normal', 'sync_failing'],
-      ['normal', 'sync_failing'],
+      ['normal', 'job_stale'],
+      ['normal', 'job_stale'],
     ])
-    expect(view.open[1]?.title).toContain('webhook')
+    expect(view.open[1]?.title).toContain('purge-expired')
   })
 
   test('shows alerts resolved within 30 days and not older ones', async () => {
@@ -126,7 +132,7 @@ describe('alertLinkPath', () => {
   })
 })
 
-describe('resolve (final admin review ADM-1)', () => {
+describe('resolve', () => {
   test('an event alert offers Resolve; one a check owns says it clears by itself', async () => {
     await raiseDirect({ kind: 'code_not_working', stay: fakeStayRef() }, NOW)
     await raiseDirect({ kind: 'code_failed', stay: fakeStayRef() }, NOW)

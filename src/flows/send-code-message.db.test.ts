@@ -30,7 +30,7 @@ import {
   updateStay,
 } from './access-flows.test-support'
 import { markCodeSentByHand } from './mark-code-sent-by-hand'
-import { newDoorCodeFlow } from './new-door-code'
+import { newDoorCode } from './new-door-code'
 import { reconcileAccess } from './reconcile-access'
 import { sendCodeMessages } from './send-code-message'
 
@@ -127,7 +127,7 @@ describe('sendCodeMessages', () => {
     await completeCheckIn(stay.id, DAY_BEFORE)
     const messenger = createFakeGuestMessenger()
     await sendCodeMessages(depsAt(messenger))
-    await newDoorCodeFlow(
+    await newDoorCode(
       { stayId: stay.id },
       {
         db,
@@ -170,7 +170,7 @@ describe('sendCodeMessages', () => {
     expect(logs).not.toContain('door code')
   })
 
-  test('a code the stay no longer wants is not sent: the stay was cancelled before the reconciler retired it (A5)', async () => {
+  test('a code the stay no longer wants is not sent: the stay was cancelled before the reconciler retired it', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(keypad())
@@ -184,7 +184,47 @@ describe('sendCodeMessages', () => {
     expect(result.gaveUp).toEqual([])
   })
 
-  test('a code for dates the stay no longer has is not sent (A5)', async () => {
+  test('a direct booking has no platform chat: nothing is sent and nothing is reported for code_chat_failed', async () => {
+    await insertPoint()
+    const stay = await insertStay()
+    await db.execute(
+      sql`update stay set channel = 'direct' where id = ${stay.id}`,
+    )
+    await confirmCodes(keypad())
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    const messenger = createFakeGuestMessenger()
+
+    const runs = [
+      await sendCodeMessages(depsAt(messenger)),
+      await sendCodeMessages(depsAt(messenger, minutesAfter(NOW, 5))),
+      await sendCodeMessages(depsAt(messenger, minutesAfter(NOW, 10))),
+    ]
+
+    expect(messenger.attempts).toBe(0)
+    expect(runs.flatMap((r) => r.gaveUp)).toEqual([])
+    expect((await onlyGrant(stay.id)).chatSentAt).toBeNull()
+  })
+
+  test("a guest who checked in in Bulgarian gets the door's Bulgarian name in the message", async () => {
+    await insertPoint()
+    await db.execute(
+      sql`update access_point set label = ${JSON.stringify({ en: 'A10 door', bg: 'Врата A10' })}::jsonb`,
+    )
+    const stay = await insertStay()
+    await confirmCodes(keypad())
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    await db.execute(
+      sql`update check_in set locale = 'bg' where stay_id = ${stay.id}`,
+    )
+    const messenger = createFakeGuestMessenger()
+    const grant = await onlyGrant(stay.id)
+
+    await sendCodeMessages(depsAt(messenger))
+
+    expect(messenger.sent[0]?.text).toContain(`Врата A10: ${String(grant.pin)}`)
+  })
+
+  test('a code for dates the stay no longer has is not sent', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(keypad())
@@ -198,7 +238,7 @@ describe('sendCodeMessages', () => {
   })
 })
 
-describe('chat send attempts (A6)', () => {
+describe('chat send attempts', () => {
   async function readyToSend() {
     await insertPoint()
     const stay = await insertStay()

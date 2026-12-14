@@ -3,7 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { createFakeAccessProvider } from '#/integrations/fakes/access-provider'
-import { buildAlert, raiseAlert } from '#/modules/alerts'
+import { buildAlert } from '#/modules/alerts'
+import { raiseAlert } from '#/modules/alerts/index.server'
 import type { AlertSubject } from '#/modules/alerts'
 import {
   DAY_BEFORE,
@@ -44,6 +45,7 @@ const deps = {
   now: () => NOW,
   stayTimes: TIMES,
   accessConfigured: true,
+  rowHashKey: new Uint8Array(32).fill(9),
 }
 /** The made-up guest addConfirmedGuest stores (alert test support). */
 const GUEST_SECRETS = [
@@ -136,6 +138,24 @@ describe('the stay', () => {
 })
 
 describe('guests', () => {
+  test('a missing night price blocks the stay without planning rows on a read', async () => {
+    const stay = await insertStay()
+    await addConfirmedGuest(stay.id)
+    const detail = await loaded(stay.id)
+    expect(detail.statuses.esti).toMatchObject({
+      value: 'blocked',
+      reason: 'price_missing',
+      tone: 'problem',
+    })
+    expect(detail.statuses.attention).toContain('esti_blocked')
+    await db.execute(sql`update apartment set esti_avg_night_price = 100`)
+    const ready = await loaded(stay.id)
+    expect(ready.statuses.esti.value).toBe('ready')
+    expect((await db.execute(sql`select id from registration`)).rows).toEqual(
+      [],
+    )
+  })
+
   test('show a first name and an initial only; no ID field is in the view', async () => {
     const stay = await insertStay()
     await completeCheckIn(stay.id, NOW)
@@ -204,6 +224,22 @@ describe('door codes', () => {
     expect(message?.bg).toContain(grant.pin ?? 'no-pin')
   })
 
+  test("the owner's copy of the code message names the door in each language", async () => {
+    await insertPoint()
+    await db.execute(
+      sql`update access_point set label = ${JSON.stringify({ en: 'A10 door', bg: 'Врата A10' })}::jsonb`,
+    )
+    const stay = await insertStay()
+    await completeCheckIn(stay.id, DAY_BEFORE)
+    await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
+    const pin = (await onlyGrant(stay.id)).pin ?? 'no-pin'
+
+    const message = await loadCodeMessage(stay.id, deps)
+
+    expect(message?.en).toContain(`A10 door: ${pin}`)
+    expect(message?.bg).toContain(`Врата A10: ${pin}`)
+  })
+
   test('a code not yet checked in for is not shown to the guest; a failed one can be retried', async () => {
     await insertPoint()
     const stay = await insertStay()
@@ -256,8 +292,8 @@ describe('alerts', () => {
   })
 })
 
-describe('final admin review', () => {
-  test('an event alert can be resolved by the owner; one a check owns clears by itself (ADM-1)', async () => {
+describe('owner actions and attention on the stay detail', () => {
+  test('an event alert can be resolved by the owner; one a check owns clears by itself', async () => {
     const stay = await insertStay()
     await raise({ kind: 'code_not_working', stay: refOf(stay) })
     await raise({ kind: 'code_failed', stay: refOf(stay) })
@@ -269,7 +305,7 @@ describe('final admin review', () => {
     expect(byKind.get('code_failed')?.canResolve).toBe(false)
   })
 
-  test('without SwitchBot no code action is offered (ADM-13)', async () => {
+  test('without SwitchBot no code action is offered', async () => {
     await insertPoint()
     const stay = await insertStay()
     await confirmCodes(createFakeAccessProvider({ keypads: { [DEV_A10]: [] } }))
@@ -290,7 +326,7 @@ describe('final admin review', () => {
     expect((await loaded(other.id)).can.newDoorCode).toBe(true)
   })
 
-  test('the code message writes one code_message_viewed row about the stay; none when there is no code (lead item e)', async () => {
+  test('the code message writes one code_message_viewed row about the stay; none when there is no code', async () => {
     await insertPoint()
     const stay = await insertStay()
     await completeCheckIn(stay.id, DAY_BEFORE)
@@ -317,7 +353,8 @@ describe('final admin review', () => {
     expect(JSON.stringify(subject.rows)).not.toContain(grant.pin ?? 'no-pin')
   })
 
-  test('a departed stay with guests never entered keeps that, and its open alert, in attention until ЕСТИ has rows reported (ADM-2, AR-5)', async () => {
+  test('a departed stay with guests never entered keeps that, and its open alert, in attention until ЕСТИ has rows reported', async () => {
+    await db.execute(sql`update apartment set esti_avg_night_price = 100`)
     const stay = await insertStay({
       arrivalOn: '2027-01-05',
       departureOn: '2027-01-07',

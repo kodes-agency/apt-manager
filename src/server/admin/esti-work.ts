@@ -1,48 +1,56 @@
 // The ЕСТИ page: rows waiting per apartment, the export (one file for one place), batches waiting to be marked
 // submitted or discarded, the batch history and the corrections due. Plain functions for the server functions in
 // esti.ts. The file body holds the guests' personal data: it goes back to the caller once and is never logged or
-// stored; the page views carry counts, ids and dates only.
-import { createEstiCsvChannel } from '#/integrations/esti-csv'
+// stored; the page shows only masked guest names.
 import {
   discardEstiBatch,
   markCorrectionDone,
+  markRegisteredByHand,
+  undoEstiBatchSubmission,
   markEstiBatchSubmitted,
   planEstiPage,
   setEstiRegistrationIdByOwner,
 } from '#/flows/esti-batch-admin'
 import type {
+  BatchActionError,
+  CorrectionDoneError,
   CorrectionDueItem,
   CorrectionField,
+  EstiIdSetError,
   EstiPagePlan,
 } from '#/flows/esti-batch-admin'
 import { exportEsti, isRowDueForExport } from '#/flows/export-esti'
 import { maskedGuestNames } from '#/flows/masked-name'
-import type { RegistrationPlanDeps } from '#/flows/plan-registrations'
+import type {
+  RegistrationPlanDeps,
+  SettledGuest,
+} from '#/flows/plan-registrations'
 import type { AppServices } from '#/flows/services'
 import {
   listBatchHistory,
   listBatchRegistrations,
   listOpenBatches,
   listPendingRegistrations,
-} from '#/modules/registration'
+} from '#/modules/registration/index.server'
 import type {
   ChannelErrorKind,
-  HashKey,
   RegistrationAction,
+} from '#/modules/registration'
+import type {
   RegistrationBatchRecord,
   RegistrationRecord,
-} from '#/modules/registration'
-import { getSettings } from '#/modules/settings'
-import { listApartments } from '#/modules/stays'
-import type { ApartmentRecord } from '#/modules/stays'
+} from '#/modules/registration/index.server'
+import { getSettings } from '#/modules/settings/index.server'
+import { listApartments } from '#/modules/stays/index.server'
+import type { ApartmentRecord } from '#/modules/stays/index.server'
+import type { Result } from '#/shared/result'
 import { sofiaDateOf } from '#/shared/sofia-time'
 
 const HISTORY_LIMIT = 20
 
 export interface EstiOwnerDeps {
+  /** Carries the ЕСТИ channel and the row-hash key too, both built in the container. */
   readonly services: AppServices
-  /** `rowHashKeyFromEnv(env)`. */
-  readonly hashKey: HashKey
   /** How long the page waits for the registration lock (default 5 s); tests shorten it. */
   readonly lockWaitMs?: number
 }
@@ -51,6 +59,8 @@ export interface EstiOwnerDeps {
 export interface ApartmentRows {
   readonly id: string
   readonly code: string
+  readonly blocked: number
+  readonly hasPrice: boolean
   readonly waitingNew: number
   readonly waitingUpd: number
   readonly waitingDel: number
@@ -97,7 +107,63 @@ export interface CorrectionItem {
   readonly changedFields: readonly CorrectionField[]
 }
 
+export interface EstiGuestItem {
+  readonly guestId: string
+  readonly stayId: string
+  readonly guestName: string | null
+  readonly position: number
+  readonly apartmentCode: string | null
+  readonly arrivalOn: string
+  readonly state:
+    | Exclude<SettledGuest['state'], 'pending'>
+    | 'ready'
+    | 'waiting'
+    | 'correction_due'
+  readonly reason: SettledGuest['reason']
+  /** Only a current NEW row due for export can be marked registered by hand. */
+  readonly manualRegistrationId: string | null
+}
+
+function guestItems(
+  plan: EstiPagePlan | null,
+  names: ReadonlyMap<string, string | null>,
+  codes: ReadonlyMap<string, string>,
+  today: string,
+  correctionsInCsv: boolean,
+): readonly EstiGuestItem[] {
+  if (!plan) return []
+  const pending = new Map(plan.pending.map((r) => [r.id, r]))
+  const exportable = new Set(plan.exportableIds)
+  function stateOf(
+    guest: SettledGuest,
+    row: RegistrationRecord | undefined,
+  ): EstiGuestItem['state'] {
+    if (guest.state !== 'pending') return guest.state
+    if (!row || !exportable.has(row.id)) return 'held'
+    if (!isRowDueForExport(row, today)) return 'waiting'
+    if (row.action !== 'NEW' && !correctionsInCsv) return 'correction_due'
+    return 'ready'
+  }
+  return plan.guests.map((g): EstiGuestItem => {
+    const row = g.registrationId ? pending.get(g.registrationId) : undefined
+    const state = stateOf(g, row)
+    return {
+      guestId: g.guestId,
+      stayId: g.stayId,
+      guestName: names.get(g.guestId) ?? null,
+      position: g.position,
+      apartmentCode: g.apartmentId ? (codes.get(g.apartmentId) ?? null) : null,
+      arrivalOn: g.arrivalOn,
+      state,
+      reason: g.reason,
+      manualRegistrationId:
+        state === 'ready' && row?.action === 'NEW' ? row.id : null,
+    }
+  })
+}
+
 export interface EstiPageView {
+  readonly guests: readonly EstiGuestItem[]
   /** The registration lock stayed taken for 5 s: nothing was planned, the counts may be out of date. */
   readonly busy: boolean
   readonly correctionsInCsv: boolean
@@ -105,6 +171,11 @@ export interface EstiPageView {
   readonly openBatches: readonly BatchItem[]
   readonly history: readonly BatchItem[]
   readonly corrections: readonly CorrectionItem[]
+}
+
+/** The page's own wait (tests), else the services' one, else the flows' default (LOCK_WAIT_MS). */
+function lockWaitOf(deps: EstiOwnerDeps): number | undefined {
+  return deps.lockWaitMs ?? deps.services.lockWaitMs
 }
 
 async function planDepsOf(
@@ -119,7 +190,7 @@ async function planDepsOf(
   return {
     db: services.db,
     cipher: services.cipher,
-    hashKey: deps.hashKey,
+    hashKey: services.rowHashKey,
     now: services.now,
     stayTimes: {
       checkInTime: s['stay.check_in_time'],
@@ -192,8 +263,8 @@ function carriedNow(
 function rowsOf(
   apartment: ApartmentRecord,
   pending: readonly RegistrationRecord[],
+  guests: readonly EstiGuestItem[],
   isCarried: (row: RegistrationRecord) => boolean,
-  today: string,
 ): ApartmentRows {
   const mine = pending.filter((row) => row.apartmentId === apartment.id)
   const carried = mine.filter(isCarried)
@@ -202,11 +273,15 @@ function rowsOf(
   return {
     id: apartment.id,
     code: apartment.code,
+    blocked: guests.filter(
+      (g) => g.state === 'blocked' && g.apartmentCode === apartment.code,
+    ).length,
+    hasPrice: apartment.estiAvgNightPrice !== null,
     waitingNew: count('NEW'),
     waitingUpd: count('UPD'),
     waitingDel: count('DEL'),
-    waitingForArrival: mine.filter(
-      (row) => row.action === 'NEW' && !isRowDueForExport(row, today),
+    waitingForArrival: guests.filter(
+      (g) => g.state === 'waiting' && g.apartmentCode === apartment.code,
     ).length,
     hasPlaceId: apartment.estiPlaceUin !== null,
   }
@@ -224,7 +299,7 @@ async function planOrBusy(
 }
 
 /**
- * The page. It plans first, whatever `esti.corrections_in_csv` (final review ADM-11), so the waiting counts and the
+ * The page. It plans first, whatever `esti.corrections_in_csv`, so the waiting counts and the
  * corrections say what today's data says; "waiting" counts only the rows the export would carry. When the
  * registration lock stays taken for 5 s the page says busy and leaves out the waiting counts and the corrections.
  */
@@ -249,17 +324,20 @@ export async function loadEstiPage(deps: EstiOwnerDeps): Promise<EstiPageView> {
   ])
   const corrections = planned?.corrections ?? []
   const names = await maskedGuestNames(db, cipher, [
+    ...(planned?.guests ?? []).map((g) => g.stayId),
     ...batchRows.map((row) => row.stayId),
     ...corrections.map((c) => c.stayId),
   ])
   const codes = new Map(apartments.map((a) => [a.id, a.code]))
+  const guests = guestItems(planned, names, codes, today, plan.correctionsInCsv)
   return {
     busy,
+    guests,
     correctionsInCsv: plan.correctionsInCsv,
-    // Busy: the plan was not made, so no waiting counts and no corrections (AR-4); the page says "not checked".
+    // Busy: the plan was not made, so no waiting counts and no corrections; the page says "not checked".
     apartments: busy
       ? []
-      : apartments.map((a) => rowsOf(a, pending, isCarried, today)),
+      : apartments.map((a) => rowsOf(a, pending, guests, isCarried)),
     openBatches: open.map((b) => batchItem(b, codes, batchRows, names)),
     history: history.map((b) => batchItem(b, codes, batchRows, names)),
     corrections: corrections.flatMap(
@@ -271,6 +349,7 @@ export async function loadEstiPage(deps: EstiOwnerDeps): Promise<EstiPageView> {
 export type ExportOutcome =
   | {
       readonly kind: 'file'
+      readonly blocked: number
       readonly filename: string
       /** The exact file: BOM, semicolons, CRLF. Hands it to the browser, nothing else. */
       readonly body: string
@@ -292,8 +371,11 @@ export type ExportOutcome =
       /** Names a row and a column, never a value. */
       readonly detail: string
     }
+  | { readonly kind: 'blocked'; readonly blocked: number }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'apartment_not_found' }
+  /** Another registration write held the lock past its wait: no file was made; the owner tries again. */
+  | { readonly kind: 'busy' }
 
 /** "Export" for one apartment: writes the batch and returns its file. */
 export async function exportForOwner(
@@ -303,12 +385,17 @@ export async function exportForOwner(
   const plan = await planDepsOf(deps)
   const result = await exportEsti(
     { apartmentId },
-    { ...plan, channel: createEstiCsvChannel() },
+    {
+      ...plan,
+      channel: deps.services.estiChannel,
+      lockWaitMs: lockWaitOf(deps),
+    },
   )
   if (result.ok) {
     const { value } = result
     return {
       kind: 'file',
+      blocked: value.blocked,
       filename: value.filename,
       body: value.body,
       rowCount: value.rowCount,
@@ -326,38 +413,67 @@ export async function exportForOwner(
   return error
 }
 
-export type ActionOutcome =
-  { readonly ok: true } | { readonly ok: false; readonly reason: string }
+/** A batch-row action's answer: the flow's own error kind, so the page's words for it can be checked against it. */
+export type ActionOutcome<TReason extends string = string> =
+  { readonly ok: true } | { readonly ok: false; readonly reason: TReason }
+
+function outcomeOf<TReason extends string>(
+  result: Result<unknown, { readonly kind: TReason }>,
+): ActionOutcome<TReason> {
+  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+}
 
 export async function markSubmittedForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchActionError['kind']>> {
   const result = await markEstiBatchSubmitted(
     { batchId },
-    { db: services.db, now: services.now },
+    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
+}
+
+export async function undoSubmittedForOwner(
+  services: AppServices,
+  batchId: string,
+) {
+  return outcomeOf(await undoEstiBatchSubmission({ batchId }, services))
+}
+
+export async function registeredByHandForOwner(
+  deps: EstiOwnerDeps,
+  input: { readonly stayId: string; readonly registrationId: string },
+) {
+  return outcomeOf(
+    await markRegisteredByHand(input, {
+      ...(await planDepsOf(deps)),
+      lockWaitMs: lockWaitOf(deps),
+    }),
+  )
 }
 
 export async function discardForOwner(
   services: AppServices,
   batchId: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<BatchActionError['kind']>> {
   const result = await discardEstiBatch(
     { batchId },
-    { db: services.db, now: services.now },
+    { db: services.db, now: services.now, lockWaitMs: services.lockWaitMs },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }
 
 export async function correctionDoneForOwner(
   deps: EstiOwnerDeps,
   input: { readonly stayId: string; readonly registrationId: string },
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<CorrectionDoneError['kind']>> {
   const plan = await planDepsOf(deps)
-  const result = await markCorrectionDone(input, plan)
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  const result = await markCorrectionDone(input, {
+    ...plan,
+    lockWaitMs: lockWaitOf(deps),
+  })
+  return outcomeOf(result)
 }
 
 /** "Save" of the ЕСТИ id on one batch row; an empty value clears it. */
@@ -365,10 +481,15 @@ export async function estiIdForOwner(
   services: AppServices,
   registrationId: string,
   value: string,
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome<EstiIdSetError['kind']>> {
   const result = await setEstiRegistrationIdByOwner(
     { registrationId, value },
-    { db: services.db, now: services.now },
+    {
+      db: services.db,
+      cipher: services.cipher,
+      now: services.now,
+      lockWaitMs: services.lockWaitMs,
+    },
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+  return outcomeOf(result)
 }

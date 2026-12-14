@@ -1,8 +1,9 @@
 // The guest's whole path on one seeded stay, in Chromium against the production build, at four widths (roadmap 1.12):
 // open the link, the home page before check-in, check-in (lead guest typed), home after check-in, the access page with
 // the door code, and "Code not working?". At each step: no sideways scroll, no CSP violation, no console error, axe
-// (WCAG 2.2 AA, reduced motion) and the step's heading. Only made-up people. Set UI_SCREENS_DIR to save one
-// screenshot per width and step.
+// (WCAG 2.2 AA, reduced motion) and the step's heading. The link token appears in no request URL except the page path
+// /s/<token> itself, so the server function calls never put it in a query string (and so in HTTP logs). Only made-up
+// people. Set UI_SCREENS_DIR to save one screenshot per width and step.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -23,6 +24,7 @@ import {
   seedStay,
 } from '../support/guest-pages-seed'
 import '../support/locator-matchers'
+import { captureErrors, hydrated, settled } from '../support/page-helpers'
 import { sofiaWallTime } from '#/shared/sofia-time'
 
 const server = inject('server')
@@ -60,6 +62,8 @@ interface Visit {
   readonly page: Page
   readonly context: BrowserContext
   readonly errors: Array<string>
+  /** Every request URL the page made, in order. */
+  readonly requests: Array<string>
 }
 
 let browser: Browser
@@ -102,27 +106,33 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
+  const requests: Array<string> = []
+  context.on('request', (request) => requests.push(request.url()))
   const response = await page.goto(`${server.url}${address}`)
   expect(response?.status()).toBe(200)
   await hydrated(page)
-  return { page, context, errors }
+  return { page, context, errors, requests }
 }
 
-/** React has marked <main>: clicks and typing are handled. */
-async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
+/**
+ * The request URLs that carry the token anywhere but the page path /s/<token>: in a server function's query string,
+ * for example, it would reach the HTTP logs of every proxy on the way.
+ */
+function tokenOutsidePagePath(
+  requests: readonly string[],
+  token: string,
+): string[] {
+  const pagePath = `/s/${token}`
+  return requests.filter((raw) => {
+    const url = new URL(raw)
+    const onPage =
+      url.pathname === pagePath || url.pathname.startsWith(`${pagePath}/`)
+    const rest = onPage
+      ? url.search + url.hash
+      : url.pathname + url.search + url.hash
+    return rest.includes(token) || rest.includes(encodeURIComponent(token))
   })
-  await page.evaluate(() => document.fonts.ready)
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -132,13 +142,6 @@ async function shot(page: Page, name: string): Promise<void> {
     path: join(SCREENS_DIR, `${name}.png`),
     fullPage: true,
   })
-}
-
-/** Waits until no animation runs: axe would read half-way colours. */
-async function settled(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
-  )
 }
 
 /** The checks every step of the journey passes. */
@@ -200,11 +203,16 @@ describe.each(VIEWPORTS)(
       await shot(page, `journey/${tag}-2-check-in-notice`)
       await expectStepClean(home)
 
+      await page.getByRole('button', { name: 'Start', exact: true }).click()
       await page.getByLabel(/^Citizenship/).selectOption('DE')
       await page.getByLabel(/^First name/).fill(LEAD.firstName)
       await page.getByLabel(/^Last name/).fill(LEAD.lastName)
       await page.getByLabel(/^Date of birth/).fill(LEAD.birthDate)
       await page.getByRole('radio', { name: 'Male', exact: true }).check()
+      await page
+        .locator('form')
+        .getByRole('button', { name: 'Continue', exact: true })
+        .click()
       await page.getByLabel(/^Document type/).selectOption('PAS')
       await page.getByLabel(/^Document number/).fill(LEAD.documentNumber)
       await page.getByLabel(/^Date of issue/).fill(LEAD.documentIssuedOn)
@@ -251,6 +259,9 @@ describe.each(VIEWPORTS)(
       )
       await shot(page, `journey/${tag}-6-home-after`)
       await expectStepClean(home)
+      // The check-in and the way home were client navigations: the pages loaded their data by server function calls.
+      expect(home.requests.some((u) => u.includes('/_serverFn/'))).toBe(true)
+      expect(tokenOutsidePagePath(home.requests, stay.token)).toEqual([])
       await home.context.close()
 
       // 5. The access page with the door code. The phone's clock stands at 16:00 on the arrival day, after check-in time.
@@ -283,6 +294,7 @@ describe.each(VIEWPORTS)(
       await expect(dialog.getByText(NIGHT_PHONE)).toBeVisible()
       await shot(access.page, `journey/${tag}-8-code-not-working`)
       await expectStepClean(access)
+      expect(tokenOutsidePagePath(access.requests, stay.token)).toEqual([])
       await access.context.close()
     })
   },

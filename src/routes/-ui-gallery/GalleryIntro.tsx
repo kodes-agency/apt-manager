@@ -2,13 +2,13 @@ import { Cluster, Heading, Lede, LinkButton, Stack } from '#/ui'
 import type { ShellVariant } from '#/ui'
 
 const SWATCHES = [
-  ['paper', 'Paper'],
-  ['paper-raised', 'Raised'],
-  ['paper-sunk', 'Desk'],
+  ['paper', 'Limestone'],
+  ['paper-raised', 'Plaster'],
+  ['paper-sunk', 'Well'],
   ['ink', 'Ink'],
   ['ink-soft', 'Soft ink'],
-  ['accent', 'Bookcloth'],
-  ['ribbon', 'Gilt ribbon'],
+  ['accent', 'Pine'],
+  ['ribbon', 'Brass'],
   ['success', 'Success'],
   ['warning', 'Warning'],
   ['danger', 'Danger'],
@@ -29,12 +29,12 @@ export function GalleryIntro({
   return (
     <Stack gap="lg">
       <Heading level={1} size="display" kicker="Design system">
-        The welcome book and the ledger
+        Keycard
       </Heading>
       <Lede>
-        Guests read a printed welcome book: warm paper, ink, Alegreya, calm
-        spacing. The owner works in a ledger from the same bindery: Alegreya
-        Sans, ruled tables, more on each page.
+        A quiet boutique hotel: limestone and plaster, pine for actions, a
+        little brass. Titles in Cormorant Garamond, everything else in Manrope.
+        The owner's pages use the same parts, set denser.
       </Lede>
       <Cluster gap="sm">
         <LinkButton

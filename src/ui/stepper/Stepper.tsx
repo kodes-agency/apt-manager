@@ -1,4 +1,6 @@
-// Where the guest is in check-in. A numbered list: done steps get a tick, the current one aria-current="step".
+// Where the guest is in check-in. A labelled, numbered list (not a navigation landmark: it holds no links): done
+// steps get a tick, the current one aria-current="step". role="list" because Safari drops list semantics from a
+// list styled without markers.
 // Phones show "Step 2 of 4" with a ruled progress line and the current step's name; wider screens show every step.
 import type { ReactNode } from 'react'
 import { useT } from '../locale'
@@ -29,7 +31,7 @@ export function Stepper({ steps, current, label }: StepperProps) {
   const total = steps.length
   const position = Math.min(Math.max(current, 0), Math.max(total - 1, 0))
   return (
-    <nav className="ui-stepper" aria-label={label ?? t('progress')}>
+    <div className="ui-stepper">
       <p className="ui-stepper__summary" aria-hidden="true">
         <span className="ui-stepper__count">
           {t('stepOf', { current: position + 1, total })}
@@ -38,6 +40,8 @@ export function Stepper({ steps, current, label }: StepperProps) {
       </p>
       <ol
         className="ui-stepper__list"
+        role="list"
+        aria-label={label ?? t('progress')}
         data-step={position + 1}
         data-total={total}
       >
@@ -69,6 +73,6 @@ export function Stepper({ steps, current, label }: StepperProps) {
           )
         })}
       </ol>
-    </nav>
+    </div>
   )
 }

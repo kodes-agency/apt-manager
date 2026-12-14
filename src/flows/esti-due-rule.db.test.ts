@@ -1,8 +1,8 @@
-// The due rule in TypeScript and in SQL, on the same registration rows (final review AR-7): the stays list reads the
+// The due rule in TypeScript and in SQL, on the same registration rows: the stays list reads the
 // SQL form, the ЕСТИ page, the export and the stay page the TypeScript form, and they must never disagree.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { listStayRegistrations } from '#/modules/registration'
+import { listStayRegistrations } from '#/modules/registration/index.server'
 import {
   A10_ID,
   addConfirmedGuest,
@@ -15,6 +15,8 @@ import { isRowDueForExport, rowDueForExportSql } from './esti-due-rule'
 
 beforeEach(resetTables)
 afterAll(async () => {
+  // Leave nothing behind for the next file.
+  await resetTables()
   await db.$client.end()
 })
 

@@ -15,6 +15,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
+import { readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -33,9 +34,8 @@ import {
   REGISTRATION_ACTIONS,
   REGISTRATION_STATUSES,
   REGISTRATION_VOID_REASONS,
-  registration,
-  registrationBatch,
-} from './schema'
+} from './model/code-lists'
+import { registration, registrationBatch } from './schema'
 
 /** The Drizzle client or a transaction: the platform's AppDb (accepts getDb() and its transactions). */
 export type RegistrationDb = AppDb
@@ -68,13 +68,16 @@ export interface RowsNotPending {
 export type BatchError =
   | { readonly kind: 'not_found' }
   | { readonly kind: 'already_submitted' }
+  | { readonly kind: 'not_submitted' }
   | { readonly kind: 'discarded' }
 
 export type EstiIdError =
   { readonly kind: 'not_found' } | { readonly kind: 'not_reported' }
 
 export type DoneInPortalError =
-  { readonly kind: 'not_found' } | { readonly kind: 'not_a_pending_correction' }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'not_a_pending_correction' }
+  | { readonly kind: 'not_a_pending_registration' }
 
 export interface NewExportBatch extends Pick<
   ExportBatch,
@@ -88,17 +91,6 @@ type BatchRow = typeof registrationBatch.$inferSelect
 
 // Exported, submitted or done in the portal: ЕСТИ has (or is about to have) heard of the guest (decision 102).
 const REPORTED_STATUSES = ['exported', 'submitted', 'done_in_portal'] as const
-
-/** CHECK constraints guard these columns; a value outside the list means the schema and code drifted apart. */
-function known<T extends string>(
-  values: readonly T[],
-  value: string,
-  column: string,
-): T {
-  const found = values.find((v) => v === value)
-  if (found === undefined) throw new Error(`Unexpected value in ${column}`)
-  return found
-}
 
 /** Which reported values were overrides: all three flags, or null on rows made before migration 0006. */
 function overridesOf(row: RegistrationRow): SnapshotOverrides | null {
@@ -152,22 +144,19 @@ function toRecord(row: RegistrationRow): RegistrationRecord {
     placeUin: row.placeUin,
     registerUin: row.registerUin,
     estiRegistrationId: row.estiRegistrationId,
-    action: known(REGISTRATION_ACTIONS, row.action, 'registration.action'),
-    status: known(REGISTRATION_STATUSES, row.status, 'registration.status'),
+    action: readEnum(REGISTRATION_ACTIONS, row.action, 'registration.action'),
+    status: readEnum(REGISTRATION_STATUSES, row.status, 'registration.status'),
     rowHash: row.rowHash,
     snapshot: snapshotOf(row),
     createdAt: row.createdAt,
     batchId: row.batchId,
     exportedAt: row.exportedAt,
     doneAt: row.doneAt,
-    voidReason:
-      row.voidReason === null
-        ? null
-        : known(
-            REGISTRATION_VOID_REASONS,
-            row.voidReason,
-            'registration.void_reason',
-          ),
+    voidReason: readEnumOrNull(
+      REGISTRATION_VOID_REASONS,
+      row.voidReason,
+      'registration.void_reason',
+    ),
   }
 }
 
@@ -321,7 +310,7 @@ async function voidRows(
     if (ids.length === 0) continue
     await db
       .update(registration)
-      .set({ status: 'void', voidReason: reason, updatedAt: new Date() })
+      .set({ status: 'void', voidReason: reason })
       .where(
         and(inArray(registration.id, ids), eq(registration.status, 'pending')),
       )
@@ -381,15 +370,15 @@ export async function createExportBatch(
       status: 'exported',
       batchId: batch.id,
       exportedAt: input.at,
-      updatedAt: new Date(),
     })
     .where(inArray(registration.id, ids))
   return ok(toBatch(batch))
 }
 
-async function lockOpenBatch(
+async function lockBatch(
   db: RegistrationDb,
   batchId: string,
+  expected: 'open' | 'submitted' = 'open',
 ): Promise<Result<BatchRow, BatchError>> {
   const batch = (
     await db
@@ -399,8 +388,11 @@ async function lockOpenBatch(
       .for('update')
   ).at(0)
   if (!batch) return err({ kind: 'not_found' })
-  if (batch.submittedAt !== null) return err({ kind: 'already_submitted' })
+  if (batch.submittedAt !== null && expected === 'open')
+    return err({ kind: 'already_submitted' })
   if (batch.discardedAt !== null) return err({ kind: 'discarded' })
+  if (batch.submittedAt === null && expected === 'submitted')
+    return err({ kind: 'not_submitted' })
   return ok(batch)
 }
 
@@ -410,11 +402,11 @@ export async function markBatchSubmitted(
   batchId: string,
   at: Date,
 ): Promise<Result<RegistrationBatchRecord, BatchError>> {
-  const open = await lockOpenBatch(db, batchId)
+  const open = await lockBatch(db, batchId)
   if (!open.ok) return open
   await db
     .update(registration)
-    .set({ status: 'submitted', updatedAt: new Date() })
+    .set({ status: 'submitted' })
     .where(
       and(
         eq(registration.batchId, batchId),
@@ -424,13 +416,32 @@ export async function markBatchSubmitted(
   return ok(await setBatchTime(db, batchId, { submittedAt: at }))
 }
 
+// Undo only the local acknowledgement. Keep the original file's membership and export timestamp.
+export async function reopenSubmittedBatch(
+  db: RegistrationDb,
+  batchId: string,
+): Promise<Result<RegistrationBatchRecord, BatchError>> {
+  const batch = await lockBatch(db, batchId, 'submitted')
+  if (!batch.ok) return batch
+  await db
+    .update(registration)
+    .set({ status: 'exported' })
+    .where(
+      and(
+        eq(registration.batchId, batchId),
+        eq(registration.status, 'submitted'),
+      ),
+    )
+  return ok(await setBatchTime(db, batchId, { submittedAt: null }))
+}
+
 /** "Discard batch": the file was not uploaded. Its rows go back to pending, without the batch. */
 export async function discardBatch(
   db: RegistrationDb,
   batchId: string,
   at: Date,
 ): Promise<Result<RegistrationBatchRecord, BatchError>> {
-  const open = await lockOpenBatch(db, batchId)
+  const open = await lockBatch(db, batchId)
   if (!open.ok) return open
   await db
     .update(registration)
@@ -438,7 +449,6 @@ export async function discardBatch(
       status: 'pending',
       batchId: null,
       exportedAt: null,
-      updatedAt: new Date(),
     })
     .where(
       and(
@@ -452,12 +462,12 @@ export async function discardBatch(
 async function setBatchTime(
   db: RegistrationDb,
   batchId: string,
-  values: { readonly submittedAt?: Date; readonly discardedAt?: Date },
+  values: { readonly submittedAt?: Date | null; readonly discardedAt?: Date },
 ): Promise<RegistrationBatchRecord> {
   const batch = (
     await db
       .update(registrationBatch)
-      .set({ ...values, updatedAt: new Date() })
+      .set(values)
       .where(eq(registrationBatch.id, batchId))
       .returning()
   ).at(0)
@@ -465,20 +475,23 @@ async function setBatchTime(
   return toBatch(batch)
 }
 
-/** A correction (UPD or DEL) the owner made by hand in the portal while `esti.corrections_in_csv` is off. */
+/** A manual entry or correction. Require the exact kind the owner confirmed on the page. */
 export async function markDoneInPortal(
   db: RegistrationDb,
   registrationId: string,
   at: Date,
+  target: 'new' | 'correction' = 'correction',
 ): Promise<Result<void, DoneInPortalError>> {
   const updated = await db
     .update(registration)
-    .set({ status: 'done_in_portal', doneAt: at, updatedAt: new Date() })
+    .set({ status: 'done_in_portal', doneAt: at })
     .where(
       and(
         eq(registration.id, registrationId),
         eq(registration.status, 'pending'),
-        ne(registration.action, 'NEW'),
+        target === 'new'
+          ? eq(registration.action, 'NEW')
+          : ne(registration.action, 'NEW'),
       ),
     )
     .returning({ id: registration.id })
@@ -490,7 +503,14 @@ export async function markDoneInPortal(
       .where(eq(registration.id, registrationId))
   ).at(0)
   return err(
-    exists ? { kind: 'not_a_pending_correction' } : { kind: 'not_found' },
+    exists
+      ? {
+          kind:
+            target === 'new'
+              ? 'not_a_pending_registration'
+              : 'not_a_pending_correction',
+        }
+      : { kind: 'not_found' },
   )
 }
 
@@ -514,16 +534,61 @@ export async function hasReportedRegistrations(
   return row !== undefined
 }
 
-/** The retention purge: clears `row_hash` (an HMAC of personal data) on the stay's rows. Returns the rows changed. */
+/** The ids of the stay's guests that any registration row refers to (such a guest row cannot be deleted). */
+export async function registeredGuestIds(
+  db: RegistrationDb,
+  stayId: string,
+): Promise<readonly string[]> {
+  const rows = await db
+    .selectDistinct({ guestId: registration.guestId })
+    .from(registration)
+    .where(eq(registration.stayId, stayId))
+  return rows.map((r) => r.guestId)
+}
+
+/**
+ * The retention purge: clears `row_hash` (an HMAC of personal data) and `esti_registration_id` (the portal's id for
+ * the guest's registration, which ЕСТИ can resolve to the person) on the stay's rows. Returns the rows changed.
+ */
 export async function purgeRowHashes(
   db: RegistrationDb,
   stayId: string,
 ): Promise<number> {
   const rows = await db
     .update(registration)
-    .set({ rowHash: null, updatedAt: new Date() })
+    .set({ rowHash: null, estiRegistrationId: null })
     .where(
-      and(eq(registration.stayId, stayId), isNotNull(registration.rowHash)),
+      and(
+        eq(registration.stayId, stayId),
+        or(
+          isNotNull(registration.rowHash),
+          isNotNull(registration.estiRegistrationId),
+        ),
+      ),
+    )
+    .returning({ id: registration.id })
+  return rows.length
+}
+
+/**
+ * The purge's last sweep: clears `row_hash` and `esti_registration_id` on every row of a purged stay that still holds
+ * either. A row inserted while a stay was being purged (the ЕСТИ plan replacing a row it voided) is not seen by that
+ * stay's `purgeRowHashes`, and the purge does not come back to a purged stay. Returns the rows changed.
+ */
+export async function clearRowHashesOfPurgedStays(
+  db: RegistrationDb,
+): Promise<number> {
+  const rows = await db
+    .update(registration)
+    .set({ rowHash: null, estiRegistrationId: null })
+    .where(
+      and(
+        or(
+          isNotNull(registration.rowHash),
+          isNotNull(registration.estiRegistrationId),
+        ),
+        sql`exists (select 1 from stay s where s.id = ${registration.stayId} and s.purged_at is not null)`,
+      ),
     )
     .returning({ id: registration.id })
   return rows.length
@@ -543,6 +608,20 @@ export async function listBatchRegistrations(
   return rows.map(toRecord)
 }
 
+/** The stay a registration row belongs to, or null when there is no such row. */
+export async function registrationStayId(
+  db: RegistrationDb,
+  registrationId: string,
+): Promise<string | null> {
+  const row = (
+    await db
+      .select({ stayId: registration.stayId })
+      .from(registration)
+      .where(eq(registration.id, registrationId))
+  ).at(0)
+  return row?.stayId ?? null
+}
+
 /**
  * Stores the id the ЕСТИ portal shows for a reported row (exported, submitted or done in the portal), or clears it
  * with null. The value must already be checked (`parseEstiRegistrationId`); anything else throws.
@@ -557,7 +636,7 @@ export async function setEstiRegistrationId(
   const updated = (
     await db
       .update(registration)
-      .set({ estiRegistrationId: value, updatedAt: new Date() })
+      .set({ estiRegistrationId: value })
       .where(
         and(
           eq(registration.id, registrationId),

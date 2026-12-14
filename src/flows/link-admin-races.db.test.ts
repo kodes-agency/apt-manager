@@ -1,7 +1,7 @@
-// Owner "resend link" and "replace link" in the awkward orders (review wave 4, B1/B3/B5): Resend while Replace is still
+// Owner "resend link" and "replace link" in the awkward orders: Resend while Replace is still
 // writing to Beds24, Replace's rotation visible before its Beds24 write ends, and an action that finds the stay's lock
 // held for longer than it waits.
-import { sql } from 'drizzle-orm'
+import { waitForAdvisoryLockWaiter } from '../../test/support/advisory-waiters'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FakeBookingSource } from '#/integrations/fakes/booking-source'
 import { hashToken } from '#/platform/crypto/tokens'
@@ -16,6 +16,7 @@ import {
   cipher,
   db,
   fakeSource,
+  SHORT_LOCK_WAIT_MS,
   holdStayLock,
   linksOf,
   newBookingId,
@@ -32,6 +33,10 @@ afterAll(async () => {
   await db.$client.end()
 })
 
+const shortWait = (source: LinkAdminDeps['source']): LinkAdminDeps => ({
+  ...deps(source),
+  lockWaitMs: SHORT_LOCK_WAIT_MS,
+})
 const deps = (source: LinkAdminDeps['source']): LinkAdminDeps => ({
   db,
   cipher,
@@ -55,16 +60,8 @@ async function bookedStay(source: FakeBookingSource): Promise<string> {
   return stayIdOf(booking.bookingId)
 }
 
-async function waitForAdvisoryWaiter(): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
-    const result = await db.execute(
-      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
-    )
-    if (Number(result.rows[0]?.n) > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('no transaction is waiting for the stay lock')
-}
+const waitForAdvisoryWaiter = () =>
+  waitForAdvisoryLockWaiter(db, 'the stay lock')
 
 /** A source whose first GUESTLINK write waits for `open` and then ends as `result`; later writes go through. */
 function slowFirstWrite(source: FakeBookingSource, result: 'fail' | 'succeed') {
@@ -92,7 +89,7 @@ function slowFirstWrite(source: FakeBookingSource, result: 'fail' | 'succeed') {
   return { raced, isWriting, open }
 }
 
-describe('Resend while Replace is writing (B1)', () => {
+describe('Resend while Replace is writing', () => {
   test("Replace's write fails: Resend writes and returns the NEW link, never the revoked one", async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
@@ -159,7 +156,7 @@ describe('Resend while Replace is writing (B1)', () => {
   })
 })
 
-describe('Replace commits the rotation before it writes to Beds24 (B5)', () => {
+describe('Replace commits the rotation before it writes to Beds24', () => {
   test('while the Beds24 write runs, the new link is already stored and the old one revoked', async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
@@ -189,16 +186,16 @@ describe('Replace commits the rotation before it writes to Beds24 (B5)', () => {
   })
 })
 
-describe('the stay lock held too long (B3)', () => {
-  test('Resend and Replace answer busy after about 5 s and change nothing', async () => {
+describe('the stay lock held too long', () => {
+  test('Resend and Replace answer busy when the lock wait runs out and change nothing', async () => {
     const source = fakeSource()
     const stayId = await bookedStay(source)
     const before = await linksOf(stayId)
     const lock = await holdStayLock(stayId)
 
     const [resent, replaced] = await Promise.all([
-      resendLink(stayId, deps(source)),
-      replaceLink(stayId, deps(source)),
+      resendLink(stayId, shortWait(source)),
+      replaceLink(stayId, shortWait(source)),
     ])
     await lock.release()
 
@@ -206,5 +203,5 @@ describe('the stay lock held too long (B3)', () => {
     expect(replaced).toEqual({ ok: false, error: 'busy' })
     expect(await linksOf(stayId)).toEqual(before)
     expect(source.calls()).toEqual([])
-  }, 20_000)
+  })
 })

@@ -29,7 +29,7 @@ export interface ParsedMrz {
   readonly fields: ParsedMrzFields
   readonly documentNumber: string | null
   readonly invalidFields: readonly string[]
-  /** The name line was cut or padded to fit its layout: the name may be misread. */
+  /** The name line was cut, padded or autocorrected: the name may be misread. */
   readonly nameLineRepaired: boolean
   /** The name line is full length and ends in a letter, so the document may have cut the name. */
   readonly nameMayBeTruncated: boolean

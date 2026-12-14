@@ -6,6 +6,9 @@ import type { Result } from '#/shared/result'
 /** A keypad's id at the provider (SwitchBot `deviceId`), copied to `access_point.provider_device_id`. */
 export type DeviceId = string
 
+/** A SwitchBot device id: the device's MAC address, 12 upper-case hex digits. */
+export const DEVICE_ID_PATTERN = /^[0-9A-F]{12}$/
+
 /**
  * One code from a keypad's key list. `id` is the provider's key id, needed for a delete (SwitchBot sends an
  * integer; the adapter turns it into a string). `pin` is null when the listed PIN could not be decrypted.

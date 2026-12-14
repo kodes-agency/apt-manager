@@ -1,4 +1,4 @@
-// The "booking ignored" owner alerts (review wave 4, B4) against a real Postgres: derived from the recorded Beds24
+// The "booking ignored" owner alerts against a real Postgres: derived from the recorded Beds24
 // events on every alert-check run, so they survive a failed pull or a lost webhook answer, and resolve once the
 // booking is applied normally.
 import { sql } from 'drizzle-orm'
@@ -136,7 +136,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     expect(await openAlerts()).toEqual([])
   })
 
-  test('a change dated in the future alerts until a later normal change applies (D3)', async () => {
+  test('a change dated in the future alerts until a later normal change applies', async () => {
     const bookingId = newBookingId()
     await applyBooking(
       snapshot({ bookingId, modifiedAt: minutesAfter(NOW, -60) }),
@@ -172,7 +172,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     expect(await openAlerts()).toEqual([])
   })
 
-  test('a cancelled booking is not news: an unknown-room booking that is cancelled resolves its alert (D5)', async () => {
+  test('a cancelled booking is not news: an unknown-room booking that is cancelled resolves its alert', async () => {
     const bookingId = newBookingId()
     await applyBooking(
       snapshot({ bookingId, roomId: 999_999, modifiedAt: T1 }),
@@ -205,7 +205,7 @@ describe('raiseIgnoredBookingAlerts', () => {
     ['another property', { propertyId: 1 }],
     ['an unknown room', { roomId: 999_999 }],
   ])(
-    'a stay cancelled in Beds24 from %s is cancelled here, not ignored (D5)',
+    'a stay cancelled in Beds24 from %s is cancelled here, not ignored',
     async (_label, where) => {
       const bookingId = newBookingId()
       await applyBooking(
@@ -241,12 +241,14 @@ describe('raiseIgnoredBookingAlerts', () => {
 
     const result = await runAlertChecks({
       ...raise,
+      linkWritesPossible: true,
       settings: {
         linkUnopenedHours: 48,
         checkinMissingHours: 24,
         checkinMissingUrgentHours: 3,
         lateBookingDelayMinutes: 60,
         estiReminderTime: '20:00',
+        cutoverOn: null,
         monitorGraceMinutes: 20,
       },
       stayTimes: SETTINGS.stayTimes,

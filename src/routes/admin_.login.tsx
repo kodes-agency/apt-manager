@@ -4,6 +4,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { authClient } from '#/platform/auth/client'
+import { ADMIN_BRAND } from '#/shared/brand'
 import {
   Button,
   Card,
@@ -81,7 +82,7 @@ function SignIn() {
     })
 
   return (
-    <PageShell variant="admin" brand="Elegance Expo" brandNote="Ledger">
+    <PageShell variant="admin" brand={ADMIN_BRAND} brandNote="Owner">
       <Stack gap="lg" isNarrow>
         <Heading level={1} kicker="Owner only">
           Sign in
@@ -205,6 +206,9 @@ function SecondFactorForm({
         inputMode={useRecoveryCode ? 'text' : 'numeric'}
         pattern={useRecoveryCode ? undefined : '[0-9]{6}'}
         required
+        // This form replaces the password form after the owner's own submit (or their switch to a recovery code), so
+        // focus follows them to the one field they must fill next.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
       />
       <div className="ui-cluster ui-gap-xs ui-cluster--align-center">

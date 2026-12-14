@@ -5,6 +5,7 @@ import {
   channelsToSend,
   needsDeliveryBanner,
   repeatChannels,
+  repeatIntervalMinutes,
 } from './delivery'
 import type { DeliveryState } from './delivery'
 
@@ -41,8 +42,26 @@ describe('channelsToSend', () => {
 })
 
 describe('repeatChannels', () => {
-  test('repeats go to Telegram only', () => {
-    expect(repeatChannels()).toEqual(['telegram'])
+  test('repeats go to Telegram when it is configured', () => {
+    expect(repeatChannels(['telegram', 'email'])).toEqual(['telegram'])
+    expect(repeatChannels(['telegram'])).toEqual(['telegram'])
+  })
+
+  test('repeats go by email when Telegram is not configured', () => {
+    expect(repeatChannels(['email'])).toEqual(['email'])
+  })
+})
+
+describe('repeatIntervalMinutes', () => {
+  test('is the setting when repeats go to Telegram', () => {
+    expect(repeatIntervalMinutes(['telegram'], 10)).toBe(10)
+    expect(repeatIntervalMinutes(['telegram'], 5)).toBe(5)
+  })
+
+  test('is at least 30 minutes when repeats go by email, longer when the setting is longer', () => {
+    expect(repeatIntervalMinutes(['email'], 10)).toBe(30)
+    expect(repeatIntervalMinutes(['email'], 30)).toBe(30)
+    expect(repeatIntervalMinutes(['email'], 45)).toBe(45)
   })
 })
 

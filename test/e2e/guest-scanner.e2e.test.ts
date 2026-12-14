@@ -14,13 +14,16 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Locator, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
-import { insertLink, issueLink } from '#/modules/guest-links'
+import { issueLink } from '#/modules/guest-links'
+import { insertLink } from '#/modules/guest-links/index.server'
 import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
-import { newId } from '#/shared/ids'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
+import { insertStay } from '../support/insert-stay'
+import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { captureErrors, hydrated } from '../support/page-helpers'
 
 const server = inject('server')
 const db = drizzle(inject('databaseUrl'))
@@ -30,8 +33,6 @@ const cipher = createFieldCipher(
 const SCREENS_DIR = process.env.UI_SCREENS_DIR
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const SPECIMEN = 'test/fixtures/specimens/bg-id-2024-back.jpg'
-/** Seeded by migration 0005. */
-const A10_ID = '019b0000-0000-7000-8000-000000000a10'
 const TODAY = sofiaDateOf(new Date())
 const ARRIVAL = addDays(TODAY, 1)
 const DEPARTURE = addDays(TODAY, 3)
@@ -65,7 +66,7 @@ declare global {
 
 let workDir: string
 const browsers = new Map<CameraName | 'blocked', Browser>()
-let bookingId = 72_000_000
+let bookingId = BOOKING_ID_START.guestScanner
 
 /** RGBA pixels to one YUV 4:2:0 frame (BT.601, full range). */
 function toI420(rgba: Uint8Array, width: number, height: number): Buffer {
@@ -167,13 +168,14 @@ afterAll(async () => {
 
 /** A booked stay with a live guest link; returns the link token. */
 async function stayWithLink(): Promise<string> {
-  const stayId = newId()
   bookingId += 1
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, num_adult, num_child, beds24_modified_at, last_synced_at)
-    values (${stayId}, ${bookingId}, 761494, ${A10_ID}, 'confirmed', 'confirmed', 'airbnb',
-      ${ARRIVAL}, ${DEPARTURE}, 1, 0, now(), now())`)
+  const { id: stayId } = await insertStay(db, {
+    beds24BookingId: bookingId,
+    arrivalOn: ARRIVAL,
+    departureOn: DEPARTURE,
+    numAdult: 1,
+    numChild: 0,
+  })
   const issued = issueLink({
     stayId,
     departureOn: DEPARTURE,
@@ -247,11 +249,7 @@ async function visit(
       )
     })
   })
-  const errors: Array<string> = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = captureErrors(page)
   // The OCR worker runs under its own CSP (the /ocr/ files' headers): its violations show on the worker's console.
   page.on('worker', (worker) => {
     worker.on('console', (message) => {
@@ -260,13 +258,7 @@ async function visit(
   })
   const response = await page.goto(`${server.url}${path}`)
   expect(response?.status()).toBe(200)
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
+  await hydrated(page)
   return { page, context, errors, requests }
 }
 
@@ -280,13 +272,35 @@ async function shot(page: Page, name: string, focus?: Locator): Promise<void> {
 async function shows(locator: Locator, timeout = SHOW_MS): Promise<void> {
   await expect.poll(() => locator.first().isVisible(), { timeout }).toBe(true)
 }
-async function hasValue(locator: Locator, value: string): Promise<void> {
-  await expect
-    .poll(() => locator.inputValue(), { timeout: SHOW_MS })
-    .toBe(value)
-}
 const labelled = (page: Page, name: string) =>
   page.getByLabel(new RegExp(`^${name}`))
+
+/** Past the "Before you start" screen to the card, whether or not the page's scripts were ready for the click. */
+async function start(page: Page, name = 'Start'): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const button = page.getByRole('button', { name, exact: true })
+        if ((await button.count()) > 0) await button.click()
+        return page.locator('select[name="citizenship"]').count()
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(1)
+}
+
+/** A line of the list a scan fills in ("Date of issue ... 17.06.2024"). */
+async function reads(page: Page, term: string, value: string): Promise<void> {
+  await expect
+    .poll(() =>
+      page
+        .locator('.check-in-review .ui-facts__item')
+        .filter({ hasText: term })
+        .first()
+        .textContent(),
+    )
+    .toContain(value)
+}
 
 async function expectAxeClean(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
@@ -355,41 +369,86 @@ describe('scanning a Bulgarian ID card', () => {
       })
       const { page } = opened
       const tag = `scanner-${width}`
+      await start(page)
       await shows(page.getByRole('heading', { name: 'Scan your document' }))
       await shot(
         page,
         `${tag}-1-panel`,
         page.getByRole('heading', { name: 'Scan your document' }),
       )
+      for (const choice of await page.locator('.scan-choice__text').all()) {
+        const box = await choice.boundingBox()
+        expect(box?.width).toBeGreaterThan(100)
+      }
       await expectAxeClean(page)
 
       await page.getByRole('button', { name: /^ID card/ }).click()
       const cameraScreen = page.getByRole('dialog', { name: 'Document camera' })
       await shows(cameraScreen)
+      await shows(cameraScreen.getByText('Back of the ID card'))
+      await shows(cameraScreen.getByText('3 rows with <<<'))
+      await shows(cameraScreen.locator('.scan-camera__zone'))
       await shows(
         page.locator('.scan-camera__guide[data-state="ready"]'),
         SCAN_MS,
       )
       await shot(page, `${tag}-2-camera`)
+      expect(await page.getByText('Filled in from your document').count()).toBe(
+        0,
+      )
+      expect(
+        await page.evaluate(() =>
+          performance
+            .getEntriesByType('resource')
+            .some((entry) => entry.name.includes('/ocr/')),
+        ),
+      ).toBe(false)
+      if (camera === 'portrait') {
+        // A completely dark native still must prompt a retake even while
+        // the preview shows a readable card. The next tap uses the snapshot.
+        await page.evaluate(() => {
+          Object.defineProperty(window, 'ImageCapture', {
+            configurable: true,
+            value: class {
+              takePhoto() {
+                const canvas = document.createElement('canvas')
+                canvas.width = 1440
+                canvas.height = 2560
+                canvas.getContext('2d')?.fillRect(0, 0, 1440, 2560)
+                return new Promise((resolve) =>
+                  canvas.toBlob(resolve, 'image/jpeg'),
+                )
+              }
+            },
+          })
+        })
+      }
+      await cameraScreen.getByRole('button', { name: 'Take photo' }).click()
+      if (camera === 'portrait') {
+        await shows(cameraScreen.getByText(/Too dark/), SCAN_MS)
+        await shot(page, 'scanner-retake')
+        expect(await cameraIsOff(page)).toBe(false)
+        await page.evaluate(() =>
+          Object.defineProperty(window, 'ImageCapture', { value: undefined }),
+        )
+        await cameraScreen.getByRole('button', { name: 'Retake photo' }).click()
+      }
 
       await shows(page.getByText('Filled in from your document'), SCAN_MS)
       expect(await cameraTracksOpened(page)).toBeGreaterThan(0)
       expect(await cameraIsOff(page)).toBe(true)
       await shows(page.getByText(/turned into Cyrillic/))
       await shows(page.getByText(/worked out from the expiry date/))
-      await hasValue(labelled(page, 'Citizenship'), 'BG')
-      await hasValue(labelled(page, 'First name'), 'СЛАВИНА')
-      await hasValue(labelled(page, "Father's name"), 'ГЕОРГИЕВА')
-      await hasValue(labelled(page, 'Last name'), 'ИВАНОВА')
-      await hasValue(labelled(page, 'Date of birth'), '1995-08-01')
-      await hasValue(labelled(page, 'ЕГН'), '9508010133')
-      await hasValue(labelled(page, 'Document type'), 'ICA')
-      await hasValue(labelled(page, 'Document number'), 'AA0000000')
-      await hasValue(labelled(page, 'Issuing country'), 'BG')
-      await hasValue(labelled(page, 'Date of issue'), '2024-06-17')
-      expect(
-        await page.locator('input[name="sex"][value="F"]').isChecked(),
-      ).toBe(true)
+      // The guest reads what was scanned as a list, not as nine boxes.
+      await reads(page, 'Citizenship', 'Bulgaria')
+      await reads(page, 'Name', 'СЛАВИНА ГЕОРГИЕВА ИВАНОВА')
+      await reads(page, 'Date of birth', '01.08.1995')
+      await reads(page, 'Sex as in the document', 'Female')
+      await reads(page, 'ЕГН', '9508010133')
+      await reads(page, 'Document type', 'ID card')
+      await reads(page, 'Document number', 'AA0000000')
+      await reads(page, 'Issuing country', 'Bulgaria')
+      await reads(page, 'Date of issue', '17.06.2024')
       await shot(
         page,
         `${tag}-3-filled`,
@@ -415,8 +474,63 @@ describe('scanning a Bulgarian ID card', () => {
   )
 })
 
+test('passport guide keeps instructions and shutter outside the page on small screens', async () => {
+  const browser = browsers.get('portrait')
+  if (!browser) throw new Error('no browser')
+  const token = await stayWithLink()
+  const opened = await visit(browser, `/s/${token}/check-in?lang=bg`, {
+    width: 320,
+    height: 568,
+  })
+  const { page } = opened
+  await start(page, 'Започнете')
+  await page.getByRole('button', { name: /^Паспорт/ }).click()
+  const dialog = page.getByRole('dialog')
+  await shows(dialog.getByText('2 реда с <<<'))
+  await shows(dialog.getByRole('button', { name: 'Снимайте' }))
+  // The fake camera shows a three-row card in the two-row passport frame.
+  // Keep the shutter available without giving a green ready signal.
+  await shows(dialog.getByText('Подравнете двата реда под снимката в паспорта'))
+  expect(
+    await dialog.locator('.scan-camera__guide').getAttribute('data-state'),
+  ).toBe('searching')
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await shot(page, `scanner-passport-${width}`)
+    const guide = await dialog.locator('.scan-camera__guide').boundingBox()
+    if (!guide) throw new Error('Missing passport guide')
+    for (const name of ['step', 'hint', 'rows', 'shutter', 'icon-button']) {
+      const box = await dialog
+        .locator('.scan-camera__' + name)
+        .first()
+        .boundingBox()
+      if (!box) throw new Error('Missing ' + name)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+      expect(box.y + box.height).toBeLessThanOrEqual(height)
+      expect(
+        box.x + box.width <= guide.x ||
+          box.x >= guide.x + guide.width ||
+          box.y + box.height <= guide.y ||
+          box.y >= guide.y + guide.height,
+        name,
+      ).toBe(true)
+    }
+  }
+  await expectAxeClean(page)
+  await dialog.getByRole('button', { name: 'Затворете камерата' }).click()
+  await expect.poll(() => cameraIsOff(page)).toBe(true)
+  await expectClean(opened)
+  await opened.context.close()
+})
+
 describe('after a scan, a citizenship that does not ask the ЕГН or the father name', () => {
-  // MR-1: the scan filled fields the new group does not ask. They are hidden, so they must not be sent either, or
+  // The scan filled fields the new group does not ask. They are hidden, so they must not be sent either, or
   // the server would refuse them and the guest could not save. (One specimen only, so the second document of a
   // rescan is simulated by changing the citizenship; the rescan itself is unit-tested in scan-fill.test.ts.)
   test(
@@ -430,15 +544,26 @@ describe('after a scan, a citizenship that does not ask the ЕГН or the father
         height: 640,
       })
       const { page } = opened
+      await start(page)
       await page.getByRole('button', { name: /^ID card/ }).click()
+      await page.getByRole('button', { name: 'Take photo' }).click()
       await shows(page.getByText('Filled in from your document'), SCAN_MS)
-      await hasValue(labelled(page, 'ЕГН'), '9508010133')
+      await reads(page, 'ЕГН', '9508010133')
 
+      await page.getByRole('button', { name: 'Edit: About you' }).click()
       await labelled(page, 'Citizenship').selectOption('GB')
       await expect.poll(() => labelled(page, 'ЕГН').count()).toBe(0)
       await expect.poll(() => labelled(page, "Father's name").count()).toBe(0)
       await labelled(page, 'First name').fill('Test')
       await labelled(page, 'Last name').fill('Guest')
+      // Back to the list, which no longer has the ЕГН, and on to saving.
+      await page
+        .locator('form')
+        .getByRole('button', { name: 'Continue', exact: true })
+        .click()
+      await expect
+        .poll(() => page.locator('.check-in-review').first().textContent())
+        .not.toContain('9508010133')
       await page.getByRole('button', { name: 'Save guest' }).click()
       await shows(page.getByRole('heading', { level: 2, name: 'Other guests' }))
       // Neither the draft saves nor the confirmation sent the hidden ЕГН or father name.
@@ -468,6 +593,7 @@ describe('when the camera cannot be used', () => {
       true,
     )
     const { page } = opened
+    await start(page)
     await page.getByRole('button', { name: /^Passport/ }).click()
     await shows(
       page.getByText('Open this page in your browser to scan'),
@@ -507,6 +633,7 @@ describe('when the camera cannot be used', () => {
     })
     const page = await context.newPage()
     await page.goto(`${server.url}/s/${token}/check-in?lang=bg`)
+    await start(page, 'Започнете')
     await page
       .getByRole('button', { name: /^Лична карта/ })
       .click({ timeout: SHOW_MS })
@@ -550,6 +677,7 @@ describe('the OCR files', () => {
       height: 640,
     })
     const { page } = opened
+    await start(page)
     await page.getByRole('link', { name: 'Open-source notices' }).click()
     await shows(
       page.getByRole('heading', { level: 1, name: 'Open-source notices' }),
@@ -562,18 +690,23 @@ describe('the OCR files', () => {
       'libpng',
       'zlib',
       'regenerator-runtime',
-      'Alegreya Sans',
+      'Cormorant Garamond',
+      'React',
+      'React DOM',
+      'TanStack Router',
+      'TanStack Start',
+      'Zod',
     ])
       await shows(
         page.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }),
       )
-    // Every licence text the page links to is served (MR-5).
+    // Every licence text the page links to is served.
     const hrefs = await page
       .getByRole('link', { name: 'Full licence text' })
       .evaluateAll((links) =>
         links.map((link) => link.getAttribute('href') ?? ''),
       )
-    expect(hrefs.length).toBeGreaterThanOrEqual(20)
+    expect(hrefs.length).toBeGreaterThanOrEqual(29)
     for (const href of hrefs) {
       const response = await fetch(`${server.url}${href}`)
       expect([href, response.status]).toEqual([href, 200])

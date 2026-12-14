@@ -19,7 +19,7 @@ import {
   insertStay,
 } from '../access-flows.test-support'
 import { raiseDirect } from '../alert-flows.test-support'
-import { SWITCHBOT_CALLS_KEY } from '../integration-state'
+import { SWITCHBOT_CALLS_KEY } from '#/platform/state/integration-state'
 import { EVERY_5_MINUTES } from './every-5-minutes'
 import {
   KEYPAD_A10,
@@ -113,7 +113,7 @@ describe('reconcileAfterCheckIn', () => {
     expect(await leaseRows()).toBe(0)
   })
 
-  test('a code it created is confirmed by one follow-up run about a minute later (GR-2)', async () => {
+  test('a code it created is confirmed by one follow-up run about a minute later', async () => {
     const stayId = await checkedInStay()
     const t = testServices(NOW)
     const held = heldLater()
@@ -160,6 +160,23 @@ describe('reconcileAfterCheckIn', () => {
       'done',
     )
     expect(held.delays()).toEqual([])
+  })
+
+  test('retries a busy check-in once and still confirms a new code', async () => {
+    const stayId = await checkedInStay()
+    const t = testServices(NOW)
+    const held = heldLater()
+    const lease = createJobLease(db)
+    await lease.take(EVERY_5_MINUTES, OTHER_HOLDER, 600)
+    expect(await reconcileAfterCheckIn(t.services, stayId, held.later)).toBe(
+      'lease_held',
+    )
+    expect(held.delays()).toEqual([DELIVER_RETRY_MS])
+    await lease.release(EVERY_5_MINUTES, OTHER_HOLDER)
+    expect(await held.runAll()).toEqual(['done'])
+    expect(held.delays()).toEqual([CONFIRM_FOLLOW_UP_MS])
+    expect(await held.runAll()).toEqual(['done'])
+    expect(await grantStatuses(stayId)).toEqual(['confirmed'])
   })
 
   test('skips while the 5-minute job holds its lease: the job does it', async () => {
@@ -257,7 +274,7 @@ describe('deliverAlertsNow', () => {
     expect(t.telegram.sent).toEqual([])
   })
 
-  test('with the lease held, it tries once more about 30 seconds later and delivers then (GR-3)', async () => {
+  test('with the lease held, it tries once more about 30 seconds later and delivers then', async () => {
     await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
     await createJobLease(db).take(EVERY_5_MINUTES, OTHER_HOLDER, 600)
     const t = testServices(NOW)

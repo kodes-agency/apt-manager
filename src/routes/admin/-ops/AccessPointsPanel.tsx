@@ -17,21 +17,22 @@ import {
   StatusPill,
   Text,
 } from '#/ui'
+import { AccessPointForm } from './AccessPointForm'
 import {
-  AccessPointForm,
   KIND_LABELS,
   METHOD_LABELS,
   ROLE_LABELS,
   SHOW_FROM_LABELS,
-} from './AccessPointForm'
-import { ActionStatus, useAction } from './use-action'
+} from './access-point-labels'
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
 
 type Point = AccessPointsView['points'][number]
 
 const HIDE_AFTER_MS = 30_000
 
 function CodeReveal({ pointId }: { readonly pointId: string }) {
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const [code, setCode] = useState<string | null>(null)
   const show = () =>
     run(async () => {
@@ -66,7 +67,7 @@ function CodeReveal({ pointId }: { readonly pointId: string }) {
           {code === null ? 'Show code' : 'Hide code'}
         </Button>
       </Cluster>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </Stack>
   )
 }

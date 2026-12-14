@@ -12,8 +12,13 @@ import {
   at,
   makePoint,
   makeStay,
-} from './test-fixtures'
-import { assessStay, codePointsFor, desiredGrants } from './desired'
+} from './test-fixtures.test-support'
+import {
+  assessStay,
+  codePointsFor,
+  desiredGrants,
+  staySignals,
+} from './desired'
 
 const POINTS = [A10_DOOR, A11_DOOR, LOCKBOX, ENTRANCE]
 const BEFORE_LEAD = at('2027-01-08T12:00:00Z')
@@ -143,6 +148,35 @@ describe('desiredGrants', () => {
     })
     expect(run([stay]).signals).toEqual([
       { kind: 'window_invalid', stayId: 'stay-1' },
+    ])
+  })
+})
+
+describe('staySignals', () => {
+  test('the same stay-level signals as desiredGrants, without any access point', () => {
+    const stays = [
+      makeStay({ apartmentId: null }),
+      makeStay({ id: 'stay-2', times: { ...TIMES, checkInTime: null } }),
+      makeStay({
+        id: 'stay-3',
+        override: {
+          checkInAt: at('2027-01-12T10:00:00Z'),
+          checkOutAt: at('2027-01-12T09:00:00Z'),
+        },
+      }),
+    ]
+    const full = desiredGrants({
+      stays,
+      accessPoints: POINTS,
+      settings: SETTINGS,
+      now: IN_LEAD,
+    })
+
+    expect(staySignals(stays, SETTINGS, IN_LEAD)).toEqual(full.signals)
+    expect(full.signals.map((s) => s.kind).sort()).toEqual([
+      'stay_unassigned',
+      'times_not_set',
+      'window_invalid',
     ])
   })
 })

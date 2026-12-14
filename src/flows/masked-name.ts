@@ -1,7 +1,7 @@
 // The guest's name as the admin shows it outside the audited register: the first name and the last name's initial
 // ("Ivan P."). Shared by the stay page, the ЕСТИ corrections and the batch rows, so the owner sees the same short name
 // everywhere. Never logged.
-import { listGuests } from '#/modules/check-in'
+import { listRegistrationGuests } from '#/modules/check-in/index.server'
 import type { Identity } from '#/modules/check-in'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
@@ -26,7 +26,9 @@ export async function maskedGuestNames(
   stayIds: readonly string[],
 ): Promise<ReadonlyMap<string, string | null>> {
   const perStay = await Promise.all(
-    [...new Set(stayIds)].map((stayId) => listGuests(db, cipher, stayId)),
+    [...new Set(stayIds)].map((stayId) =>
+      listRegistrationGuests(db, cipher, stayId),
+    ),
   )
   return new Map(
     perStay.flat().map((guest) => [guest.id, maskedNameOf(guest.identity)]),

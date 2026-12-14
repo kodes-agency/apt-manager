@@ -1,7 +1,7 @@
 // The stay as the apply rules see it (one `stay` row, with the lead name already decrypted) and the typed changes
 // one Beds24 snapshot makes to it. Flows act on the changes; nothing here does I/O.
 import type { Beds24Status, BookingChannel } from '../booking-source'
-import type { NO_SHOW_SOURCES } from '../schema'
+import type { NO_SHOW_SOURCES } from './code-lists'
 import type { StayStatus } from './beds24-mapping'
 
 /** Who set `no_show_at`: Beds24's noShow sub-status, or the owner's "did not arrive". */

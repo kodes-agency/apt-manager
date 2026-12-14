@@ -19,6 +19,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { AppDb } from '#/platform/db/client'
+import { enumOrNull } from '#/platform/db/read-enum'
 import type { SQL } from 'drizzle-orm'
 import { newId } from '#/shared/ids'
 import type { AlertKind, AlertSeverity, RepeatMode } from './model/alert-kinds'
@@ -31,7 +32,8 @@ import { isSubjectIdFor } from './model/validate-subject'
 import { upgradeOpenAlert } from './model/upgrade-open-alert'
 import type { SubjectType } from './model/alert-subject'
 import type { AlertDraft } from './model/build-alert'
-import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES, alert } from './schema'
+import { ALERT_SEVERITIES, ALERT_SUBJECT_TYPES } from './model/code-lists'
+import { alert } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AlertsDb = AppDb
@@ -81,13 +83,6 @@ const FRESH_DELIVERY: DeliveryState = Object.freeze({
   deliveryError: null,
 })
 
-function isOneOf<TValue extends string>(
-  values: readonly TValue[],
-  value: string,
-): value is TValue {
-  return (values as readonly string[]).includes(value)
-}
-
 function isRepeatMode(value: number): value is RepeatMode {
   return value === 0 || value === 1 || value === 2
 }
@@ -103,26 +98,25 @@ function subjectOf(row: AlertRow): AlertSubjectRef | null {
   if (subjectType === null || subjectId === null) {
     throw unreadable(row.id, 'subject is half set')
   }
-  if (!isOneOf(ALERT_SUBJECT_TYPES, subjectType)) {
-    throw unreadable(row.id, 'subject type is unknown')
-  }
-  if (!isSubjectIdFor(subjectType, subjectId)) {
+  const type = enumOrNull(ALERT_SUBJECT_TYPES, subjectType)
+  if (type === null) throw unreadable(row.id, 'subject type is unknown')
+  if (!isSubjectIdFor(type, subjectId)) {
     throw unreadable(row.id, 'subject id is not a plain id for its type')
   }
-  return { type: subjectType, id: subjectId }
+  return { type, id: subjectId }
 }
 
 /** Row to model. The database CHECKs already hold kind, severity and repeats; this narrows them for the types. */
 function toAlert(row: AlertRow): Alert {
-  if (!isOneOf(ALERT_KINDS, row.kind)) throw unreadable(row.id, 'kind')
-  if (!isOneOf(ALERT_SEVERITIES, row.severity)) {
-    throw unreadable(row.id, 'severity')
-  }
+  const kind = enumOrNull(ALERT_KINDS, row.kind)
+  if (kind === null) throw unreadable(row.id, 'kind')
+  const severity = enumOrNull(ALERT_SEVERITIES, row.severity)
+  if (severity === null) throw unreadable(row.id, 'severity')
   if (!isRepeatMode(row.repeats)) throw unreadable(row.id, 'repeats')
   return {
     id: row.id,
-    kind: row.kind,
-    severity: row.severity,
+    kind,
+    severity,
     repeats: row.repeats,
     dedupeKey: row.dedupeKey,
     subject: subjectOf(row),
@@ -240,6 +234,19 @@ export async function raiseAlert(
     }
     throw new Error('raiseAlert: the open alert kept changing, try again')
   })
+}
+
+/** Whether an alert with this key is open (not resolved; acknowledged still counts). */
+export async function hasOpenAlert(
+  db: AlertsDb,
+  dedupeKey: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: alert.id })
+    .from(alert)
+    .where(openWithKey(dedupeKey))
+    .limit(1)
+  return rows.length > 0
 }
 
 /** Closes the open alert with this key. Returns how many were closed (0 or 1). */
@@ -467,6 +474,29 @@ export async function listOpenAlerts(
     )
     .orderBy(desc(alert.createdAt), desc(alert.id))
     .limit(Math.min(options.limit, MAX_PAGE_SIZE))
+  return rows.map(toAlert)
+}
+
+/** The open alerts about one subject (a stay's page lists them), urgent first, then newest. */
+export async function listOpenAlertsForSubject(
+  db: AlertsDb,
+  subject: AlertSubjectRef,
+): Promise<readonly Alert[]> {
+  const rows = await db
+    .select()
+    .from(alert)
+    .where(
+      and(
+        isNull(alert.resolvedAt),
+        eq(alert.subjectType, subject.type),
+        eq(alert.subjectId, subject.id),
+      ),
+    )
+    .orderBy(
+      desc(sql`${alert.severity} = 'urgent'`),
+      desc(alert.createdAt),
+      desc(alert.id),
+    )
   return rows.map(toAlert)
 }
 

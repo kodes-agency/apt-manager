@@ -14,14 +14,9 @@ import {
   buttonClassName,
   formatDay,
 } from '#/ui'
-import { ActionStatus, useAction } from './use-action'
-
-const REASONS: Readonly<Record<string, string>> = {
-  out_of_date:
-    'The stay changed since this list was made. The list is updated: check the new row.',
-  not_found: 'This correction no longer exists.',
-  not_a_pending_correction: 'This correction was already done.',
-}
+import { ActionStatus } from '../-shared/ActionStatus'
+import { useAdminAction } from '../-shared/use-admin-action'
+import { CORRECTION_REFUSALS } from './esti-refusals'
 
 const FIELD_WORDS: Readonly<
   Record<CorrectionItem['changedFields'][number], string>
@@ -52,7 +47,7 @@ function dateRange(item: CorrectionItem): string {
 
 function DoneButton({ item }: { readonly item: CorrectionItem }) {
   const router = useRouter()
-  const { isBusy, result, run } = useAction()
+  const { isBusy, line, run } = useAdminAction()
   const done = () =>
     run(async () => {
       const outcome = await correctionDoneFn({
@@ -63,7 +58,7 @@ function DoneButton({ item }: { readonly item: CorrectionItem }) {
         ? { tone: 'success', text: 'Marked done.' }
         : {
             tone: 'danger',
-            text: REASONS[outcome.reason] ?? 'Nothing was changed.',
+            text: CORRECTION_REFUSALS[outcome.reason],
           }
     })
   return (
@@ -73,7 +68,7 @@ function DoneButton({ item }: { readonly item: CorrectionItem }) {
           Done in portal
         </Button>
       </div>
-      <ActionStatus result={result} />
+      <ActionStatus line={line} />
     </Stack>
   )
 }

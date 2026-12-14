@@ -2,10 +2,10 @@
 // item, with the stored id it updates it. The reply is an array in request order of
 // `{ success, new, modified, errors, warnings, info }`. A POST is sent once, never retried.
 //
-// "Never a second item" is kept by the adapter, not by the caller's memory (review M2):
+// "Never a second item" is kept by the adapter, not by the caller's memory:
 // - A create first reads the booking. An item with the code GUESTLINK (whatever its text: Beds24 may change it) is
 //   adopted and updated by id; no create is sent. If that read fails, or Beds24 has no such booking, nothing is
-//   created. This is the only look-up before a create: the flow does not read the booking itself (review B6).
+//   created. This is the only look-up before a create: the flow does not read the booking itself.
 // - A create whose outcome is unknown (timeout, network, 5xx, or a reply without the new id) is checked by reading the
 //   booking back and adopting the item. If the read-back also fails the outcome is unknown: the call returns kind
 //   `unknown` with CREATE_OUTCOME_UNKNOWN_DETAIL (the port has no slot of its own). The next create reads first, so a
@@ -45,6 +45,9 @@ const inputSchema = z.object({
 const replySchema = z
   .array(z.looseObject({ success: z.boolean(), new: z.unknown().optional() }))
   .min(1)
+/** Whether a write can be sent (the same check the fake booking source applies). */
+export const isValidGuestLinkInput = (input: unknown): boolean =>
+  inputSchema.safeParse(input).success
 const newItemsSchema = z.looseObject({ infoItems: z.array(z.unknown()) })
 
 /**
@@ -62,6 +65,19 @@ const CREATE_OUTCOME_UNKNOWN = sourceError(
 const BOOKING_NOT_FOUND = sourceError(
   'rejected',
   'Beds24 does not have the booking',
+)
+
+/**
+ * `rejected` with this detail: Beds24 writes are switched off in this environment (only production writes, so a
+ * staging or local run can never reach a real guest). Nothing was sent. Flows never get here (they skip the step
+ * first); it is the adapters' own hard stop. `rejected` is the nearest kind of the port: no new kind, so no stored
+ * value changes.
+ */
+export const WRITES_DISABLED_DETAIL =
+  'Beds24 writes are off in this environment'
+export const WRITES_DISABLED: SourceError = sourceError(
+  'rejected',
+  WRITES_DISABLED_DETAIL,
 )
 
 export const INVALID_REQUEST: SourceError = sourceError(
@@ -180,7 +196,7 @@ export async function writeGuestLink(
   readBooking: ReadBooking,
   input: WriteInput,
 ): Promise<WriteResult> {
-  if (!inputSchema.safeParse(input).success) return err(INVALID_REQUEST)
+  if (!isValidGuestLinkInput(input)) return err(INVALID_REQUEST)
   return input.infoItemId === null
     ? createItem(client, readBooking, input)
     : updateItem(client, input, input.infoItemId)

@@ -39,6 +39,19 @@ export async function listApartments(
     .orderBy(asc(apartment.sortOrder), asc(apartment.code))
 }
 
+/** One apartment's code (A10), for alert subjects, audit details and the stay page; null when unknown. */
+export async function getApartmentCode(
+  db: StaysDb,
+  apartmentId: string | null,
+): Promise<string | null> {
+  if (apartmentId === null) return null
+  const rows = await db
+    .select({ code: apartment.code })
+    .from(apartment)
+    .where(eq(apartment.id, apartmentId))
+  return rows.at(0)?.code ?? null
+}
+
 /** The column names of the ЕСТИ fields, as `apartment_changed` names them. */
 export const APARTMENT_ESTI_FIELDS = [
   'esti_place_uin',
@@ -169,7 +182,6 @@ export async function updateApartmentEsti(
       estiPlaceUin: values.estiPlaceUin,
       floor: values.floor,
       estiAvgNightPrice: values.estiAvgNightPrice,
-      updatedAt: new Date(),
     })
     .where(eq(apartment.id, apartmentId))
   return { changed }

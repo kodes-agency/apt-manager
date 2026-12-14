@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'vitest'
-import { parseEnv } from './env'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { ENV_KEYS, parseEnv, scriptDatabaseUrl } from './env'
 
 const VALID = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -47,6 +49,39 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...VALID, DATA_KEY_V1: upper }).DATA_KEY_V1).toBe(upper)
   })
 
+  test('takes extra data keys, the current key id and a pinned row-hash key', () => {
+    const extra = {
+      DATA_KEY_V2: 'cd'.repeat(32),
+      DATA_KEY_CURRENT: 'v2',
+      ROW_HASH_KEY: 'ef'.repeat(32),
+    }
+    expect(parseEnv({ ...VALID, ...extra })).toEqual({ ...VALID, ...extra })
+  })
+
+  test('refuses a bad extra key, current key id or row-hash key, without echoing them', () => {
+    for (const bad of [
+      { DATA_KEY_V2: 'ab'.repeat(31) },
+      { DATA_KEY_CURRENT: 'latest' },
+      { ROW_HASH_KEY: 'zz'.repeat(32) },
+    ]) {
+      const name = Object.keys(bad)[0] ?? ''
+      expect(() => parseEnv({ ...VALID, ...bad })).toThrow(
+        new RegExp(`${name}: invalid`),
+      )
+      const value = Object.values(bad)[0] ?? ''
+      expect(() => parseEnv({ ...VALID, ...bad })).not.toThrow(value)
+    }
+  })
+
+  test('refuses a current key that has no DATA_KEY_V<n> set, so a typo stops the start', () => {
+    expect(() => parseEnv({ ...VALID, DATA_KEY_CURRENT: 'v2' })).toThrow(
+      /DATA_KEY_CURRENT: invalid/,
+    )
+    expect(
+      parseEnv({ ...VALID, DATA_KEY_CURRENT: 'v1' }).DATA_KEY_CURRENT,
+    ).toBe('v1')
+  })
+
   test('takes the auth URL as a bare origin', () => {
     for (const bad of [
       'not a url',
@@ -64,6 +99,27 @@ describe('parseEnv', () => {
     ).toBe('http://localhost:3000')
   })
 
+  test('takes the auth URL over https only, except on this machine', () => {
+    for (const bad of [
+      'http://admin.example.com',
+      'http://web-production-c6c3c1bf.up.railway.app',
+    ]) {
+      expect(() => parseEnv({ ...VALID, BETTER_AUTH_URL: bad })).toThrow(
+        /BETTER_AUTH_URL: invalid/,
+      )
+    }
+    for (const good of [
+      'https://web-production-c6c3c1bf.up.railway.app',
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://[::1]:3000',
+    ]) {
+      expect(
+        parseEnv({ ...VALID, BETTER_AUTH_URL: good }).BETTER_AUTH_URL,
+      ).toBe(good)
+    }
+  })
+
   test('refuses a database address on the internet without TLS', () => {
     for (const url of [
       'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway',
@@ -76,6 +132,20 @@ describe('parseEnv', () => {
     }
   })
 
+  test('refuses any query key but one sslmode, since node-postgres reads the last sslmode and takes the host from ?host=', () => {
+    for (const url of [
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify&sslmode=disable',
+      'postgres://u:p@localhost:5432/db?host=shuttle.proxy.rlwy.net',
+      'postgres://u:p@postgres.railway.internal:5432/railway?host=shuttle.proxy.rlwy.net',
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify&ssl=0',
+    ]) {
+      expect(() => parseEnv({ ...VALID, DATABASE_URL: url })).toThrow(
+        /DATABASE_URL: invalid/,
+      )
+      expect(() => scriptDatabaseUrl(url)).toThrow(/sslmode=no-verify/)
+    }
+  })
+
   test('accepts local and Railway-private addresses, or TLS elsewhere', () => {
     for (const url of [
       'postgres://u:p@localhost:5432/db',
@@ -85,6 +155,30 @@ describe('parseEnv', () => {
       'postgres://u:p@db.example.com:5432/db?sslmode=verify-full',
     ]) {
       expect(parseEnv({ ...VALID, DATABASE_URL: url }).DATABASE_URL).toBe(url)
+    }
+  })
+})
+
+describe('scriptDatabaseUrl', () => {
+  test('refuses what the app refuses, naming the rule and never the value', () => {
+    for (const url of [
+      undefined,
+      'mysql://u:made-up-password@localhost/db',
+      'postgres://u:made-up-password@shuttle.proxy.rlwy.net:12345/railway',
+      'postgres://u:made-up-password@db.example.com:5432/db?sslmode=prefer',
+    ]) {
+      expect(() => scriptDatabaseUrl(url)).toThrow(/sslmode=no-verify/)
+      expect(() => scriptDatabaseUrl(url)).not.toThrow(/made-up-password/)
+    }
+  })
+
+  test('accepts a local, Railway-private or encrypted URL as it is', () => {
+    for (const url of [
+      'postgres://u:p@localhost:5432/db',
+      'postgres://u:p@postgres.railway.internal:5432/railway',
+      'postgres://u:p@shuttle.proxy.rlwy.net:12345/railway?sslmode=no-verify',
+    ]) {
+      expect(scriptDatabaseUrl(url)).toBe(url)
     }
   })
 })
@@ -207,5 +301,231 @@ describe('parseEnv: BETTER_AUTH_SECRETS', () => {
 
   test('an empty value counts as unset', () => {
     expect(parseEnv({ ...VALID, BETTER_AUTH_SECRETS: '' })).toEqual(VALID)
+  })
+})
+
+describe('parseEnv: environment safety on Railway', () => {
+  const PRODUCTION = { RAILWAY_ENVIRONMENT_NAME: 'production' }
+  const STAGING = { RAILWAY_ENVIRONMENT_NAME: 'staging' }
+  const SWITCHBOT = {
+    SWITCHBOT_TOKEN: 't'.repeat(96),
+    SWITCHBOT_SECRET: 's'.repeat(32),
+  }
+
+  test('OWNER_SECOND_FACTOR=off is refused in the production environment', () => {
+    expect(() =>
+      parseEnv({ ...VALID, ...PRODUCTION, OWNER_SECOND_FACTOR: 'off' }),
+    ).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('OWNER_SECOND_FACTOR=off is accepted on staging and where there is no Railway name (local, e2e)', () => {
+    expect(
+      parseEnv({ ...VALID, ...STAGING, OWNER_SECOND_FACTOR: 'off' }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'off' })
+    expect(
+      parseEnv({
+        ...VALID,
+        OWNER_SECOND_FACTOR: 'off',
+        NODE_ENV: 'production',
+      }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'off' })
+  })
+
+  test('OWNER_SECOND_FACTOR=off is refused wherever SwitchBot keys are set, saying why', () => {
+    const staging = {
+      ...VALID,
+      ...STAGING,
+      ...SWITCHBOT,
+      ACCESS_CODE_PREFIX: 'aptm-s-',
+      OWNER_SECOND_FACTOR: 'off',
+    }
+    expect(() => parseEnv(staging)).toThrow(
+      /OWNER_SECOND_FACTOR: invalid \(must not be off while SWITCHBOT_TOKEN is set: it reaches real door codes\)/,
+    )
+    const { RAILWAY_ENVIRONMENT_NAME: _name, ...local } = staging
+    expect(() => parseEnv(local)).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('OWNER_SECOND_FACTOR=off is refused wherever a Beds24 token is set, saying why', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ...STAGING,
+        BEDS24_REFRESH_TOKEN: 'r'.repeat(40),
+        GUEST_ORIGIN: 'https://guest.example.com',
+        OWNER_SECOND_FACTOR: 'off',
+      }),
+    ).toThrow(
+      /OWNER_SECOND_FACTOR: invalid \(must not be off while BEDS24_REFRESH_TOKEN is set: it reaches real bookings\)/,
+    )
+  })
+
+  test('the keys alone are fine with the second factor on or unset', () => {
+    const keyed = {
+      ...VALID,
+      ...STAGING,
+      ...SWITCHBOT,
+      ACCESS_CODE_PREFIX: 'aptm-s-',
+      BEDS24_REFRESH_TOKEN: 'r'.repeat(40),
+      GUEST_ORIGIN: 'https://guest.example.com',
+    }
+    expect(parseEnv(keyed)).toMatchObject(STAGING)
+    expect(parseEnv({ ...keyed, OWNER_SECOND_FACTOR: 'on' })).toMatchObject({
+      OWNER_SECOND_FACTOR: 'on',
+    })
+  })
+
+  test('OWNER_SECOND_FACTOR=on and unset are accepted in production', () => {
+    expect(parseEnv({ ...VALID, ...PRODUCTION })).toMatchObject(PRODUCTION)
+    expect(
+      parseEnv({ ...VALID, ...PRODUCTION, OWNER_SECOND_FACTOR: 'on' }),
+    ).toMatchObject({ OWNER_SECOND_FACTOR: 'on' })
+  })
+
+  test('OWNER_SECOND_FACTOR=off is refused with the production door-code prefix, even without a Railway name', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ACCESS_CODE_PREFIX: 'aptm-p-',
+        OWNER_SECOND_FACTOR: 'off',
+      }),
+    ).toThrow(/OWNER_SECOND_FACTOR: invalid/)
+  })
+
+  test('the production prefix belongs to the production environment and to nothing else', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        ...PRODUCTION,
+        ...SWITCHBOT,
+        ACCESS_CODE_PREFIX: 'aptm-s-',
+      }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+    expect(() =>
+      parseEnv({ ...VALID, ...STAGING, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+    expect(() =>
+      parseEnv({
+        ...VALID,
+        RAILWAY_ENVIRONMENT_NAME: 'prod',
+        ACCESS_CODE_PREFIX: 'aptm-p-',
+      }),
+    ).toThrow(/ACCESS_CODE_PREFIX: invalid/)
+  })
+
+  test('the matching prefixes are accepted', () => {
+    expect(
+      parseEnv({ ...VALID, ...PRODUCTION, ACCESS_CODE_PREFIX: 'aptm-p-' }),
+    ).toMatchObject({ ACCESS_CODE_PREFIX: 'aptm-p-' })
+    expect(
+      parseEnv({ ...VALID, ...STAGING, ACCESS_CODE_PREFIX: 'aptm-s-' }),
+    ).toMatchObject({ ACCESS_CODE_PREFIX: 'aptm-s-' })
+  })
+
+  test('either prefix is accepted when there is no Railway name (local and e2e)', () => {
+    for (const prefix of ['aptm-p-', 'aptm-d-']) {
+      expect(parseEnv({ ...VALID, ACCESS_CODE_PREFIX: prefix })).toMatchObject({
+        ACCESS_CODE_PREFIX: prefix,
+      })
+    }
+  })
+
+  test('a Railway environment without a prefix and without SwitchBot is accepted', () => {
+    expect(parseEnv({ ...VALID, ...PRODUCTION })).toMatchObject(PRODUCTION)
+    expect(parseEnv({ ...VALID, ...STAGING })).toMatchObject(STAGING)
+  })
+
+  test('SwitchBot in production still needs a prefix', () => {
+    expect(() => parseEnv({ ...VALID, ...PRODUCTION, ...SWITCHBOT })).toThrow(
+      /ACCESS_CODE_PREFIX: invalid/,
+    )
+  })
+})
+
+describe('parseEnv: BEDS24_REFRESH_TOKEN needs GUEST_ORIGIN', () => {
+  const TOKEN = { BEDS24_REFRESH_TOKEN: 'r'.repeat(40) }
+
+  test('is refused without GUEST_ORIGIN, so imported bookings never miss their link', () => {
+    expect(() => parseEnv({ ...VALID, ...TOKEN })).toThrow(
+      /GUEST_ORIGIN: invalid/,
+    )
+  })
+
+  test('is accepted with GUEST_ORIGIN, and GUEST_ORIGIN alone is accepted', () => {
+    const origin = { GUEST_ORIGIN: 'https://stay.example.com' }
+    expect(parseEnv({ ...VALID, ...TOKEN, ...origin })).toMatchObject(TOKEN)
+    expect(parseEnv({ ...VALID, ...origin })).toMatchObject(origin)
+  })
+})
+
+describe('getEnv: warning while the second factor is off', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  async function bootWith(extra: Record<string, string>): Promise<string> {
+    for (const [name, value] of Object.entries({ ...VALID, ...extra })) {
+      vi.stubEnv(name, value)
+    }
+    vi.resetModules()
+    const written: string[] = []
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk))
+      return true
+    })
+    const fresh = await import('./env')
+    fresh.getEnv()
+    fresh.getEnv()
+    return written.join('')
+  }
+
+  test('logs one warning when OWNER_SECOND_FACTOR is off', async () => {
+    const output = await bootWith({ OWNER_SECOND_FACTOR: 'off' })
+    expect(output.match(/owner_second_factor_off/g)).toHaveLength(1)
+    expect(output).toContain('"level":"warn"')
+  })
+
+  test('logs nothing when the second factor is on', async () => {
+    expect(await bootWith({})).not.toContain('owner_second_factor_off')
+  })
+})
+
+describe('parseEnv: deliberate pauses', () => {
+  test('takes on or off for door codes and guest messages, nothing else', () => {
+    const env = parseEnv({ ...VALID, DOOR_CODES: 'off', GUEST_MESSAGES: 'on' })
+    expect([env.DOOR_CODES, env.GUEST_MESSAGES]).toEqual(['off', 'on'])
+    for (const variable of ['DOOR_CODES', 'GUEST_MESSAGES']) {
+      expect(() => parseEnv({ ...VALID, [variable]: 'paused' })).toThrow(
+        new RegExp(`${variable}: invalid`),
+      )
+    }
+  })
+})
+
+describe('.env.example', () => {
+  const example = readFileSync(
+    fileURLToPath(new URL('../../.env.example', import.meta.url)),
+    'utf8',
+  )
+  /** Set by Railway or refused outright: named in a comment, never given a line of their own. */
+  const NEVER_SET_BY_HAND = new Set([
+    'RAILWAY_ENVIRONMENT_NAME',
+    'BETTER_AUTH_SECRETS',
+  ])
+
+  /** The spare rotation keys after V2: named once as a range in the key-rotation comment, not one line each. */
+  const SPARE_ROTATION_KEY = /^DATA_KEY_V[3-9]$/
+  const ROTATION_RANGE = 'DATA_KEY_V2 .. DATA_KEY_V9'
+
+  test('has a line for every variable the app reads, so a fresh copy names them all', () => {
+    const missing = ENV_KEYS.filter((key) => {
+      if (SPARE_ROTATION_KEY.test(key)) return !example.includes(ROTATION_RANGE)
+      return NEVER_SET_BY_HAND.has(key)
+        ? !example.includes(key)
+        : !new RegExp(`^${key}=`, 'm').test(example)
+    })
+    expect(missing).toEqual([])
   })
 })

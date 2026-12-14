@@ -1,19 +1,33 @@
-// Test support for the ЕСТИ flow database tests (*.db.test.ts in this folder): stays written with plain SQL (the
+// Test support for the ЕСТИ flow database tests (*.db.test.ts in this folder): stays written through test/support/insert-stay.ts (the
 // flows folder may not reach module schemas), guests through the check-in repo, deps, and a log capture for the "no
 // personal value in logs" checks. Made-up people only. Test support only; nothing in the app imports this file.
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
-import { addGuest, getOrCreateCheckIn, updateGuest } from '#/modules/check-in'
+import {
+  addGuest,
+  getOrCreateCheckIn,
+  updateGuest,
+} from '#/modules/check-in/index.server'
 import type { Identity } from '#/modules/check-in'
-import { listStayRegistrations } from '#/modules/registration'
-import type { RegistrationRecord } from '#/modules/registration'
+import { listStayRegistrations } from '#/modules/registration/index.server'
+import type { RegistrationRecord } from '#/modules/registration/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import type { ExportEstiDeps } from './export-esti'
-import type { RegistrationPlanDeps } from './plan-registrations'
+import {
+  lockRegistrations,
+  settleStays,
+  stayIdsToPlan,
+} from './plan-registrations'
+import type { RegistrationPlanDeps, SettledStay } from './plan-registrations'
+import type { StayWindow } from '#/modules/stays/index.server'
+import { err, ok } from '#/shared/result'
+import type { Result } from '#/shared/result'
+import { insertStay as insertStayRow } from '../../test/support/insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -89,9 +103,7 @@ export const PERSONAL_VALUES: readonly string[] = [IVAN, ANNA, LUCA].flatMap(
 )
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate registration, registration_batch, guest, check_in, stay, audit_log cascade`,
-  )
+  await resetDatabase(db)
   await db.execute(
     sql`update apartment set esti_avg_night_price = 120.00, esti_place_uin = ${A10_PLACE}, floor = 3 where id = ${A10_ID}`,
   )
@@ -111,12 +123,13 @@ export interface StayOver {
 export async function insertStay(over: StayOver = {}): Promise<string> {
   const id = newId()
   bookingId += 1
-  const apartmentId = over.apartmentId === undefined ? A10_ID : over.apartmentId
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, times_overridden, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${apartmentId}, 'confirmed', 'confirmed', 'airbnb',
-      ${over.arrivalOn ?? '2027-01-10'}, ${over.departureOn ?? '2027-01-12'}, false, now(), now())`)
+  await insertStayRow(db, {
+    id,
+    beds24BookingId: bookingId,
+    apartmentId: over.apartmentId,
+    arrivalOn: over.arrivalOn,
+    departureOn: over.departureOn,
+  })
   return id
 }
 
@@ -189,6 +202,46 @@ export function planDepsAt(
   stayTimes: StayTimeSettings = TIMES,
 ): RegistrationPlanDeps {
   return { db, cipher, hashKey: HASH_KEY, now: () => now, stayTimes }
+}
+
+/** A settled stay as the tests read it: the pending rows ready for a file are given by id. */
+export interface SettledView extends Omit<SettledStay, 'exportable'> {
+  readonly exportableIds: readonly string[]
+}
+
+export interface SettleSummary {
+  readonly stays: readonly SettledView[]
+  readonly added: number
+  readonly voided: number
+}
+
+/**
+ * Plans one stay, or a window of stays, the way the export and the batch actions do: inside a transaction that holds
+ * the registration lock, through the same `settleStays` and `stayIdsToPlan` they call. Returns what changed, with the
+ * stay's blockers. Not the app's code: the app has no entry point of its own for planning alone.
+ */
+export async function settleRegistrations(
+  target: { readonly stayId: string } | { readonly window: StayWindow },
+  deps: RegistrationPlanDeps,
+): Promise<Result<SettleSummary, 'stay_not_found' | 'invalid_window'>> {
+  return deps.db.transaction(async (tx) => {
+    await lockRegistrations(tx)
+    const ids =
+      'stayId' in target
+        ? ok([target.stayId])
+        : await stayIdsToPlan(tx, deps.cipher, target.window)
+    if (!ids.ok) return ids
+    const settled = await settleStays(tx, deps, ids.value)
+    if ('stayId' in target && settled.length === 0) return err('stay_not_found')
+    return ok({
+      stays: settled.map(({ exportable, ...rest }) => ({
+        ...rest,
+        exportableIds: exportable.map((row) => row.registrationId),
+      })),
+      added: settled.reduce((sum, stay) => sum + stay.added, 0),
+      voided: settled.reduce((sum, stay) => sum + stay.voided, 0),
+    })
+  })
 }
 
 export function exportDepsAt(

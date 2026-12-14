@@ -1,5 +1,6 @@
 // Every word of the check-in page, in English and Bulgarian (decision 86). Field problems come from the server as
 // codes (`err_<code>` for errors, `warn_<code>` for soft warnings); an unknown code falls back to a general message.
+import type { FieldErrorCode, FieldWarningCode } from '#/modules/check-in'
 import { defineCatalogue } from '#/ui'
 import type { Translate } from '#/ui'
 
@@ -23,6 +24,35 @@ export const checkInMessages = defineCatalogue({
     stepRules: 'House rules',
     stepPrivacy: 'Privacy',
     stepReview: 'Review',
+    // Before you start, and the short privacy notice (the full one opens from it)
+    startTitle: 'Before you start',
+    needDocument: 'Your ID card or passport',
+    needTime: 'About two minutes per guest',
+    needSaved: 'Saved as you go, so you can come back',
+    start: 'Start',
+    exit: 'Exit',
+    privacyWhoLabel: 'Who',
+    privacyWhyLabel: 'Why',
+    privacyWhereLabel: 'Where',
+    privacyShortWhy:
+      'The law requires every accommodation to keep a register of its guests. We ask for nothing else: no email, no phone, no photo of your document.',
+    privacyShortWhere:
+      'The details go to the Ministry of Tourism through its ЕСТИ register.',
+    privacyRead: 'Read the full notice',
+    privacyDialogTitle: 'Privacy notice',
+    privacyClose: 'Back to check-in',
+    privacyWhoTitle: 'Who holds and receives your data',
+    privacyRightsTitle: 'Your rights',
+    privacyKept: 'Kept: {period}',
+    // The card's parts
+    partAbout: 'About you',
+    partAboutOther: 'About the guest',
+    partDocument: 'Identity document',
+    partReview: 'Check the details',
+    editPart: 'Edit',
+    editPartOf: 'Edit: {part}',
+    name: 'Name',
+    notFilled: 'Not filled in',
     back: 'Back',
     continue: 'Continue',
     saving: 'Saving…',
@@ -30,6 +60,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Could not save the draft. Check your connection. What you typed is still on this page.',
     generalError: 'Something went wrong. Please try again.',
+    busyTryAgain:
+      'Busy right now. Nothing you typed is lost; please try again in a moment.',
     errLeadExists:
       'Your own details were already started, maybe on another phone. Reload the page to continue.',
     errTooMany: 'This booking cannot take more guests.',
@@ -41,6 +73,7 @@ export const checkInMessages = defineCatalogue({
     leadLede:
       'Enter your own details first, as they appear in your identity document. Everything you type is saved on the server as you go, so you can leave and come back.',
     leadSaved: 'Your details are saved.',
+    leadSavedReload: 'Saved. Reload to continue.',
     leadSavedFor: 'Saved for {name}.',
     savedNoCorrections: 'To correct saved details, please message your host.',
     // The card
@@ -66,6 +99,8 @@ export const checkInMessages = defineCatalogue({
     documentNumberHint: 'Letters and digits only, as printed on the document.',
     documentCountry: 'Issuing country',
     documentIssuedOn: 'Date of issue',
+    issueDateNotPrinted: 'My document has no date of issue printed on it',
+    issueDateNotPrintedShort: 'Not printed on the document',
     arrivalOn: 'Arrives on',
     departureOn: 'Leaves on',
     ownDatesHint: 'Leave both empty if this guest stays for the whole booking.',
@@ -94,6 +129,15 @@ export const checkInMessages = defineCatalogue({
     guestsLater:
       'You can come back to this link later and add the rest. Each guest can have their own arrival date.',
     addGuest: 'Add a guest',
+    shareTitle: 'Share with your group',
+    shareText:
+      'The others can add themselves on their own phones through this same link.',
+    shareWarning:
+      'Share only with people staying with you. The link opens your stay.',
+    shareButton: 'Share the link',
+    shareCopied: 'Link copied. Send it to the people staying with you.',
+    shareFailed:
+      'Could not share. Copy the address from your browser’s address bar.',
     guestNumber: 'Guest {number}',
     guestComplete: 'Saved',
     guestDraft: 'Not finished',
@@ -103,6 +147,7 @@ export const checkInMessages = defineCatalogue({
     // House rules
     rulesTitle: 'House rules',
     rulesVersion: 'Version {version}',
+    rulesFull: 'Read the full rules',
     rulesAccept: 'I have read the house rules and I accept them',
     rulesAccepted: 'You accepted version {version} of the house rules.',
     rulesChanged:
@@ -127,11 +172,9 @@ export const checkInMessages = defineCatalogue({
     privacyIdData: 'Your identity details',
     privacyIdPurpose: 'The guest register required by law',
     privacyIdBasis: 'Legal duty (GDPR Art. 6(1)(c))',
-    privacyIdKept: '2 years after check-out',
     privacyRulesData: 'Acceptance of the house rules',
     privacyRulesPurpose: 'Proof of what you accepted',
     privacyRulesBasis: 'Legitimate interest (GDPR Art. 6(1)(f))',
-    privacyRulesKept: '2 years after check-out',
     privacyAuditData: 'Audit log of who opened your data',
     privacyAuditPurpose: 'Protecting your data and accountability',
     privacyAuditBasis: 'Legitimate interest (GDPR Art. 6(1)(f))',
@@ -139,7 +182,14 @@ export const checkInMessages = defineCatalogue({
     privacyReportsData: 'Problem reports',
     privacyReportsPurpose: 'Fixing what you report',
     privacyReportsBasis: 'Legitimate interest (GDPR Art. 6(1)(f))',
-    privacyReportsKept: '90 days after check-out',
+    // The retention lines are built from the settings (privacy-periods.ts), not written here.
+    privacyAfterCheckOut: '{period} after check-out',
+    periodYear: '{count} year',
+    periodYears: '{count} years',
+    periodMonth: '{count} month',
+    periodMonths: '{count} months',
+    periodDay: '{count} day',
+    periodDays: '{count} days',
     privacyRights:
       'You may ask for access to your data, for corrections, for erasure (as far as the legal duty allows), to restrict or object to its use, and you may complain to the Commission for Personal Data Protection (КЗЛД). To use these rights, message your host in the booking platform chat.',
     othersToldTitle: 'Tell the other guests',
@@ -169,6 +219,7 @@ export const checkInMessages = defineCatalogue({
     doneTitle: 'Check-in complete',
     doneBody: 'Thank you. Your details are saved and are not shown again.',
     doneGuests: 'Guests saved',
+    doneToAccess: 'Door code and how to get in',
     doneToStay: 'Back to your stay',
     // Problems with a field (server codes)
     err_required: 'This is needed.',
@@ -224,6 +275,35 @@ export const checkInMessages = defineCatalogue({
     stepRules: 'Правила за дома',
     stepPrivacy: 'Поверителност',
     stepReview: 'Преглед',
+    // Преди да започнете и краткото уведомление (пълното се отваря от него)
+    startTitle: 'Преди да започнете',
+    needDocument: 'Вашата лична карта или паспорт',
+    needTime: 'Около две минути на гост',
+    needSaved: 'Запазва се, докато пишете, и можете да се върнете',
+    start: 'Започнете',
+    exit: 'Изход',
+    privacyWhoLabel: 'Кой',
+    privacyWhyLabel: 'Защо',
+    privacyWhereLabel: 'Къде',
+    privacyShortWhy:
+      'Законът изисква всяко място за настаняване да води регистър на гостите. Не искаме нищо друго: нито имейл, нито телефон, нито снимка на документа ви.',
+    privacyShortWhere:
+      'Данните отиват в Министерството на туризма през регистъра ЕСТИ.',
+    privacyRead: 'Прочетете пълното уведомление',
+    privacyDialogTitle: 'Уведомление за поверителност',
+    privacyClose: 'Назад към регистрацията',
+    privacyWhoTitle: 'Кой държи и получава данните ви',
+    privacyRightsTitle: 'Вашите права',
+    privacyKept: 'Срок: {period}',
+    // Частите на картата
+    partAbout: 'За вас',
+    partAboutOther: 'За госта',
+    partDocument: 'Документ за самоличност',
+    partReview: 'Проверете данните',
+    editPart: 'Промени',
+    editPartOf: 'Промени: {part}',
+    name: 'Име',
+    notFilled: 'Не е попълнено',
     back: 'Назад',
     continue: 'Напред',
     saving: 'Запазване…',
@@ -231,6 +311,8 @@ export const checkInMessages = defineCatalogue({
     draftFailed:
       'Черновата не можа да се запази. Проверете връзката. Написаното остава на страницата.',
     generalError: 'Нещо се обърка. Опитайте отново.',
+    busyTryAgain:
+      'В момента сме заети. Нищо от въведеното не се губи; опитайте отново след малко.',
     errLeadExists:
       'Вашите данни вече са започнати, може би на друг телефон. Презаредете страницата, за да продължите.',
     errTooMany: 'Резервацията не може да поеме повече гости.',
@@ -241,6 +323,7 @@ export const checkInMessages = defineCatalogue({
     leadLede:
       'Първо попълнете собствените си данни, както са в личния ви документ. Всичко написано се запазва на сървъра в движение, така че можете да излезете и да се върнете.',
     leadSaved: 'Вашите данни са запазени.',
+    leadSavedReload: 'Запазено. Презаредете страницата, за да продължите.',
     leadSavedFor: 'Запазено за {name}.',
     savedNoCorrections: 'За поправка на запазени данни пишете на домакина.',
     citizenship: 'Гражданство',
@@ -264,6 +347,8 @@ export const checkInMessages = defineCatalogue({
     documentNumberHint: 'Само букви и цифри, както са отпечатани в документа.',
     documentCountry: 'Издаващата държава',
     documentIssuedOn: 'Дата на издаване',
+    issueDateNotPrinted: 'В документа ми няма отпечатана дата на издаване',
+    issueDateNotPrintedShort: 'Не е отпечатана в документа',
     arrivalOn: 'Пристига на',
     departureOn: 'Заминава на',
     ownDatesHint: 'Оставете двете празни, ако гостът е за цялата резервация.',
@@ -290,6 +375,16 @@ export const checkInMessages = defineCatalogue({
     guestsLater:
       'Можете да се върнете към тази връзка по-късно и да добавите останалите. Всеки гост може да има своя дата на пристигане.',
     addGuest: 'Добави гост',
+    shareTitle: 'Споделете с групата си',
+    shareText:
+      'Останалите могат да се добавят сами от своите телефони през същата връзка.',
+    shareWarning:
+      'Споделяйте само с хората, които са отседнали с вас. Връзката отваря вашия престой.',
+    shareButton: 'Споделете връзката',
+    shareCopied:
+      'Връзката е копирана. Изпратете я на хората, които са отседнали с вас.',
+    shareFailed:
+      'Не успяхме да споделим. Копирайте адреса от адресната лента на браузъра.',
     guestNumber: 'Гост {number}',
     guestComplete: 'Запазен',
     guestDraft: 'Неприключен',
@@ -298,6 +393,7 @@ export const checkInMessages = defineCatalogue({
     newGuestTitle: 'Нов гост',
     rulesTitle: 'Правила за дома',
     rulesVersion: 'Версия {version}',
+    rulesFull: 'Прочетете всички правила',
     rulesAccept: 'Прочетох правилата за дома и ги приемам',
     rulesAccepted: 'Приехте версия {version} на правилата за дома.',
     rulesChanged:
@@ -321,11 +417,9 @@ export const checkInMessages = defineCatalogue({
     privacyIdData: 'Данните от личния ви документ',
     privacyIdPurpose: 'Регистърът на гостите по закон',
     privacyIdBasis: 'Законово задължение (GDPR, чл. 6, пар. 1, б. „в“)',
-    privacyIdKept: '2 години след напускането',
     privacyRulesData: 'Приемането на правилата за дома',
     privacyRulesPurpose: 'Доказателство какво сте приели',
     privacyRulesBasis: 'Законен интерес (GDPR, чл. 6, пар. 1, б. „е“)',
-    privacyRulesKept: '2 години след напускането',
     privacyAuditData: 'Журнал кой е отварял данните ви',
     privacyAuditPurpose: 'Защита на данните и отчетност',
     privacyAuditBasis: 'Законен интерес (GDPR, чл. 6, пар. 1, б. „е“)',
@@ -333,7 +427,13 @@ export const checkInMessages = defineCatalogue({
     privacyReportsData: 'Съобщения за проблем',
     privacyReportsPurpose: 'Отстраняване на подаденото',
     privacyReportsBasis: 'Законен интерес (GDPR, чл. 6, пар. 1, б. „е“)',
-    privacyReportsKept: '90 дни след напускането',
+    privacyAfterCheckOut: '{period} след напускането',
+    periodYear: '{count} година',
+    periodYears: '{count} години',
+    periodMonth: '{count} месец',
+    periodMonths: '{count} месеца',
+    periodDay: '{count} ден',
+    periodDays: '{count} дни',
     privacyRights:
       'Можете да поискате достъп до данните си, поправка, изтриване (доколкото законовото задължение позволява), ограничаване или възражение срещу обработването, както и да подадете жалба до Комисията за защита на личните данни (КЗЛД). За тези права пишете на домакина в чата на платформата за резервации.',
     othersToldTitle: 'Информирайте другите гости',
@@ -361,6 +461,7 @@ export const checkInMessages = defineCatalogue({
     doneTitle: 'Настаняването е завършено',
     doneBody: 'Благодарим. Данните ви са запазени и не се показват отново.',
     doneGuests: 'Запазени гости',
+    doneToAccess: 'Кодът за вратата и как да влезете',
     doneToStay: 'Обратно към престоя',
     err_required: 'Това е необходимо.',
     err_not_allowed: 'Това не се иска за вашето гражданство.',
@@ -419,14 +520,53 @@ type IssueKey = Extract<
   `err_${string}` | `warn_${string}`
 >
 
-/** The text for a server problem code; a code with no text of its own gets the general one. */
+// The words of every code the rules can return, keyed by the module's own code lists: a new code fails to compile
+// here until it has its words in both languages. 'invalid' and 'entry_method_invalid' are not the guest's to fix on
+// a field, so they show the general message.
+const ERROR_WORDS = {
+  invalid: 'err_invalid',
+  required: 'err_required',
+  not_allowed: 'err_not_allowed',
+  date_invalid: 'err_date_invalid',
+  name_too_long: 'err_name_too_long',
+  name_not_cyrillic: 'err_name_not_cyrillic',
+  name_not_latin: 'err_name_not_latin',
+  sex_invalid: 'err_sex_invalid',
+  country_invalid: 'err_country_invalid',
+  egn_invalid: 'err_egn_invalid',
+  document_type_invalid: 'err_document_type_invalid',
+  document_number_invalid: 'err_document_number_invalid',
+  document_number_too_long: 'err_document_number_too_long',
+  birth_date_in_future: 'err_birth_date_in_future',
+  issued_on_in_future: 'err_issued_on_in_future',
+  issued_before_birth: 'err_issued_before_birth',
+  arrival_before_stay: 'err_arrival_before_stay',
+  arrival_after_stay: 'err_arrival_after_stay',
+  departure_before_stay: 'err_departure_before_stay',
+  departure_after_stay: 'err_departure_after_stay',
+  departure_not_after_arrival: 'err_departure_not_after_arrival',
+  entry_method_invalid: 'err_invalid',
+} as const satisfies Record<FieldErrorCode, IssueKey>
+const WARNING_WORDS = {
+  recommended_missing: 'warn_recommended_missing',
+  name_has_diacritics: 'warn_name_has_diacritics',
+  egn_checksum_mismatch: 'warn_egn_checksum_mismatch',
+  egn_birth_date_unreadable: 'warn_egn_birth_date_unreadable',
+  egn_birth_date_mismatch: 'warn_egn_birth_date_mismatch',
+  egn_sex_mismatch: 'warn_egn_sex_mismatch',
+  birth_date_implausible: 'warn_birth_date_implausible',
+} as const satisfies Record<FieldWarningCode, IssueKey>
+
+/**
+ * The text for a server problem code. The server's code arrives as a plain string, so one this page does not know
+ * (a newer server) gets the general message instead of a bare code.
+ */
 export function issueMessage(
   t: CheckInT,
   kind: 'error' | 'warning',
   code: string,
 ): string {
-  const key = `${kind === 'error' ? 'err' : 'warn'}_${code}`
-  return Object.hasOwn(checkInMessages.en, key)
-    ? t(key as IssueKey)
-    : t('err_invalid')
+  const words: Readonly<Record<string, IssueKey>> =
+    kind === 'error' ? ERROR_WORDS : WARNING_WORDS
+  return t(Object.hasOwn(words, code) ? words[code] : 'err_invalid')
 }

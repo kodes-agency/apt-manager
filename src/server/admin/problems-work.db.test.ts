@@ -9,11 +9,11 @@ import {
   insertStay,
   resetTables,
 } from '#/flows/check-in-flows.test-support'
+import { listStayProblemsForAdmin } from '#/flows/problem-admin'
 import { reportProblem } from '#/flows/report-problem'
 import { testServices } from '#/flows/scheduled/jobs.test-support'
 import {
   loadProblemsView,
-  loadStayProblems,
   openProblemText,
   resolveProblemFromAdmin,
 } from './problems-work'
@@ -102,8 +102,9 @@ describe('the problems page', () => {
     const other = await insertStay()
     const mine = await send(stayId, 'x')
     await send(other, 'y')
-    expect((await loadStayProblems(services, stayId)).map((p) => p.id)).toEqual(
-      [mine],
-    )
+    // The stay page's detail load reads its list through this flow function.
+    expect(
+      (await listStayProblemsForAdmin(services.db, stayId)).map((p) => p.id),
+    ).toEqual([mine])
   })
 })

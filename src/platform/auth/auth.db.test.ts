@@ -29,11 +29,16 @@ const db = drizzle(inject('databaseUrl'), { schema: authSchema })
 const app = createAuth(db, SETTINGS)
 const bootstrap = createAuth(db, { ...SETTINGS, ownerBootstrap: true })
 
+// The sign-in limits are on here as in production, so each call comes from its own address unless a test picks one.
+let lastIp = 0
+const nextIp = (): string => `192.0.2.${(lastIp = (lastIp % 250) + 1)}`
+
 async function call(
   auth: Auth,
   path: string,
   jar: CookieJar,
   body?: Record<string, unknown>,
+  ip: string = nextIp(),
 ): Promise<{ status: number; data: Record<string, unknown> | null }> {
   const response = await auth.handler(
     new Request(`${BASE_URL}/api/auth${path}`, {
@@ -42,6 +47,7 @@ async function call(
         'content-type': 'application/json',
         origin: BASE_URL,
         cookie: jar.header(),
+        'x-real-ip': ip,
       },
       body: body ? JSON.stringify(body) : undefined,
     }),
@@ -219,6 +225,91 @@ describe('signing in', () => {
       .where(eq(authSchema.session.id, signedIn!.session.id))
     const stale = await call(app, '/passkey/generate-register-options', jar)
     expect(stale.status).toBe(403)
+  })
+})
+
+describe('rate limits', () => {
+  // Set explicitly, so they hold whatever NODE_ENV says (this test runs with NODE_ENV=test).
+  test.each([
+    ['password sign-in', '/sign-in/email', { ...OWNER, password: 'wrong' }],
+    ['authenticator code', '/two-factor/verify-totp', { code: '000000' }],
+    ['recovery code', '/two-factor/verify-backup-code', { code: 'wrong' }],
+  ])(
+    'a fourth %s try from one address within 10 s is refused, and other addresses are not',
+    async (_name, path, body) => {
+      const ip = nextIp()
+      const statuses: number[] = []
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        statuses.push(
+          (await call(app, path, createCookieJar(), body, ip)).status,
+        )
+      }
+      expect(statuses.slice(0, 3)).not.toContain(429)
+      expect(statuses[3]).toBe(429)
+      expect((await call(app, path, createCookieJar(), body)).status).not.toBe(
+        429,
+      )
+    },
+  )
+})
+
+describe('second-factor lockout per account', () => {
+  async function failSecondFactor(jar: CookieJar, path: string) {
+    const code =
+      path === '/two-factor/verify-totp'
+        ? wrongTotpCode(secondFactor.setupKey)
+        : 'wrong-code'
+    return (await call(app, path, jar, { code })).status
+  }
+
+  test('ten wrong codes in a row, from any addresses and either factor, lock it in the database for 15 minutes', async () => {
+    const failures: number[] = []
+    // Two sign-ins, five wrong codes each (one challenge takes at most five), every request from a new address.
+    for (let challenge = 0; challenge < 2; challenge += 1) {
+      const jar = createCookieJar()
+      await call(app, '/sign-in/email', jar, OWNER)
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const path =
+          attempt % 2 === 0
+            ? '/two-factor/verify-totp'
+            : '/two-factor/verify-backup-code'
+        failures.push(await failSecondFactor(jar, path))
+      }
+    }
+    expect(failures).not.toContain(200)
+    expect(failures).not.toContain(429)
+
+    // A new server (a restart) still refuses the right code: the count is kept in the database.
+    const restarted = createAuth(db, SETTINGS)
+    const jar = createCookieJar()
+    await call(restarted, '/sign-in/email', jar, OWNER)
+    const locked = await call(restarted, '/two-factor/verify-totp', jar, {
+      code: totpCode(secondFactor.setupKey),
+    })
+    expect(locked.status).toBe(429)
+    expect(await currentSession(jar)).toBeNull()
+    const [row] = await db
+      .select({ lockedUntil: authSchema.twoFactor.lockedUntil })
+      .from(authSchema.twoFactor)
+    const lockMinutes =
+      ((row.lockedUntil?.getTime() ?? 0) - Date.now()) / 60_000
+    expect(lockMinutes).toBeGreaterThan(14)
+    expect(lockMinutes).toBeLessThanOrEqual(15)
+
+    // Once the lock has passed, the right code signs in and the count starts again.
+    await db
+      .update(authSchema.twoFactor)
+      .set({ lockedUntil: sql`now() - interval '1 second'` })
+    const after = createCookieJar()
+    await call(app, '/sign-in/email', after, OWNER)
+    const verified = await call(app, '/two-factor/verify-totp', after, {
+      code: totpCode(secondFactor.setupKey),
+    })
+    expect(verified.status).toBe(200)
+    const [reset] = await db
+      .select({ failures: authSchema.twoFactor.failedVerificationCount })
+      .from(authSchema.twoFactor)
+    expect(reset.failures).toBe(0)
   })
 })
 

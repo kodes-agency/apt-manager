@@ -1,6 +1,6 @@
 // The guests of the stay: names and a "saved" mark only, never ID data (spec 3.1, 3.2). Another guest can be added
 // now or later through the link, each with their own arrival day (decision 81). Saved guests are not edited here:
-// corrections go through the host.
+// corrections go through the host. Once the lead guest is saved, the link can be shared with the others.
 import { useState } from 'react'
 import { Button, Cluster, Notice, Stack, StatusPill, Text, useT } from '#/ui'
 import type { CheckInFormView } from '#/server/guest/check-in'
@@ -8,11 +8,13 @@ import { DraftCard } from './DraftCard'
 import { displayName } from './form-model'
 import { checkInMessages } from './messages'
 import { PrivacyNotice } from './PrivacyNotice'
+import { ShareWithGroup } from './ShareWithGroup'
+import type { Refreshed } from './check-in-steps'
 
 interface GuestsSectionProps {
   readonly token: string
   readonly form: CheckInFormView
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<Refreshed>
   readonly onUnavailable: () => void
 }
 
@@ -26,12 +28,23 @@ export function GuestsSection({
 }: GuestsSectionProps) {
   const t = useT(checkInMessages)
   const [editing, setEditing] = useState<Editing>(null)
+  const [hasRefreshFailed, setHasRefreshFailed] = useState(false)
   const { guests, counts } = form.checkIn
   const shown = guests.filter((guest) => !guest.purged)
+  const isLeadSaved = shown.some(
+    (guest) => guest.isLead && guest.status === 'confirmed',
+  )
+
+  // Back to the list, read again; if the read fails the list says so (it may be behind).
+  async function closeCard() {
+    const refreshed = await refresh()
+    setHasRefreshFailed(refreshed === 'failed')
+    setEditing(null)
+  }
 
   if (editing !== null) {
     const draft = shown.find((guest) => guest.id === editing.guestId)
-    // Another guest may open the shared link on their own phone: the notice comes before their ID fields too (GR-1).
+    // Another guest may open the shared link on their own phone: the notice comes before their ID fields too.
     return (
       <Stack gap="lg">
         <PrivacyNotice />
@@ -41,12 +54,8 @@ export function GuestsSection({
           form={form}
           isLead={draft?.isLead ?? false}
           guestId={editing.guestId}
-          onConfirmed={() => {
-            void refresh().then(() => setEditing(null))
-          }}
-          onCancel={() => {
-            void refresh().then(() => setEditing(null))
-          }}
+          onConfirmed={() => void closeCard()}
+          onCancel={() => void closeCard()}
           onUnavailable={onUnavailable}
         />
       </Stack>
@@ -55,6 +64,9 @@ export function GuestsSection({
 
   return (
     <Stack gap="md">
+      {hasRefreshFailed ? (
+        <Notice tone="danger">{t('generalError')}</Notice>
+      ) : null}
       <Text>
         {t('guestsEntered', {
           confirmed: counts.confirmed,
@@ -116,6 +128,7 @@ export function GuestsSection({
           {t('addGuest')}
         </Button>
       </Cluster>
+      {isLeadSaved ? <ShareWithGroup token={token} /> : null}
     </Stack>
   )
 }

@@ -8,6 +8,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -25,10 +26,11 @@ import type {
   FieldCipher,
   FieldLocation,
 } from '#/platform/crypto/field-encryption'
+import { enumOrNull, readEnum, readEnumOrNull } from '#/platform/db/read-enum'
 import { logError } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import type { AuditDb } from '#/modules/audit'
+import type { AuditDb } from '#/modules/audit/index.server'
 import { applyGrantEvent } from './model/grant-state'
 import type {
   GrantEvent,
@@ -38,6 +40,7 @@ import type {
 import type { DiffAction } from './model/diff'
 import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from './model/pin'
 import type { NewGrant } from './model/plan-grant'
+import type { AccessPointLabel } from './model/label'
 import type { AccessPoint, Grant, GrantStatus } from './model/types'
 import { PROVIDER_ERROR_KINDS } from './provider'
 import type { ProviderErrorKind } from './provider'
@@ -49,9 +52,8 @@ import {
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-  accessGrant,
-  accessPoint,
-} from './schema'
+} from './model/code-lists'
+import { accessGrant, accessPoint } from './schema'
 
 /** The Drizzle client or a transaction. */
 export type AccessDb = AuditDb
@@ -72,6 +74,7 @@ const pinSchema = z
   .max(PIN_MAX_LENGTH)
 const staticCodeSchema = z.string().min(1)
 const instructionsSchema = z.object({ en: z.string(), bg: z.string() })
+const labelSchema = z.object({ en: z.string(), bg: z.string() })
 
 /** Statuses the reconciler still has work for, whatever the end time. */
 const OPEN_STATUSES: readonly GrantStatus[] = [
@@ -88,28 +91,10 @@ const PIN_HOLDING_STATUSES: readonly GrantStatus[] = [
 // ---------------------------------------------------------------------------------------------------------------
 // Reading rows into the model
 
-function member<T extends string>(
-  list: readonly T[],
-  value: string,
-): T | undefined {
-  return list.find((item) => item === value)
-}
-
-function required<T extends string>(
-  list: readonly T[],
-  value: string,
-  what: string,
-): T {
-  const found = member(list, value)
-  if (found === undefined)
-    throw new Error(`Stored ${what} is not a known value`)
-  return found
-}
-
 /** Only a provider error kind is ever stored or returned as `lastError`; anything else becomes 'unknown'. */
 function errorKindOf(value: string | null): ProviderErrorKind | null {
   if (value === null) return null
-  return member(PROVIDER_ERROR_KINDS, value) ?? 'unknown'
+  return enumOrNull(PROVIDER_ERROR_KINDS, value) ?? 'unknown'
 }
 
 function pinLocation(id: string): FieldLocation {
@@ -148,7 +133,7 @@ function grantFromRow(
     replacesGrantId: row.replacesGrantId,
     providerKeyName: row.providerKeyName,
     pin,
-    status: required(ACCESS_GRANT_STATUSES, row.status, 'grant status'),
+    status: readEnum(ACCESS_GRANT_STATUSES, row.status, 'access_grant.status'),
     revokeHeld: row.revokeHeld,
     attempts: row.attempts,
     deleteAttempts: row.deleteAttempts,
@@ -159,14 +144,11 @@ function grantFromRow(
     startsAt: row.startsAt,
     endsAt: row.endsAt,
     firstShownAt: row.firstShownAt,
-    revokeReason:
-      row.revokeReason === null
-        ? null
-        : required(
-            ACCESS_GRANT_REVOKE_REASONS,
-            row.revokeReason,
-            'revoke reason',
-          ),
+    revokeReason: readEnumOrNull(
+      ACCESS_GRANT_REVOKE_REASONS,
+      row.revokeReason,
+      'access_grant.revoke_reason',
+    ),
     revokedAt: row.revokedAt,
     chatSentAt: row.chatSentAt,
     createdAt: row.createdAt,
@@ -177,14 +159,14 @@ function pointFromRow(row: PointRow): AccessPoint {
   return {
     id: row.id,
     apartmentId: row.apartmentId,
-    kind: required(ACCESS_POINT_KINDS, row.kind, 'access point kind'),
-    method: required(ACCESS_POINT_METHODS, row.method, 'access point method'),
+    kind: readEnum(ACCESS_POINT_KINDS, row.kind, 'access_point.kind'),
+    method: readEnum(ACCESS_POINT_METHODS, row.method, 'access_point.method'),
     providerDeviceId: row.providerDeviceId,
-    role: required(ACCESS_POINT_ROLES, row.role, 'access point role'),
-    showFrom: required(
+    role: readEnum(ACCESS_POINT_ROLES, row.role, 'access_point.role'),
+    showFrom: readEnum(
       ACCESS_POINT_SHOW_FROM,
       row.showFrom,
-      'access point show_from',
+      'access_point.show_from',
     ),
     active: row.active,
     sortOrder: row.sortOrder,
@@ -238,6 +220,30 @@ export async function listAccessPoints(
     .where(where)
     .orderBy(asc(accessPoint.sortOrder), asc(accessPoint.id))
   return rows.map(pointFromRow)
+}
+
+/** A point's name and apartment, for the owner's stay page (a moved stay's old door too; nothing decrypted). */
+export interface AccessPointName {
+  readonly id: string
+  readonly name: string
+  readonly apartmentId: string | null
+}
+
+/** The names of the points with these ids, active or not; unknown ids are left out. */
+export async function listPointNamesByIds(
+  db: AccessDb,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, AccessPointName>> {
+  if (ids.length === 0) return new Map()
+  const rows = await db
+    .select({
+      id: accessPoint.id,
+      name: accessPoint.name,
+      apartmentId: accessPoint.apartmentId,
+    })
+    .from(accessPoint)
+    .where(inArray(accessPoint.id, [...ids]))
+  return new Map(rows.map((row) => [row.id, row]))
 }
 
 export interface ReconcilerGrantsQuery {
@@ -304,7 +310,7 @@ export async function listGrantIdsForStay(
 }
 
 /**
- * What `newDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
+ * What `planNewDoorCode` needs: every grant of the stay, plus every grant whose PIN may be on a keypad the stay's grants
  * use (for the "unique on that keypad" rule).
  */
 export async function loadGrantsForNewCode(
@@ -325,6 +331,42 @@ export async function loadGrantsForNewCode(
   )
   const seen = new Set(ofStay.map((g) => g.id))
   return [...ofStay, ...onKeypads.filter((g) => !seen.has(g.id))]
+}
+
+/** Statuses of a code that was sent to a keypad and is not known to be gone. */
+const SENT_STATUSES: readonly GrantStatus[] = [
+  'creating',
+  'confirmed',
+  'revoking',
+]
+
+export interface UnendedSentGrant {
+  readonly stayId: string
+  readonly status: GrantStatus
+}
+
+/**
+ * Codes sent to a keypad whose window has not ended (no PIN read): what may still open a door. The door-code pause
+ * reminder uses it to find codes waiting to be removed while nothing removes them.
+ */
+export async function listUnendedSentGrants(
+  db: AccessDb,
+  now: Date,
+): Promise<readonly UnendedSentGrant[]> {
+  const rows = await db
+    .select({ stayId: accessGrant.stayId, status: accessGrant.status })
+    .from(accessGrant)
+    .where(
+      and(
+        inArray(accessGrant.status, [...SENT_STATUSES]),
+        gt(accessGrant.endsAt, now),
+      ),
+    )
+    .orderBy(asc(accessGrant.createdAt), asc(accessGrant.id))
+  return rows.map((r) => ({
+    stayId: r.stayId,
+    status: readEnum(ACCESS_GRANT_STATUSES, r.status, 'access_grant.status'),
+  }))
 }
 
 /** True when the stay has a live (planned, creating or confirmed), not held grant on this access point. */
@@ -368,6 +410,8 @@ export async function loadGuestAccessData(
 
 export interface AccessPointContent {
   readonly name: string
+  /** The name in both languages; null = `name` on every page (accessPointTitle). */
+  readonly label: AccessPointLabel | null
   /** The lockbox or other static code, decrypted. */
   readonly staticCode: string | null
   readonly instructions: { readonly en: string; readonly bg: string } | null
@@ -395,6 +439,15 @@ function readInstructions(row: PointRow): AccessPointContent['instructions'] {
   return null
 }
 
+/** A stored label the app cannot read is logged (the point id only) and treated as none: the name shows instead. */
+function readLabel(row: PointRow): AccessPointLabel | null {
+  if (row.label === null) return null
+  const parsed = labelSchema.safeParse(row.label)
+  if (parsed.success) return parsed.data
+  logError('access_label_invalid', null, { accessPointId: row.id })
+  return null
+}
+
 /** What the guest page shows for the access points it picked: name, decrypted static code and the instructions. */
 export async function loadAccessPointContent(
   db: AccessDb,
@@ -411,6 +464,7 @@ export async function loadAccessPointContent(
       row.id,
       {
         name: row.name,
+        label: readLabel(row),
         staticCode: readStaticCode(cipher, row),
         instructions: readInstructions(row),
         guideId: row.guideId,

@@ -1,7 +1,7 @@
 // The owner's acknowledge against a real Postgres: the alert row and its audit entry, a second tap, unknown and
 // resolved alerts.
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
-import { resolveAlertsByDedupeKey } from '#/modules/alerts'
+import { resolveAlertsByDedupeKey } from '#/modules/alerts/index.server'
 import { newId } from '#/shared/ids'
 import { auditRows, db } from './access-flows.test-support'
 import {

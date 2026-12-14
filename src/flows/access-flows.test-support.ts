@@ -4,18 +4,20 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { inject, vi } from 'vitest'
+import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import type { AccessProvider, AccessSettings, Grant } from '#/modules/access'
-import { loadGrantsForStay } from '#/modules/access'
+import { loadGrantsForStay } from '#/modules/access/index.server'
 import {
   getOrCreateCheckIn,
   markCheckInCompleted,
   markCheckInReleased,
-} from '#/modules/check-in'
+} from '#/modules/check-in/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import { createFieldCipher } from '#/platform/crypto/field-encryption'
 import { newId } from '#/shared/ids'
 import { reconcileAccess } from './reconcile-access'
 import type { ReconcileAccessDeps } from './reconcile-access'
+import { insertStay as insertStayRow } from '../../test/support/insert-stay'
 
 export const db = drizzle(inject('databaseUrl'))
 export const cipher = createFieldCipher({
@@ -53,9 +55,7 @@ export const minutesAfter = (from: Date, minutes: number): Date =>
   new Date(from.getTime() + minutes * 60_000)
 
 export async function resetTables(): Promise<void> {
-  await db.execute(
-    sql`truncate access_grant, access_point, guest_link, check_in, stay, integration_state, audit_log cascade`,
-  )
+  await resetDatabase(db)
 }
 
 let bookingId = 81_000_000
@@ -66,26 +66,25 @@ export interface StayOver {
   readonly arrivalOn?: string
   readonly departureOn?: string
   readonly checkOutAt?: Date | null
+  /** The booking channel; Airbnb when not given. */
+  readonly channel?: 'airbnb' | 'booking' | 'vrbo' | 'direct' | 'other'
 }
 
 export async function insertStay(over: StayOver = {}): Promise<{
   readonly id: string
   readonly bookingId: number
 }> {
-  const id = newId()
-  bookingId += 1
-  const apartmentId = over.apartmentId === undefined ? A10_ID : over.apartmentId
-  const status = over.status ?? 'confirmed'
   const overridden = over.checkOutAt !== undefined && over.checkOutAt !== null
-  await db.execute(sql`
-    insert into stay (id, beds24_booking_id, beds24_room_id, apartment_id, status, beds24_status, channel,
-      arrival_on, departure_on, check_out_at, times_overridden, beds24_modified_at, last_synced_at)
-    values (${id}, ${bookingId}, 761494, ${apartmentId}, ${status},
-      ${status === 'cancelled' ? 'cancelled' : 'confirmed'}, 'airbnb',
-      ${over.arrivalOn ?? '2027-01-10'}, ${over.departureOn ?? '2027-01-12'},
-      ${over.checkOutAt ? over.checkOutAt.toISOString() : null}, ${overridden},
-      now(), now())`)
-  return { id, bookingId }
+  return insertStayRow(db, {
+    beds24BookingId: (bookingId += 1),
+    apartmentId: over.apartmentId,
+    status: over.status,
+    arrivalOn: over.arrivalOn,
+    departureOn: over.departureOn,
+    checkOutAt: over.checkOutAt ?? null,
+    timesOverridden: overridden,
+    channel: over.channel,
+  })
 }
 
 export async function updateStay(

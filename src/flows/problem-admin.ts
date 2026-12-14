@@ -4,21 +4,19 @@
 //   id only), so every reading of a guest's words leaves a trace.
 // - Resolving closes the report and its `problem_report` alert in one transaction, audited as `problem_resolved` with
 //   the category and whether a note was written (never the note). The owner can still resolve the alert alone on the
-//   alerts page (ADM-1, resolve-alert.ts); that leaves the report open.
+//   alerts page (resolve-alert.ts); that leaves the report open.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { problemReportAlertKey } from '#/modules/alerts'
+import { resolveAlertsByDedupeKey } from '#/modules/alerts/index.server'
+import { recordAudit } from '#/modules/audit/index.server'
+import { PROBLEM_CATEGORIES, parseOwnerNote } from '#/modules/problems'
 import {
-  problemReportAlertKey,
-  resolveAlertsByDedupeKey,
-} from '#/modules/alerts'
-import { recordAudit } from '#/modules/audit'
-import {
-  PROBLEM_CATEGORIES,
   getProblemReport,
-  parseOwnerNote,
   resolveProblemReport,
-} from '#/modules/problems'
+} from '#/modules/problems/index.server'
 import type { ProblemCategory } from '#/modules/problems'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { isRowId, stayShortId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
@@ -137,11 +135,12 @@ export interface ProblemText {
 /** The report's text and the owner's note, for the owner only; every call writes a `problem_report_viewed` row. */
 export async function readProblemText(
   db: AppDb,
+  cipher: FieldCipher,
   input: { readonly reportId: string },
 ): Promise<Result<ProblemText, 'not_found'>> {
   if (!isRowId(input.reportId)) return err('not_found')
   return db.transaction(async (tx) => {
-    const report = await getProblemReport(tx, input.reportId)
+    const report = await getProblemReport(tx, cipher, input.reportId)
     if (report === null) return err('not_found')
     await recordAudit(tx, {
       actor: 'owner',
@@ -163,6 +162,7 @@ export type ResolveProblemError = 'not_found' | 'invalid'
 
 export async function resolveProblemByOwner(
   db: AppDb,
+  cipher: FieldCipher,
   input: {
     readonly reportId: string
     readonly ownerNote: string | null
@@ -173,7 +173,7 @@ export async function resolveProblemByOwner(
   if (!note.ok) return err('invalid')
   if (!isRowId(input.reportId)) return err('not_found')
   return db.transaction(async (tx) => {
-    const resolved = await resolveProblemReport(tx, {
+    const resolved = await resolveProblemReport(tx, cipher, {
       id: input.reportId,
       ownerNote: note.value,
       at: input.now,

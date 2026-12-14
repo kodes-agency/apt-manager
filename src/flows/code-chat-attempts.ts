@@ -1,4 +1,4 @@
-// The chat send's attempts per grant (A6), kept in `integration_state` under `access.chat.<grantId>` (no migration):
+// The chat send's attempts per grant, kept in `integration_state` under `access.chat.<grantId>` (no migration):
 // definite refusals and "maybe sent" outcomes (a timeout or an unreadable reply may have delivered the message).
 // After MAX_CHAT_REFUSALS refusals or MAX_CHAT_MAYBE_SENT maybe-sent tries the step gives up on the grant and the
 // owner is alerted (`code_chat_failed`: send it by hand); after a maybe-sent try it waits CHAT_MAYBE_SENT_WAIT_MINUTES
@@ -14,9 +14,10 @@ import {
   deleteStateValuesExcept,
   readStateValue,
   writeStateValue,
-} from './integration-state'
+} from '#/platform/state/integration-state'
+import type { StateKey, StateKeyPrefix } from '#/platform/state/keys'
 
-export const CHAT_STATE_PREFIX = 'access.chat.'
+export const CHAT_STATE_PREFIX = 'access.chat.' satisfies StateKeyPrefix
 /** Definite refusals before the step gives up on a grant. */
 export const MAX_CHAT_REFUSALS = 3
 /** Tries whose outcome is unknown before the step gives up on a grant. */
@@ -49,7 +50,7 @@ export type ChatAttempts = z.infer<typeof attemptsSchema>
 
 export type ChatReadiness = 'ready' | 'waiting' | 'gave_up' | 'sent_by_hand'
 
-const keyOf = (grantId: string): string => `${CHAT_STATE_PREFIX}${grantId}`
+const keyOf = (grantId: string): StateKey => `${CHAT_STATE_PREFIX}${grantId}`
 
 export function readChatAttempts(
   db: AppDb,

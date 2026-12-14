@@ -166,7 +166,7 @@ again on the first live `GUESTLINK` messages (step 16 for Booking.com).
 
 ### P0.3 Live MRZ scanner on the owner's phone (done; three checks left)
 
-The spike `spikes/mrz-scan` is a live, guided in-page camera scanner. It reads only the code lines of an ID
+The spike `spikes/mrz-scan` (since deleted, in git history; the reader is now `src/modules/mrz` and `pnpm bench:mrz` measures it) is a live, guided in-page camera scanner. It reads only the code lines of an ID
 card back or a passport photo page and works out the date of issue from the MRZ expiry for Bulgarian
 documents ([decision 77](decisions.md#changes-after-the-mrz-spike-2026-12-07)). It worked on the
 owner's iPhone on 2026-12-07. The figures (163 unit tests, 18 end-to-end tests, 8 of 8 public specimens
@@ -186,7 +186,7 @@ Still to do:
 
 | 3 | A Bulgarian ID card **without an end date** (holders 58+), if one is available | Decides the date-of-issue rule (decisions, open question) |
 
-Neither blocks phase 1. The scanner's CSP is known from the spike (`spikes/mrz-scan/scripts/serve.mjs`): `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'` (tesseract with `workerBlobURL: false`), `connect-src 'self'`, `img-src 'self' blob: data:` and `Permissions-Policy: camera=(self)`. There is no `worker-src blob:`. It is applied to the check-in page in item 1.5.
+Neither blocks phase 1. The scanner's CSP is known from the spike (`spikes/mrz-scan/scripts/serve.mjs`, in git history; the policy now lives in `src/platform/csp.ts`): `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'` (tesseract with `workerBlobURL: false`), `connect-src 'self'`, `img-src 'self' blob: data:` and `Permissions-Policy: camera=(self)`. There is no `worker-src blob:`. It is applied to the check-in page in item 1.5.
 
 ### P0.4 Stack spike on Railway (about 3 days)
 
@@ -252,7 +252,7 @@ Rules for each feature are in the [product spec](product-spec.md#3-what-v1-does)
 | 1.2 | Beds24 sync: token cache and refresh, webhook route (secret header, quick 200, dedupe on booking id + `modifiedTime` recorded only with a successful apply, 500 on failure), reconcile pull (interval from P0.2), room map 761494→A10 and 761495→A11 with 761531 as unassigned, status handling (`new` as booked, sub-status `noShow`) | Yes | 4.5 |
 | 1.3 | Guest link on the property-branded domain (decision 79): random token stored as a hash, expiry after the stay, rate limit, `GUESTLINK` write-back with the stored info-item id from `links.cutover_on`, admin "resend" (reads the link back from Beds24) and "replace link", link held with a protected code | Token and expiry rules | 2.5 |
 | 1.4 | Check-in form: whole party including children, ЕСТИ fields only (required fields per the four citizenship groups in one table: Bulgarian, EU/EEA/Swiss, OECD, other; date of issue required for the first three and stored encrypted, decision 83), Bulgarian and foreign rules, document optional under 18. **Lead-guest minimum and adding guests later** (decision 81): check-in is complete once the lead guest is confirmed ("Save guest") and the house rules are accepted; the others are added later through the link with their own arrival dates; the stay shows "guests missing" until all are entered. **Each guest saved on the server as it is added** (decision 92). House-rules acceptance with version and time (text from `checkin.house_rules`) is **required to submit** (decision 89). Privacy notice and confirmation, review screen, English and Bulgarian (Bulgarian when the browser language is `bg`, with a switch, decision 86) | Validation | 6 |
-| 1.5 | MRZ: wire the live guided scanner of the `spikes/mrz-scan` spike into the form (decision 77), pre-fill and confirm, date of issue worked out from the expiry for Bulgarian documents (typed otherwise), Cyrillic name suggestions the guest confirms, truncation and sex `<` prompts, alpha-3 to alpha-2 table, blocked-camera hint with copy link (decision 93), licences page; check-in page CSP (`connect-src 'self'` plus what the scanner needs) | Parsing, mapping and date-of-issue rules | 2.5 |
+| 1.5 | MRZ: wire the live guided scanner of the `spikes/mrz-scan` spike (in git history) into the form (decision 77), pre-fill and confirm, date of issue worked out from the expiry for Bulgarian documents (typed otherwise), Cyrillic name suggestions the guest confirms, truncation and sex `<` prompts, alpha-3 to alpha-2 table, blocked-camera hint with copy link (decision 93), licences page; check-in page CSP (`connect-src 'self'` plus what the scanner needs) | Parsing, mapping and date-of-issue rules | 2.5 |
 | 1.6 | ЕСТИ export: CSV writer (NEW rows first), batches, "mark submitted", correction rows (in the CSV once O5 or P0.5 confirms the matching; until then a "corrections due" list), per-apartment ЕСТИ settings and default night price, arrival-day reminder | Yes (incl. a guest added later gets a NEW row with their own arrival and departure dates; the 20:00 reminder covers a stay with guests missing) | 3 |
 | 1.7 | Door codes: SwitchBot client (signing, `keyList` decryption, call counter), desired-code rules, start-time clamp, PIN reuse, reconciler every 5 min, confirmation, capped deletes and "revoke unverified", environment prefix, lockbox fallback, daily cleanup and battery check, "release access without check-in", **door code also sent in the platform chat** once check-in is complete and the code is confirmed (decision 94, the way P0.2 step 15 chose), **"new door code"** (decision 98), code recreated for an early check-in or late check-out override (decision 100) | Yes | 7 |
 | 1.8 | Alerts: `Notifier` with Telegram and email, one open alert per subject, the alert kinds of [decision 70](decisions.md#changes-after-the-doc-review-2026-11-22) (incl. link not opened, check-in missing, code changed), no personal data in alerts, **the three "way in" kinds repeat** on Telegram every `alerts.repeat_minutes` (10–15) until the owner taps "acknowledge" (decision 84), and a held or revoke-unverified code that overlaps another stay repeats until resolved, job health (`last_success`) and the external monitor ping | Dedupe; repeat until acknowledged; no personal data | 2.5 |
@@ -292,7 +292,7 @@ alongside 1.11 and 1.12; it needs live channel sync (O1).
    app's export of the owner test stay matches it column for column. Manual entry stays ready as
    the fallback for the first real batch.
 4. All test-first suites and the Playwright guest path are green in CI.
-5. **Retention.** `retention.id_days` is set to 730 days (2 years from check-out), provisionally
+5. **Retention.** `retention.id_days` is set to 732 days (2 years from check-out, across a 29 February too), provisionally
    (decision 88). The accountant's answer (O7, now optional) or ЕСТИ's reply (O5) can still change it.
 6. **Alerts reach the owner.** A test alert of each channel (Telegram, email) and of the external
    job monitor was triggered once and arrived.

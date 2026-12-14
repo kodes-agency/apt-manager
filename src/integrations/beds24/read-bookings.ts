@@ -1,8 +1,9 @@
-// GET /bookings, page by page (about 100 bookings a page; `pages.nextPageExists`), as snapshots. One booking that
-// does not map fails the whole read with `invalid_response` rather than being skipped: a skipped booking could be a
-// guest's stay, and the pull's cursor must not move past it. The log names the booking id and our field names only.
+// GET /bookings, page by page (about 100 bookings a page; `pages.nextPageExists`), as snapshots. A booking that does
+// not map is not dropped and does not fail the read: it comes back in `invalid` next to the valid snapshots,
+// so one odd booking cannot hide the others, and the caller can keep its cursor in front of it (a skipped
+// booking could be a guest's stay). The log names the booking id and our field names only.
 import { z } from 'zod'
-import type { BookingSnapshot, SourceError } from '#/modules/stays'
+import type { BookingList, InvalidBooking, SourceError } from '#/modules/stays'
 import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
@@ -14,7 +15,6 @@ import type { Beds24Client } from './client'
 export const MAX_PAGES = 20
 
 export type Query = ReadonlyArray<readonly [string, string]>
-type Snapshots = ReadonlyArray<BookingSnapshot>
 
 const pageSchema = z.looseObject({
   data: z.array(z.unknown()),
@@ -22,8 +22,7 @@ const pageSchema = z.looseObject({
 })
 const refusedSchema = z.looseObject({ success: z.literal(false) })
 
-interface Page {
-  readonly snapshots: Snapshots
+interface Page extends BookingList {
   readonly hasNext: boolean
 }
 
@@ -38,16 +37,18 @@ function parsePage(body: unknown): Result<Page, SourceError> {
   const results = page.data.data.map((raw) =>
     snapshotFromBeds24(raw, { infoItemsRequested: true }),
   )
-  const failed = results.flatMap((r) => (r.ok ? [] : [r.error])).at(0)
-  if (failed !== undefined) {
+  const invalid: InvalidBooking[] = results.flatMap((r) =>
+    r.ok ? [] : [r.error],
+  )
+  for (const issue of invalid) {
     logInfo('beds24_booking_invalid', {
-      bookingId: failed.bookingId ?? 0,
-      fields: failed.fields.join('; '),
+      bookingId: issue.bookingId ?? 0,
+      fields: issue.fields.join('; '),
     })
-    return err(sourceError('invalid_response', 'A booking did not map'))
   }
   return ok({
     snapshots: results.flatMap((r) => (r.ok ? [r.value] : [])),
+    invalid,
     hasNext: page.data.pages?.nextPageExists === true,
   })
 }
@@ -56,8 +57,8 @@ async function readFrom(
   client: Beds24Client,
   query: Query,
   page: number,
-  before: Snapshots,
-): Promise<Result<Snapshots, SourceError>> {
+  before: BookingList,
+): Promise<Result<BookingList, SourceError>> {
   if (page > MAX_PAGES) {
     return err(sourceError('invalid_response', 'Too many booking pages'))
   }
@@ -67,15 +68,18 @@ async function readFrom(
   if (!reply.ok) return reply
   const parsed = parsePage(reply.value.body)
   if (!parsed.ok) return parsed
-  const all = [...before, ...parsed.value.snapshots]
+  const all: BookingList = {
+    snapshots: [...before.snapshots, ...parsed.value.snapshots],
+    invalid: [...before.invalid, ...parsed.value.invalid],
+  }
   if (!parsed.value.hasNext) return ok(all)
   return readFrom(client, query, page + 1, all)
 }
 
-/** Every booking the query matches, across pages. */
+/** Every booking the query matches, across pages: the ones that mapped, and the ones that did not. */
 export function readBookings(
   client: Beds24Client,
   query: Query,
-): Promise<Result<Snapshots, SourceError>> {
-  return readFrom(client, query, 1, [])
+): Promise<Result<BookingList, SourceError>> {
+  return readFrom(client, query, 1, { snapshots: [], invalid: [] })
 }

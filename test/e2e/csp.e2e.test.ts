@@ -7,6 +7,7 @@
 import { chromium, webkit } from 'playwright'
 import type { Browser, BrowserType, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { hydrated } from '../support/page-helpers'
 
 const { url, origin, overviewFnId } = inject('server')
 const NONCE_SOURCE = /'nonce-([A-Za-z0-9+/]+={0,2})'/
@@ -38,13 +39,7 @@ interface Visit {
 
 /** React marks the elements it hydrated; none are marked if its scripts were blocked. */
 async function waitForHydration(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const main = document.querySelector('main')
-    return (
-      main !== null &&
-      Object.keys(main).some((key) => key.startsWith('__reactFiber$'))
-    )
-  })
+  await hydrated(page)
 }
 
 async function violations(page: Page): Promise<Array<string>> {
@@ -181,7 +176,7 @@ describe('the guest check-in page', () => {
     const response = await fetch(`${url}/s/some-token/check-in`)
     const policy = response.headers.get('content-security-policy')
     expect(policy).toContain("'wasm-unsafe-eval'")
-    // The camera shows through video.srcObject, so no blob: URL is needed (review MR-6).
+    // The camera shows through video.srcObject, so no blob: URL is needed.
     expect(policy).not.toContain('blob:')
     expect(policy).toMatch(/worker-src 'self'(;|$)/)
     expect(response.headers.get('permissions-policy')).toContain(

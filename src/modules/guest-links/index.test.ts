@@ -1,48 +1,43 @@
 import { describe, expect, test } from 'vitest'
 import * as guestLinks from './index'
+import * as guestLinksServer from './index.server'
 
 describe('guest-links public API', () => {
-  test('exposes the pure link rules, the repo queries, the fixed lists and nothing else', () => {
+  test('the pure door exposes the link rules and the fixed lists', () => {
     expect(Object.keys(guestLinks).sort()).toEqual([
-      'GENERIC_UNAVAILABLE',
       'GUEST_LINK_REVOKE_REASONS',
-      'LINK_WRITE_ERROR_KINDS',
-      'MAX_WRITE_TRIES',
+      'issueLink',
+      'linkFailureSignal',
+      'linkState',
+      'parseGuestOrigin',
+      'planExpiryUpdate',
+      'planLinkForStay',
+      'planReleaseHeld',
+      'planReplace',
+      'resolveLink',
+      'writeEligibility',
+      'writeErrorKindOf',
+    ])
+  })
+
+  test('the server door exposes the repo queries and locks', () => {
+    expect(Object.keys(guestLinksServer).sort()).toEqual([
       'applyCancelPlan',
       'applyReplacePlan',
-      'buildGuestUrl',
       'findCurrentLink',
       'findLinkByTokenHash',
       'getLinkUrl',
       'insertLink',
-      'isPastExpiry',
-      'issueLink',
       'lastLinkWriteAt',
-      'linkFailureSignal',
-      'linkState',
       'listLinksNeedingWrite',
       'lockStayLinks',
       'markWriteFailed',
       'markWriteSucceeded',
-      'parseGuestOrigin',
-      'planCancellation',
-      'planExpiryUpdate',
-      'planLinkForStay',
-      'planReinstate',
-      'planReleaseHeld',
-      'planReplace',
       'purgeLinksExpiredBefore',
       'recordLinkOpen',
-      'recordOpen',
-      'recordWriteFailure',
-      'recordWriteSuccess',
-      'resolveLink',
       'setLinkExpiry',
       'tryLockStayLinks',
       'unholdLink',
-      'writeAfterLookUp',
-      'writeEligibility',
-      'writeErrorKindOf',
     ])
   })
 })

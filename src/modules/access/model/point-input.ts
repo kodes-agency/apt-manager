@@ -2,16 +2,18 @@
 // result, and the form shows each issue next to its field. The static (lockbox) code is a secret: it is never in an
 // issue message, only the field name.
 import { z } from 'zod'
-import { DEVICE_ID_PATTERN } from '#/modules/alerts'
 import { ROW_ID_PATTERN } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
+import { DEVICE_ID_PATTERN } from '../provider'
 import {
   ACCESS_POINT_KINDS,
   ACCESS_POINT_METHODS,
   ACCESS_POINT_ROLES,
   ACCESS_POINT_SHOW_FROM,
-} from '../schema'
+} from './code-lists'
+import { labelOf } from './label'
+import type { AccessPointLabel } from './label'
 
 const MAX_NAME = 80
 const MAX_STATIC_CODE = 40
@@ -30,6 +32,8 @@ const staticCodeField = z
 const rawSchema = z.strictObject({
   apartmentId: z.string().regex(ROW_ID_PATTERN).nullable(),
   name: z.string().trim().min(1).max(MAX_NAME),
+  // The name on Bulgarian pages; left out or empty = the name above on both.
+  nameBg: z.string().trim().max(MAX_NAME).optional(),
   kind: z.enum(ACCESS_POINT_KINDS),
   method: z.enum(ACCESS_POINT_METHODS),
   providerDeviceId: z.string().trim().nullable(),
@@ -58,6 +62,8 @@ export interface AccessPointInstructions {
 export interface AccessPointInput {
   readonly apartmentId: string | null
   readonly name: string
+  /** The guest-facing name in both languages, or null when there is no Bulgarian name. */
+  readonly label: AccessPointLabel | null
   readonly kind: (typeof ACCESS_POINT_KINDS)[number]
   readonly method: (typeof ACCESS_POINT_METHODS)[number]
   /** Set only for `provider_code`. */
@@ -151,6 +157,7 @@ export function parseAccessPointInput(
   return ok({
     apartmentId: raw.apartmentId,
     name: raw.name,
+    label: labelOf(raw.name, raw.nameBg),
     kind: raw.kind,
     method: raw.method,
     providerDeviceId: isProvider ? (raw.providerDeviceId ?? null) : null,

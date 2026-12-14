@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { SETTINGS, STAY_END, STAY_START, at, makeGrant } from './test-fixtures'
+import {
+  SETTINGS,
+  STAY_END,
+  STAY_START,
+  at,
+  makeGrant,
+} from './test-fixtures.test-support'
 import {
   DELETE_BACKOFF_MINUTES,
   RESEND_AFTER_MINUTES,
@@ -76,6 +82,30 @@ describe('creating codes', () => {
       code: { startsAt: at('2027-01-10T14:21:00Z'), endsAt: STAY_END },
     })
   })
+
+  test.each([
+    ['planned', makeGrant()],
+    [
+      'retrying',
+      makeGrant({
+        status: 'creating',
+        attempts: 1,
+        lastAttemptAt: at('2027-01-12T08:00:00Z'),
+      }),
+    ],
+  ])(
+    'a %s grant whose start would round up to its end is not sent with an empty window; the next run ends it',
+    (_name, grant) => {
+      expect(run([grant], [], at('2027-01-12T08:59:30Z')).actions).toEqual([])
+      expect(run([grant], [], STAY_END).actions).toEqual([
+        {
+          kind: 'transition',
+          grantId: 'grant-1',
+          event: { type: 'ended', at: STAY_END },
+        },
+      ])
+    },
+  )
 
   test('a late-appearing code is adopted, not created again', () => {
     expect(run([makeGrant()], [listed()]).actions).toEqual([
@@ -394,7 +424,7 @@ describe('two keypad codes with one grant name (a create that landed twice)', ()
   })
 })
 
-describe('a copy that keeps coming back gets the revoke back-off and cap (C3)', () => {
+describe('a copy that keeps coming back gets the revoke back-off and cap', () => {
   const second = listed({ id: '18' })
   const confirmed = makeGrant({
     status: 'confirmed',

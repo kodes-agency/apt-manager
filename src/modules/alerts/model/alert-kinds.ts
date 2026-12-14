@@ -1,8 +1,8 @@
 // The alert catalogue: every kind with its default severity and repeat mode. Some kinds change with the situation
 // (a near arrival, an overlapping stay); build-alert.ts applies those cases. The list of kinds itself lives in the
 // table's schema.ts, which also checks it in the database.
-import { ALERT_KINDS } from '../schema'
-import type { ALERT_SEVERITIES } from '../schema'
+import { ALERT_KINDS } from './code-lists'
+import type { ALERT_SEVERITIES } from './code-lists'
 
 export { ALERT_KINDS }
 
@@ -39,7 +39,7 @@ export const ALERT_CATALOGUE: Readonly<Record<AlertKind, KindDefaults>> = {
   battery_low: NORMAL,
   keypad_nearly_full: NORMAL,
   switchbot_calls_high: NORMAL,
-  sync_failing: NORMAL,
+  sync_failing: URGENT_ONCE, // new bookings and guest links stop while it lasts
   job_stale: NORMAL,
   esti_reminder: NORMAL,
   lockbox_code_change: NORMAL,
@@ -52,4 +52,9 @@ export const ALERT_CATALOGUE: Readonly<Record<AlertKind, KindDefaults>> = {
   device_missing: URGENT_ONCE,
   code_chat_failed: NORMAL,
   booking_ignored: NORMAL,
+  // A stay arrives soon and the guest has no link, or no way in: the owner must act before the guest does.
+  link_missing: URGENT_WAY_IN,
+  no_access_point: URGENT_WAY_IN,
+  // Door codes are paused while a guest arrives or a code should go: a forgotten pause must not stay silent.
+  door_codes_paused: URGENT_WAY_IN,
 }

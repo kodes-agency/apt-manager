@@ -1,7 +1,8 @@
 // The daily job (architecture section 7, `30 1 * * *` = 03:30–04:30 Sofia, its own lease, job `daily-checks`). Steps,
 // each isolated: keypad cleanup, keypad-nearly-full and battery checks (threshold `access.battery_low_percent`) →
-// their alerts; purge-expired (retention: personal data, PINs, old links, events, resolved alerts, audit rows), which
-// records its own `purge-expired` success. `daily-checks` records `last_success` only when no step failed. Settings are read once per run.
+// their alerts (paused by DOOR_CODES=off or the owner's pause setting: no SwitchBot call); purge-expired (retention:
+// personal data, PINs, old links, events, resolved alerts, audit rows), which records its own `purge-expired` success.
+// `daily-checks` records `last_success` only when no step failed. Settings are read once per run.
 import { createJobLease } from '#/platform/jobs/lease'
 import { runJob } from '#/platform/jobs/run-job'
 import type { JobOutcome } from '#/platform/jobs/run-job'
@@ -17,13 +18,19 @@ import {
   allClean,
   isCleanProviderOutcome,
   notConfigured,
+  paused,
   raiseDepsOf,
+  reportSwitchBotCredentials,
   runStep,
 } from './job-steps'
 import type { StepStatus } from './job-steps'
+import { scheduledJobTimes } from './job-times'
+import { isPaused, pausesOf } from './pauses'
 
 export const DAILY_CHECKS = 'daily-checks'
 const JOB = DAILY_CHECKS
+/** A daily run still going after this is failed (its lease kept, see `leaseSecondsFor`); it takes seconds. */
+export const DAILY_DEADLINE_MS = 10 * 60_000
 
 export interface DailyJobResult {
   readonly steps: {
@@ -34,9 +41,12 @@ export interface DailyJobResult {
 
 async function accessChecksStep(services: AppServices): Promise<StepStatus> {
   const { access } = services
-  if (access === null)
-    return notConfigured(JOB, 'daily-access-checks', 'switchbot')
   const settings = await readJobSettings(services.db)
+  const pauses = pausesOf(services, settings.ownerPauses)
+  if (isPaused(pauses, 'door_codes'))
+    return paused(JOB, 'daily-access-checks', 'door_codes', pauses.door_codes)
+  if (access === null)
+    return notConfigured(services, JOB, 'daily-access-checks', 'switchbot')
   const { provider, callCount } = access.openRun()
   const result = await runDailyAccessChecks({
     db: services.db,
@@ -50,12 +60,9 @@ async function accessChecksStep(services: AppServices): Promise<StepStatus> {
     dailyCallLimit: access.dailyCallLimit,
   })
   const { facts, ...judged } = dailyAccessAlertInput(result)
-  await raiseAlertsFrom(
-    'daily_access',
-    facts,
-    raiseDepsOf(services, settings.linkFailureUrgentHours),
-    judged,
-  )
+  const raise = raiseDepsOf(services, settings.linkFailureUrgentHours)
+  await raiseAlertsFrom('daily_access', facts, raise, judged)
+  await reportSwitchBotCredentials(result, raise)
   if (isCleanProviderOutcome(result.providerError)) return 'ok'
   logInfo('job_step_not_clean', {
     job: JOB,
@@ -107,6 +114,7 @@ export function runDailyJob(services: AppServices): Promise<JobOutcome> {
     {
       lease: createJobLease(services.db),
       log: { info: logInfo, error: logError },
+      ...scheduledJobTimes(JOB, DAILY_DEADLINE_MS),
     },
   )
 }

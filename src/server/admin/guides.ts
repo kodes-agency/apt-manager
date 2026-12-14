@@ -21,6 +21,7 @@ const MAX_TEXT = 5_000
 const MAX_LIST = 40
 
 const id = z.string().min(1).max(MAX_ID_LENGTH)
+const isoTime = z.string().max(40)
 const bilingual = z.object({
   en: z.string().max(MAX_TEXT),
   bg: z.string().max(MAX_TEXT),
@@ -61,8 +62,18 @@ export const getGuideEditor = createServerFn({ method: 'GET' })
 
 export const saveGuideFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
-  .validator(z.object({ guideId: id.nullable(), values: guideValues }))
-  .handler(({ data }) => saveGuide(getServices(), data.guideId, data.values))
+  .validator(
+    z.object({
+      guideId: id.nullable(),
+      values: guideValues,
+      // The guide's updatedAt as the page loaded it. Optional: a page from before this check has no field, and its
+      // save goes unchecked.
+      loadedUpdatedAt: isoTime.optional(),
+    }),
+  )
+  .handler(({ data }) =>
+    saveGuide(getServices(), data.guideId, data.values, data.loadedUpdatedAt),
+  )
 
 export const publishGuideFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
@@ -79,10 +90,23 @@ export const deleteGuideFn = createServerFn({ method: 'POST' })
 export const saveBlockFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(
-    z.object({ guideId: id, blockId: id.nullable(), block: blockValue }),
+    z.object({
+      guideId: id,
+      blockId: id.nullable(),
+      block: blockValue,
+      // The block's updatedAt as the page loaded it. Optional: a page from before this check has no field, and its
+      // save goes unchecked.
+      loadedUpdatedAt: isoTime.optional(),
+    }),
   )
   .handler(({ data }) =>
-    saveBlock(getServices(), data.guideId, data.blockId, data.block),
+    saveBlock(
+      getServices(),
+      data.guideId,
+      data.blockId,
+      data.block,
+      data.loadedUpdatedAt,
+    ),
   )
 
 export const deleteBlockFn = createServerFn({ method: 'POST' })

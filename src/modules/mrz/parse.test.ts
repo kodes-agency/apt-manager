@@ -4,7 +4,7 @@ import type { MrzParse } from './parse'
 import type { ParsedMrz } from './types'
 import { td1, td3 } from './mrz-lines.test-support'
 import type { Td3Spec } from './mrz-lines.test-support'
-import { egn } from './test-fixtures'
+import { egn } from './test-fixtures.test-support'
 
 // The real parser, loaded the way the app loads it (dynamic import only). Assigning it here also checks that the
 // `mrz` package's parse() fits the MrzParse type.
@@ -315,5 +315,70 @@ describe('parseMrzText: result shape', () => {
       throw new Error('unsupported format')
     }
     expect(parseMrzText(BG_ID_2024.join('\n'), throwing)).toBeNull()
+  })
+})
+
+describe('reading the individual fields', () => {
+  test('marks a name corrected by the parser even when its length was exact', () => {
+    const [card, data, name] = petrovCard()
+    const result = readOrFail([card, data, name.replace('O', '0')])
+    expect(result.fields.lastName).toBe('PETROV')
+    expect(result.nameLineRepaired).toBe(true)
+  })
+
+  test('recovers a numeric Bulgarian personal number on an ID card and passport', () => {
+    const [card, data, name] = petrovCard()
+    const digits = egn(1990, 1, 15)
+    const damaged = digits.replace('0', 'O')
+    const result = readOrFail([card, data.replace(digits, damaged), name])
+    expect(result.valid).toBe(true)
+    expect(result.fields.optional2).toBe(digits)
+
+    const personal = egn(2005, 3, 15)
+    const [page, line] = gbPassport({
+      issuer: 'BGR',
+      nationality: 'BGR',
+      birth: '050315',
+      personal,
+    })
+    const scan = readOrFail([
+      page,
+      line.replace(personal, personal.replace('0', 'O')),
+    ])
+    expect(scan.valid).toBe(true)
+    expect(scan.personalNumberCheckOk).toBe(true)
+    expect(scan.fields.personalNumber).toBe(personal)
+  })
+
+  test('does not guess when the birthday, issuer, ЕГН checksum or composite check disagrees', () => {
+    const good = egn(1985, 3, 15)
+    const bad = bumpDigit(good, 9)
+    for (const [personal, issuer, birth] of [
+      [good, 'BGR', '860315'],
+      [good, 'GBR', '850315'],
+      [bad, 'BGR', '850315'],
+    ] as const) {
+      const [page, line] = gbPassport({
+        issuer,
+        nationality: 'BGR',
+        birth,
+        personal,
+      })
+      expect(
+        readOrFail([page, line.replace(personal, personal.replace('0', 'O'))])
+          .valid,
+      ).toBe(false)
+    }
+    const [page, line] = gbPassport({
+      issuer: 'BGR',
+      nationality: 'BGR',
+      personal: good,
+    })
+    expect(
+      readOrFail([
+        page,
+        bumpDigit(line, 43).replace(good, good.replace('0', 'O')),
+      ]).valid,
+    ).toBe(false)
   })
 })

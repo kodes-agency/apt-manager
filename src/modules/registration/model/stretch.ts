@@ -25,7 +25,7 @@ const earlier = (a: string, b: string): string =>
 /**
  * The guest's own dates, each clamped into the stay's (a booking moved or shortened after the guest was added),
  * so a row is never reported outside the stay. Own dates that no longer overlap the stay at all are an
- * `invalid_dates`/`guestDates` issue: the owner must fix the guest's dates; nothing is guessed (M4).
+ * `invalid_dates`/`guestDates` issue: the owner must fix the guest's dates; nothing is guessed.
  */
 function clampedDates(
   stay: PlanStay,

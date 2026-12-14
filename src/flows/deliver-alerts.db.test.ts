@@ -5,8 +5,12 @@ import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { createFakeNotifier } from '#/integrations/fakes/notifier'
 import type { FakeNotifier } from '#/integrations/fakes/notifier'
-import { acknowledgeAlert, resolveAlertsByDedupeKey } from '#/modules/alerts'
-import type { Alert, Notifier, NotifyMessage } from '#/modules/alerts'
+import {
+  acknowledgeAlert,
+  resolveAlertsByDedupeKey,
+} from '#/modules/alerts/index.server'
+import type { Alert } from '#/modules/alerts/index.server'
+import type { Notifier, NotifyMessage } from '#/modules/alerts'
 import { captureLogs, db, insertStay } from './access-flows.test-support'
 import {
   ADMIN_ORIGIN,
@@ -88,6 +92,19 @@ describe('deliverAlerts', () => {
     expect(third.sent).toBe(0)
   })
 
+  test('a failing Beds24 sync goes to Telegram and email, once', async () => {
+    await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+    const fakes = channels()
+
+    await deliverAlerts(deps(T0, fakes))
+    await deliverAlerts(deps(minutesAfter(30), fakes))
+
+    expect(fakes.telegram.sent).toHaveLength(1)
+    expect(fakes.email.sent).toEqual([
+      expect.objectContaining({ urgency: 'urgent' }),
+    ])
+  })
+
   test('a normal alert goes by email only', async () => {
     await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
@@ -122,6 +139,76 @@ describe('deliverAlerts', () => {
     })
     await deliverAlerts(deps(minutesAfter(20), fakes))
     expect(fakes.telegram.sent).toHaveLength(2)
+  })
+
+  test('held repeats wait while the hold lasts and go on the first run after it; first sends are never held', async () => {
+    const held = await raiseDirect({ kind: 'times_not_set' }, T0)
+    await raiseDirect({ kind: 'code_not_working', stay: fakeStayRef() }, T0)
+    const fakes = channels()
+    const holdRepeats = (a: Alert) => a.id === held.id
+    const heldSends = () =>
+      fakes.telegram.sent.filter((m) =>
+        m.idempotencyKey?.startsWith(`${held.id}:`),
+      ).length
+
+    const first = await deliverAlerts(deps(T0, fakes, { holdRepeats }))
+    expect(first).toMatchObject({ sent: 4, repeatsHeld: 0 })
+
+    const during = await deliverAlerts(
+      deps(minutesAfter(10), fakes, { holdRepeats }),
+    )
+    expect(during).toMatchObject({ repeated: 1, repeatsHeld: 1 })
+    expect(heldSends()).toBe(1)
+
+    const after = await deliverAlerts(deps(minutesAfter(15), fakes))
+    expect(after).toMatchObject({ repeated: 1, repeatsHeld: 0 })
+    expect(heldSends()).toBe(2)
+  })
+
+  test('an urgent alert repeats by email at most every 30 minutes when only email is configured, and stops on acknowledge', async () => {
+    const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
+    const email = createFakeNotifier('email')
+
+    await deliverAlerts(deps(T0, { email }))
+    expect(email.sent).toHaveLength(1)
+
+    await deliverAlerts(deps(minutesAfter(10), { email }))
+    await deliverAlerts(deps(minutesAfter(29), { email }))
+    expect(email.sent).toHaveLength(1)
+
+    const repeat = await deliverAlerts(deps(minutesAfter(30), { email }))
+    expect(repeat).toMatchObject({ sent: 1, repeated: 1 })
+    expect(email.sent).toHaveLength(2)
+    expect(email.sent[1]?.idempotencyKey).not.toBe(
+      email.sent[0]?.idempotencyKey,
+    )
+
+    await deliverAlerts(deps(minutesAfter(55), { email }))
+    expect(email.sent).toHaveLength(2)
+    await deliverAlerts(deps(minutesAfter(60), { email }))
+    expect(email.sent).toHaveLength(3)
+
+    await acknowledgeAlertByOwner(alert.id, {
+      db,
+      now: () => minutesAfter(62),
+    })
+    await deliverAlerts(deps(minutesAfter(90), { email }))
+    expect(email.sent).toHaveLength(3)
+  })
+
+  test('a repeat setting above 30 minutes is kept for email repeats', async () => {
+    await raiseDirect({ kind: 'times_not_set' }, T0)
+    const email = createFakeNotifier('email')
+    await deliverAlerts(deps(T0, { email }, { repeatMinutes: 45 }))
+
+    await deliverAlerts(
+      deps(minutesAfter(30), { email }, { repeatMinutes: 45 }),
+    )
+    expect(email.sent).toHaveLength(1)
+    await deliverAlerts(
+      deps(minutesAfter(45), { email }, { repeatMinutes: 45 }),
+    )
+    expect(email.sent).toHaveLength(2)
   })
 
   test('mode 2 repeats until resolved; acknowledging does not stop it', async () => {
@@ -237,7 +324,7 @@ describe('deliverAlerts', () => {
     expect(logs).toContain('"kind":"unauthorized"')
   })
 
-  describe('a run that takes long or meets a channel that is down (A6)', () => {
+  describe('a run that takes long or meets a channel that is down', () => {
     const staleJob = (
       job: 'daily-checks' | 'pull-bookings' | 'purge-expired',
     ) => raiseDirect({ kind: 'job_stale', job, minutesSinceSuccess: 1500 }, T0)
@@ -293,6 +380,160 @@ describe('deliverAlerts', () => {
       expect(fakes.telegram.sent).toHaveLength(2)
     })
 
+    test('a rate-limited channel is not tried again in the same run', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      await raiseDirect(
+        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+        T0,
+      )
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rate_limited', detail: 'daily quota' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(fakes.email.attempts).toBe(1)
+      expect(result).toMatchObject({ failed: 1, skippedChannelDown: 1 })
+    })
+
+    test('every channel it tried went down before anything got through: no channel reached', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'unauthorized', detail: 'x' })
+      fakes.email.failAlways(DOWN)
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 0,
+        failed: 2,
+        noChannelReached: true,
+      })
+    })
+
+    test('one channel down while the other delivers is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'unauthorized', detail: 'x' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 1,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('nothing due is not a failure', async () => {
+      const fakes = channels()
+      expect((await deliverAlerts(deps(T0, fakes))).noChannelReached).toBe(
+        false,
+      )
+    })
+
+    // A wrong chat id comes back as `rejected` and a vendor outage as `unknown`: neither marks the channel down for
+    // the run, but when every send fails nothing reached the owner all the same.
+    test.each([
+      ['refused (a wrong chat id or address)', 'rejected'],
+      ['failed for an unknown reason (a vendor outage)', 'unknown'],
+    ] as const)(
+      'every send %s and nothing got through: no channel reached',
+      async (_case, kind) => {
+        await raiseDirect({ kind: 'times_not_set' }, T0)
+        const fakes = channels()
+        fakes.telegram.failAlways({ kind, detail: 'x' })
+        fakes.email.failAlways({ kind, detail: 'x' })
+
+        const result = await deliverAlerts(deps(T0, fakes))
+
+        expect(result).toMatchObject({
+          sent: 0,
+          failed: 2,
+          skippedChannelDown: 0,
+          noChannelReached: true,
+        })
+      },
+    )
+
+    test('a message one channel refuses while the other delivers is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'chat not found' })
+
+      const result = await deliverAlerts(deps(T0, fakes))
+
+      expect(result).toMatchObject({
+        sent: 1,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    // The retry of a channel that keeps refusing is a log line once the other channel reached the owner, whether that
+    // was in this run or an earlier one.
+    test('a later run that only retries the refused channel of an alert already delivered is not "no channel reached"', async () => {
+      await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
+
+      await deliverAlerts(deps(T0, fakes))
+      const later = await deliverAlerts(deps(minutesAfter(5), fakes))
+
+      expect(fakes.telegram.sent).toHaveLength(1)
+      expect(later).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('the same holds for an acknowledged alert whose repeats have stopped', async () => {
+      const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      fakes.email.failAlways({ kind: 'rejected', detail: 'bad address' })
+      await deliverAlerts(deps(T0, fakes))
+      await acknowledgeAlertByOwner(alert.id, {
+        db,
+        now: () => minutesAfter(1),
+      })
+
+      const later = await deliverAlerts(deps(minutesAfter(10), fakes))
+
+      expect(fakes.telegram.sent).toHaveLength(1)
+      expect(later).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: false,
+      })
+    })
+
+    test('an alert no channel has ever reached still fails every run', async () => {
+      await raiseDirect({ kind: 'sync_failing', source: 'pull' }, T0)
+      const fakes = channels()
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'x' })
+      fakes.email.failAlways({ kind: 'rejected', detail: 'x' })
+
+      await deliverAlerts(deps(T0, fakes))
+      const later = await deliverAlerts(deps(minutesAfter(5), fakes))
+
+      expect(later).toMatchObject({ sent: 0, noChannelReached: true })
+    })
+
+    test('a failed repeat of an alert already delivered is "no channel reached": repeats are the pager', async () => {
+      await raiseDirect({ kind: 'times_not_set' }, T0)
+      const fakes = channels()
+      await deliverAlerts(deps(T0, fakes))
+      fakes.telegram.failAlways({ kind: 'rejected', detail: 'x' })
+
+      const repeat = await deliverAlerts(deps(minutesAfter(10), fakes))
+
+      expect(repeat).toMatchObject({
+        sent: 0,
+        failed: 1,
+        noChannelReached: true,
+      })
+    })
+
     test.each(['acknowledged', 'resolved'] as const)(
       'an alert %s during the run is not repeated',
       async (change) => {
@@ -339,7 +580,7 @@ describe('deliverAlerts', () => {
     )
   })
 
-  test('a send that cannot be recorded is logged and the run goes on (A8)', async () => {
+  test('a send that cannot be recorded is logged and the run goes on', async () => {
     const broken = await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
       T0,
@@ -372,7 +613,7 @@ describe('deliverAlerts', () => {
     expect(logs).toContain(`"alertId":"${broken.id}"`)
   })
 
-  describe('channels that are not configured (A10)', () => {
+  describe('channels that are not configured', () => {
     test('each missing channel is logged once per run', async () => {
       await raiseDirect({ kind: 'times_not_set' }, T0)
       await raiseDirect(
@@ -407,6 +648,27 @@ describe('deliverAlerts', () => {
       const due = await deliverAlerts(deps(T0, {}))
 
       expect(due).toMatchObject({ sent: 0, noChannelConfigured: true })
+    })
+
+    test('the no-channel error line names the sends and carries no message field', async () => {
+      await raiseDirect(
+        { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },
+        T0,
+      )
+
+      const logs = await captureLogs(async () => {
+        await deliverAlerts(deps(T0, {}))
+      })
+
+      const line = logs
+        .split('\n')
+        .find((l) => l.includes('"event":"alerts_no_channel_configured"'))
+      expect(line).toBeDefined()
+      expect(JSON.parse(line ?? '{}')).toMatchObject({
+        level: 'error',
+        sends: 1,
+      })
+      expect(line).not.toContain('"message"')
     })
   })
 })
