@@ -41,7 +41,7 @@ describe('containerConfig', () => {
       switchbot: null,
       telegram: null,
       email: null,
-      healthcheckUrl: null,
+      healthcheck: null,
       isProduction: false,
       environmentName: 'local',
       doorCodesEnabled: true,
@@ -67,11 +67,12 @@ describe('containerConfig', () => {
       chatId: '-1001234',
     })
     expect(config.email).toEqual({
+      provider: 'resend',
       apiKey: ALL.RESEND_API_KEY,
       from: 'alerts@example.test',
       to: 'owner@example.test',
     })
-    expect(config.healthcheckUrl).toBe(ALL.HEALTHCHECK_PING_URL)
+    expect(config.healthcheck).toEqual({ url: ALL.HEALTHCHECK_PING_URL })
   })
 
   test('daily code cleanup is on only in the production environment with the production code prefix', () => {
@@ -95,7 +96,7 @@ describe('containerConfig', () => {
       parseEnv({ ...ALL, BEDS24_REFRESH_TOKEN: '', HEALTHCHECK_PING_URL: '' }),
     )
     expect(config.beds24).toBeNull()
-    expect(config.healthcheckUrl).toBeNull()
+    expect(config.healthcheck).toBeNull()
     expect(config.telegram).not.toBeNull()
   })
 
@@ -216,5 +217,70 @@ describe('missingRequiredIntegrations', () => {
     expect(
       missingRequiredIntegrations(containerConfig(parseEnv(BASE))),
     ).toEqual([])
+  })
+})
+
+describe('AWS alert routing', () => {
+  const keys = {
+    ALERT_AWS_REGION: 'eu-west-3',
+    ALERT_AWS_ACCESS_KEY_ID: 'AKIA' + 'X'.repeat(16),
+    ALERT_AWS_SECRET_ACCESS_KEY: 'y'.repeat(40),
+  }
+  const prod = {
+    ...BASE,
+    ...keys,
+    RAILWAY_ENVIRONMENT_NAME: 'production',
+    ALERT_EMAIL_FROM: 'alerts@example.test',
+    ALERT_EMAIL_TO: 'owner@example.test',
+  }
+  test('uses the SES email provider with the optional production heartbeat', () => {
+    const config = containerConfig(
+      parseEnv({ ...prod, HEALTHCHECK_CLOUDWATCH: 'on' }),
+    )
+    expect(config.email).toMatchObject({
+      provider: 'ses',
+      from: prod.ALERT_EMAIL_FROM,
+      to: prod.ALERT_EMAIL_TO,
+      region: keys.ALERT_AWS_REGION,
+    })
+    expect(config.healthcheck).toMatchObject({
+      aws: { region: keys.ALERT_AWS_REGION },
+    })
+    expect(missingRequiredIntegrations(config)).toEqual(['beds24', 'switchbot'])
+    const status = integrationSwitches(config)
+    expect(status).toMatchObject({ email: true, healthcheck: true })
+    for (const secret of [...Object.values(keys), prod.ALERT_EMAIL_TO])
+      expect(JSON.stringify(status)).not.toContain(secret)
+  })
+  test('a mail sender alone cannot imply monitor health', () => {
+    const config = containerConfig(parseEnv(prod))
+    expect(missingRequiredIntegrations(config)).toContain('healthcheck')
+  })
+  test.each([
+    { ALERT_AWS_SECRET_ACCESS_KEY: '' },
+    { ALERT_AWS_ACCESS_KEY_ID: '' },
+    { ALERT_AWS_REGION: '' },
+    { ALERT_AWS_REGION: 'eu-west-3.invalid/path' },
+    { ALERT_EMAIL_FROM: '' },
+    { ALERT_EMAIL_TO: '' },
+    { RESEND_API_KEY: ALL.RESEND_API_KEY },
+    {
+      HEALTHCHECK_CLOUDWATCH: 'on',
+      HEALTHCHECK_PING_URL: ALL.HEALTHCHECK_PING_URL,
+    },
+    { HEALTHCHECK_CLOUDWATCH: 'on', RAILWAY_ENVIRONMENT_NAME: 'staging' },
+  ])('refuses partial, ambiguous or unsafe combinations %#', (override) => {
+    const attempt = () => parseEnv({ ...prod, ...override })
+    expect(attempt).toThrow()
+    expect(attempt).not.toThrow(keys.ALERT_AWS_SECRET_ACCESS_KEY)
+  })
+  test('a production monitor requires credentials', () => {
+    expect(() =>
+      parseEnv({
+        ...BASE,
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        HEALTHCHECK_CLOUDWATCH: 'on',
+      }),
+    ).toThrow(/ALERT_AWS/)
   })
 })

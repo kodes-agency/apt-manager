@@ -1,5 +1,5 @@
 // What every Notifier must do, whatever channel is behind it: the same cases run against the fake notifier and the
-// Telegram and Resend adapters (on replayed replies). Alert text holds no secrets, but a vendor may echo parts of the
+// Telegram, Resend and SES adapters (on fixture replies). Alert text holds no secrets, but a vendor may echo parts of the
 // request, so the cases pin that no vendor text, token or key comes back in an error.
 import { describe, expect, test } from 'vitest'
 import type { Notifier, NotifyChannel, NotifyMessage } from '#/modules/alerts'

@@ -12,7 +12,7 @@ archived in [archive/saas-plan-2026-11-21/](archive/saas-plan-2026-11-21/).
 > owner login, CSRF, 5-minute jobs, service worker), the phase 1.1 foundation (module schemas and pure rules,
 > `src/shared/`, field encryption, the per-request CSP nonce, import rules; decisions 103–119) and the flows and
 > adapters on top of it: Beds24 sync and link write-back, check-in, door codes and the reconciler, ЕСТИ export,
-> alerts with the Telegram and Resend notifiers, the daily purge, the composition root (`src/container.ts`), and
+> alerts with Telegram and a Resend or SES email notifier, the daily purge, the composition root (`src/container.ts`), and
 > the guest and owner screens built so far (sections 4 and 7), including the live document scanner on the check-in page.
 > The code is on GitHub (public) and CI runs on every push to `master` and every pull request; Railway deploys `master` once CI is green (section 8). **Planned, not built:**
 > the Railway bucket and `sharp` (P0.4 check 4), the external job monitor (check 13; the
@@ -46,7 +46,7 @@ are in [Open questions](#11-open-questions).
 | Migrations | `pnpm db:generate` (`drizzle-kit generate`, a dev dependency) writes SQL committed in `drizzle/`; `pnpm db:migrate` (`scripts/migrate.mjs`, plain JavaScript on `drizzle-orm` and `pg`, so it needs no dev dependency) runs as Railway's **pre-deploy command**, with a 10 s `lock_timeout` | A failed migration stops the deploy, and the old container keeps serving. The expand/contract rule is in [section 8](#8-environments-secrets-ci) |
 | Scheduled work | croner 10 in the web service (UTC), started by a Nitro plugin, each run behind a Postgres lease in `job_lease` and under a deadline (P0.4 check 3, done; section 7) | `src/flows/scheduled/schedules.ts` lists each cron and its flows; `cadence.ts` holds the 5-minute cadence |
 | Admin login | Better Auth in the app: one owner account, passkey first, authenticator app (TOTP) backup, sign-up closed (decision 78) | [Section 9](#9-security) |
-| Alerts | Telegram Bot API (urgent) and Resend email, behind the `Notifier` port (`integrations/telegram`, `integrations/resend`, built); an external monitor for the jobs (`integrations/healthcheck` pings it) | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
+| Alerts | Telegram Bot API for urgent alerts, Resend or Amazon SES for email through the `Notifier` port, and an HTTPS monitor or CloudWatch for job health | The notifiers are built; the monitor account and the live bot are set up in P0.4 checks 8 and 13 |
 | Validation | Zod at every boundary | Forms, server functions, webhooks, vendor replies, settings |
 | Document scan | Live guided in-page scanner reading only the MRZ code lines (tesseract.js + Doubango `mrz.traineddata` + `mrz` parser; decision 77) | On the phone, lazy-loaded. The read rate is measured by `pnpm bench:mrz` (section 10) |
 | Offline | Hand-written service worker (`public/sw.js`, P0.4 check 10); an IndexedDB outbox (`src/pwa/problem-outbox.ts`) keeps problem reports sent without a connection; the other guest saves need one | `vite-plugin-pwa` does not build with TanStack Start today. Saves allowlisted guest pages only (network first; the saved copy with no connection, a 5xx, a 429 or no answer within 4 s; a 403, 404 or 410 deletes it, a 429 never does; check-in pages are never saved; a stay's saved pages are pruned together, 30 days after the last refresh of any of them from the network, by an explicit `x-saved-at` stamp) and built files (cache first); the manifest and favicons every page head names are saved with each page and served from the saved copy first, refreshed in the background (Safari holds a page's load until its manifest arrives); byte-range requests untouched. Guest pages call `saveForOffline()` so the first visit is kept too; the access page saves itself again, marked fresh, when a door code or the backup code appears while it is open, and the worker then replaces a copy it saved in the last 60 s. After check-in the home page also sends the whole stay's page list (home, access, report while open, every guide the stay sees; `-guest/stay-pages.ts`, at most 30), and the worker fetches the listed pages of the sender's own stay one at a time with the built files each names, skips a copy younger than 15 minutes (access) or 12 hours (the rest), stops at a 429, 5xx or lost connection without deleting anything, and deletes saved guides the list no longer names (decision 169). Admin pages, auth answers and server function results carry `Cache-Control: no-store` |
@@ -191,7 +191,8 @@ apt-manager/
 │   │   ├── switchbot/            AccessProvider: request signing, createKey, deleteKey, keyList, status
 │   │   ├── esti-csv/             (built) RegistrationChannel: ЕСТИ CSV writer
 │   │   ├── telegram/             (built) Notifier for urgent alerts
-│   │   ├── resend/               (built) Notifier for email
+│   │   ├── resend/               (built) Resend email notifier
+│   │   ├── aws/                  (built) SES email and an optional CloudWatch job metric
 │   │   ├── healthcheck/          (built) Pings the external job monitor
 │   │   ├── bucket/               Planned: MediaStore on the Railway bucket (S3-compatible), photo thumbnails with sharp
 │   │   └── fakes/                In-memory version of the access provider, booking source, guest messenger and notifier, for tests only (`no-fakes-in-app-code`); locally an unset integration is simply left out
@@ -519,8 +520,8 @@ and builds the real adapters, or none for an integration that is not configured.
 from the fakes (`src/flows/scheduled/jobs.test-support.ts`). A job that never recorded a success is judged from the
 time the process started, so a job that never runs after a deploy still raises `job_stale`.
 
-**In production, a run is clean only with a monitor and an alert channel.** No `HEALTHCHECK_PING_URL`, or neither Telegram
-nor email, makes the run unclean (`required_integration_missing`, logged at start and then at most once an hour), because
+**In production, a run is clean only with a monitor and an alert channel.** A missing monitor (HTTPS or CloudWatch) or a lack of both
+Telegram and email makes the run unclean (`required_integration_missing`, logged at start and then at most once an hour), because
 nobody would hear that the server stopped or that an alert had nowhere to go. Elsewhere those steps are skipped as before.
 
 **Start-up check.** The Nitro plugin builds the services at start, which parses the environment (with every refusal rule of
@@ -941,10 +942,17 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   token, a spent mail quota, a wrong chat id, a vendor outage), the delivery step fails (`alerts_undeliverable` in the log),
   so the run is not clean and the external monitor is not pinged. One failed run is enough: the monitor's 20-minute grace
   absorbs a single transient failure. One channel failing while the other delivers is a log line only.
-- **Job health:** if the scheduler breaks, the alerts it runs break too. Each successful
-  5-minute run pings an external monitor (for example a free Healthchecks.io check), which
-  notifies the owner after 20 minutes without a ping (`jobs.monitor_grace_minutes`). The admin header shows the last reconcile and
-  the last pull.
+- **Email delivery.** Choose one provider. Resend supports its idempotency header. SES v2 sends a UTF-8 plain-text
+  message to one configured owner inbox. SES has no request idempotency key and the adapter makes a single attempt.
+  An ambiguous timeout can still lead to a duplicate if a future delivery cycle retries the alert. Provider error bodies,
+  addresses and credentials never enter the delivery log.
+- **Job health.** Each successful five-minute run calls the HTTPS monitor or publishes one CloudWatch count.
+  The latter uses `FiveMinuteJobSuccess` in `CheckInFYI/Production`, without dimensions or guest information.
+  Only Railway production may publish this metric. Configure the external alarm separately for the 20-minute grace
+  (`jobs.monitor_grace_minutes`). The admin header shows the last reconciliation and booking pull.
+- **AWS integration.** The server uses the MIT-licensed `aws4fetch` dependency only for Signature Version 4.
+  The app retains its existing HTTP timeouts, redacted logs and explicit retry policy. Requests use fixed AWS hosts
+  in the configured region and reject redirects. Credentials come from the alert settings alone.
 
 ### 7.6 Purge (daily) and erasure
 
@@ -1037,7 +1045,7 @@ A refused start keeps the previous deployment on Railway (`/healthz` reads the e
 - **Required integrations:** a missing Beds24 or SwitchBot fails its steps (section 7), is logged as
   `required_integration_missing` at start-up and then at most once an hour per integration, and the admin header
   lists what is missing (Beds24, the empty guest-link cut-over date once Beds24 is connected, SwitchBot, an alert
-  channel, `HEALTHCHECK_PING_URL`) in one danger notice.
+  channel, job monitor) in one danger notice.
 - **Orphan-code cleanup** (the daily delete of expired and orphan codes) runs only when `isProduction` and the prefix
   is `aptm-p-`. The start-up line `integrations_configured` names the environment (`local` when Railway sets none)
   and whether Beds24 writes are on.
@@ -1076,8 +1084,11 @@ required ones the first time they are read (not at build time) and names the mis
 | `BEDS24_REFRESH_TOKEN` | Beds24 long-lived refresh token, made once from an invite code; needs `GUEST_ORIGIN` | Production: required for a clean run |
 | `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET` | SwitchBot Open API credentials, set both or neither; `SWITCHBOT_TOKEN` needs `ACCESS_CODE_PREFIX` | Production: required for a clean run |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | The urgent-alert bot, set both or neither | Production: Telegram or email is required |
-| `RESEND_API_KEY`, `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Alert email: the key, the sender on a domain verified in Resend, and the owner's inbox; set all three or none | Production: Telegram or email is required |
-| `HEALTHCHECK_PING_URL` | The external job monitor's ping URL, https only, called after each clean 5-minute run | Production: required for a clean run |
+| `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Verified sender and owner inbox, both required for email | Use one provider |
+| `RESEND_API_KEY` | API key for Resend | Leave blank with SES |
+| `ALERT_AWS_REGION`, `ALERT_AWS_ACCESS_KEY_ID`, `ALERT_AWS_SECRET_ACCESS_KEY` | Region and dedicated IAM credentials for SES or the CloudWatch heartbeat | Set all three together, leave Resend blank |
+| `HEALTHCHECK_PING_URL` | HTTPS endpoint called after a clean five-minute cycle | Choose one production monitor |
+| `HEALTHCHECK_CLOUDWATCH` | Set to `on` to publish the production heartbeat with the same AWS credentials | Production only, mutually exclusive with the HTTPS monitor |
 
 An integration whose variables are unset is left out (null), never replaced by a fake: its step is skipped and logged
 (`integration_not_configured`), except in production where it fails (section 7). Bucket credentials arrive with the bucket
@@ -1171,8 +1182,8 @@ Variables the app does not read through `env.ts`: Railway's and the server libra
   Retention and price are not recorded here, a restore drill into a scratch database is still to do, and
   whether backups of an EU-region database stay in the EU is an open question for Railway support. Optional proposal: a
   scheduled dump to the bucket for longer history. No longer-term export in v1 otherwise.
-- **Monitoring:** the 5-minute job pings an external monitor (`HEALTHCHECK_PING_URL`, required in production for a clean
-  run); Telegram and Resend carry alerts (section 7.5); logs are JSON lines on stdout and stderr, found in Railway's log
+- **Monitoring.** The five-minute job requires an external monitor in production. Telegram and the chosen email
+  provider carry alerts (section 7.5). Logs are JSON lines on stdout and stderr, found in Railway's log
   view by `requestId` or `runId`. Cost and resource use of the service and Postgres are recorded in P0.4 check 12.
 
 ## 9. Security

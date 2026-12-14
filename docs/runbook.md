@@ -156,7 +156,7 @@ interval plus 20 minutes. A job that is paused on purpose is not watched. Only t
    - `required_integration_missing` names the integration (Beds24, SwitchBot, the alert channels, the monitor URL). Production
      needs all of them set.
    - `alerts_undeliverable`: alerts were due and no send got through. The `alert_send_failed` lines before it give each
-     channel's error kind: renew the Telegram bot token or the Resend key (`unauthorized`), wait out a spent mail quota
+     channel's error kind: verify Telegram, Resend or SES credentials and permissions (`unauthorized`), wait out a spent mail quota
      (`rate_limited`), check `TELEGRAM_CHAT_ID` and `ALERT_EMAIL_TO` (`rejected`), or wait out the vendor (`network`,
      `unknown`).
    - `job_timed_out` or `job_failed`: a vendor call hung or a run broke. The next run starts by itself; if it repeats, the step
@@ -285,10 +285,19 @@ completely, then deploy, because the variables are read at start.
 
 - **Telegram (urgent alerts):** make a bot with Telegram's BotFather, send the bot a message from the account that should get the
   alerts, and find that chat's id. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
-- **Email (all alerts, and the urgent ones when Telegram is not set up):** in Resend, verify the sending domain and make an API
-  key. Set `RESEND_API_KEY`, `ALERT_EMAIL_FROM` (an address on the verified domain) and `ALERT_EMAIL_TO` (your inbox).
-- **Monitor:** make a check in Healthchecks (or similar) that expects a ping every 5 minutes with a 20-minute grace, and set
-  `HEALTHCHECK_PING_URL` to its https ping address.
+- Email carries every alert. Set `ALERT_EMAIL_FROM` to a verified sender and `ALERT_EMAIL_TO` to the owner's inbox.
+  Choose one email provider. For Resend, set `RESEND_API_KEY`. For Amazon SES, leave that key blank, verify the
+  domain in the sending region, check DKIM and mailbox eligibility, then configure the three AWS variables below.
+- For AWS, use `ALERT_AWS_REGION`, `ALERT_AWS_ACCESS_KEY_ID` and `ALERT_AWS_SECRET_ACCESS_KEY` for a dedicated
+  identity. Grant only `ses:SendEmail` on the regional domain identity. Restrict `ses:FromAddress` to the verified
+  sender and every `ses:Recipients` value to the owner. Never copy account administration credentials to the app.
+  Check the [SES permission examples](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html).
+- Choose one job monitor. For a hosted check, set `HEALTHCHECK_PING_URL` to its private HTTPS address and expect
+  a ping every five minutes with a 20-minute grace. For CloudWatch in production, leave the URL blank, set
+  `HEALTHCHECK_CLOUDWATCH=on` and allow only `cloudwatch:PutMetricData` for the `CheckInFYI/Production` namespace
+  in the configured region. Create an independent alarm on the dimensionless `FiveMinuteJobSuccess` count. Verify
+  an actual missing sample window and recovery using a separate test series. Confirm both notifications arrive.
+  A configured metric alone cannot notify anyone. Keep all production destinations out of staging.
 - Then open Settings and press "Send a test alert". It sends one fixed message through each channel and says sent, failed or not
   set up for each. The admin header lists whatever production still lacks.
 
