@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm lint
@@ -47,7 +47,7 @@ jobs:
       actions: read
     steps:
       # The whole history: the guard below compares with the merge base (pull request) or the last green commit (push).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
@@ -102,7 +102,7 @@ jobs:
       # The suites create and drop their own throwaway database on this server.
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: pnpm test:db
 
@@ -127,7 +127,7 @@ jobs:
       # The global setup builds the database, the owner and every key itself (random per run).
       TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       # The offline and CSP tests also run in WebKit.
       - uses: ./.github/actions/playwright
@@ -138,7 +138,7 @@ jobs:
       # A failed test leaves a screenshot and a trace per open browser context (test/support/failure-artifacts.ts).
       - name: Upload failure screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failures
           path: test-results/e2e-failures
@@ -155,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/playwright
         with:
