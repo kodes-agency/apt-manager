@@ -131,7 +131,11 @@ export const path = (stay: SeededStay, rest = '') => `/s/${stay.token}${rest}`
 
 /** Launches the browser and seeds the stays the tests visit. Call from beforeAll. */
 export async function startSuite(): Promise<void> {
-  browser = await chromium.launch()
+  // The Linux headless shell can crash between contexts in these suites. Use the bundled
+  // Chromium browser in headless mode there, keeping tracing and every assertion enabled.
+  browser = await chromium.launch(
+    process.platform === 'linux' ? { channel: 'chromium' } : {},
+  )
   await clearGuestData()
   await putSetting('stay.check_in_time', '15:00')
   await putSetting('stay.check_out_time', '11:00')
