@@ -122,10 +122,13 @@ describe.each([
     expect(savedCopy).not.toBeNull()
 
     connection.cut()
+    // Both visits must hydrate cleanly, even when WebKit and Node format dates differently.
+    expect(await page.pageErrors()).toEqual([])
     await page.reload()
 
     await page.getByText(SAVED_COPY).waitFor()
     expect(await renderedAt(page)).toBe(savedCopy)
+    expect(await page.pageErrors()).toEqual([])
     await page.context().close()
   })
 

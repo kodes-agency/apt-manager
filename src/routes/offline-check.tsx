@@ -5,9 +5,10 @@ import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { Card, Heading, PageShell, Text } from '#/ui'
 import { PROPERTY_BRAND } from '#/shared/brand'
+import { SOFIA_TIME_ZONE } from '#/shared/sofia-time'
 
 const SOFIA_TIME = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Sofia',
+  timeZone: SOFIA_TIME_ZONE,
   dateStyle: 'medium',
   timeStyle: 'medium',
 })
@@ -16,7 +17,11 @@ export const Route = createFileRoute('/offline-check')({
   head: () => ({
     meta: [{ title: 'Offline check' }, { name: 'robots', content: 'noindex' }],
   }),
-  loader: () => ({ renderedAt: new Date().toISOString() }),
+  loader: () => {
+    // Keep the label with the saved instant. WebKit and Node use different date separators.
+    const now = new Date()
+    return { renderedAt: now.toISOString(), label: SOFIA_TIME.format(now) }
+  },
   component: OfflineCheck,
 })
 
@@ -30,7 +35,7 @@ const STATUS: Record<OfflineSaveResult | 'saving', string> = {
 }
 
 function OfflineCheck() {
-  const { renderedAt } = Route.useLoaderData()
+  const { renderedAt, label } = Route.useLoaderData()
   const [status, setStatus] = useState<OfflineSaveResult | 'saving'>('saving')
 
   useEffect(() => {
@@ -46,7 +51,7 @@ function OfflineCheck() {
         <Text>
           Page made by the server at{' '}
           <time data-testid="rendered-at" dateTime={renderedAt}>
-            {SOFIA_TIME.format(new Date(renderedAt))}
+            {label}
           </time>{' '}
           (Sofia time).
         </Text>
