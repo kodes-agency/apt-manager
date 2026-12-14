@@ -1,4 +1,4 @@
-// The deliberate pauses (decisions 132 and 152). Door codes, and the door code going into the booking chat, can each be
+// The deliberate pauses (decisions 132 and 152). Keypad changes and messages the app posts to a booking chat can each be
 // stopped on purpose by an environment switch (`DOOR_CODES=off`, `GUEST_MESSAGES=off`) or by the owner's setting
 // (`automation.door_codes_paused`, `automation.guest_messages_paused`). Either one pauses, and both act the same way;
 // the sources are kept so the words can say how to resume. A pause only stops calls: it never changes a stored code.

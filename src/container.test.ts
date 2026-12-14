@@ -24,6 +24,7 @@ const CONFIG: ContainerConfig = {
   environmentName: 'local',
   doorCodesEnabled: true,
   guestMessagesEnabled: true,
+  guestLinkChatEnabled: false,
 }
 
 // Never connected: building the services makes no query.

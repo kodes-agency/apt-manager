@@ -20,9 +20,10 @@ import type {
 import type { HttpReply } from '#/platform/http'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { apiUrl, sourceError } from './api'
+import { apiUrl, sourceError, WRITES_DISABLED_DETAIL } from './api'
 import { GUEST_LINK_INFO_CODE, guestLinkItemOf } from './booking-json'
 import type { Beds24Client } from './client'
+import { deliverLinkInChat } from './guest-link-chat'
 
 type WriteInput = Parameters<BookingSource['writeGuestLink']>[0]
 type WriteResult = Result<{ readonly infoItemId: number }, SourceError>
@@ -73,8 +74,7 @@ const BOOKING_NOT_FOUND = sourceError(
  * first); it is the adapters' own hard stop. `rejected` is the nearest kind of the port: no new kind, so no stored
  * value changes.
  */
-export const WRITES_DISABLED_DETAIL =
-  'Beds24 writes are off in this environment'
+export { WRITES_DISABLED_DETAIL }
 export const WRITES_DISABLED: SourceError = sourceError(
   'rejected',
   WRITES_DISABLED_DETAIL,
@@ -153,6 +153,8 @@ async function recoverCreate(
   const booking = await readBooking(input.bookingId)
   if (!booking.ok) return err(CREATE_OUTCOME_UNKNOWN)
   const item = booking.value?.guestLinkItem
+  // A concurrent edit can belong to the owner. Never overwrite it in the initial chat delivery path.
+  if (input.chat && item?.text !== input.url) return err(CREATE_OUTCOME_UNKNOWN)
   return item ? adopt(client, input, item) : err(error)
 }
 
@@ -168,7 +170,14 @@ async function createItem(
   if (existing.value === null) return err(BOOKING_NOT_FOUND)
   const found = existing.value.guestLinkItem
   if (found) return adopt(client, input, found)
+  return postNewItem(client, readBooking, input)
+}
 
+async function postNewItem(
+  client: Beds24Client,
+  readBooking: ReadBooking,
+  input: WriteInput,
+): Promise<WriteResult> {
   const reply = await client.send(
     'POST',
     apiUrl('/bookings'),
@@ -197,6 +206,14 @@ export async function writeGuestLink(
   input: WriteInput,
 ): Promise<WriteResult> {
   if (!isValidGuestLinkInput(input)) return err(INVALID_REQUEST)
+  if (input.chat) {
+    return deliverLinkInChat(
+      client,
+      readBooking,
+      { ...input, chat: input.chat },
+      () => postNewItem(client, readBooking, input),
+    )
+  }
   return input.infoItemId === null
     ? createItem(client, readBooking, input)
     : updateItem(client, input, input.infoItemId)

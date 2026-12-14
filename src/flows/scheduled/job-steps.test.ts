@@ -193,3 +193,11 @@ describe('watchedJobs', () => {
     }
   })
 })
+
+test('the chat pause suspends the link monitor only for direct delivery', () => {
+  const pauses = { ...NO_PAUSES, guest_messages: ['setting'] as const }
+  expect(
+    watchedJobs({ ...PRODUCTION, guestLinkChatEnabled: true }, pauses),
+  ).not.toContain('write-back-links')
+  expect(watchedJobs(PRODUCTION, pauses)).toContain('write-back-links')
+})

@@ -201,6 +201,7 @@ export function buildServices(
     isProduction: config.isProduction,
     doorCodesEnabled: config.doorCodesEnabled,
     guestMessagesEnabled: config.guestMessagesEnabled,
+    guestLinkChatEnabled: config.guestLinkChatEnabled,
     // Without a Beds24 token there is no adapter to write with, so this only matters when there is one.
     beds24WritesEnabled: beds24?.writesEnabled ?? config.isProduction,
   }

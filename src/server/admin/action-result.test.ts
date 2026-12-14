@@ -62,7 +62,7 @@ describe('the pause words name what paused it and how to resume', () => {
       'Door codes are paused on purpose (DOOR_CODES=off in Railway): no code is made, changed or deleted on the keypads, and the daily keypad checks do not run. Remove the variable in Railway to resume.',
     )
     expect(pausedStepWords('guest_messages', ['environment'])).toBe(
-      'Door-code messages in the booking chat are paused on purpose (GUEST_MESSAGES=off in Railway): guests get their code on the guest page only. Remove the variable in Railway to resume.',
+      'Guest messages in the booking chat are paused on purpose (GUEST_MESSAGES=off in Railway): the app is holding automatic link and door-code messages. Remove the variable in Railway to resume.',
     )
   })
 
@@ -71,7 +71,7 @@ describe('the pause words name what paused it and how to resume', () => {
       'Door codes are paused on purpose ("Pause door codes" in Settings): no code is made, changed or deleted on the keypads, and the daily keypad checks do not run. Untick the setting to resume.',
     )
     expect(pausedBy('guest_messages', ['setting'])).toBe(
-      '"Pause door-code messages in the booking chat" in Settings',
+      '"Pause guest messages in the booking chat" in Settings',
     )
   })
 

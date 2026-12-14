@@ -46,6 +46,7 @@ describe('containerConfig', () => {
       environmentName: 'local',
       doorCodesEnabled: true,
       guestMessagesEnabled: true,
+      guestLinkChatEnabled: false,
     })
   })
 
@@ -283,4 +284,22 @@ describe('AWS alert routing', () => {
       }),
     ).toThrow(/ALERT_AWS/)
   })
+})
+
+test('link messages require an explicit production opt-in', () => {
+  const direct = (environment: string, enabled?: string) =>
+    containerConfig(
+      parseEnv({
+        ...ALL,
+        ACCESS_CODE_PREFIX:
+          environment === 'production' ? 'aptm-p-' : 'aptm-s-',
+        RAILWAY_ENVIRONMENT_NAME: environment,
+        GUEST_LINK_CHAT: enabled,
+      }),
+    ).guestLinkChatEnabled
+  expect(direct('production')).toBe(false)
+  expect(direct('production', 'off')).toBe(false)
+  expect(direct('staging', 'on')).toBe(false)
+  expect(direct('production', 'on')).toBe(true)
+  expect(() => direct('production', 'invalid')).toThrow()
 })

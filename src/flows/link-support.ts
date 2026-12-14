@@ -21,6 +21,7 @@ import { effectiveStayTimes } from '#/modules/stays'
 import { setLinkItemId } from '#/modules/stays/index.server'
 import type {
   BookingSource,
+  LinkChatTarget,
   SourceError,
   StayFacts,
   StayTimeSettings,
@@ -96,6 +97,7 @@ export interface LinkWriteTarget {
   /** The link to write (the stored encrypted URL, or a just-issued one). Never logged. */
   readonly url: string
   readonly write: WriteInstruction
+  readonly chat?: LinkChatTarget
 }
 
 export type LinkWriteOutcome =
@@ -151,6 +153,7 @@ export async function writeLinkToBeds24(
     bookingId: target.bookingId,
     infoItemId,
     url: target.url,
+    ...(target.chat ? { chat: target.chat } : {}),
   })
   if (!written.ok) {
     if (written.error.kind === 'rejected' && infoItemId !== null) {

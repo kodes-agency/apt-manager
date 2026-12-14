@@ -1,21 +1,19 @@
 // GuestMessenger over the Beds24 message API (decision 94): POST /bookings/messages posts one text into the booking's
 // chat; where the channel supports it, Beds24 delivers it through the platform's own messaging (research
-// integrations-market.md, "OTA bookings only"). guessed: the request body `[{ bookingId, message }]` and the reply
-// `[{ success, ... }]` follow the shape of POST /bookings; to verify in P0.2 step 15 on the real account. The text
-// holds the door code: it is never logged (http.ts logs host, path and status only) and never put in an error. A POST
+// integrations-market.md, "OTA bookings only"). Both door codes and private check-in links use the same
+// message endpoint. Never log the body or put it in an error. A POST
 // is sent once (requestJson does not retry it); a 401 refreshes the token and sends once more (the first was refused).
 import { z } from 'zod'
 import type { GuestMessenger, GuestMessengerError } from '#/modules/access'
 import type { SourceError } from '#/modules/stays'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { apiUrl } from './api'
+import { apiUrl, WRITES_DISABLED_DETAIL } from './api'
 import type { Beds24HttpDeps } from './api'
 import { createBeds24Client } from './client'
 import type { Beds24Client, CreditsListener } from './client'
 import { createTokenCache } from './token-cache'
 import type { TokenStore } from './token-store'
-import { WRITES_DISABLED_DETAIL } from './write-guest-link'
 
 /** guessed: Beds24 does not document a message length limit; long enough for the door-code message in two languages. */
 export const MAX_MESSAGE_LENGTH = 5_000
@@ -60,7 +58,7 @@ const fromSourceError = (error: SourceError): GuestMessengerError =>
   messengerError(error.kind, error.detail)
 
 /** Posts one message with an existing client (the booking source's, or the messenger's own). */
-async function sendBeds24Message(
+export async function sendBeds24Message(
   client: Beds24Client,
   message: { readonly bookingId: number; readonly text: string },
 ): Promise<Result<void, GuestMessengerError>> {

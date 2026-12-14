@@ -191,10 +191,11 @@ const envSchema = z.object({
   OWNER_SECOND_FACTOR: z.enum(['on', 'off']).optional(),
   // Deliberate pauses, for keypad work or a guest-message problem: 'off' stops that automation and its step reports
   // "paused" (not a failure, not a stale job); unset or 'on' runs it. Only these two values, so a typo cannot pause.
-  // DOOR_CODES: the reconciler and the daily keypad checks make no SwitchBot call. GUEST_MESSAGES: no door code is
-  // sent in the booking chat (that needs Beds24 writes too, which only production has).
+  // DOOR_CODES pauses all scheduled SwitchBot work. GUEST_MESSAGES pauses chat sent by the app.
   DOOR_CODES: z.enum(['on', 'off']).optional(),
   GUEST_MESSAGES: z.enum(['on', 'off']).optional(),
+  // Opt in to posting initial guest links through the booking API instead of relying on a Beds24 template.
+  GUEST_LINK_CHAT: z.enum(['on', 'off']).optional(),
   // Read only to refuse it (see checkedEnvSchema): Better Auth reads it on its own and then ignores the secret the app
   // passes, BETTER_AUTH_SECRET (and the derived one while OWNER_SECOND_FACTOR=off).
   BETTER_AUTH_SECRETS: z.string().optional(),

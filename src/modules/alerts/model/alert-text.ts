@@ -124,8 +124,8 @@ const TEXTS: TextTable = {
   link_not_written: ({ stay }) =>
     stayText(
       stay,
-      'Guest link not written',
-      'It failed three times. Send the link by hand.',
+      'Check guest link delivery',
+      'Three attempts could not confirm delivery. Check the booking chat and send the link by hand only if it is missing.',
     ),
   link_not_opened: ({ stay }) =>
     stayText(

@@ -235,8 +235,8 @@ export const FIELD_SPECS: Readonly<Record<EditableKey, FieldSpec>> = {
   },
   'automation.guest_messages_paused': {
     group: 'pauses',
-    label: 'Pause door-code messages in the booking chat',
-    hint: 'Guests get their code on the guest page only.',
+    label: 'Pause guest messages in the booking chat',
+    hint: 'The app holds door codes and check-in links it sends in chat. Messages sent independently by Beds24 are unaffected.',
     input: 'checkbox',
   },
 }

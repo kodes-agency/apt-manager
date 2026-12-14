@@ -5,7 +5,7 @@
 // `every-5-minutes` and pings the external monitor. Settings are read once per run. A step whose integration has no
 // env vars is skipped and logged (in production it fails instead, as does a run with no monitor URL or no alert
 // channel), and a run where alerts were due and no send got through fails its delivery step; the two
-// steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Door codes and their chat messages can be paused on purpose (the
+// steps that write to Beds24 are skipped wherever writes are off (everywhere but production). Keypads and messages in booking chats can be paused on purpose (the
 // DOOR_CODES and GUEST_MESSAGES switches, or the owner's pause settings, read with the run's settings): those steps
 // report "paused" and the run still counts, while a paused door code with a guest arriving or a code to remove
 // raises the pause reminder. A paused reconcile still judges the stay and settings alerts, with no SwitchBot call.
@@ -36,6 +36,7 @@ import { writeBackLinks } from '../write-back-links'
 import {
   allClean,
   beds24WritesOff,
+  linkDeliveryPaused,
   isCleanProviderOutcome,
   notConfigured,
   paused,
@@ -184,13 +185,29 @@ async function codeMessagesStep({
 async function writeBackStep({
   services,
   settings,
+  pauses,
   raise,
 }: Run): Promise<StepStatus> {
   const { bookingSource } = services
   if (bookingSource === null)
     return notConfigured(services, JOB, 'write-back-links', 'beds24')
   if (writesOff(services)) return beds24WritesOff(JOB, 'write-back-links')
+  if (linkDeliveryPaused(services, pauses))
+    return paused(
+      JOB,
+      'write-back-links',
+      'guest_messages',
+      pauses.guest_messages,
+    )
   const result = await writeBackLinks({
+    ...(services.guestLinkChatEnabled
+      ? {
+          chat: {
+            origin: services.guestOrigin,
+            propertyId: settings.propertyId,
+          },
+        }
+      : {}),
     db: services.db,
     cipher: services.cipher,
     // The short-budget source when there is one: these calls run under the stay's link lock.
@@ -216,7 +233,10 @@ async function alertChecksStep({
     stayTimes: settings.stayTimes,
     jobs: watchedJobs(services, pauses),
     // Staging and local never write links (writes off, or no Beds24): a missing link is not a fault there.
-    linkWritesPossible: services.bookingSource !== null && !writesOff(services),
+    linkWritesPossible:
+      services.bookingSource !== null &&
+      !writesOff(services) &&
+      !linkDeliveryPaused(services, pauses),
     ...(services.startedAt === undefined
       ? {}
       : { watchSince: services.startedAt }),

@@ -179,6 +179,21 @@ export function bookingSourceContract(
     })
 
     describe('writeGuestLink', () => {
+      test('an initial link cannot be sent to a different property', async () => {
+        const { source } = await harness.healthy()
+        const result = await source.writeGuestLink({
+          ...write(),
+          chat: {
+            propertyId: 0,
+            roomId: 1,
+            arrival: '2027-01-01',
+            departure: '2027-01-02',
+            channel: 'airbnb',
+          },
+        })
+        expect(result.ok).toBe(false)
+      })
+
       test('writing twice never makes a second item: the second call finds the first', async () => {
         const { source, problems } = await harness.healthy()
 

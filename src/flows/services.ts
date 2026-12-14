@@ -94,8 +94,10 @@ export interface AppServices {
    * report "paused". Required, like `beds24WritesEnabled`.
    */
   readonly doorCodesEnabled: boolean
-  /** False while the door-code messages in the booking chat are paused on purpose (`GUEST_MESSAGES=off`). Required. */
+  /** False while outgoing guest messages from the app are paused (`GUEST_MESSAGES=off`). Required. */
   readonly guestMessagesEnabled: boolean
+  /** Direct delivery of initial guest links through Beds24 messaging. Opt in only without a provider template. */
+  readonly guestLinkChatEnabled?: boolean
   /**
    * Whether Beds24 may be written to (guest links and door-code messages): production only. When false the steps
    * that write are skipped and the adapters make no call either. Required, with no default, so a new construction
