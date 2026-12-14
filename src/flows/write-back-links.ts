@@ -22,7 +22,12 @@ import type {
 } from '#/modules/guest-links'
 import type { PendingWrite } from '#/modules/guest-links/index.server'
 import { getStayRecord } from '#/modules/stays/index.server'
-import type { StayTimeSettings } from '#/modules/stays'
+import type {
+  StayTimeSettings,
+  StayRecord,
+  LinkChatTarget,
+} from '#/modules/stays'
+import { hashToken } from '#/platform/crypto/tokens'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { logInfo } from '#/platform/log'
@@ -52,6 +57,11 @@ export interface WriteBackLinksDeps {
   readonly source: BookingWriter
   readonly now: () => Date
   readonly settings: WriteBackSettings
+  /** Absent on deployments where Beds24 supplies the message template. */
+  readonly chat?: {
+    readonly origin: string | null
+    readonly propertyId: number
+  }
   readonly limit?: number
   /** Default WRITE_BACK_DEADLINE_MS. */
   readonly deadlineMs?: number
@@ -99,10 +109,47 @@ type Step =
   | { readonly step: 'locked' }
   | {
       readonly step: 'not_eligible'
-      readonly reason: NotEligibleReason | 'gone'
+      readonly reason: NotEligibleReason | 'gone' | 'not_for_chat'
     }
   /** Not tried: the run stopped first. */
   | { readonly step: 'not_attempted' }
+
+/** Never turn the post-checkout grace period into an invitation. Verify the encrypted URL against this stay. */
+function chatTarget(
+  chat: WriteBackLinksDeps['chat'],
+  record: StayRecord,
+  pending: PendingWrite,
+  checkOutAt: Date | null,
+  now: Date,
+): LinkChatTarget | 'skip' | undefined {
+  if (!chat) return undefined
+  if (
+    record.noShowAt ||
+    record.leftEarlyOn ||
+    record.purgedAt ||
+    !checkOutAt ||
+    checkOutAt <= now
+  )
+    return 'skip'
+  const token = pending.url.split('/s/')[1]
+  if (
+    !chat.origin ||
+    !token ||
+    !/^[A-Za-z0-9_-]{43}$/.test(token) ||
+    pending.url !== chat.origin + '/s/' + token ||
+    hashToken(token) !== pending.link.tokenHash
+  )
+    return 'skip'
+  if (record.channel === 'direct' || record.channel === 'other')
+    return undefined
+  return {
+    propertyId: chat.propertyId,
+    roomId: record.beds24RoomId,
+    arrival: record.arrivalOn,
+    departure: record.departureOn,
+    channel: record.channel,
+  }
+}
 
 /** One link, in its own transaction under the stay's try-lock; the stay and link are read again after the lock. */
 function writeOne(
@@ -133,6 +180,14 @@ function writeOne(
     if (!eligibility.eligible) {
       return { step: 'not_eligible', reason: eligibility.reason }
     }
+    const chat = chatTarget(
+      deps.chat,
+      record,
+      pending,
+      input.stay.checkOutAt,
+      now,
+    )
+    if (chat === 'skip') return { step: 'not_eligible', reason: 'not_for_chat' }
     const outcome = await writeLinkToBeds24(
       tx,
       deps.source,
@@ -142,6 +197,7 @@ function writeOne(
         link,
         url: pending.url,
         write: eligibility.write,
+        ...(chat ? { chat } : {}),
       },
       now,
     )

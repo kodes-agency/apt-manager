@@ -80,7 +80,7 @@ are in [Open questions](#11-open-questions).
      stays, guests (enc),  guide media,          (through the Hub)     (planned)
      codes (enc), ЕСТИ     problem photos
 
-  Beds24 Auto Action sends the GUESTLINK text in the Airbnb / Booking.com / Vrbo chat.
+  Beds24 delivers the link in the booking chat via the message API or a provider template.
   The owner downloads the ЕСТИ CSV from admin and uploads it in the ЕСТИ portal.
 ```
 
@@ -487,8 +487,8 @@ and the next run can start. The lease holder id is also the **run id**: it is on
 and the lease-taking code reads the database clock, so two containers agree.
 
 **Pauses.** Two environment switches stop an automation on purpose, for keypad work or a guest-message problem:
-`DOOR_CODES=off` (the reconciler and the daily keypad checks make no SwitchBot call) and `GUEST_MESSAGES=off` (no door
-code goes into the booking chat). Only `on`/`off` are accepted, so a typo cannot pause anything. The owner's settings
+`DOOR_CODES=off` (the reconciler and the daily keypad checks make no SwitchBot call) and `GUEST_MESSAGES=off` (the app holds door
+codes and direct link messages in the booking chat). Only `on`/`off` are accepted, so a typo cannot pause anything. The owner's settings
 `automation.door_codes_paused` and `automation.guest_messages_paused` do the same (decision 152); either one pauses
 (`src/flows/scheduled/pauses.ts`). A paused step logs `step_paused` with what paused it (`by`) and reports `paused`,
 which is neither a failure nor a success: it records no `last_success`, the run still counts as clean, and the paused
@@ -621,14 +621,26 @@ after `links.cutover_on`. That is the shadow week: while the setting is empty no
 before it. Empty is a real value, not "unset": `link_missing` stays silent during it, and the admin header lists the empty date as missing setup in production once Beds24 is connected. **Assumption**, checked in P0.2 step 9: an API write that changes only info items fires no
 Beds24 webhook, so there is no loop (Beds24's docs imply this but do not say it).
 
-**The one HTTP call inside a transaction.** `write-back-links` is the only flow that calls a vendor while a transaction is
+**Calls inside the write-back transaction.** `write-back-links` is the only flow that calls a vendor while a transaction is
 open. Each link is written in its own transaction under the stay's *try*-lock (`tryLockStayLinks`: a stay that is locked is
 skipped this run, never waited for), and the stay and link are read again after the lock, so a link replaced or a stay
 removed meanwhile is not written. The lock has to cover the read, the Beds24 write and the stored result, or a resend and a
-write-back could create two `GUESTLINK` items. The price is a connection held for the length of one Beds24 call (about 10 s
-at most), which is why `idle_in_transaction_session_timeout` is 60 s. Every other flow calls the vendor first and records
-afterwards, or records first and sends after, never both inside one transaction.
+write-back could create two `GUESTLINK` items. The transaction holds one connection across the booking lookup and writes. Each
+request uses a five-second timeout without transport retries. The database idle timeout is 60 seconds.
+Other flows call the vendor outside the transaction.
 
+**Direct booking chat.** With `GUEST_LINK_CHAT=on` in production, the existing booking follow-up and
+five-minute job send the first link via `POST /bookings/messages`. They share the same lease and stay lock.
+The app checks the URL against the configured origin and stored hash and skips departed guests, no-shows and
+purged stays. The adapter checks the current booking before saving its first info item and again before posting.
+A calendar import, conflicting link items, incomplete history, an older private link, a booking change
+or disabled automation all stop the message. A matching message in the host thread counts
+as delivered. With an existing item but no proof of a send, the app holds the message for owner review.
+An outage between the two writes can therefore require a manual send. Acknowledgement from Beds24 does
+not prove a guest received or opened the message. The owner handles direct and unknown channels manually.
+For those bookings, the app writes the info item only. Pausing guest messages also holds direct link writes.
+
+**Provider template.** Leave `GUEST_LINK_CHAT` off when using this alternative. Choose only one sender.
 The owner sets up the Auto Action: Trigger Booking, Immediate, Status Confirmed and New (one Auto
 Action if the status filter takes both, otherwise two), Any Booking Info Code = `GUESTLINK`, Send
 Message = Booking API/Smart Email, `[BOOKINGINFOCODETEXT:GUESTLINK]` in both the Plain text and
@@ -1080,7 +1092,8 @@ required ones the first time they are read (not at build time) and names the mis
 | `OWNER_SECOND_FACTOR` | `off` lets the owner's password alone open the admin, for testing; unset or `on` asks for the authenticator app or a recovery code. Only these two values are accepted. Refused in `production` and with the prefix `aptm-p-` | Unset (on) in production; `off` on staging only |
 | `ACCESS_CODE_PREFIX` | Prefix of the door-code names this environment owns: `aptm-p-` production, `aptm-s-` staging, `aptm-d-` local. Required with `SWITCHBOT_TOKEN`. On Railway it must be `aptm-p-` exactly in `production` | Set on both |
 | `DOOR_CODES` | `off` pauses the door-code reconciler and the daily keypad checks (no SwitchBot call from the jobs); unset or `on` runs them. Only these two values | Unset (on); a deliberate pause only |
-| `GUEST_MESSAGES` | `off` pauses the door code in the booking chat; unset or `on` sends it (and it needs Beds24 writes, which only production has). Only these two values | Unset (on); a deliberate pause only |
+| `GUEST_MESSAGES` | `off` holds booking chat messages from the app. Unset or `on` allows delivery in production. | Unset (on) |
+| `GUEST_LINK_CHAT` | `on` sends the first check-in link through the booking message API in production. Leave off if a Beds24 template handles links. | Unset (off) |
 | `BEDS24_REFRESH_TOKEN` | Beds24 long-lived refresh token, made once from an invite code; needs `GUEST_ORIGIN` | Production: required for a clean run |
 | `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET` | SwitchBot Open API credentials, set both or neither; `SWITCHBOT_TOKEN` needs `ACCESS_CODE_PREFIX` | Production: required for a clean run |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | The urgent-alert bot, set both or neither | Production: Telegram or email is required |

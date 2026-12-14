@@ -6,6 +6,8 @@ import type { HttpFailure } from '#/platform/http'
 
 export const BEDS24_API_BASE = 'https://beds24.com/api/v2'
 export const BEDS24_SERVICE = 'beds24'
+export const WRITES_DISABLED_DETAIL =
+  'Beds24 writes are off in this environment'
 export const TOKEN_HEADER = 'token'
 export const REFRESH_TOKEN_HEADER = 'refreshToken'
 

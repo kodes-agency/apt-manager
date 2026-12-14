@@ -672,3 +672,16 @@ describe('the 5-minute job', () => {
     expect(logs).not.toContain('check-id')
   })
 })
+
+test('pausing guest messages also holds direct link sends without masking other jobs', async () => {
+  const t = testServices(NOW, {
+    guestLinkChatEnabled: true,
+    guestMessagesEnabled: false,
+  })
+  const result = await every5Minutes(t.services)
+  expect(result.steps.writeBackLinks).toBe('paused')
+  expect(result.steps.sendCodeMessages).toBe('paused')
+  expect(result.steps.reconcileAccess).toBe('ok')
+  expect(t.source.writtenLinks()).toHaveLength(0)
+  expect(result.clean).toBe(true)
+})

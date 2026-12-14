@@ -39,7 +39,7 @@ gone. The kinds are listed in `src/modules/alerts/model/code-lists.ts`: add a ro
 
 | Kind | What it means | Urgent? | What to do |
 |---|---|---|---|
-| `link_not_written` | Writing the guest link into the Beds24 booking failed three times | Normal; urgent when the arrival is within 72 h | Send the link by hand (stay page, "Resend link"). If a "Beds24 token refused" alert is open, renew the token first |
+| `link_not_written` | The app could not confirm the write or direct chat delivery after three attempts | Urgent within 72 h of arrival, otherwise normal | Check the booking chat before using "Resend link". Send manually only if missing. Renew a refused token first. |
 | `link_not_opened` | The guest has not opened the link by the set time before arrival | Normal | Message the guest with the ready message on the stay page |
 | `checkin_missing` | Arrival is close and check-in is not complete | Normal | Remind the guest |
 | `checkin_missing_arrival_day` | Check-in time is near and check-in is still not complete | Urgent, repeats until acknowledged | Contact the guest, or "Release access" if you want them in anyway |
@@ -267,10 +267,29 @@ delete from job_lease where name = 'every-5-minutes';
 
 The next scheduled mark takes the lease again.
 
+## Guest link delivery
+
+Choose one sender. A Beds24 template sending `GUESTLINK` and direct messages from the app would duplicate
+the invitation. Leave `GUEST_LINK_CHAT` off when using a provider template.
+
+For direct chat, use a production credential limited to the intended property. Grant read and write for
+`bookings` and `bookings-personal` only. After rotating credentials make sure the cached access token has
+also refreshed. Confirm the channel allows the guest domain and review upcoming bookings for earlier messages.
+Set `GUEST_LINK_CHAT=on` and `GUEST_MESSAGES=on` in production. Keep staging writes disabled. Set
+**Write guest links from** in Settings to the first eligible arrival date in Sofia. This includes earlier
+bookings with arrivals on or after that date. An empty date holds new writes.
+
+Check the first eligible booking in its platform thread. The Bulgarian and English invitation has one private
+URL. The door code is a later message for supported channels once check-in is complete and the keypad has
+confirmed it. Direct and unknown booking sources need manual handover. Do not copy private URLs into logs.
+After an uncertain send, compare the booking thread with the current item before sending anything by hand.
+For a pause, use Settings. Clearing the date also stops future link writes. Neither action recalls a message.
+
 ## Pause door codes or guest messages on purpose
 
-Tick "Pause door codes" (no SwitchBot calls from the jobs: use it for keypad work) or "Pause door-code messages in the
-booking chat" under Settings, Pauses; it applies at the next run, and unticking it resumes. The same pauses can be set
+Tick "Pause door codes" (no SwitchBot calls from the jobs: use it for keypad work) or "Pause guest messages in the
+booking chat" under Settings, Pauses. The latter holds app-sent codes and direct link messages at the next
+run. A separate Beds24 template must be paused in Beds24. The same pauses can be set
 with `DOOR_CODES=off` or `GUEST_MESSAGES=off` on the `web` service in Railway and a redeploy; remove the variable (or set
 `on`) and redeploy to resume. Either one pauses. The admin header lists what is paused and which switch holds it. A forgotten door-code
 pause does not stay silent: while a booked stay checks in within 24 hours, or a code that should be removed still opens a door, an urgent

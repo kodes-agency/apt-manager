@@ -435,3 +435,66 @@ describe('writeBackLinks', () => {
     expect(logs).not.toContain(ORIGIN)
   })
 })
+
+describe('optional direct delivery of the initial check-in link', () => {
+  const direct = (
+    source: FakeBookingSource,
+    now = NOW,
+    origin = ORIGIN,
+  ): WriteBackLinksDeps => ({
+    ...deps(source, now),
+    chat: { propertyId: SETTINGS.propertyId, origin },
+  })
+  test.each(['airbnb', 'booking', 'vrbo'] as const)(
+    'one eligible link per %s booking',
+    async (channel) => {
+      const source = fakeSource()
+      const { bookingId } = await bookedStay(source, { channel })
+      expect((await writeBackLinks(direct(source))).counts.written).toBe(1)
+      await writeBackLinks(direct(source))
+      expect(source.calls()).toHaveLength(1)
+      expect(source.linkMessages()).toEqual([bookingId])
+      expect(source.calls()[0]?.arg).toMatchObject({
+        bookingId,
+        chat: {
+          propertyId: SETTINGS.propertyId,
+          channel,
+          roomId: 761494,
+          arrival: '2027-01-10',
+          departure: '2027-01-12',
+        },
+      })
+    },
+  )
+  test('a direct booking keeps its info item and needs a manual handover', async () => {
+    const source = fakeSource()
+    await bookedStay(source, { channel: 'direct' })
+    expect((await writeBackLinks(direct(source))).counts.written).toBe(1)
+    expect(source.calls()[0]?.arg).not.toHaveProperty('chat')
+  })
+  test('no message in the grace period, after a no-show or when the link host changed', async () => {
+    const source = fakeSource()
+    await bookedStay(source, { subStatus: 'noShow' })
+    await bookedStay(source)
+    await writeBackLinks(direct(source, NOW, 'https://different.example.test'))
+    await writeBackLinks(direct(source, new Date('2027-01-12T15:00:00Z')))
+    expect(source.calls()).toHaveLength(0)
+  })
+  test('the cutover and a cancellation both stop delivery', async () => {
+    const source = fakeSource()
+    const { bookingId } = await bookedStay(source)
+    const d = direct(source)
+    await writeBackLinks({ ...d, settings: { ...d.settings, cutoverOn: null } })
+    await writeBackLinks({
+      ...d,
+      settings: { ...d.settings, cutoverOn: '2027-01-11' },
+    })
+    await applyBooking(
+      snapshot({ bookingId, status: 'cancelled', modifiedAt: NOW }),
+      'webhook',
+      applyDeps(),
+    )
+    await writeBackLinks(d)
+    expect(source.calls()).toHaveLength(0)
+  })
+})

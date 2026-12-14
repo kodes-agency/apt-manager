@@ -168,9 +168,22 @@ export async function reportSwitchBotCredentials(
   }
 }
 
+export function linkDeliveryPaused(
+  services: Pick<AppServices, 'guestLinkChatEnabled'>,
+  pauses: Pauses,
+): boolean {
+  return (
+    services.guestLinkChatEnabled === true && isPaused(pauses, 'guest_messages')
+  )
+}
+
 export type JobWatchServices = Pick<
   AppServices,
-  'access' | 'bookingSource' | 'isProduction' | 'beds24WritesEnabled'
+  | 'access'
+  | 'bookingSource'
+  | 'isProduction'
+  | 'beds24WritesEnabled'
+  | 'guestLinkChatEnabled'
 >
 
 /**
@@ -185,7 +198,8 @@ export function watchedJobs(
 ): readonly JobName[] {
   const production = services.isProduction
   const hasBeds24 = production || services.bookingSource !== null
-  const writes = hasBeds24 && !writesOff(services)
+  const writes =
+    hasBeds24 && !writesOff(services) && !linkDeliveryPaused(services, pauses)
   const doorCodes =
     !isPaused(pauses, 'door_codes') && (production || services.access !== null)
   return [

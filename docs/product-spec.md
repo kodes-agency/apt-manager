@@ -105,14 +105,16 @@ in ЕСТИ by hand (see the [roadmap's interim process](roadmap.md#interim-proc
 - The token is long and random. Only its hash is stored, requests are rate-limited, and the link
   stops working after the stay. *Assumption:* it works until 23:59 Sofia time on the day after
   check-out (`links.grace_days` = 1).
-- **Delivery:** the app writes the link into the Beds24 booking as info item `GUESTLINK`. A Beds24
-  Auto Action, gated on that info code, sends it in the platform chat (Airbnb, Booking.com, Vrbo).
+- **Delivery:** the app writes the link into the Beds24 booking as info item `GUESTLINK`. For Airbnb,
+  Booking.com and Vrbo, use either direct booking chat (`GUEST_LINK_CHAT=on`) or a Beds24 Auto
+  Action gated on that info code. The two options must never run together.
   The message therefore goes out only after the link exists. It is one text in English and
   Bulgarian, Bulgarian first (decision 86). The wording is checked against the platform rules in
   [section 6](#6-booking-platform-rules). The app writes `GUESTLINK` only for
   stays arriving on or after the cut-over date (`links.cutover_on`); see the
   [roadmap](roadmap.md#interim-process-from-1-dec-2026-until-phase-1-is-live).
-- Beds24 Auto Actions run in batches, not in real time, and fire once per booking.
+- Direct chat uses the existing booking follow-up and five-minute job. A provider template uses
+  Beds24 batches. Check the booking thread before sending a link manually, especially after an error.
 - **Same-day bookings** close at a cut-off hour set in Beds24 for all channels (*proposal:* 12:00
   Sofia time), so that a later same-day guest cannot arrive before the link does (decision 87).
 - **Domain:** guest links use a property-branded domain (the name is part of owner action O15). The
@@ -449,7 +451,7 @@ answered, the admin shows "written" and "opened", not "sent". "Guests missing" a
 apartment" are derived from the stay's data, not stored (see the data model).
 
 The admin header shows when the reconciler and the Beds24 pull last succeeded. It also lists, apart from missing setup, any
-automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and door-code messages in the booking chat
+automation the owner has paused on purpose: door codes (`DOOR_CODES=off`) and messages sent by the app in the booking chat
 (`GUEST_MESSAGES=off`). A paused automation is not an outage and raises no alert; the stay page says so when an action
 (for example "Revoke now") has to wait for the pause to end. The owner can set the same two pauses under Settings
 (decision 152), and the header says which switch holds each one.
@@ -555,7 +557,7 @@ Urgent alerts go to Telegram **and** email. Everything else goes by email only. 
 
 | Stage | Guest sees and does | App does in the background |
 |---|---|---|
-| 1. Booking confirmed | Gets one message in English and Bulgarian in the platform chat with the link on the property's own domain, with directions and Wi-Fi until the guidebook ships | Creates the link, writes `GUESTLINK` to Beds24, and the Auto Action sends it |
+| 1. Booking confirmed | Gets one Bulgarian and English invitation with a private link in the platform chat | Creates the link and writes `GUESTLINK` to Beds24. Either the app or the configured Beds24 template sends the invitation. |
 | 2. Before check-in | Welcome, dates, apartment (if assigned), directions and entrance instructions from the first visit, "before check-in" guides (the area), why registration is legally required, the privacy notice, the check-in form, house rules | Alerts the owner if the link is not opened 48 h before arrival |
 | 3. Check-in | Scans or types their own details first, then adds the other guests now or later, accepts the house rules (required), confirms the others were told about the privacy notice, submits | Saves each guest on the server as it is added, encrypts the data, marks check-in complete once the lead guest has submitted, starts code creation if not yet done, prepares ЕСТИ rows. The stay shows "guests missing" until everyone is entered |
 | 4. Checked in, before arrival | Door code once confirmed ("being prepared" until then), a hint to save it, "after check-in" guides, option to save to the phone. The code also arrives in the platform chat | The reconciler confirms the code and the app sends it in the chat. The owner is alerted if it is not confirmed 24 h before arrival, or if check-in is still missing 24 h before arrival |
@@ -598,8 +600,8 @@ Variations:
 
 **One-time setup**
 1. Beds24: create an API invite code with the agreed scopes (after deciding question 8), add the
-   booking webhook with a secret header, and create the Auto Action gated on `GUESTLINK` (status
-   Confirmed and New) with English and Bulgarian text. Check that room 761531 is set to "First
+   booking webhook with a secret header, and select one delivery method for Confirmed and New
+   bookings. See the [runbook](runbook.md#guest-link-delivery). Check that room 761531 is set to "First
    available dependency room".
 2. SwitchBot: connect the account, map one keypad to each apartment door, and check that each hub
    is online.
@@ -656,7 +658,7 @@ not been checked, so v1 applies the **strictest (Airbnb) rules to every platform
 ## 7. Non-goals
 
 **Beds24 does these, not the app:** bookings, availability, prices and channel sync (Airbnb,
-Booking.com, Vrbo); guest messages in the platform inboxes (Auto Actions); the calendar and the
+Booking.com, Vrbo); delivery to platform inboxes through the message API or Auto Actions; the calendar and the
 arrivals and departures dashboard; basic housekeeping; and allocating Booking.com bookings to A10
 or A11 (virtual room 761531), with the owner handling exceptions.
 

@@ -9,11 +9,12 @@ export type {
   BookingSnapshot,
   BookingSource,
   GuestLinkItem,
+  LinkChatTarget,
   InvalidBooking,
   SourceError,
   WebhookError,
 } from './booking-source'
-export { channelFromApiSourceId } from './model/beds24-mapping'
+export { channelFromApiSourceId, matchesLinkChat } from './model/beds24-mapping'
 export type { RoomMap, StayStatus } from './model/beds24-mapping'
 export { decideApply } from './model/apply'
 export type { ApplyContext, ApplyDecision, IgnoreReason } from './model/apply'

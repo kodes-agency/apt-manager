@@ -113,12 +113,12 @@ export function howToResume(sources: readonly PauseSource[]): string {
 const EFFECT: Readonly<Record<Pause, string>> = {
   door_codes:
     'no code is made, changed or deleted on the keypads, and the daily keypad checks do not run',
-  guest_messages: 'guests get their code on the guest page only',
+  guest_messages: 'the app is holding automatic link and door-code messages',
 }
 
 const SUBJECT: Readonly<Record<Pause, string>> = {
   door_codes: 'Door codes are',
-  guest_messages: 'Door-code messages in the booking chat are',
+  guest_messages: 'Guest messages in the booking chat are',
 }
 
 /** The header's line for one paused automation: a deliberate pause, not a fault, with the switch that ends it. */

@@ -24,6 +24,8 @@ export interface BookingSnapshot {
   readonly leadName: string | null // personal: stored encrypted, never logged
   readonly channel: BookingChannel // from apiSourceId
   readonly otaReference: string | null // apiReference
+  /** The source cannot safely send this booking a chat invitation. */
+  readonly linkChatBlocked?: true
   readonly modifiedAt: Date // Beds24 modifiedTime
   /**
    * The GUESTLINK info item. `null`: the message carried the booking's info items and there is no GUESTLINK one
@@ -73,6 +75,12 @@ export interface BookingList {
   readonly invalid: ReadonlyArray<InvalidBooking>
 }
 
+/** The stay whose initial link may also go into its platform chat. Recheck these against the live booking. */
+export type LinkChatTarget = Pick<
+  BookingSnapshot,
+  'propertyId' | 'roomId' | 'arrival' | 'departure' | 'channel'
+>
+
 export interface BookingSource {
   listChanged: (q: {
     readonly modifiedSince: Date
@@ -91,6 +99,8 @@ export interface BookingSource {
     readonly bookingId: number
     readonly infoItemId: number | null
     readonly url: string
+    /** Omitted by owner operations and by deployments using a Beds24 template for delivery. */
+    readonly chat?: LinkChatTarget
   }) => Promise<Result<{ readonly infoItemId: number }, SourceError>>
 }
 
@@ -115,6 +125,7 @@ export const bookingSnapshotSchema = z
     leadName: z.string().nullable(),
     channel: z.enum(STAY_CHANNELS),
     otaReference: z.string().nullable(),
+    linkChatBlocked: z.literal(true).optional(),
     // z.date() also rejects an invalid Date.
     modifiedAt: z.date(),
     guestLinkItem: z.union([

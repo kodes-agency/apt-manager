@@ -1,6 +1,11 @@
 // How Beds24 values map onto a stay: channel from apiSourceId, stay status from the Beds24 status, the noShow
 // sub-status, and which apartment (or none yet) a Beds24 room means (decisions 16, 64; docs/data-model.md).
-import type { BookingChannel, Beds24Status } from '../booking-source'
+import type {
+  BookingChannel,
+  Beds24Status,
+  BookingSnapshot,
+  LinkChatTarget,
+} from '../booking-source'
 import type { STAY_STATUSES } from './code-lists'
 
 export type StayStatus = (typeof STAY_STATUSES)[number]
@@ -51,6 +56,28 @@ export function stayStatusOf(status: Beds24Status): StayStatus | null {
 /** Beds24's sub-status is case-sensitive; only the exact `noShow` counts. */
 export function isNoShow(subStatus: string | null): boolean {
   return subStatus === NO_SHOW_SUB_STATUS
+}
+
+/** Direct link delivery requires the current booking and one of the connected chat channels. */
+export function matchesLinkChat(
+  booking: BookingSnapshot | null,
+  input: { readonly bookingId: number; readonly chat: LinkChatTarget },
+): booking is BookingSnapshot {
+  const target = input.chat
+  return (
+    booking !== null &&
+    booking.bookingId === input.bookingId &&
+    booking.propertyId === target.propertyId &&
+    booking.roomId === target.roomId &&
+    booking.arrival === target.arrival &&
+    booking.departure === target.departure &&
+    booking.channel === target.channel &&
+    ['airbnb', 'booking', 'vrbo'].includes(booking.channel) &&
+    stayStatusOf(booking.status) === 'confirmed' &&
+    !isNoShow(booking.subStatus) &&
+    !booking.linkChatBlocked &&
+    booking.guestLinkItem !== undefined
+  )
 }
 
 export interface ApartmentRoom {

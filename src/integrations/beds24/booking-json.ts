@@ -54,6 +54,7 @@ const beds24BookingSchema = z.looseObject({
   lastName: z.string().nullish(),
   apiSourceId: z.number().int().nullish(),
   apiReference: z.string().nullish(),
+  allowAutoAction: z.unknown().optional(),
   modifiedTime: beds24Time,
   infoItems: z.array(z.unknown()).nullish(),
 })
@@ -98,6 +99,25 @@ function subStatusOf(value: string | null | undefined): string | null {
   return value
 }
 
+// Calendar imports share a channel name with API bookings but have no chat. Keep syncing even when
+// the owner has turned off automation or several competing link items need to be reviewed by hand.
+const linkCode = z.looseObject({ code: z.literal(GUEST_LINK_INFO_CODE) })
+function linkChatBlocked(booking: Beds24Booking): boolean {
+  if (booking.apiSourceId === 10 || booking.apiSourceId === 40) return true
+  if (
+    booking.allowAutoAction !== undefined &&
+    booking.allowAutoAction !== 'enable'
+  )
+    return true
+  const links = (booking.infoItems ?? []).filter(
+    (item) => linkCode.safeParse(item).success,
+  )
+  return (
+    links.length > 1 ||
+    (links.length === 1 && !guestLinkInfoItemSchema.safeParse(links[0]).success)
+  )
+}
+
 function toSnapshot(
   booking: Beds24Booking,
   options: SnapshotOptions,
@@ -116,6 +136,7 @@ function toSnapshot(
     leadName: leadNameOf(booking),
     channel: channelFromApiSourceId(booking.apiSourceId ?? null),
     otaReference: nonEmpty(booking.apiReference),
+    ...(linkChatBlocked(booking) ? { linkChatBlocked: true as const } : {}),
     modifiedAt: booking.modifiedTime,
     guestLinkItem: guestLinkItemOf(
       booking.infoItems,

@@ -65,8 +65,10 @@ export interface ContainerConfig {
   readonly environmentName: string
   /** False when `DOOR_CODES=off`: door codes are paused on purpose (no SwitchBot call from the jobs). */
   readonly doorCodesEnabled: boolean
-  /** False when `GUEST_MESSAGES=off`: door-code messages in the booking chat are paused on purpose. */
+  /** False when `GUEST_MESSAGES=off`: the app holds messages to guests. */
   readonly guestMessagesEnabled: boolean
+  /** Explicit opt-in. The booking chat must have only one sender for initial links. */
+  readonly guestLinkChatEnabled: boolean
 }
 
 function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
@@ -146,6 +148,7 @@ export function containerConfig(env: Env): ContainerConfig {
     environmentName: env.RAILWAY_ENVIRONMENT_NAME ?? LOCAL_ENVIRONMENT_NAME,
     doorCodesEnabled: env.DOOR_CODES !== 'off',
     guestMessagesEnabled: env.GUEST_MESSAGES !== 'off',
+    guestLinkChatEnabled: isProduction && env.GUEST_LINK_CHAT === 'on',
   }
 }
 
@@ -185,5 +188,6 @@ export function integrationSwitches(
     guestOrigin: config.guestOrigin !== null,
     doorCodes: config.doorCodesEnabled,
     guestMessages: config.guestMessagesEnabled,
+    guestLinkChat: config.guestLinkChatEnabled,
   }
 }

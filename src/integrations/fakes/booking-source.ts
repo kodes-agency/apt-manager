@@ -9,7 +9,7 @@ import type {
   SourceError,
   WebhookError,
 } from '#/modules/stays'
-import { bookingSnapshotSchema } from '#/modules/stays'
+import { bookingSnapshotSchema, matchesLinkChat } from '#/modules/stays'
 import {
   INVALID_REQUEST,
   WEBHOOK_SECRET_HEADER,
@@ -42,6 +42,7 @@ export interface FakeBookingSource extends BookingSource {
   readonly seedInvalid: (booking: InvalidBooking) => void
   readonly bookings: () => ReadonlyArray<BookingSnapshot>
   readonly writtenLinks: () => ReadonlyArray<WrittenLink>
+  readonly linkMessages: () => readonly number[]
   readonly calls: () => ReadonlyArray<FakeCall>
   readonly failNext: (method: SourceMethod, error: SourceError) => void
   readonly failNextWebhook: (error: WebhookError) => void
@@ -61,6 +62,7 @@ interface FakeState {
   bookings: ReadonlyMap<number, BookingSnapshot>
   invalid: ReadonlyArray<InvalidBooking>
   written: ReadonlyArray<WrittenLink>
+  messages: ReadonlyMap<number, string>
   calls: ReadonlyArray<FakeCall>
   failures: ReadonlyArray<{
     readonly method: SourceMethod
@@ -126,6 +128,23 @@ function writeLink(
 ): Result<{ readonly infoItemId: number }, SourceError> {
   const booking = state.bookings.get(input.bookingId)
   if (!booking) return err(REJECTED)
+  if (input.chat) {
+    // A get by id requests the info items. As in the adapter, an omitted list on that read means no item.
+    const live = { ...booking, guestLinkItem: booking.guestLinkItem ?? null }
+    if (
+      !matchesLinkChat(live, { bookingId: input.bookingId, chat: input.chat })
+    )
+      return err(REJECTED)
+    const previous = state.messages.get(input.bookingId)
+    if (previous !== undefined && previous !== input.url) return err(REJECTED)
+    if (live.guestLinkItem) {
+      return live.guestLinkItem.text === input.url && previous === input.url
+        ? ok({ infoItemId: live.guestLinkItem.id })
+        : err(REJECTED)
+    }
+    if (input.infoItemId !== null) return err(REJECTED)
+    state.messages = new Map(state.messages).set(input.bookingId, input.url)
+  }
   // Like the adapter: a write without an id looks the booking up first and adopts a GUESTLINK item that is there.
   const targetId = input.infoItemId ?? booking.guestLinkItem?.id ?? null
   const created = targetId === null
@@ -196,6 +215,7 @@ export function createFakeBookingSource(
     bookings: new Map((options.bookings ?? []).map((b) => [b.bookingId, b])),
     invalid: [],
     written: [],
+    messages: new Map(),
     calls: [],
     failures: [],
     webhookFailures: [],
@@ -240,6 +260,7 @@ export function createFakeBookingSource(
     },
     bookings: () => [...state.bookings.values()],
     writtenLinks: () => state.written,
+    linkMessages: () => [...state.messages.keys()],
     calls: () => state.calls,
     failNext: (method, error) => {
       state.failures = [...state.failures, { method, error }]
