@@ -30,7 +30,7 @@
 // (message { type: 'save-stay' }; src/routes/s.$token/-guest/stay-pages.ts): home, access, report and each guide the
 // stay sees. The worker takes only paths of the sender's own /s/<token> in those shapes (STAY_PAGE_PATH), at most
 // MAX_STAY_PAGES, in the sender's language (its `lang`), and fetches them one at a time like a page saving itself:
-// a copy newer than its refresh age is not fetched again; a copy is replaced only by a storable answer, together
+// after the first complete save a recent copy can be reused. A copy is replaced only by a storable answer, together
 // with the built files its HTML names (the page never loaded them); a 403/404/410 forgets as a navigation would; a
 // 429, a 5xx or no connection ends the run and deletes nothing. A saved guide the list no longer names (unpublished,
 // hidden) is deleted. The list is kept per stay (the STAYS cache, forgotten with the stay's pages), so a page can
@@ -64,7 +64,7 @@ const MAX_COPY_AGE_MS = 30 * 24 * 60 * 60 * 1000
 // When a copy was saved (ms since 1970, set by this worker): what pruning goes by, not the response's own Date.
 const SAVED_AT_HEADER = 'x-saved-at'
 // The check-in pages list the companions' names and are never saved.
-const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/
+const CHECK_IN_PATH = /^\/s\/[^/]+\/check-in\/?$/i
 // A copy saved this recently came from the navigation that loaded the page; no second fetch for it.
 const RECENT_MS = 60_000
 // Added to a saved copy when it is shown, so the page knows it may be out of date (src/pwa/save-for-offline.ts).
@@ -80,7 +80,8 @@ const MAX_STAY_PAGES = 30
 // confirmed since), the other pages twice a day (guides rarely change). The page on screen refreshes itself anyway.
 const ACCESS_REFRESH_MS = 15 * 60 * 1000
 const PAGE_REFRESH_MS = 12 * 60 * 60 * 1000
-const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/
+// The router matches the route name in any case. Keep the token and the cache key case-sensitive.
+const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/i
 
 // Access HTML contains both rendered digits and serialized loader data. Discard the whole
 // response at checkout, including old copies that predate the server deadline header.
@@ -133,7 +134,7 @@ function pageKey(url) {
 }
 
 // The stay's home page and its access page: both answer 404 only when the link itself is dead.
-const STAY_ENTRY_PATH = /^(\/s\/[^/]+)(?:\/access)?\/?$/
+const STAY_ENTRY_PATH = /^(\/s\/[^/]+)(?:\/access)?\/?$/i
 
 /**
  * A dead link: forgets every saved page of that stay (home, access, check-in, guides, problem pages), so nothing
@@ -458,8 +459,7 @@ async function savePage(page, assets, fresh) {
   const headFiles = HEAD_FILES.map(
     (path) => new URL(path, self.location.origin),
   )
-  await saveAssets([...assets, ...headFiles])
-  return true
+  return saveAssets([...assets, ...headFiles])
 }
 
 /**
@@ -523,6 +523,8 @@ async function isStaySaved(stayPath) {
   const list = await (await caches.open(STAYS)).match(stayKey(stayPath))
   if (!list) return false
   const { pages } = /** @type {{ pages: string[] }} */ (await list.json())
+  if (!pages.includes(stayPath) || !pages.includes(`${stayPath}/access`))
+    return false
   const saved = await caches.open(PAGES)
   const copies = await Promise.all(
     pages.map((path) => usableCopy(saved, `${self.location.origin}${path}`)),
@@ -558,16 +560,16 @@ const refreshAgeOf = (path) =>
  * nothing more is fetched (a 429, a 5xx, no connection, or the link itself is dead and the stay forgotten).
  * @param {string} path
  * @param {string} lang
- * @param {boolean} languageChanged the saved copies may be in the other language, so none counts as recent
+ * @param {boolean} refresh an older copy could predate check-in or be in a different language
  * @returns {Promise<'kept' | 'dropped' | 'stop'>}
  */
-async function saveListedPage(path, lang, languageChanged) {
+async function saveListedPage(path, lang, refresh) {
   const url = new URL(path, self.location.origin)
   const key = pageKey(url)
   const pages = await caches.open(PAGES)
   const existing = await usableCopy(pages, key)
   const age = Date.now() - savedAt(existing)
-  if (existing && !languageChanged && age < refreshAgeOf(path)) {
+  if (existing && !refresh && age < refreshAgeOf(path)) {
     // Repair an interrupted save from an earlier worker before counting it.
     if (await saveAssets(assetsIn(await existing.text()))) return 'kept'
   }
@@ -576,7 +578,7 @@ async function saveListedPage(path, lang, languageChanged) {
   if (response === null) return 'stop'
   if (response.ok && expiredAccess(key, response)) {
     await pages.delete(key, { ignoreVary: true })
-    return 'dropped'
+    return 'stop'
   }
   if (isStorable(response)) {
     const html = await response.clone().text()
@@ -626,13 +628,22 @@ async function saveStay(stayPath, pages, lang) {
   const lists = await caches.open(STAYS)
   const before = await lists.match(stayKey(stayPath))
   const previous = before
-    ? /** @type {{ lang?: string }} */ (await before.json())
+    ? /** @type {{ lang?: string, pages: string[] }} */ (await before.json())
     : null
-  const languageChanged = previous !== null && previous.lang !== lang
+  // An access page saved seconds before check-in still has no code. Trust
+  // its age only after a full save in the same language.
+  const refresh = previous === null || previous.lang !== lang
+  // An interrupted update can leave usable pages, but the old list cannot
+  // vouch for a new guide or for a change of language.
+  if (
+    previous &&
+    (refresh || pages.some((path) => !previous.pages.includes(path)))
+  )
+    await lists.delete(stayKey(stayPath))
   /** @type {string[]} */
   const kept = []
   for (const path of pages) {
-    const outcome = await saveListedPage(path, lang, languageChanged)
+    const outcome = await saveListedPage(path, lang, refresh)
     if (outcome === 'stop') return false
     if (outcome === 'kept') kept.push(path)
   }
@@ -674,7 +685,12 @@ function saveStayOnce(stayPath, pages, lang) {
 function onSaveStay(event, page, reply) {
   const { stayPath, lang } = stayOf(page)
   const pages = stayPath ? stayPagesOf(stayPath, event.data.pages) : []
-  if (stayPath === null || !isSaveablePage(page) || pages.length === 0) {
+  if (
+    stayPath === null ||
+    !isSaveablePage(page) ||
+    !pages.includes(stayPath) ||
+    !pages.includes(`${stayPath}/access`)
+  ) {
     reply(false)
     return
   }
@@ -686,7 +702,7 @@ function onSaveStay(event, page, reply) {
 /**
  * @param {ExtendableMessageEvent} event
  * @param {URL} page
- * @param {(saved: boolean, stay?: boolean) => void} reply
+ * @param {(saved: boolean, stay?: boolean, pending?: boolean) => void} reply
  */
 function onSavePage(event, page, reply) {
   const { data } = event
@@ -704,9 +720,18 @@ function onSavePage(event, page, reply) {
   const fresh = data.fresh === true
   event.waitUntil(
     savePage(page, assets, fresh)
-      .then(async (saved) =>
-        reply(saved, saved && (await isStaySaved(stayOf(page).stayPath))),
-      )
+      .then(async (saved) => {
+        if (!saved) return reply(false)
+        const { stayPath } = stayOf(page)
+        const pending = stayPath && staySaves.get(stayPath)
+        if (pending) {
+          // Access can open before the last guide is saved. Confirm this page
+          // now and update the same request when the whole list is ready.
+          reply(true, false, true)
+          if (!(await pending.catch(() => false))) return reply(true)
+        }
+        reply(true, await isStaySaved(stayPath))
+      })
       .catch(() => reply(false)),
   )
 }
@@ -720,12 +745,14 @@ worker.addEventListener('message', (event) => {
   const reply = (
     /** @type {boolean} */ saved,
     /** @type {boolean} */ stay = false,
+    /** @type {boolean} */ pending = false,
   ) =>
     source.postMessage({
       type: `${data.type}-result`,
       id: data.id,
       saved,
       stay,
+      ...(pending ? { pending: true } : {}),
     })
   if (data.type === 'save-stay') onSaveStay(event, page, reply)
   else onSavePage(event, page, reply)

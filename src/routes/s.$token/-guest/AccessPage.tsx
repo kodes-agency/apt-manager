@@ -23,7 +23,7 @@ import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
 import { HostContact } from './HostContact'
 import { useOfflineSave } from './offline-save'
-import { usePreparingRefresh } from './preparing-refresh'
+import { accessSignature, usePreparingRefresh } from './preparing-refresh'
 
 const BACKUP_ID = 'backup-code'
 
@@ -79,7 +79,7 @@ export function AccessPage({ token, lang, view: original }: AccessPageProps) {
       }
     : original
   const t = useT(accessMessages)
-  const saved = useOfflineSave(view)
+  const saved = useOfflineSave(accessSignature(view))
   usePreparingRefresh(token, view)
   const main = view.items.filter((item) => !item.isFallback)
   const backup = view.items.filter((item) => item.isFallback)

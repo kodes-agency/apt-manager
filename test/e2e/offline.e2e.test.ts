@@ -198,22 +198,45 @@ describe.each([
   })
 
   /** Asks the worker to save this page again, as the page does itself (src/pwa/save-for-offline.ts). */
-  function askToSave(page: Page, fresh: boolean): Promise<unknown> {
-    return page.evaluate(async (isFresh) => {
-      const { active } = await navigator.serviceWorker.ready
-      return new Promise<unknown>((resolve) => {
-        navigator.serviceWorker.addEventListener('message', (event) =>
-          resolve(event.data),
-        )
-        active?.postMessage({
-          type: 'save-page',
-          id: 'again',
-          fresh: isFresh,
-          assets: [],
+  function askToSave(
+    page: Page,
+    fresh: boolean,
+    assets: string[] = [],
+  ): Promise<unknown> {
+    return page.evaluate(
+      async (options) => {
+        const { active } = await navigator.serviceWorker.ready
+        return new Promise<unknown>((resolve) => {
+          navigator.serviceWorker.addEventListener('message', (event) =>
+            resolve(event.data),
+          )
+          active?.postMessage({
+            type: 'save-page',
+            id: 'again',
+            ...options,
+          })
         })
-      })
-    }, fresh)
+      },
+      { fresh, assets },
+    )
   }
+
+  test('a missing route script prevents a save confirmation, a missing font can fall back', async () => {
+    const connection = await openConnection()
+    const { page } = await visitOnce(connection)
+    try {
+      connection.set('down')
+      expect(
+        await askToSave(page, false, ['/assets/unavailable.js']),
+      ).toMatchObject({ saved: false })
+      expect(
+        await askToSave(page, false, ['/assets/unavailable.woff2']),
+      ).toMatchObject({ saved: true })
+    } finally {
+      connection.cut()
+      await page.context().close()
+    }
+  })
 
   test('a save marked fresh replaces a copy saved a moment ago; a plain one keeps it', async () => {
     const connection = await openConnection()

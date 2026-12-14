@@ -5,6 +5,9 @@
 const WORKER_URL = '/sw.js'
 const ASSET_PATH = '/assets/'
 const TIMEOUT_MS = 15_000
+// The worker fetches up to 30 pages one by one. Once this page is confirmed,
+// keep listening for the slower result without holding up the first hint.
+const STAY_TIMEOUT_MS = 120_000
 
 /**
  * `offline-copy`: the server could not be reached and this page is the copy saved earlier. `stay-saved`: this page
@@ -45,7 +48,7 @@ function isReplyTo(
   type: SaveMessage['type'],
   id: string,
   data: unknown,
-): data is { saved: unknown; stay?: unknown } {
+): data is { saved: unknown; stay?: unknown; pending?: unknown } {
   return (
     typeof data === 'object' &&
     data !== null &&
@@ -61,24 +64,38 @@ function isReplyTo(
 function waitForReply(
   type: SaveMessage['type'],
   id: string,
+  onPageSaved?: () => void,
 ): Promise<WorkerReply> {
-  let onMessage = (_event: MessageEvent<unknown>) => {}
-  const reply = new Promise<WorkerReply>((resolve) => {
-    onMessage = (event) => {
-      if (isReplyTo(type, id, event.data))
-        resolve({
-          saved: event.data.saved === true,
-          stay: event.data.stay === true,
-        })
+  return new Promise<WorkerReply>((resolve) => {
+    let timer = setTimeout(() => finish(NO_REPLY), TIMEOUT_MS)
+    function finish(answer: WorkerReply) {
+      clearTimeout(timer)
+      navigator.serviceWorker.removeEventListener('message', onMessage)
+      resolve(answer)
+    }
+    function onMessage(event: MessageEvent<unknown>) {
+      if (!isReplyTo(type, id, event.data)) return
+      const { saved, stay, pending } = event.data
+      if (type === 'save-page' && saved === true && pending === true) {
+        // A slow or interrupted stay save must not undo the page confirmation.
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => finish({ saved: true, stay: false }),
+          STAY_TIMEOUT_MS,
+        )
+        onPageSaved?.()
+        return
+      }
+      finish({ saved: saved === true, stay: stay === true })
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
   })
-  return Promise.race([reply, timeout(NO_REPLY)]).finally(() =>
-    navigator.serviceWorker.removeEventListener('message', onMessage),
-  )
 }
 
-async function askWorker(message: SaveMessage): Promise<WorkerReply> {
+async function askWorker(
+  message: SaveMessage,
+  onPageSaved?: () => void,
+): Promise<WorkerReply> {
   try {
     await navigator.serviceWorker.register(WORKER_URL, { scope: '/' })
     const registration = await Promise.race([
@@ -87,7 +104,7 @@ async function askWorker(message: SaveMessage): Promise<WorkerReply> {
     ])
     if (!registration?.active) return NO_REPLY
     const id = requestId()
-    const reply = waitForReply(message.type, id)
+    const reply = waitForReply(message.type, id, onPageSaved)
     registration.active.postMessage({ ...message, id })
     return await reply
   } catch {
@@ -108,6 +125,8 @@ export function isSavedCopy(): boolean {
 }
 
 export interface SaveOptions {
+  /** This page is ready while other pages of the stay are still being saved. */
+  readonly onPageSaved?: () => void
   /**
    * What the page shows has changed since it loaded (a door code or the backup code appeared). The worker then
    * replaces a copy it saved a moment ago, which it otherwise keeps as fresh enough.
@@ -126,11 +145,14 @@ export async function saveForOffline(
   if (!('serviceWorker' in navigator) || !('caches' in window))
     return 'unsupported'
   askToKeepSavedPages()
-  const reply = await askWorker({
-    type: 'save-page',
-    fresh: options.fresh === true,
-    assets: loadedAssets(),
-  })
+  const reply = await askWorker(
+    {
+      type: 'save-page',
+      fresh: options.fresh === true,
+      assets: loadedAssets(),
+    },
+    options.onPageSaved,
+  )
   if (!reply.saved) return 'failed'
   return reply.stay ? 'stay-saved' : 'saved'
 }

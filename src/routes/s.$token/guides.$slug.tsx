@@ -2,8 +2,6 @@
 // itself on the phone, like home and access (public/sw.js), so a guide opened once reads without a connection; after
 // check-in the home page has saved every open guide already (decision 169), and the line under the guide says so.
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { saveForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { getGuestGuide } from '#/server/guest/guides'
 import type { GuestGuideAnswer } from '#/server/guest/guides'
@@ -13,6 +11,7 @@ import { guideMessages } from '../-guides/guide-messages'
 import { GuideView } from '../-guides/GuideView'
 import { GuestLink } from './-guest/guest-link'
 import { GuestUnavailable } from './-guest/GuestUnavailable'
+import { useOfflineSave } from './-guest/offline-save'
 import { guestPageHead } from './-guest/page-titles'
 
 const UNAVAILABLE: GuestGuideAnswer = { kind: 'unavailable' }
@@ -45,10 +44,7 @@ function SavedGuide({
   readonly guide: Extract<GuestGuideAnswer, { kind: 'ok' }>['guide']
 }) {
   const t = useT(guideMessages)
-  const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
-  useEffect(() => {
-    void saveForOffline().then(setSaved)
-  }, [])
+  const saved = useOfflineSave()
   const line = savedLine(saved)
   return (
     <Stack gap="lg">

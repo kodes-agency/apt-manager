@@ -7,13 +7,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveForOffline, saveStayForOffline } from '#/pwa/save-for-offline'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
-import { accessSignature } from './preparing-refresh'
 
-export function useOfflineSave(
-  view: Parameters<typeof accessSignature>[0],
-): OfflineSaveResult | null {
+export function useOfflineSave(signature = ''): OfflineSaveResult | null {
   const [saved, setSaved] = useState<OfflineSaveResult | null>(null)
-  const signature = accessSignature(view)
   // The signature last saved; null before the first save. Compared, not counted, so a repeated effect for the
   // same view (React's development double run) does not ask for a fresh save.
   const savedSignature = useRef<string | null>(null)
@@ -22,9 +18,10 @@ export function useOfflineSave(
       savedSignature.current !== null && savedSignature.current !== signature
     savedSignature.current = signature
     let isCurrent = true
-    void saveForOffline({ fresh }).then((result) => {
+    const show = (result: OfflineSaveResult) => {
       if (isCurrent) setSaved(result)
-    })
+    }
+    void saveForOffline({ fresh, onPageSaved: () => show('saved') }).then(show)
     return () => {
       isCurrent = false
     }

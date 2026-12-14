@@ -6,6 +6,10 @@ import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { sql } from 'drizzle-orm'
 import {
+  getOrCreateCheckIn,
+  markCheckInCompleted,
+} from '#/modules/check-in/index.server'
+import {
   addBlock,
   createGuide,
   deleteGuide,
@@ -79,6 +83,22 @@ function savedPaths(page: Page): Promise<Array<string>> {
   )
 }
 
+function requestStaySave(page: Page, paths: string[]): Promise<unknown> {
+  return page.evaluate(async (pages) => {
+    const { active } = await navigator.serviceWorker.ready
+    const id = crypto.randomUUID()
+    return new Promise<unknown>((resolve) => {
+      function onMessage(event: MessageEvent<{ id: string }>) {
+        if (event.data.id !== id) return
+        navigator.serviceWorker.removeEventListener('message', onMessage)
+        resolve(event.data)
+      }
+      navigator.serviceWorker.addEventListener('message', onMessage)
+      active?.postMessage({ type: 'save-stay', id, pages })
+    })
+  }, paths)
+}
+
 // The browser reaches the server through a small proxy the test can close: no connection, as in airplane mode.
 async function openConnection(holdGuideScript?: () => Promise<void>): Promise<{
   readonly url: string
@@ -135,23 +155,27 @@ describe('without a connection', () => {
         .poll(() => page.locator('.ui-door-code, .guest-plain-code').count())
         .toBe(0)
       connection.cut()
-      for (const expiry of ['1', null]) {
+      for (const [address, expiry] of [
+        [url, '1'],
+        [url, null],
+        [url.replace(/access$/, 'Access'), null],
+      ] as const) {
         await page.evaluate(
-          async ({ url: address, expiry: deadline }) => {
+          async ({ url: key, expiry: deadline }) => {
             const cache = await caches.open('pages')
             const headers = new Headers({ 'Content-Type': 'text/html' })
             if (deadline) headers.set('x-access-until', deadline)
             await cache.put(
-              address,
+              key,
               new Response('old access content', { headers }),
             )
           },
-          { url, expiry },
+          { url: address, expiry },
         )
         const offlineTab = await context.newPage()
-        await expect(offlineTab.goto(url)).rejects.toThrow()
+        await expect(offlineTab.goto(address)).rejects.toThrow()
         await offlineTab.close()
-        expect(await savedPaths(page)).not.toContain(new URL(url).pathname)
+        expect(await savedPaths(page)).not.toContain(new URL(address).pathname)
       }
     } finally {
       connection.cut()
@@ -264,6 +288,113 @@ describe('without a connection', () => {
 })
 
 describe('the whole stay after check-in', () => {
+  test('an interrupted update keeps the pages but cannot confirm a newly listed guide', async () => {
+    const connection = await openConnection()
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(connection.url + path(duringStay))
+      await expect.poll(() => savedStayCount(page), SAVE_WAIT).toBe(1)
+      connection.cut()
+      const reply = await requestStaySave(page, [
+        path(duringStay),
+        path(duringStay, '/access'),
+        path(duringStay, '/guides/new-guide'),
+      ])
+      expect(reply).toMatchObject({ type: 'save-stay-result', saved: false })
+      expect(await savedStayCount(page)).toBe(0)
+      await page.goto(connection.url + path(duringStay, '/access'))
+      await expect(page.locator('.ui-door-code__groups').first()).toBeVisible()
+    } finally {
+      connection.cut()
+      await context.close()
+    }
+  })
+
+  test('the first stay save replaces an access page opened just before check-in', async () => {
+    const stay = await seedStay({ arrivalIn: -1, departureIn: 2 })
+    await seedGrant({
+      stayId: stay.stayId,
+      accessPointId: doorPoint,
+      pin: '316947',
+    })
+    const connection = await openConnection()
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      const access = path(stay, '/access')
+      await page.goto(connection.url + access)
+      await expect.poll(() => savedPaths(page), SAVE_WAIT).toContain(access)
+      expect(await savedCopyHas(page, 'ui-door-code__groups')).toBe(false)
+      const checkIn = await getOrCreateCheckIn(db, stay.stayId, {
+        locale: 'en',
+      })
+      await markCheckInCompleted(db, checkIn.id, {
+        completedBy: 'guest',
+        at: new Date(),
+      })
+      await page.goto(connection.url + path(stay))
+      await expect.poll(() => savedStayCount(page), SAVE_WAIT).toBe(1)
+      connection.cut()
+      await page.goto(connection.url + access)
+      await expect(page.locator('.ui-door-code__groups').first()).toBeVisible()
+      const digits = await page
+        .locator('.ui-door-code__groups')
+        .first()
+        .innerText()
+      expect(digits.replace(/\s+/g, '')).toBe('316947')
+    } finally {
+      connection.cut()
+      await context.close()
+    }
+  })
+
+  test('access reports the whole stay without a reload when a slower guide finishes saving', async () => {
+    const stay = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    await seedGrant({
+      stayId: stay.stayId,
+      accessPointId: doorPoint,
+      pin: '583920',
+    })
+    const guide = await seedAfterCheckInGuide()
+    let releaseScript: () => void = () => undefined
+    const script = new Promise<void>((resolve) => {
+      releaseScript = resolve
+    })
+    let waiting = false
+    const connection = await openConnection(() => {
+      waiting = true
+      return script
+    })
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(connection.url + path(stay))
+      await expect.poll(() => waiting, SAVE_WAIT).toBe(true)
+      await page.goto(connection.url + path(stay, '/access'))
+      await expect(
+        page.getByText(/This page is saved on your phone/),
+      ).toBeVisible(SAVE_WAIT)
+      expect(await savedStayCount(page)).toBe(0)
+      releaseScript()
+      await expect(
+        page.getByText(/Your whole stay is saved on your phone/),
+      ).toBeVisible()
+      connection.cut()
+      await page.goto(connection.url + path(stay, `/guides/${guide.slug}`))
+      await expect(page.getByText(GUIDE_TEXT)).toBeVisible()
+    } finally {
+      releaseScript()
+      connection.cut()
+      await context.close()
+      await deleteGuide(db, guide.id)
+    }
+  })
+
   test('a visit to the home page alone saves the access page and a guide never opened, which show with no connection', async () => {
     const stay = await seedStay({
       arrivalIn: -1,
@@ -346,15 +477,7 @@ describe('the whole stay after check-in', () => {
       const page = await context.newPage()
       await page.goto(`${server.url}${path(stay)}`)
       // The worker keeps the stay's list once the whole list is saved.
-      await expect
-        .poll(
-          () =>
-            page.evaluate(
-              async () => (await (await caches.open('stays')).keys()).length,
-            ),
-          SAVE_WAIT,
-        )
-        .toBe(1)
+      await expect.poll(() => savedStayCount(page), SAVE_WAIT).toBe(1)
       await page.goto(`${server.url}${path(stay, `/guides/${guide.slug}`)}`)
       await expect(
         page.getByText(/Your whole stay is saved on your phone/),
@@ -395,18 +518,10 @@ describe('the whole stay after check-in', () => {
       await expect.poll(() => savedPaths(page), SAVE_WAIT).toContain(guidePath)
 
       // The home page's own list names only its stay; a list with another stay's pages saves none of them.
-      const reply = await page.evaluate(
-        async (pages) => {
-          const { active } = await navigator.serviceWorker.ready
-          return new Promise<unknown>((resolve) => {
-            navigator.serviceWorker.addEventListener('message', (event) =>
-              resolve(event.data),
-            )
-            active?.postMessage({ type: 'save-stay', id: 'other', pages })
-          })
-        },
-        [path(other), path(other, '/access')],
-      )
+      const reply = await requestStaySave(page, [
+        path(other),
+        path(other, '/access'),
+      ])
       expect(reply).toMatchObject({ type: 'save-stay-result', saved: false })
       expect(
         (await savedPaths(page)).filter((saved) => saved.includes(other.token)),
@@ -426,6 +541,12 @@ describe('the whole stay after check-in', () => {
 })
 
 const SAVE_WAIT = { timeout: 20_000 }
+
+function savedStayCount(page: Page): Promise<number> {
+  return page.evaluate(
+    async () => (await (await caches.open('stays')).keys()).length,
+  )
+}
 
 /** Opens the access page through the proxy and waits until it is saved on the phone. */
 async function openSaved(

@@ -32,7 +32,8 @@ function stringsOf(name: string): string[] {
 
 function regexpOf(name: string): RegExp {
   const literal = constantOf(name)
-  return new RegExp(literal.slice(1, literal.lastIndexOf('/')))
+  const end = literal.lastIndexOf('/')
+  return new RegExp(literal.slice(1, end), literal.slice(end + 1))
 }
 
 describe('public/sw.js and security-headers.ts', () => {
@@ -51,6 +52,7 @@ describe('public/sw.js and security-headers.ts', () => {
   test.each(['/s/abc/check-in', '/s/abc/check-in/', '/S/ABC/Check-In'])(
     'the server marks the check-in page %s no-store, as the worker never saves it',
     (pathname) => {
+      expect(regexpOf('CHECK_IN_PATH').test(pathname)).toBe(true)
       expect(cacheControlFor({ pathname, handlerType: 'router' })).toBe(
         'no-store',
       )
