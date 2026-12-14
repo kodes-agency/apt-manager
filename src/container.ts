@@ -2,7 +2,7 @@
 // Builds the adapters from env once per process, on first use, and hands them out typed as their ports. An
 // integration without its env vars is left out (null), never replaced by a fake: the step that needs it is skipped
 // and logs `integration_not_configured` (in production it fails and logs `required_integration_missing`, as does a
-// missing monitor URL or alert channel). Which ones
+// missing monitor or alert channel). Which ones
 // are on, and whether Beds24 may be written to, is decided by container-config.ts (pure, unit-tested).
 import type { HashKey } from '#/modules/registration'
 import type { BookingSource } from '#/modules/stays'
@@ -19,6 +19,7 @@ import type {
   Beds24Credits,
   TokenStore,
 } from '#/integrations/beds24'
+import { createSesNotifier, putJobHeartbeat } from '#/integrations/aws'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { pingHealthcheck } from '#/integrations/healthcheck'
 import { createResendNotifier } from '#/integrations/resend'
@@ -110,6 +111,14 @@ function accessOf(setup: SwitchBotSetup | null): AccessServices | null {
   }
 }
 
+function monitorOf(config: ContainerConfig): AppServices['pingHealthcheck'] {
+  const monitor = config.healthcheck
+  if (!monitor) return null
+  return 'aws' in monitor
+    ? () => putJobHeartbeat(monitor.aws)
+    : () => pingHealthcheck(monitor)
+}
+
 function notifiersOf(config: ContainerConfig): AppServices['notifiers'] {
   return {
     ...(config.telegram === null
@@ -117,7 +126,12 @@ function notifiersOf(config: ContainerConfig): AppServices['notifiers'] {
       : { telegram: createTelegramNotifier(config.telegram) }),
     ...(config.email === null
       ? {}
-      : { email: createResendNotifier(config.email) }),
+      : {
+          email:
+            config.email.provider === 'ses'
+              ? createSesNotifier(config.email)
+              : createResendNotifier(config.email),
+        }),
   }
 }
 
@@ -129,7 +143,7 @@ export function buildServices(
 ): AppServices {
   const tokenStore = createPostgresTokenStore(db, cipher)
   const onCredits = creditsRecorder(db)
-  const { beds24, healthcheckUrl, webhookSecret } = config
+  const { beds24, webhookSecret } = config
   return {
     db,
     cipher,
@@ -181,10 +195,7 @@ export function buildServices(
           }),
     access: accessOf(config.switchbot),
     notifiers: notifiersOf(config),
-    pingHealthcheck:
-      healthcheckUrl === null
-        ? null
-        : () => pingHealthcheck({ url: healthcheckUrl }),
+    pingHealthcheck: monitorOf(config),
     estiChannel: createEstiCsvChannel(),
     rowHashKey,
     isProduction: config.isProduction,

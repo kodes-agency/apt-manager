@@ -19,7 +19,7 @@ const CONFIG: ContainerConfig = {
   },
   telegram: null,
   email: null,
-  healthcheckUrl: null,
+  healthcheck: null,
   isProduction: false,
   environmentName: 'local',
   doorCodesEnabled: true,
@@ -112,6 +112,67 @@ describe('buildServices: Beds24 writes', () => {
         })
       }
       expect(calls).toEqual([])
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+})
+
+describe('buildServices: owner alerts', () => {
+  test('the SES and CloudWatch settings select distinct signed endpoints and preserve both pauses', async () => {
+    const aws = {
+      accessKeyId: 'fixture-id',
+      secretAccessKey: 'fixture-secret',
+      region: 'eu-west-3',
+    }
+    const services = buildServices(
+      {
+        ...CONFIG,
+        isProduction: true,
+        environmentName: 'production',
+        email: {
+          provider: 'ses',
+          ...aws,
+          from: 'alerts@example.test',
+          to: 'owner@example.test',
+        },
+        healthcheck: { aws },
+        doorCodesEnabled: false,
+        guestMessagesEnabled: false,
+      },
+      db,
+      cipher,
+      ROW_HASH_KEY,
+    )
+    const calls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (input, init) => {
+      const url = new URL(String(input))
+      const signed = new Headers(init?.headers)
+        .get('authorization')
+        ?.includes('AWS4-HMAC-SHA256')
+      calls.push(url.hostname + (signed ? ' signed' : ' unsigned'))
+      return Promise.resolve(
+        url.hostname.startsWith('email.')
+          ? Response.json({ MessageId: 'accepted' })
+          : new Response('<PutMetricDataResponse/>'),
+      )
+    }
+    try {
+      const delivered = await services.notifiers.email?.send({
+        title: 'Test',
+        text: 'Test',
+        urgency: 'normal',
+      })
+      const ping = await services.pingHealthcheck?.()
+      expect(delivered?.ok).toBe(true)
+      expect(ping?.ok).toBe(true)
+      expect(calls).toEqual([
+        'email.eu-west-3.amazonaws.com signed',
+        'monitoring.eu-west-3.amazonaws.com signed',
+      ])
+      expect(services.doorCodesEnabled).toBe(false)
+      expect(services.guestMessagesEnabled).toBe(false)
     } finally {
       globalThis.fetch = real
     }

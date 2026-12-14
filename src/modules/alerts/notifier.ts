@@ -1,4 +1,4 @@
-// The Notifier port (architecture section 5): one implementation per channel (Telegram, Resend email) lives in
+// The Notifier port (architecture section 5): Telegram and either Resend or SES email live in
 // integrations/. Messages come from alerts, so they hold no names, ID data, PINs or report text.
 import type { Result } from '#/shared/result'
 import { isAdminUrl } from './model/admin-link'

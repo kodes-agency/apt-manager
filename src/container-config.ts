@@ -4,6 +4,7 @@ import {
   PRODUCTION_CODE_PREFIX,
   PRODUCTION_ENVIRONMENT_NAME,
 } from '#/platform/env'
+import type { AlertCredentials } from '#/integrations/aws'
 import type { Env } from '#/platform/env'
 
 export { PRODUCTION_CODE_PREFIX }
@@ -44,12 +45,17 @@ export interface ContainerConfig {
     readonly botToken: string
     readonly chatId: string
   } | null
-  readonly email: {
-    readonly apiKey: string
-    readonly from: string
-    readonly to: string
-  } | null
-  readonly healthcheckUrl: string | null
+  readonly email:
+    | ({
+        readonly from: string
+        readonly to: string
+      } & (
+        | { readonly provider: 'resend'; readonly apiKey: string }
+        | ({ readonly provider: 'ses' } & AlertCredentials)
+      ))
+    | null
+  readonly healthcheck:
+    { readonly url: string } | { readonly aws: AlertCredentials } | null
   /**
    * True only when Railway says this is the production environment (`RAILWAY_ENVIRONMENT_NAME`, injected by the
    * platform, so a copied or reset variable cannot change it). NODE_ENV cannot tell: the e2e build is 'production' too.
@@ -75,10 +81,41 @@ function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
   }
 }
 
-function emailOf(env: Env): ContainerConfig['email'] {
-  const { RESEND_API_KEY, ALERT_EMAIL_FROM, ALERT_EMAIL_TO } = env
-  if (!RESEND_API_KEY || !ALERT_EMAIL_FROM || !ALERT_EMAIL_TO) return null
-  return { apiKey: RESEND_API_KEY, from: ALERT_EMAIL_FROM, to: ALERT_EMAIL_TO }
+function credentialsOf(env: Env): AlertCredentials | null {
+  const {
+    ALERT_AWS_ACCESS_KEY_ID: accessKeyId,
+    ALERT_AWS_SECRET_ACCESS_KEY: secretAccessKey,
+    ALERT_AWS_REGION: region,
+  } = env
+  return accessKeyId && secretAccessKey && region
+    ? { accessKeyId, secretAccessKey, region }
+    : null
+}
+
+function emailOf(
+  env: Env,
+  aws: AlertCredentials | null,
+): ContainerConfig['email'] {
+  const { RESEND_API_KEY, ALERT_EMAIL_FROM: from, ALERT_EMAIL_TO: to } = env
+  if (!from || !to) return null
+  if (aws) return { provider: 'ses', ...aws, from, to }
+  return RESEND_API_KEY
+    ? { provider: 'resend', apiKey: RESEND_API_KEY, from, to }
+    : null
+}
+
+function monitorOf(
+  env: Env,
+  aws: AlertCredentials | null,
+): ContainerConfig['healthcheck'] {
+  if (env.HEALTHCHECK_PING_URL) return { url: env.HEALTHCHECK_PING_URL }
+  if (
+    aws &&
+    env.HEALTHCHECK_CLOUDWATCH === 'on' &&
+    env.RAILWAY_ENVIRONMENT_NAME === PRODUCTION_ENVIRONMENT_NAME
+  )
+    return { aws }
+  return null
 }
 
 function telegramOf(env: Env): ContainerConfig['telegram'] {
@@ -88,6 +125,7 @@ function telegramOf(env: Env): ContainerConfig['telegram'] {
 }
 
 export function containerConfig(env: Env): ContainerConfig {
+  const aws = credentialsOf(env)
   const isProduction =
     env.RAILWAY_ENVIRONMENT_NAME === PRODUCTION_ENVIRONMENT_NAME
   return {
@@ -102,8 +140,8 @@ export function containerConfig(env: Env): ContainerConfig {
       : null,
     switchbot: switchbotOf(env, isProduction),
     telegram: telegramOf(env),
-    email: emailOf(env),
-    healthcheckUrl: env.HEALTHCHECK_PING_URL ?? null,
+    email: emailOf(env, aws),
+    healthcheck: monitorOf(env, aws),
     isProduction,
     environmentName: env.RAILWAY_ENVIRONMENT_NAME ?? LOCAL_ENVIRONMENT_NAME,
     doorCodesEnabled: env.DOOR_CODES !== 'off',
@@ -122,7 +160,7 @@ export function missingRequiredIntegrations(
   return [
     ...(config.beds24 === null ? ['beds24'] : []),
     ...(config.switchbot === null ? ['switchbot'] : []),
-    ...(config.healthcheckUrl === null ? ['healthcheck'] : []),
+    ...(config.healthcheck === null ? ['healthcheck'] : []),
     ...(config.telegram === null && config.email === null
       ? ['alert_channel']
       : []),
@@ -143,7 +181,7 @@ export function integrationSwitches(
     switchbot: config.switchbot !== null,
     telegram: config.telegram !== null,
     email: config.email !== null,
-    healthcheck: config.healthcheckUrl !== null,
+    healthcheck: config.healthcheck !== null,
     guestOrigin: config.guestOrigin !== null,
     doorCodes: config.doorCodesEnabled,
     guestMessages: config.guestMessagesEnabled,

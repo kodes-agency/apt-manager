@@ -1,5 +1,6 @@
 // Typed environment, checked once at first use. Errors name the variables, never their values.
 import { z } from 'zod'
+import { AWS_REGION_FORMAT } from './aws-region'
 import { logWarnFields } from './log'
 
 const MIN_SECRET_LENGTH = 32
@@ -163,7 +164,18 @@ const envSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().regex(TELEGRAM_BOT_TOKEN_FORMAT).optional(),
   TELEGRAM_CHAT_ID: z.string().regex(TELEGRAM_CHAT_ID_FORMAT).optional(),
   RESEND_API_KEY: z.string().regex(RESEND_API_KEY_FORMAT).optional(),
-  // Alert emails: the sender on a domain verified in Resend, and the owner's inbox.
+  // Explicit, restricted credentials only. Never fall back to ambient AWS credentials.
+  ALERT_AWS_REGION: z.string().regex(AWS_REGION_FORMAT).optional(),
+  ALERT_AWS_ACCESS_KEY_ID: z
+    .string()
+    .regex(/^AKIA[A-Z0-9]{16}$/)
+    .optional(),
+  ALERT_AWS_SECRET_ACCESS_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9+/=]{40}$/)
+    .optional(),
+  HEALTHCHECK_CLOUDWATCH: z.enum(['on', 'off']).optional(),
+  // Sender verified by the selected provider and the owner's inbox.
   ALERT_EMAIL_FROM: z.email().optional(),
   ALERT_EMAIL_TO: z.email().optional(),
   // The external monitor's ping URL (https only), called after each successful 5-minute job.
@@ -192,8 +204,9 @@ const envSchema = z.object({
 const ENV_PAIRS: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
   ['SWITCHBOT_TOKEN', 'SWITCHBOT_SECRET'],
   ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'],
-  ['RESEND_API_KEY', 'ALERT_EMAIL_FROM'],
-  ['RESEND_API_KEY', 'ALERT_EMAIL_TO'],
+  ['ALERT_EMAIL_FROM', 'ALERT_EMAIL_TO'],
+  ['ALERT_AWS_ACCESS_KEY_ID', 'ALERT_AWS_SECRET_ACCESS_KEY'],
+  ['ALERT_AWS_ACCESS_KEY_ID', 'ALERT_AWS_REGION'],
 ]
 
 /**
@@ -201,6 +214,8 @@ const ENV_PAIRS: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
  * so they need this environment's code prefix (without it a local run could touch production codes).
  */
 const ENV_REQUIRES: ReadonlyArray<readonly [EnvKey, EnvKey]> = [
+  ['RESEND_API_KEY', 'ALERT_EMAIL_FROM'],
+  ['RESEND_API_KEY', 'ALERT_EMAIL_TO'],
   ['SWITCHBOT_TOKEN', 'ACCESS_CODE_PREFIX'],
   // Without the guest origin no link can be issued, and a booking imported meanwhile never gets one later.
   ['BEDS24_REFRESH_TOKEN', 'GUEST_ORIGIN'],
@@ -311,8 +326,45 @@ function checkCurrentDataKey(env: CheckedEnv, context: z.RefinementCtx): void {
   }
 }
 
+function checkAlertProviders(env: CheckedEnv, context: z.RefinementCtx): void {
+  const hasAws = env.ALERT_AWS_ACCESS_KEY_ID !== undefined
+  const hasEmail =
+    env.ALERT_EMAIL_FROM !== undefined || env.ALERT_EMAIL_TO !== undefined
+  const cloudwatch = env.HEALTHCHECK_CLOUDWATCH === 'on'
+  if (hasEmail && !hasAws && !env.RESEND_API_KEY) {
+    refuseSayingWhy(
+      context,
+      'RESEND_API_KEY',
+      'configure Resend or the three ALERT_AWS variables for email',
+    )
+  }
+  if (hasAws && env.RESEND_API_KEY) {
+    refuseSayingWhy(context, 'RESEND_API_KEY', 'select only one email provider')
+  }
+  if (hasAws && !hasEmail && !cloudwatch) {
+    refuseSayingWhy(
+      context,
+      'ALERT_EMAIL_FROM',
+      'set both email addresses with SES credentials',
+    )
+  }
+  if (!cloudwatch) return
+  if (!hasAws)
+    refuse(context, 'ALERT_AWS_ACCESS_KEY_ID', 'required by CloudWatch')
+  if (env.HEALTHCHECK_PING_URL)
+    refuse(context, 'HEALTHCHECK_PING_URL', 'select only one monitor')
+  if (env.RAILWAY_ENVIRONMENT_NAME !== PRODUCTION_ENVIRONMENT_NAME) {
+    refuseSayingWhy(
+      context,
+      'HEALTHCHECK_CLOUDWATCH',
+      'only production may publish the job heartbeat',
+    )
+  }
+}
+
 const checkedEnvSchema = envSchema.superRefine((env, context) => {
   checkCurrentDataKey(env, context)
+  checkAlertProviders(env, context)
   if (env.BETTER_AUTH_SECRETS !== undefined) {
     context.addIssue({
       code: 'custom',

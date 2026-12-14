@@ -17,7 +17,7 @@ export const MISSING_SETUP_WORDS: Readonly<
     'SwitchBot is not connected (SWITCHBOT_TOKEN, SWITCHBOT_SECRET, ACCESS_CODE_PREFIX): no door codes are made.',
   alert_channel: 'No alert channel (Telegram or email): alerts reach nobody.',
   healthcheck:
-    'The external monitor is not set (HEALTHCHECK_PING_URL): nobody is told if this server stops.',
+    'No missed-job monitor is configured. Set HEALTHCHECK_PING_URL or enable HEALTHCHECK_CLOUDWATCH to detect a missed run.',
   house_rules:
     'No house rules are saved: guests finish check-in without accepting any. Write them under Settings, House rules.',
 }
