@@ -51,7 +51,15 @@ function watch(browser: Browser): Browser {
 
 function watchLaunches(type: BrowserType): void {
   const launch = type.launch.bind(type)
-  type.launch = async (options) => watch(await launch(options))
+  // The Linux headless shell intermittently crashes between contexts. Use Playwright's
+  // bundled full Chromium in headless mode, preserving any explicit launch options.
+  const useFullChromium = type === chromium && process.platform === 'linux'
+  type.launch = async (options) =>
+    watch(
+      await launch(
+        useFullChromium ? { channel: 'chromium', ...options } : options,
+      ),
+    )
 }
 
 /** A file name part: letters, digits and dashes only. */

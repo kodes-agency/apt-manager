@@ -30,8 +30,15 @@ async function openConnection(): Promise<Connection> {
   let mode: Mode = 'pass'
   const proxy = createServer((incoming, outgoing) => {
     if (mode === 'hang') return
-    if (mode === 'down' || mode === 'gone') {
-      outgoing.writeHead(mode === 'down' ? 502 : 410).end()
+    if (mode === 'down') {
+      outgoing.writeHead(502).end()
+      return
+    }
+    if (mode === 'gone') {
+      // Full Chromium replaces an empty 410 with its own network error page.
+      outgoing
+        .writeHead(410, { 'content-type': 'text/html; charset=utf-8' })
+        .end('<!doctype html><title>Link expired</title><p>Link expired</p>')
       return
     }
     const upstream = request(
@@ -263,9 +270,11 @@ describe.each([
   test('a page the server says is gone (a replaced link) is no longer kept', async () => {
     const connection = await openConnection()
     const { page } = await visitOnce(connection)
+    expect(await savedEntries(page)).toContain('/offline-check')
 
     connection.set('gone')
-    await page.reload()
+    expect((await page.reload())?.status()).toBe(410)
+    await expect.poll(() => savedEntries(page)).not.toContain('/offline-check')
     connection.cut()
 
     await expect(page.reload()).rejects.toThrow()
