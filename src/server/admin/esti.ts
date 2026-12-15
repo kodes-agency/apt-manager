@@ -12,8 +12,13 @@ import { setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
-import { correctionDoneInput, setEstiIdInput } from './esti-inputs'
 import {
+  correctionDoneInput,
+  portalConfirmationInput,
+  setEstiIdInput,
+} from './esti-inputs'
+import {
+  changePortalConfirmationForOwner,
   correctionDoneForOwner,
   discardForOwner,
   estiIdForOwner,
@@ -58,6 +63,11 @@ export const registeredByHandFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])
   .validator(correctionDoneInput)
   .handler(({ data }) => registeredByHandForOwner(ownerDeps(), data))
+
+export const changePortalConfirmationFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(portalConfirmationInput)
+  .handler(({ data }) => changePortalConfirmationForOwner(ownerDeps(), data))
 
 export const discardBatchFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])

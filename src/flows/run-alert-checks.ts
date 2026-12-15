@@ -32,7 +32,6 @@ import {
   getCheckIn,
   listGuestReminderFacts,
 } from '#/modules/check-in/index.server'
-import { guestCountStatus } from '#/modules/check-in'
 import type { GuestRecord } from '#/modules/check-in/index.server'
 import { findCurrentLink } from '#/modules/guest-links/index.server'
 import { listStayRegistrations } from '#/modules/registration/index.server'
@@ -68,9 +67,11 @@ import type {
   RaiseAlertsResult,
   TimeCheckFact,
 } from './raise-alerts'
+import {
+  ESTI_REMINDER_LOOKBACK_DAYS,
+  missingEstiGuests,
+} from './esti-guest-coverage'
 
-/** Arrivals up to this many days back still get the ЕСТИ reminder while their guests are not submitted. */
-export const ESTI_REMINDER_LOOKBACK_DAYS = 7
 const HOURS_PER_DAY = 24
 const MS_PER_MINUTE = 60_000
 
@@ -379,8 +380,7 @@ async function estiReminderInput(
   )
   return {
     guestsNotSubmitted: countGuestsNotSubmitted(due, relevant),
-    guestsMissing:
-      stay.arrivalOn >= since && guestCountStatus(guests, stay).missing > 0,
+    guestsMissing: missingEstiGuests(stay, guests, rows, today) > 0,
   }
 }
 

@@ -85,6 +85,8 @@ function guestRefusal(error: AdminGuestError): ActionResult {
   return refused(
     wordsFor(error.kind, {
       not_booked: 'Guests can be entered only for a booked stay.',
+      already_in_portal:
+        'This stay was registered directly in ЕСТИ. Undo that confirmation before entering guests here.',
       stay_purged: 'This stay’s guest data has been erased.',
       guest_not_found: 'That guest is not part of this stay. Reload the page.',
       guest_purged: 'That guest’s data has been erased.',

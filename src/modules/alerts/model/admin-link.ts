@@ -9,13 +9,13 @@ const ALERTS_PAGE = `${ADMIN_HOME}/alerts`
 const SETTINGS_PAGE = `${ADMIN_HOME}/settings`
 const STAYS_PAGE = `${ADMIN_HOME}/stays`
 const PROBLEMS_PAGE = `${ADMIN_HOME}/problems`
+const ESTI_PAGE = `${ADMIN_HOME}/esti`
 
-/**
- * The admin path an alert about this subject points at: the stay page, the problems page (a problem report, where the
- * owner reads and resolves it), the settings page, or the alerts page.
- */
+/** Send the owner to the page where the cause can be reviewed. */
 export function adminPathOf(subject: AlertSubject): string {
   switch (subject.kind) {
+    case 'esti_reminder':
+      return ESTI_PAGE
     case 'times_not_set':
     case 'no_access_point':
     case 'door_codes_paused':

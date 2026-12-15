@@ -463,6 +463,19 @@ describe('text', () => {
     expect(body).toContain('2')
     expect(body.toLowerCase()).toContain('missing')
   })
+
+  test('missing guest details alone say why there is no row to export', () => {
+    const alert = build({
+      kind: 'esti_reminder',
+      stay: STAY,
+      guestsMissing: true,
+      guestsNotSubmitted: 0,
+    })
+    expect(alert.title).toContain('ЕСТИ needs guest details')
+    expect(alert.body).toContain('no row to export')
+    expect(alert.body).not.toContain('0 guests')
+    expect(alert.body).not.toContain('Register them now')
+  })
 })
 
 describe('no personal data', () => {
@@ -522,6 +535,7 @@ describe('no personal data', () => {
 describe('the admin link', () => {
   test.each([
     ['a stay alert', SAMPLES.code_unconfirmed, `/admin/stays/${STAY.id}`],
+    ['an ЕСТИ reminder', SAMPLES.esti_reminder, '/admin/esti'],
     ['a problem report', SAMPLES.problem_report, '/admin/problems'],
     ['a device alert', SAMPLES.device_offline, '/admin/alerts'],
     ['a job alert', SAMPLES.job_stale, '/admin/alerts'],

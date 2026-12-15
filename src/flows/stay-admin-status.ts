@@ -35,6 +35,7 @@ export type DoorCodeStatus =
   /** No code left: a stay that is not booked, or whose codes were all removed or replaced by one that ended. */
   | 'none'
 export type EstiStatus =
+  | 'confirmed_in_portal'
   | 'blocked'
   | 'waiting_for_check_in'
   | 'data_missing'
@@ -60,6 +61,7 @@ export type AttentionReason =
   | 'open_problem'
 
 export interface StayStatusFacts {
+  readonly estiConfirmedInPortal?: boolean
   readonly status: 'pending' | 'confirmed' | 'cancelled'
   readonly hasApartment: boolean
   readonly noShow: boolean
@@ -147,6 +149,7 @@ const DOOR_CODE_TONES: Readonly<Record<DoorCodeStatus, StatusTone>> = {
   none: 'waiting',
 }
 const ESTI_TONES: Readonly<Record<EstiStatus, StatusTone>> = {
+  confirmed_in_portal: 'done',
   blocked: 'problem',
   waiting_for_check_in: 'waiting',
   data_missing: 'problem',
@@ -251,9 +254,13 @@ function estiStatus(facts: StayStatusFacts): EstiStatus {
   if (rows.length > 0) return 'submitted'
   if (facts.status !== 'confirmed' || facts.noShow) return 'not_needed'
   if (facts.confirmedGuests > 0) return 'ready'
-  return facts.checkInStatus === 'released'
-    ? 'data_missing'
-    : 'waiting_for_check_in'
+  if (facts.estiConfirmedInPortal) return 'confirmed_in_portal'
+  if (
+    facts.checkInStatus === 'released' ||
+    facts.openAlerts.some((alert) => alert.kind === 'esti_reminder')
+  )
+    return 'data_missing'
+  return 'waiting_for_check_in'
 }
 
 /** Pending rows the next export carries: NEW rows from their arrival day, corrections only while they go in the CSV. */
@@ -293,7 +300,10 @@ function attentionOf(
   derived: Pick<StayAdminStatus, 'checkIn' | 'doorCode' | 'esti'>,
 ): readonly AttentionReason[] {
   // A cancelled or no-show stay never gets a check-in or guest reason: those guests are not coming.
-  const expected = facts.status === 'confirmed' && !facts.noShow
+  const expected =
+    facts.status === 'confirmed' &&
+    !facts.noShow &&
+    derived.esti.value !== 'confirmed_in_portal'
   const checks: readonly (readonly [boolean, AttentionReason])[] = [
     [facts.openAlerts.length > 0, 'open_alert'],
     [facts.status === 'confirmed' && !facts.hasApartment, 'no_apartment'],

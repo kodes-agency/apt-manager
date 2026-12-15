@@ -7,6 +7,12 @@ const MAX_ESTI_ID_INPUT = 100
 
 const rowId = z.uuid()
 
+export const portalConfirmationInput = z.strictObject({
+  stayId: rowId,
+  revision: z.string().min(1).max(256),
+  action: z.enum(['confirm', 'undo']),
+})
+
 export const correctionDoneInput = z.object({
   stayId: rowId,
   registrationId: rowId,

@@ -229,6 +229,14 @@ async function writeStay(
         .set({
           ...applyColumns(facts, cipher),
           ...keepStoredLeadNameWhenMissing(facts),
+          // A repeat sync preserves the owner's confirmation only for the same booking details.
+          estiPortalConfirmedAt: sql`case when ${stay.status} = ${facts.status}
+            and ${stay.apartmentId} = ${facts.apartmentId}
+            and ${stay.arrivalOn} = ${facts.arrivalOn}::date
+            and ${stay.departureOn} = ${facts.departureOn}::date
+            and ${stay.numAdult} = ${facts.numAdult} and ${stay.numChild} = ${facts.numChild}
+            and ${stay.noShowAt} is null and ${facts.noShowAt === null}
+            then ${stay.estiPortalConfirmedAt} else null end`,
         })
         .where(
           and(
@@ -357,6 +365,15 @@ async function updateStay(
   return rows.length > 0
 }
 
+/** Sets or undoes a whole-stay portal confirmation under the registration and check-in locks. */
+export function setEstiPortalConfirmation(
+  db: StaysDb,
+  id: string,
+  at: Date | null,
+) {
+  return updateStay(db, id, { estiPortalConfirmedAt: at })
+}
+
 /**
  * The owner's "did not arrive". Keeps the first time and takes the mark over from Beds24, so a later Beds24
  * "clear" no longer removes it (decision 112).
@@ -369,6 +386,7 @@ export async function markNoShow(
   const changed = await updateStay(db, id, {
     noShowAt: sql`coalesce(${stay.noShowAt}, ${now.toISOString()}::timestamptz)`,
     noShowBy: 'owner',
+    estiPortalConfirmedAt: null,
   })
   return changed ? OK_VOID : err('not_found')
 }
@@ -401,7 +419,7 @@ export async function markLeftEarly(
   const changed = await updateStay(
     db,
     id,
-    { leftEarlyOn: day },
+    { leftEarlyOn: day, estiPortalConfirmedAt: null },
     and(lte(stay.arrivalOn, day), gte(stay.departureOn, day)),
   )
   if (changed) return OK_VOID
@@ -415,7 +433,10 @@ export async function clearLeftEarly(
   db: StaysDb,
   id: string,
 ): Promise<Changed> {
-  const changed = await updateStay(db, id, { leftEarlyOn: null })
+  const changed = await updateStay(db, id, {
+    leftEarlyOn: null,
+    estiPortalConfirmedAt: null,
+  })
   return changed ? OK_VOID : err('not_found')
 }
 

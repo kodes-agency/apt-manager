@@ -8,6 +8,7 @@ import { Button, Heading, Lede, Notice, Stack } from '#/ui'
 import { EstiApartments } from './-ops/EstiApartments'
 import { BatchHistory, OpenBatches } from './-ops/EstiBatches'
 import { EstiGuests } from './-ops/EstiGuests'
+import { EstiStayReviews } from './-ops/EstiStayReview'
 import { EstiCorrections } from './-ops/EstiCorrections'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
@@ -43,6 +44,10 @@ function NotChecked() {
 
 function Esti() {
   const view = Route.useLoaderData()
+  // Keep the receipt and undo in view after the last missing stay is confirmed.
+  const noRows =
+    !view.guests.length && !view.openBatches.length && !view.corrections.length
+  const receipts = <EstiStayReviews items={view.confirmedInPortal} confirmed />
   return (
     <Stack gap="xl">
       <Stack as="section" gap="md" labelledBy="esti-heading">
@@ -53,6 +58,8 @@ function Esti() {
           Export a file for each apartment, upload it in the ЕСТИ portal, then
           mark the batch submitted.
         </Lede>
+        <EstiStayReviews items={view.missingGuests} />
+        {noRows ? receipts : null}
         <Notice tone="info" announce="none">
           The file holds the guests' ID data as plain text. Upload it, then
           delete it from your device, including the Recently Deleted folder.
@@ -68,6 +75,7 @@ function Esti() {
           correctionsInCsv={view.correctionsInCsv}
         />
       )}
+      {noRows ? null : receipts}
       <BatchHistory batches={view.history} />
     </Stack>
   )

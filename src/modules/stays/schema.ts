@@ -75,6 +75,10 @@ export const stay = pgTable(
     numAdult: integer('num_adult').notNull().default(1),
     numChild: integer('num_child').notNull().default(0),
     leadNameEnc: text('lead_name_enc'),
+    // The owner recorded this whole stay directly in ЕСТИ without creating any local guest rows.
+    estiPortalConfirmedAt: timestamp('esti_portal_confirmed_at', {
+      withTimezone: true,
+    }),
     estiPriceOverride: numeric('esti_price_override', {
       precision: 10,
       scale: 2,

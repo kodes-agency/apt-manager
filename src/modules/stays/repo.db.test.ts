@@ -7,7 +7,11 @@ import { resetDatabase } from '#/platform/db/reset-database.test-support'
 import { SNAPSHOT, applied, now } from './model/apply.fixtures'
 import type { BookingSnapshot } from './booking-source'
 import { getStayRecord, loadApplyBasis } from './repo'
-import { persistApply, purgeStayPersonalData } from './repo-writes'
+import {
+  persistApply,
+  purgeStayPersonalData,
+  setEstiPortalConfirmation,
+} from './repo-writes'
 import { stay } from './schema'
 import {
   db,
@@ -29,6 +33,27 @@ beforeEach(() => resetDatabase(db))
 
 afterAll(async () => {
   await db.$client.end()
+})
+
+describe('an owner confirmation for a stay entered directly in ЕСТИ', () => {
+  test.each([
+    ['new guest count', { numAdult: 8 }],
+    ['different dates', { departure: '2027-01-16' }],
+    ['apartment move', { roomId: 761495 }],
+    ['cancellation', { status: 'cancelled' }],
+  ] as const)('survives a refresh and reopens for %s', async (_, patch) => {
+    const { id } = await createStay()
+    const at = now()
+    await setEstiPortalConfirmation(db, id, at)
+    await applySnapshot(later(0, {}, 1))
+    expect(
+      (await getStayRecord(db, cipher, id))?.estiPortalConfirmedAt,
+    ).toEqual(at)
+    await applySnapshot(later(0, patch, 2))
+    expect(
+      (await getStayRecord(db, cipher, id))?.estiPortalConfirmedAt,
+    ).toBeNull()
+  })
 })
 
 describe('loadApplyBasis', () => {

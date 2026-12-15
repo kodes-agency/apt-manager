@@ -131,6 +131,18 @@ describe('enterGuest', () => {
     expect((await checkInRow(stayId))?.status).toBe('not_started')
   })
 
+  test('a stay registered directly in the portal must be reopened before entering any guests', async () => {
+    const stayId = await insertStay()
+    await db.execute(
+      sql`update stay set esti_portal_confirmed_at = now() where id = ${stayId}`,
+    )
+    expect(
+      await enterGuest({ stayId, isLead: true, identity: BG_LEAD }, deps),
+    ).toMatchObject({ ok: false, error: { kind: 'already_in_portal' } })
+    expect(await guestRows(stayId)).toHaveLength(0)
+    expect(await checkInRow(stayId)).toBeUndefined()
+  })
+
   test('a second lead, invalid data, a purged and an unknown stay are refused without a write', async () => {
     const stayId = await releasedStay()
     const purged = await insertStay()

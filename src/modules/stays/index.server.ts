@@ -18,6 +18,7 @@ export {
   persistApply,
   purgeBeds24EventsBefore,
   purgeStayPersonalData,
+  setEstiPortalConfirmation,
   setLinkItemId,
   setTimeOverride,
 } from './repo-writes'

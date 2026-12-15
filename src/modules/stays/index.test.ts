@@ -40,6 +40,7 @@ describe('stays public API', () => {
       'persistApply',
       'purgeBeds24EventsBefore',
       'purgeStayPersonalData',
+      'setEstiPortalConfirmation',
       'setLinkItemId',
       'setTimeOverride',
       'updateApartmentEsti',

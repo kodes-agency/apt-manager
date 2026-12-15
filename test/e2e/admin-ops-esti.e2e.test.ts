@@ -6,6 +6,8 @@ import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { addDays, sofiaDateOf } from '#/shared/sofia-time'
 import { BOOKING_ID_START } from '../support/e2e-booking-ids'
+import { A11_ID, insertStay } from '../support/insert-stay'
+import { hydrated } from '../support/page-helpers'
 import {
   db,
   WIDTHS,
@@ -16,6 +18,7 @@ import {
   expectClean,
   putSetting,
   resetOps,
+  raise,
   seedReportableStay,
   startSuite,
   endSuite,
@@ -86,6 +89,89 @@ async function expectedCsv(): Promise<Buffer> {
   ]
   return Buffer.from(`\uFEFF${header.join(';')}\r\n${guest.join(';')}`, 'utf8')
 }
+
+describe('ЕСТИ stays registered outside the app', () => {
+  test.each(WIDTHS)(
+    'from the missing-details alert to confirmation and undo at %i px',
+    async (width) => {
+      await resetOps()
+      const now = new Date()
+      const today = sofiaDateOf(now)
+      const arrivalOn = addDays(today, -4)
+      const departureOn = addDays(today, -2)
+      const { id, bookingId } = await insertStay(db, {
+        apartmentId: A11_ID,
+        arrivalOn,
+        departureOn,
+        numAdult: 2,
+        numChild: 0,
+      })
+      await raise(
+        {
+          kind: 'esti_reminder',
+          stay: {
+            id,
+            beds24BookingId: bookingId,
+            apartmentCode: 'A11',
+            arrivalOn,
+            departureOn,
+          },
+          guestsMissing: true,
+          guestsNotSubmitted: 0,
+        },
+        now,
+      )
+      const v = await visit('/admin/alerts', width)
+      const { page } = v
+      await expect
+        .poll(() => page.getByText(/ЕСТИ needs guest details/).isVisible())
+        .toBe(true)
+      await page.getByRole('link', { name: 'Open ЕСТИ' }).click()
+      await page.waitForURL('**/admin/esti')
+      await hydrated(page)
+      const missing = page.getByRole('region', {
+        name: 'Missing guest details',
+      })
+      await missing.getByText(/2 guests booked/).waitFor()
+      expect(await missing.innerText()).toContain(bookingId.toString(36))
+      await expectClean(v, `esti-missing-${width}`)
+      const confirm = missing.getByRole('button', {
+        name: 'Already registered in ЕСТИ',
+      })
+      await confirm.click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await confirm.click()
+      await dialog.getByRole('button', { name: 'Confirm registration' }).click()
+      const history = page.getByRole('region', {
+        name: 'Registered directly in ЕСТИ',
+      })
+      await history.getByText(/No CSV is needed/).waitFor()
+      expect(await missing.count()).toBe(0)
+      await expectClean(v, `esti-manual-${width}`)
+      await page.reload()
+      await hydrated(page)
+      await history.getByRole('link', { name: 'Open stay' }).click()
+      await page.waitForURL(`**/admin/stays/${id}#stay-guests`)
+      await hydrated(page)
+      expect(
+        await page.getByRole('button', { name: 'Enter a guest' }).count(),
+      ).toBe(0)
+      await page.getByRole('button', { name: 'Undo confirmation' }).click()
+      await dialog.getByRole('button', { name: 'Undo confirmation' }).click()
+      await page.getByRole('button', { name: 'Enter a guest' }).waitFor()
+      expect(
+        (
+          await db.execute(
+            sql`select id from registration union all select id from guest union all select id from registration_batch`,
+          )
+        ).rows,
+      ).toEqual([])
+      await v.context.close()
+    },
+  )
+})
 
 describe('ЕСТИ', () => {
   let reportedStayId = ''

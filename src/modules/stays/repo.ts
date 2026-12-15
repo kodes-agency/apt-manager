@@ -138,6 +138,7 @@ function recordOf(
       ? { leadName: null, unreadable: false }
       : leadNameOf(row, cipher)
   return stayRecordOf(factsOf(row, lead), {
+    estiPortalConfirmedAt: row.estiPortalConfirmedAt,
     leftEarlyOn: row.leftEarlyOn,
     estiPriceOverride: row.estiPriceOverride,
     fallbackShownAt: row.fallbackShownAt,

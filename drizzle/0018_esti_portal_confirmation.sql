@@ -1,0 +1,1 @@
+ALTER TABLE "stay" ADD COLUMN "esti_portal_confirmed_at" timestamp with time zone;

@@ -6,6 +6,7 @@ import type { StayFacts } from './stay-facts'
 
 /** The stay columns outside StayFacts, as the repo reads them. */
 export interface StayExtraColumns {
+  readonly estiPortalConfirmedAt?: Date | null
   readonly leftEarlyOn: string | null // Sofia calendar day
   readonly estiPriceOverride: string | null // decimal string, euro
   readonly fallbackShownAt: Date | null
@@ -35,6 +36,7 @@ export function stayRecordOf(
 ): StayRecord {
   return {
     ...facts,
+    estiPortalConfirmedAt: extra.estiPortalConfirmedAt ?? null,
     leftEarlyOn: extra.leftEarlyOn,
     estiPriceOverride: extra.estiPriceOverride,
     fallbackShownAt: extra.fallbackShownAt,

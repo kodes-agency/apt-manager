@@ -56,6 +56,8 @@ const ACTIONS = {
   esti_exported: z.strictObject({ batchId: id, rowCount: count }),
   esti_batch_reopened: z.strictObject({ batchId: id, rowCount: count }),
   esti_registered_by_hand: z.strictObject({ stayId: id }),
+  esti_stay_confirmed_in_portal: z.strictObject({ guestCount: count }),
+  esti_stay_confirmation_undone: z.strictObject({ guestCount: count }),
   esti_batch_marked_submitted: z.strictObject({ batchId: id, rowCount: count }),
   // An unassigned stay can be released too, and then has no apartment.
   access_released: z.strictObject({ apartmentCode: apartmentCode.optional() }),
@@ -195,6 +197,8 @@ const ACTION_SUBJECTS = {
   esti_batch_marked_submitted: 'esti_batch',
   esti_batch_reopened: 'esti_batch',
   esti_registered_by_hand: 'registration',
+  esti_stay_confirmed_in_portal: 'stay',
+  esti_stay_confirmation_undone: 'stay',
   access_released: 'stay',
   code_not_working_pressed: 'stay',
   code_revoked: 'access_grant',
