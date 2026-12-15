@@ -12,6 +12,7 @@ import type { Pause, Pauses } from '#/flows/scheduled/pauses'
 import { readPauses } from '#/flows/flow-settings'
 import type { AppServices } from '#/flows/services'
 import {
+  countOpenAlerts,
   countOpenUrgentAlerts,
   countUndeliveredAlerts,
 } from '#/modules/alerts/index.server'
@@ -74,6 +75,7 @@ export interface PausedStepItem {
 }
 
 export interface AdminLayoutView {
+  readonly openAlerts: number
   readonly urgentAlerts: number
   /** Problem reports not resolved yet (the "Problems" navigation badge). */
   readonly openProblems: number
@@ -200,19 +202,27 @@ export async function loadAdminLayout(
     getSetting(services.db, 'jobs.monitor_grace_minutes'),
     readPauses(services),
   ])
-  const [urgentAlerts, undeliveredAlerts, openProblems, jobs, missingSetup] =
-    await Promise.all([
-      countOpenUrgentAlerts(services.db),
-      countUndeliveredAlerts(services.db),
-      countOpenReports(services.db),
-      Promise.all(
-        watchedJobs(services, pauses).map((job) =>
-          jobItem(services, job, now, grace),
-        ),
+  const [
+    openAlerts,
+    urgentAlerts,
+    undeliveredAlerts,
+    openProblems,
+    jobs,
+    missingSetup,
+  ] = await Promise.all([
+    countOpenAlerts(services.db),
+    countOpenUrgentAlerts(services.db),
+    countUndeliveredAlerts(services.db),
+    countOpenReports(services.db),
+    Promise.all(
+      watchedJobs(services, pauses).map((job) =>
+        jobItem(services, job, now, grace),
       ),
-      missingSetupOf(services),
-    ])
+    ),
+    missingSetupOf(services),
+  ])
   return {
+    openAlerts,
     urgentAlerts,
     openProblems,
     undeliveredAlerts,

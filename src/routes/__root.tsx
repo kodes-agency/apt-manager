@@ -16,56 +16,79 @@ import { ICON_FILES, THEME_COLOUR, WEB_MANIFEST_PATH } from '#/shared/app-icons'
 import textFont from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url'
 import titleFont from '@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-wght-normal.woff2?url'
 
-// The web app manifest and icons (src/shared/app-icons.ts), on every page. The manifest has no start_url, scope or id:
+// Only the guest manifest has no start_url, scope or id:
 // every guest address holds the guest's own token, so a fixed start address would open a page without it. With none,
 // Android Chrome and iOS Safari open the page that was added to the home screen, token included (decision 169; the
 // full reasoning is in scripts/icons.ts). The browser bar takes the page's limestone.
 
 export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      {
-        charSet: 'utf-8',
-      },
-      {
-        name: 'viewport',
-        content: 'width=device-width, initial-scale=1',
-      },
-      {
-        title: PROPERTY_BRAND,
-      },
-      { name: 'theme-color', content: THEME_COLOUR },
-    ],
-    links: [
-      { rel: 'manifest', href: WEB_MANIFEST_PATH },
-      { rel: 'icon', href: ICON_FILES.favicon, type: 'image/svg+xml' },
-      {
-        rel: 'icon',
-        href: ICON_FILES.favicon32,
-        type: 'image/png',
-        sizes: '32x32',
-      },
-      { rel: 'apple-touch-icon', href: ICON_FILES.appleTouch },
-      {
-        rel: 'preload',
-        href: textFont,
-        as: 'font',
-        type: 'font/woff2',
-        crossOrigin: 'anonymous',
-      },
-      {
-        rel: 'preload',
-        href: titleFont,
-        as: 'font',
-        type: 'font/woff2',
-        crossOrigin: 'anonymous',
-      },
-      {
-        rel: 'stylesheet',
-        href: appCss,
-      },
-    ],
-  }),
+  head: ({ matches }) => {
+    const owner = matches.some((match) =>
+      /^\/admin(?:\/|$)/i.test(match.pathname),
+    )
+    return {
+      meta: [
+        {
+          charSet: 'utf-8',
+        },
+        {
+          name: 'viewport',
+          content: owner
+            ? 'width=device-width, initial-scale=1, viewport-fit=cover'
+            : 'width=device-width, initial-scale=1',
+        },
+        {
+          title: PROPERTY_BRAND,
+        },
+        { name: 'theme-color', content: owner ? '#153c35' : THEME_COLOUR },
+        ...(owner
+          ? [
+              { name: 'apple-mobile-web-app-title', content: 'Expo Host' },
+              { name: 'mobile-web-app-capable', content: 'yes' },
+            ]
+          : []),
+      ],
+      links: [
+        {
+          rel: 'manifest',
+          href: owner ? '/owner.webmanifest' : WEB_MANIFEST_PATH,
+        },
+        {
+          rel: 'icon',
+          href: owner ? '/icons/owner.svg' : ICON_FILES.favicon,
+          type: 'image/svg+xml',
+        },
+        {
+          rel: 'icon',
+          href: owner ? '/icons/owner-192.png' : ICON_FILES.favicon32,
+          type: 'image/png',
+          sizes: owner ? '192x192' : '32x32',
+        },
+        {
+          rel: 'apple-touch-icon',
+          href: owner ? '/icons/owner-180.png' : ICON_FILES.appleTouch,
+        },
+        {
+          rel: 'preload',
+          href: textFont,
+          as: 'font',
+          type: 'font/woff2',
+          crossOrigin: 'anonymous',
+        },
+        {
+          rel: 'preload',
+          href: titleFont,
+          as: 'font',
+          type: 'font/woff2',
+          crossOrigin: 'anonymous',
+        },
+        {
+          rel: 'stylesheet',
+          href: appCss,
+        },
+      ],
+    }
+  },
   shellComponent: RootDocument,
 })
 

@@ -41,6 +41,8 @@ export const GUEST_LINK_LOOKUP_LIMITS = {
 
 export interface OpenGuestLinkDeps {
   readonly db: GuestLinksDb
+  /** Schedules an independent owner update. Carries neither token nor guest details. */
+  readonly onFirstOpen?: () => void
   readonly now: () => Date
   /** Counts refusals (`GUEST_LINK_LIMITS`). */
   readonly limiter: FailureLimiter
@@ -92,6 +94,7 @@ export async function openGuestLink(
     )
   }
   await recordLinkOpen(deps.db, link, now)
+  if (link.firstOpenedAt === null && !resolved.value.held) deps.onFirstOpen?.()
   return {
     kind: 'ok',
     stayId: resolved.value.stayId,

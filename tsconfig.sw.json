@@ -1,7 +1,7 @@
 {
   // Type-checks public/sw.js (a plain JavaScript file, served as it is) against the service worker's own APIs: the
   // WebWorker library, not the DOM the app code uses. `pnpm typecheck` runs it after the main project.
-  "include": ["public/sw.js"],
+  "include": ["public/sw.js", "public/owner-sw.js"],
 
   "compilerOptions": {
     "target": "ES2022",

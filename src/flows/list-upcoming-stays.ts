@@ -315,3 +315,45 @@ export async function listStaysForAdmin(
     stays,
   }
 }
+
+const eventRow = z.object({
+  stay_id: z.string(),
+  booking_id: z.coerce.number().int(),
+  apartment_code: z.string().nullable(),
+  opened_at: nullableInstant,
+  completed_at: nullableInstant,
+})
+
+/** A small, read-only timeline. The opening time is per link, not per page request. Only
+ * guest submissions qualify. An owner entry or manual release never represents a guest submit. */
+export async function listGuestActivity(db: AppDb, now: Date, days: 1 | 7) {
+  const since = new Date(now.getTime() - days * 86_400_000)
+  const rows = await db.execute(sql`
+    select s.id as stay_id, s.beds24_booking_id as booking_id, a.code as apartment_code,
+      gl.first_opened_at as opened_at, ci.completed_at
+    from stay s
+    left join apartment a on a.id = s.apartment_id
+    left join guest_link gl on gl.stay_id=s.id and gl.revoked_at is null and not gl.revoke_held
+    left join check_in ci on ci.stay_id=s.id and ci.status='completed' and ci.completed_by='guest'
+    where s.status='confirmed' and s.no_show_at is null and s.purged_at is null
+      and (gl.first_opened_at >= ${since} or ci.completed_at >= ${since})`)
+  return rows.rows
+    .flatMap((item) => {
+      const row = eventRow.parse(item)
+      const times = { opened: row.opened_at, completed: row.completed_at }
+      return (['completed', 'opened'] as const).flatMap((kind) => {
+        const time = times[kind]
+        if (!time || time < since || time > now) return []
+        return [
+          {
+            kind,
+            at: time.toISOString(),
+            stayId: row.stay_id,
+            shortId: stayShortId(row.booking_id),
+            apartmentCode: row.apartment_code,
+          },
+        ]
+      })
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+}

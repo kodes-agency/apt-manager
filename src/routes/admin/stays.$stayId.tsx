@@ -68,6 +68,12 @@ function StayPage() {
           {stayDates(stay.arrivalOn, stay.departureOn, WITH_YEAR)}
         </Heading>
         <StayPills statuses={detail.statuses} showKind />
+        <nav className="stay-jump" aria-label="Stay sections">
+          <a href="#stay-guests">Guests</a>
+          <a href="#stay-access">Door codes</a>
+          <a href="#stay-link">Guest link</a>
+          <a href="#stay-arrival">Arrival</a>
+        </nav>
       </header>
       <StayAlerts alerts={detail.alerts} />
       <StayProblems problems={page.problems} today={WITH_YEAR} />
@@ -76,15 +82,21 @@ function StayPage() {
           <div id="stay-guests">
             <GuestsSection detail={detail} />
           </div>
-          <CodesSection
-            detail={detail}
-            accessConfigured={page.accessConfigured}
-          />
+          <div id="stay-access">
+            <CodesSection
+              detail={detail}
+              accessConfigured={page.accessConfigured}
+            />
+          </div>
         </div>
         <div className="stay__side">
           <StayFacts detail={detail} />
-          <LinkSection detail={detail} />
-          <ArrivalSection detail={detail} defaults={defaults} />
+          <div id="stay-link">
+            <LinkSection detail={detail} />
+          </div>
+          <div id="stay-arrival">
+            <ArrivalSection detail={detail} defaults={defaults} />
+          </div>
           <EraseSection stayId={stay.id} />
         </div>
       </div>

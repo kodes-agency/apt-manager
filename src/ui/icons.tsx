@@ -3,6 +3,15 @@
 import type { ReactNode } from 'react'
 
 export type IconName =
+  | 'history'
+  | 'phone'
+  | 'search'
+  | 'calendar'
+  | 'arrive'
+  | 'depart'
+  | 'refresh'
+  | 'next'
+  | 'previous'
   | 'info'
   | 'check'
   | 'warning'
@@ -31,6 +40,36 @@ export type IconName =
   | 'exit'
 
 const PATHS: Readonly<Record<IconName, ReactNode>> = {
+  history: <path d="M3 11a9 9 0 1 1 1.7 6M3 5.5V11h5.5M12 7v5l3 2" />,
+  phone: (
+    <>
+      <rect x="5.5" y="2" width="13" height="20" rx="3" />
+      <path d="M10 18.5h4M10 5h4" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="7" />
+      <path d="m16 16 5 5" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="3" />
+      <path d="M7.5 3v4M16.5 3v4M3 10h18M8 14h2M14 14h2M8 17.5h2" />
+    </>
+  ),
+  arrive: (
+    <path d="M11 4h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7M3 12h12m-5-5 5 5-5 5" />
+  ),
+  depart: (
+    <path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7M9 12h12m-5-5 5 5-5 5" />
+  ),
+  refresh: (
+    <path d="M20 5v5h-5M4 19v-5h5m-4.8-4a8 8 0 0 1 15-2l.8 2m-.2 4a8 8 0 0 1-15 2L4 14" />
+  ),
+  next: <path d="m9 5 7 7-7 7" />,
+  previous: <path d="m15 5-7 7 7 7" />,
   wifi: (
     <>
       <path d="M2 8a15 15 0 0 1 20 0M5.5 11.6a10 10 0 0 1 13 0M9 15.2a5 5 0 0 1 6 0" />

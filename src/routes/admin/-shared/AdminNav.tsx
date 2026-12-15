@@ -7,7 +7,13 @@ import type { ReactNode } from 'react'
 import { Icon, VisuallyHidden } from '#/ui'
 import type { IconName } from '#/ui'
 
-const MORE_PATHS = ['/admin/guides', '/admin/settings', '/admin/security']
+const MORE_PATHS = [
+  '/admin/activity',
+  '/admin/guides',
+  '/admin/settings',
+  '/admin/security',
+  '/admin/notifications',
+]
 
 export interface AdminNavProps {
   readonly urgentAlerts: number
@@ -86,7 +92,11 @@ export function AdminNav({
     <>
       <ul className="ui-shell__nav-primary">
         <li>
-          <Link to="/admin" activeOptions={{ exact: true }}>
+          <Link
+            to="/admin"
+            activeOptions={{ exact: true }}
+            data-section={pathname.startsWith('/admin/stays/') ? '' : undefined}
+          >
             <Label icon="bed">Stays</Label>
           </Link>
         </li>
@@ -125,6 +135,16 @@ export function AdminNav({
           <Label icon="more">More</Label>
         </button>
         <ul id={moreId} className="ui-shell__nav-more">
+          <li>
+            <Link to="/admin/activity">
+              <Label icon="history">Guest activity</Label>
+            </Link>
+          </li>
+          <li>
+            <Link to="/admin/notifications">
+              <Label icon="phone">Notifications</Label>
+            </Link>
+          </li>
           <li>
             <Link to="/admin/guides">
               <Label icon="book">Guides</Label>

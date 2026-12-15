@@ -975,6 +975,36 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   The app retains its existing HTTP timeouts, redacted logs and explicit retry policy. Requests use fixed AWS hosts
   in the configured region and reject redirects. Credentials come from the alert settings alone.
 
+#### Owner installation and Web Push
+
+The admin and sign-in pages use `/owner.webmanifest`, with `/admin` as the app identity, scope and start page.
+The separate `/owner-sw.js` registration handles visible notifications and network-only navigation under that
+scope. A failed navigation shows a static, script-free retry page. No guest token, booking, owner response or
+edit goes into an offline cache. The existing guest installation and offline outbox are independent.
+
+The authenticated Notifications page registers a device only after a gesture and browser permission.
+The server stores the VAPID pair, origin and up to eight subscriptions in `owner_push.registry`, using the
+same field encryption and rotation as other encrypted state. Only the public key and safe device summaries
+leave the server. Server-only `web-push` (MPL-2.0) implements standard payload encryption and VAPID signing.
+The adapter supplies a bounded HTTPS transport to approved push services without redirects. Neither endpoint
+nor provider response body is logged.
+
+The common delivery lease covers scheduled and immediate alert sends. Pairing snapshots current open alert ids and
+severity so old alerts stay quiet. A new open id or a promotion to urgent can notify each opted-in device once
+per delivery group. Ordinary repeats are ignored. Only the active owner's devices on the current origin qualify.
+Successful sends update the snapshot under a row lock after the network request. A device version check protects
+concurrent edits. Expired endpoints are dropped and temporary failures retry while alerts remain open.
+Push is independent of primary-channel delivery flags, acknowledgements and job health.
+Only category, urgency and counts go into the encrypted payload. Notification taps use fixed local destinations,
+with normal owner authentication. Badge counts refresh on delivery and while using the app.
+
+The default phone preference also includes the first valid open of a guest link and a guest-submitted check-in.
+These events come from the stored first-open and completion timestamps. The activity page shows the last seven
+days in Sofia time. No additional event log is kept. A separate `owner-guest-activity` lease covers sends after
+the guest response and the five-minute retry. It never takes the door-code lease. Only activity after opting in
+and within the last 24 hours qualifies for delivery. Repeated page visits, owner submissions, cancellations,
+no-shows and revoked links do not create new activity notifications.
+
 ### 7.6 Purge (daily) and erasure
 
 Clears guest identities (including the date of issue), lead names, PINs, `registration.row_hash` and

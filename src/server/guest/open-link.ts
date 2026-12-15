@@ -13,6 +13,8 @@ import {
   openGuestLink,
 } from '#/flows/open-guest-link'
 import type { OpenGuestLinkOutcome } from '#/flows/open-guest-link'
+import { deliverOwnerActivity } from '#/flows/owner-push'
+import { startAfterResponse } from '#/flows/scheduled/run-now'
 import type { AppServices } from '#/flows/services'
 import { createFailureLimiter } from '#/platform/rate-limit'
 import type { FailureLimiter } from '#/platform/rate-limit'
@@ -63,6 +65,8 @@ export function openLinkForRequest(
       now: services.now,
       limiter: guestLinkLimiter(),
       lookupLimiter: guestLinkLookupLimiter(),
+      onFirstOpen: () =>
+        startAfterResponse(() => deliverOwnerActivity(services)),
     },
   )
 }

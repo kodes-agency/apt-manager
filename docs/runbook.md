@@ -14,7 +14,7 @@ deploy, check that the app's `DATABASE_URL` carries none. Close the public proxy
 What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-alert-means) · [deploy settings](#deploy-settings-that-live-only-in-railway)
 · [a deploy, rollback and a failed migration](#what-happens-on-a-deploy) · [a red monitor or a stale job](#a-monitor-is-red-or-a-job-is-stale)
 · [sign-in problems](#sign-the-owner-out-everywhere-stolen-phone-or-laptop) · [keys and tokens](#renew-the-beds24-or-the-switchbot-token)
-· [alert channels](#set-up-the-telegram-and-email-channels) · [a guest's request](#a-guests-erasure-or-access-request)
+· [alert channels](#set-up-the-telegram-and-email-channels) · [Expo Host on iPhone](#expo-host-on-iphone) · [a guest's request](#a-guests-erasure-or-access-request)
 · [a new domain](#change-the-domain) · [pauses](#pause-door-codes-or-guest-messages-on-purpose) · [backups](#restore-from-a-railway-backup)
 · [the evening-before-departure message](#beds24-auto-action-the-evening-before-departure)
 
@@ -186,6 +186,8 @@ DATABASE_URL='<public url>?sslmode=no-verify' pnpm exec tsx scripts/revoke-sessi
 ```
 
 It deletes every session and prints how many. The next admin page asks for the password and the authenticator code again.
+Device notifications remain paired separately. From a trusted device, open **Notifications → Other devices**
+and remove the lost device. Remove all unfamiliar entries if two devices look alike.
 Without `--yes` nothing is deleted. Do **not** change `BETTER_AUTH_SECRET` for this: it also makes the authenticator
 set-up unreadable.
 
@@ -325,6 +327,37 @@ pause does not stay silent: while a booked stay checks in within 24 hours, or a 
 "Door codes are paused" alert repeats until you acknowledge it (or resume), and it closes when the pause ends. While door codes are
 paused, "Revoke now" does not touch the keypad (the code keeps working until door codes are switched back on), and "New door code"
 and "Retry" are refused. Only the values `on` and `off` are accepted.
+
+## Expo Host on iPhone
+
+1. Open the production owner's `/admin` page in Safari on iOS 16.4 or newer. Sign in.
+2. Tap Share (under More on some versions), then Add to Home Screen. Leave Open as Web App on if shown.
+3. Open Expo Host from the Home Screen, sign in if prompted and select More → Notifications.
+4. Leave **Alerts and guest activity** selected for alerts, first link opens and guest submissions.
+   The other choices are All owner alerts, Urgent only (includes guest reports) and Guest reports only.
+   Tap Turn on notifications and allow the request. Each device is independent.
+5. Tap Send test to this device. Check Notification Centre, then tap the notification to return to the app.
+   Acceptance by the push service cannot confirm display. If needed, check Settings → Notifications → Expo Host
+   and Focus settings. Reopen the app after changing permission. Tests are limited to one every 30 seconds.
+
+The app groups new alerts and urgent escalations. Booking imports alone do not trigger a push.
+Guest activity opens a seven-day timeline in Sofia time. A link preview can count as a first open.
+Completion requires the guest to submit the form. A manual release or owner entry does not count.
+The urgent reminder for incomplete check-in follows the stay's own arrival time and the urgent lead time
+in Settings. It cannot start before the beginning of arrival day in Sofia.
+The icon badge counts all open alerts when a push arrives or the signed-in app refreshes. The Alerts tab
+marks urgent items. The phone needs a connection to read or change private records.
+Use **Turn off on this device** before sharing a device. Signing out leaves the notification preference in place.
+Remove old installations under **Other devices**. Up to eight can be paired.
+
+Keep Telegram, email and the external monitor configured. Push is an additional channel. A temporary failure
+logs `owner_push_deferred` and retries open alerts and recent activity on the next delivery run. An expired endpoint is removed.
+For `owner_push_unreadable`, check the data key ring before making changes. Never log the registry or endpoint.
+The first setup generates an encrypted signing key for the admin origin. If changing domains, plan to pair
+devices on the new origin. A registry from another origin is deliberately inactive.
+
+See [Apple's installation guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)
+and [WebKit's notification and badge support](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
 
 ## Set up the Telegram and email channels
 

@@ -2,6 +2,7 @@
 // `*.server.*` file in the browser build.
 export {
   acknowledgeAlert,
+  countOpenAlerts,
   countOpenUrgentAlerts,
   countUndeliveredAlerts,
   findAlert,
@@ -11,6 +12,7 @@ export {
   listOpenAlerts,
   listOpenAlertsForSubject,
   listResolvedAlertsSince,
+  openAlertSignals,
   purgeResolvedAlertsBefore,
   raiseAlert,
   recordDelivery,

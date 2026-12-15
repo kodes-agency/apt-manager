@@ -500,6 +500,32 @@ export async function listOpenAlertsForSubject(
   return rows.map(toAlert)
 }
 
+/** The app badge mirrors the open inbox, even when only urgent alerts notify. */
+export async function countOpenAlerts(db: AlertsDb): Promise<number> {
+  const rows = await db
+    .select({ total: count() })
+    .from(alert)
+    .where(isNull(alert.resolvedAt))
+  return rows.at(0)?.total ?? 0
+}
+
+/** Unpaginated open identities for change detection. No message, subject, or guest data. */
+export async function openAlertSignals(db: AlertsDb) {
+  const rows = await db
+    .select({
+      id: alert.id,
+      kind: alert.kind,
+      severity: alert.severity,
+    })
+    .from(alert)
+    .where(isNull(alert.resolvedAt))
+  return rows.map(({ id, kind, severity }) => {
+    const level = enumOrNull(ALERT_SEVERITIES, severity)
+    if (!level) throw unreadable(id, 'severity')
+    return { id, kind, severity: level }
+  })
+}
+
 /** How many open alerts are urgent: the number in the admin header. */
 export async function countOpenUrgentAlerts(db: AlertsDb): Promise<number> {
   const row = (

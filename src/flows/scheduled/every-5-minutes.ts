@@ -19,6 +19,7 @@ import {
   reconcileAlertInput,
 } from '../access-alert-facts'
 import { deliverAlerts } from '../deliver-alerts'
+import { deliverOwnerPush, deliverOwnerActivity } from '../owner-push'
 import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
@@ -272,6 +273,10 @@ async function deliverStep({
     notifiers: services.notifiers,
     ...(isPaused(pauses, 'door_codes') ? { holdRepeats: isDoorCodeAlert } : {}),
   })
+  await Promise.all([
+    deliverOwnerPush(services),
+    deliverOwnerActivity(services),
+  ])
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)
     return notConfigured(services, JOB, 'deliver-alerts', 'alert_channel')

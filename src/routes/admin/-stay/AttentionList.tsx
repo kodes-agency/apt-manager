@@ -1,8 +1,7 @@
-// "Needs attention" (product spec 3.7): each stay that needs the owner, with why in plain words. A held or
-// unverified code whose window overlaps another stay is pinned at the top and marked.
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { StayListItem } from '#/server/admin/stays-work'
-import { Heading } from '#/ui'
+import { Icon } from '#/ui'
 import { ATTENTION_WORDS, stayDates } from './status-words'
 
 export interface AttentionListProps {
@@ -11,46 +10,52 @@ export interface AttentionListProps {
 }
 
 export function AttentionList({ stays, today }: AttentionListProps) {
+  const [expanded, setExpanded] = useState(false)
+  // Keep the calendar within reach without ever hiding a pinned overlap.
+  const first = stays.filter((stay, index) => index < 3 || stay.statuses.pinned)
+  const rest = stays.length - first.length
   return (
     <section className="attention" aria-labelledby="attention-heading">
-      <Heading
-        level={2}
-        size="md"
-        id="attention-heading"
-        kicker={`${stays.length} to look at`}
-      >
-        Needs attention
-      </Heading>
-      <ol className="attention__list">
-        {stays.map((stay) => (
-          <li
-            key={stay.id}
-            className="attention__item"
-            data-pinned={stay.statuses.pinned || undefined}
-          >
+      <h2 id="attention-heading">
+        <Icon name="flag" /> Needs attention <span>{stays.length}</span>
+      </h2>
+      <ol id="attention-list" className="attention__list">
+        {(expanded ? stays : first).map((stay) => (
+          <li key={stay.id} data-pinned={stay.statuses.pinned || undefined}>
             <Link
               to="/admin/stays/$stayId"
               params={{ stayId: stay.id }}
               className="attention__link"
             >
-              <span className="attention__when">
+              <strong>
+                {stay.apartmentCode ?? 'Unassigned'} ·{' '}
                 {stayDates(stay.arrivalOn, stay.departureOn, today)}
-              </span>
-              <span className="attention__where">
-                {stay.apartmentCode ?? 'No apartment'} · #{stay.shortId}
-              </span>
+              </strong>
+              <span>#{stay.shortId}</span>
+              <div className="attention__reasons">
+                {stay.statuses.pinned ? (
+                  <b>Held code overlaps another stay</b>
+                ) : null}
+                {stay.statuses.attention.map((reason) => (
+                  <span key={reason}>{ATTENTION_WORDS[reason]}</span>
+                ))}
+              </div>
+              <Icon name="next" />
             </Link>
-            {stay.statuses.pinned ? (
-              <p className="attention__pin">Held code overlaps another stay</p>
-            ) : null}
-            <ul className="attention__reasons">
-              {stay.statuses.attention.map((reason) => (
-                <li key={reason}>{ATTENTION_WORDS[reason]}</li>
-              ))}
-            </ul>
           </li>
         ))}
       </ol>
+      {rest ? (
+        <button
+          type="button"
+          className="attention__more"
+          aria-controls="attention-list"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Show fewer stays' : 'Show ' + rest + ' more'}
+        </button>
+      ) : null}
     </section>
   )
 }

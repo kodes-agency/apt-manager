@@ -5,6 +5,9 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
+import { listApartments } from '#/modules/stays/index.server'
+import { listGuestActivity } from '#/flows/list-upcoming-stays'
+import { sofiaDateOf } from '#/shared/sofia-time'
 import {
   loadCodeMessageFor,
   loadGuestRegister,
@@ -15,6 +18,17 @@ import {
 
 const MAX_ID_LENGTH = 64
 const stayInput = z.object({ stayId: z.string().min(1).max(MAX_ID_LENGTH) })
+
+export const getGuestActivity = createServerFn({ method: 'GET' })
+  .middleware([adminAuth])
+  .handler(async () => {
+    const services = getServices()
+    const now = services.now()
+    return {
+      today: sofiaDateOf(now),
+      events: await listGuestActivity(services.db, now, 7),
+    }
+  })
 
 /**
  * The owner's email and the phase 0 webhook count, shown small under the list. Keeps its name: the e2e auth checks
@@ -34,7 +48,14 @@ export const getAdminOverview = createServerFn({ method: 'GET' })
 export const getStaysList = createServerFn({ method: 'GET' })
   .middleware([adminAuth])
   .validator(z.object({ show: z.enum(['current', 'past']) }))
-  .handler(({ data }) => loadStaysList(getServices(), data.show))
+  .handler(async ({ data }) => {
+    const services = getServices()
+    const [list, apartments] = await Promise.all([
+      loadStaysList(services, data.show),
+      listApartments(services.db),
+    ])
+    return { ...list, apartmentCodes: apartments.map((a) => a.code).sort() }
+  })
 
 export const getStayPage = createServerFn({ method: 'GET' })
   .middleware([adminAuth])

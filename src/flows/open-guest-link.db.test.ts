@@ -99,6 +99,24 @@ afterAll(async () => {
 })
 
 describe('openGuestLink', () => {
+  test('only the first successful open requests an owner activity update', async () => {
+    const { token } = await stayWithLink()
+    let runs = 0
+    const deps = {
+      db,
+      now: () => NOW,
+      limiter: newLimiter(),
+      lookupLimiter: newLookupLimiter(),
+      onFirstOpen: () => {
+        runs++
+      },
+    }
+    await openGuestLink({ token: 'unavailable', clientKey: CLIENT }, deps)
+    expect(runs).toBe(0)
+    await openGuestLink({ token, clientKey: CLIENT }, deps)
+    await openGuestLink({ token, clientKey: CLIENT }, deps)
+    expect(runs).toBe(1)
+  })
   test('a live link opens its stay and records the first and last open', async () => {
     const { stayId, token } = await stayWithLink()
 

@@ -2,9 +2,9 @@
 // stops the repeats of a way-in alert on Telegram (decision 84); it does not resolve anything. "Resolve" closes an
 // event alert (a guest's "Code not working?", a code change, a problem report) that no check would ever close; the
 // others clear by themselves once their cause is fixed.
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { getAlertsView } from '#/server/admin/alerts'
-import { EmptyState, Heading, Lede, Stack } from '#/ui'
+import { EmptyState, Heading, Icon, Stack, buttonClassName } from '#/ui'
 import { AlertCard } from './-ops/AlertCard'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
@@ -21,14 +21,21 @@ function Alerts() {
   return (
     <Stack gap="xl">
       <Stack as="section" gap="md" labelledBy="open-alerts-heading">
-        <Heading level={1} id="open-alerts-heading" kicker="Needs you">
-          Alerts
-        </Heading>
-        <Lede>
-          Open alerts, urgent first. Most clear by themselves once the cause is
-          fixed; resolve the others (a guest’s report, a code change) when you
-          have dealt with them.
-        </Lede>
+        <header className="owner-page-title">
+          <Heading
+            level={1}
+            id="open-alerts-heading"
+            kicker={open.length === 1 ? '1 open' : `${open.length} open`}
+          >
+            Alerts
+          </Heading>
+          <Link
+            to="/admin/notifications"
+            className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+          >
+            <Icon name="phone" /> Notifications
+          </Link>
+        </header>
         {open.length === 0 ? (
           <EmptyState title="Nothing open" titleLevel={2}>
             No alert needs you right now.
