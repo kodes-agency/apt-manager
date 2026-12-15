@@ -32,6 +32,7 @@ const SETTINGS_KINDS: ReadonlySet<AlertKind> = new Set([
 export function alertLinkPath(
   alert: Pick<Alert, 'kind' | 'subject'>,
 ): string | null {
+  if (alert.kind === 'esti_reminder') return '/admin/esti'
   if (SETTINGS_KINDS.has(alert.kind)) return '/admin/settings'
   if (alert.subject?.type === 'stay') return `/admin/stays/${alert.subject.id}`
   return null

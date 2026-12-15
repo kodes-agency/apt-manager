@@ -20,6 +20,9 @@ import type {
   EstiPagePlan,
 } from '#/flows/esti-batch-admin'
 import { exportEsti, isRowDueForExport } from '#/flows/export-esti'
+import type { EstiGuestReview } from '#/flows/esti-guest-coverage'
+import { changePortalConfirmation } from '#/flows/esti-portal-confirmation'
+import type { PortalConfirmationInput } from '#/flows/esti-portal-confirmation'
 import { maskedGuestNames } from '#/flows/masked-name'
 import type {
   RegistrationPlanDeps,
@@ -162,7 +165,13 @@ function guestItems(
   })
 }
 
+export type EstiReviewItem = Omit<EstiGuestReview, 'apartmentId'> & {
+  readonly apartmentCode: string | null
+}
+
 export interface EstiPageView {
+  readonly missingGuests: readonly EstiReviewItem[]
+  readonly confirmedInPortal: readonly EstiReviewItem[]
   readonly guests: readonly EstiGuestItem[]
   /** The registration lock stayed taken for 5 s: nothing was planned, the counts may be out of date. */
   readonly busy: boolean
@@ -178,14 +187,18 @@ function lockWaitOf(deps: EstiOwnerDeps): number | undefined {
   return deps.lockWaitMs ?? deps.services.lockWaitMs
 }
 
-async function planDepsOf(
-  deps: EstiOwnerDeps,
-): Promise<RegistrationPlanDeps & { readonly correctionsInCsv: boolean }> {
+async function planDepsOf(deps: EstiOwnerDeps): Promise<
+  RegistrationPlanDeps & {
+    readonly correctionsInCsv: boolean
+    readonly estiReminderTime: string
+  }
+> {
   const { services } = deps
   const s = await getSettings(services.db, [
     'stay.check_in_time',
     'stay.check_out_time',
     'esti.corrections_in_csv',
+    'esti.reminder_time',
   ])
   return {
     db: services.db,
@@ -197,6 +210,7 @@ async function planDepsOf(
       checkOutTime: s['stay.check_out_time'],
     },
     correctionsInCsv: s['esti.corrections_in_csv'],
+    estiReminderTime: s['esti.reminder_time'],
   }
 }
 
@@ -330,9 +344,17 @@ export async function loadEstiPage(deps: EstiOwnerDeps): Promise<EstiPageView> {
   ])
   const codes = new Map(apartments.map((a) => [a.id, a.code]))
   const guests = guestItems(planned, names, codes, today, plan.correctionsInCsv)
+  const reviews = (planned?.reviews ?? []).map(
+    ({ apartmentId, ...review }) => ({
+      ...review,
+      apartmentCode: apartmentId ? (codes.get(apartmentId) ?? null) : null,
+    }),
+  )
   return {
     busy,
     guests,
+    missingGuests: reviews.filter((row) => row.confirmedAt === null),
+    confirmedInPortal: reviews.filter((row) => row.confirmedAt !== null),
     correctionsInCsv: plan.correctionsInCsv,
     // Busy: the plan was not made, so no waiting counts and no corrections; the page says "not checked".
     apartments: busy
@@ -421,6 +443,18 @@ function outcomeOf<TReason extends string>(
   result: Result<unknown, { readonly kind: TReason }>,
 ): ActionOutcome<TReason> {
   return result.ok ? { ok: true } : { ok: false, reason: result.error.kind }
+}
+
+export async function changePortalConfirmationForOwner(
+  deps: EstiOwnerDeps,
+  input: PortalConfirmationInput,
+) {
+  return outcomeOf(
+    await changePortalConfirmation(input, {
+      ...(await planDepsOf(deps)),
+      lockWaitMs: lockWaitOf(deps),
+    }),
+  )
 }
 
 export async function markSubmittedForOwner(

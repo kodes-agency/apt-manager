@@ -89,7 +89,9 @@ export async function openStay(
   if (stay.purgedAt !== null) return err('stay_purged')
   if (
     options.requireBooked &&
-    (stay.status !== 'confirmed' || stay.noShowAt !== null)
+    (stay.status !== 'confirmed' ||
+      stay.noShowAt !== null ||
+      stay.estiPortalConfirmedAt != null)
   )
     return err('not_booked')
   return ok(stay)

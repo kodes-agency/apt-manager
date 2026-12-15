@@ -72,6 +72,7 @@ const rowSchema = z.object({
   no_show_at: nullableInstant,
   left_early_on: z.string().nullable(),
   purged: z.boolean(),
+  esti_confirmed_in_portal: z.boolean(),
   check_in_status: z.enum(['not_started', 'completed', 'released']).nullable(),
   confirmed_guests: z.coerce.number().int(),
   link: z
@@ -127,6 +128,7 @@ type Row = z.infer<typeof rowSchema>
  */
 const GUESTS_STILL_OWED = sql`(
   s.status = 'confirmed' and s.no_show_at is null and s.purged_at is null
+  and s.esti_portal_confirmed_at is null
   and not exists (select 1 from registration r where r.stay_id = s.id
     and r.status in ('exported', 'submitted', 'done_in_portal'))
   and ((ci.status = 'completed'
@@ -160,6 +162,7 @@ function selectStays(db: AppDb, filter: StayListFilter, today: string) {
       s.arrival_on::text as arrival_on, s.departure_on::text as departure_on, s.num_adult, s.num_child,
       s.lead_name_enc, s.no_show_at, s.left_early_on::text as left_early_on,
       s.purged_at is not null as purged, ci.status as check_in_status,
+      s.esti_portal_confirmed_at is not null as esti_confirmed_in_portal,
       (select count(*) from guest g where g.stay_id = s.id and g.status = 'confirmed') as confirmed_guests,
       (select json_build_object(
           'revoked', gl.revoked_at is not null, 'revoke_reason', gl.revoke_reason, 'held', gl.revoke_held,
@@ -216,6 +219,7 @@ export function statusFactsOf(
     checkInStatus: row.check_in_status ?? 'not_started',
     bookedGuests: row.num_adult + row.num_child,
     confirmedGuests: row.confirmed_guests,
+    estiConfirmedInPortal: row.esti_confirmed_in_portal,
     link:
       row.link === null
         ? null

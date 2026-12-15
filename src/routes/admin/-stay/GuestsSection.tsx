@@ -28,6 +28,7 @@ import {
 } from '#/ui'
 import type { Column } from '#/ui'
 import { ActionAnswer } from './ActionAnswer'
+import { EstiStayReview } from '../-ops/EstiStayReview'
 import { GuestForm } from './GuestForm'
 import { CHECK_IN_WORDS } from './status-words'
 import { useAdminAction } from '../-shared/use-admin-action'
@@ -297,6 +298,15 @@ export function GuestsSection({ detail }: { readonly detail: StayDetail }) {
     >
       <Stack gap="md">
         <CheckInFacts detail={detail} />
+        {detail.estiReview ? (
+          <EstiStayReview
+            item={{
+              ...detail.estiReview,
+              apartmentCode: detail.stay.apartmentCode,
+            }}
+            onStay
+          />
+        ) : null}
         {detail.can.release ? (
           <ReleaseAccess stayId={stayId} action={action} />
         ) : null}
@@ -305,7 +315,13 @@ export function GuestsSection({ detail }: { readonly detail: StayDetail }) {
           columns={guestColumns}
           rows={detail.guests}
           getRowKey={(g) => g.id}
-          empty={<Text tone="soft">No guests entered yet.</Text>}
+          empty={
+            <Text tone="soft">
+              {detail.estiReview?.confirmedAt
+                ? 'Guest details were entered directly in ЕСТИ.'
+                : 'No guests entered yet.'}
+            </Text>
+          }
         />
         <Cluster gap="sm">
           {detail.guests.length > 0 ? (

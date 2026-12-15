@@ -224,14 +224,21 @@ const TEXTS: TextTable = {
     title: `Job not running: ${job}`,
     body: `Job ${job} has not succeeded for ${plural(minutesSinceSuccess, 'minute')}.`,
   }),
-  esti_reminder: ({ stay, guestsNotSubmitted, guestsMissing }) =>
-    stayText(
+  esti_reminder: ({ stay, guestsNotSubmitted, guestsMissing }) => {
+    if (guestsMissing && guestsNotSubmitted === 0)
+      return stayText(
+        stay,
+        'ЕСТИ needs guest details',
+        'Guest details are missing in the app. Until they’re confirmed, there’s no row to export for those guests. Review this stay on the ЕСТИ page.',
+      )
+    return stayText(
       stay,
       'ЕСТИ not submitted',
       `${plural(guestsNotSubmitted, 'guest')} not in a submitted batch.${
-        guestsMissing ? ' Guests are missing from the stay.' : ''
-      } Register them now.`,
-    ),
+        guestsMissing ? ' Other guest details are missing from the stay.' : ''
+      } Review the ЕСТИ page.`,
+    )
+  },
   lockbox_code_change: ({ stay }) =>
     stayText(
       stay,

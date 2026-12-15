@@ -820,6 +820,13 @@ grant and plans a new one with a new name, reusing the PIN where possible.
    For an entry already made by hand, the owner can confirm **Registered by hand** on a pending NEW row
    from the guest’s arrival day. The row becomes `done_in_portal` without a batch and retains its snapshot
    for future corrections. Each action and its audit row share a transaction.
+   The page also lists stays with missing guest details in the reminder window, even with no CSV rows.
+   Once the stay has ended, an owner who entered everyone directly in the portal can confirm the whole
+   stay if it has no local guests or registration history. Under the registration and check-in locks the
+   app checks the stay revision, records `stay.esti_portal_confirmed_at`, resolves its ЕСТИ reminder
+   and audits the action in one transaction. This creates no guest, row or batch. The owner can undo it
+   before entering guests locally. Changes to the booked dates, apartment, guest mix, booking status,
+   no-show or early departure invalidate the confirmation.
 5. Values from the stay: floor 3, room A10 or A11. Each row uses the guest's own arrival and
    departure dates (decision 81), which default to the stay's check-in and check-out times. **Assumptions:**
    registration date = check-in time; tourist package = no; average night price = the stay's
@@ -917,7 +924,9 @@ grant and plans a new one with a new name, reusing the PIN where possible.
   the cause is fixed or the stay is cancelled, checked in or departed.
 - **ЕСТИ reminder** (normal): from `esti.reminder_time` (20:00 Sofia) on the arrival day, or from the stay's check-in
   time when that is earlier. The seven-day window follows each guest’s own arrival or later entry and starts again
-  for a new correction. Guests registered by hand count as submitted. The month
+  for a new correction. Guests registered by hand count as submitted. For missing details the seven-day
+  window follows the booked arrival. A whole-stay confirmation covers this gap only while there are no
+  guest or registration records. Undo makes a due reminder eligible again on the next check. The month
   lock (data for a month locks 7 days after its end, research/esti-2026-update.md) has no alert of its own yet.
 - **No personal data in alerts:** the stay's short id, apartment, dates, category and an admin
   link only. A unit test checks every alert kind. Alert subjects and audit details accept only

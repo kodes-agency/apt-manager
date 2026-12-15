@@ -39,6 +39,8 @@ import { logInfo } from '#/platform/log'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { addDays, sofiaDateOf, sofiaTimeOf } from '#/shared/sofia-time'
+import { estiGuestReview } from './esti-guest-coverage'
+import type { EstiGuestReview } from './esti-guest-coverage'
 
 /** Stays that left up to this many days ago are still planned (a late cancellation or date fix gives a DEL/UPD). */
 export const REGISTRATION_PAST_DAYS = 31
@@ -56,10 +58,13 @@ export interface RegistrationPlanDeps {
   readonly now: () => Date
   /** `stay.check_in_time` / `stay.check_out_time`. */
   readonly stayTimes: StayTimeSettings
+  /** The owner page also asks for stays whose missing guests have no row to export. */
+  readonly estiReminderTime?: string
 }
 
 /** One stay after planning: what changed and what is still in the way (ids, kinds and field names only). */
 export interface SettledStay {
+  readonly review?: EstiGuestReview
   readonly stayId: string
   readonly shortId: string
   readonly apartmentId: string | null
@@ -265,7 +270,15 @@ async function settleLoaded(
     })
     if (plan.toAdd.length === 0 && plan.toVoid.length === 0) {
       const { record } = inputs
+      const review = deps.estiReminderTime
+        ? estiGuestReview(record, inputs.guests, existingRows, {
+            now: deps.now(),
+            stayTimes: deps.stayTimes,
+            reminderTime: deps.estiReminderTime,
+          })
+        : null
       return {
+        ...(review ? { review } : {}),
         stayId: record.id,
         shortId: record.shortId,
         apartmentId: record.apartmentId,

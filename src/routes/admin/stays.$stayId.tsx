@@ -73,7 +73,9 @@ function StayPage() {
       <StayProblems problems={page.problems} today={WITH_YEAR} />
       <div className="stay__grid">
         <div className="stay__main">
-          <GuestsSection detail={detail} />
+          <div id="stay-guests">
+            <GuestsSection detail={detail} />
+          </div>
           <CodesSection
             detail={detail}
             accessConfigured={page.accessConfigured}

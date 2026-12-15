@@ -44,6 +44,7 @@ import {
 import { isRowDueForExport } from './esti-due-rule'
 import { sofiaDateOf } from '#/shared/sofia-time'
 import { lockStayCheckIn } from './check-in-support'
+import type { EstiGuestReview } from './esti-guest-coverage'
 import type {
   RegistrationPlanDeps,
   RegistrationsBusy,
@@ -246,6 +247,7 @@ async function planAll(
   tx: AppDb,
   deps: RegistrationPlanDeps,
 ): Promise<{
+  readonly reviews: readonly EstiGuestReview[]
   readonly guests: readonly SettledGuest[]
   readonly exportableIds: readonly string[]
   readonly pending: readonly RegistrationRecord[]
@@ -258,6 +260,7 @@ async function planAll(
   if (!ids.ok) throw new Error('The registration window is invalid')
   const settled = await settleStays(tx, deps, ids.value)
   return {
+    reviews: settled.flatMap((s) => s.review ?? []),
     guests: settled.flatMap((s) => s.guests),
     exportableIds: settled.flatMap((s) =>
       s.exportable.map((row) => row.registrationId),
@@ -320,6 +323,7 @@ export async function listCorrectionsDue(
 }
 
 export interface EstiPagePlan {
+  readonly reviews: readonly EstiGuestReview[]
   readonly guests: readonly SettledGuest[]
   /** Pending rows the settled plan calls exportable (the export takes them, NEW ones from their arrival day). */
   readonly exportableIds: readonly string[]
@@ -345,11 +349,14 @@ export async function planEstiPage(
     const plan = await deps.db.transaction(async (tx) => {
       await withLockTimeout(tx, deps.lockWaitMs)
       await lockRegistrations(tx)
-      const { exportableIds, pending, guests } = await planAll(tx, deps)
+      const { exportableIds, pending, guests, reviews } = await planAll(
+        tx,
+        deps,
+      )
       const corrections = deps.correctionsInCsv
         ? []
         : await correctionsOf(tx, pending, new Set(exportableIds))
-      return { exportableIds, pending, corrections, guests }
+      return { exportableIds, pending, corrections, guests, reviews }
     })
     return ok(plan)
   } catch (error) {

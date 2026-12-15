@@ -7,7 +7,12 @@ export function isAlertPath(path: string): boolean {
   if (rest.length === 0) return true
   const [page, id] = rest
   if (rest.length === 1)
-    return page === 'alerts' || page === 'settings' || page === 'problems'
+    return (
+      page === 'alerts' ||
+      page === 'settings' ||
+      page === 'problems' ||
+      page === 'esti'
+    )
   return rest.length === 2 && page === 'stays' && isRowId(id)
 }
 

@@ -25,7 +25,15 @@ import {
   testServices,
 } from '#/flows/scheduled/jobs.test-support'
 import { lockRegistrations } from '#/flows/plan-registrations'
+import { runAlertChecks } from '#/flows/run-alert-checks'
+import { readJobSettings } from '#/flows/flow-settings'
 import {
+  raiseDeps,
+  setGuestCounts,
+  openRows,
+} from '#/flows/alert-flows.test-support'
+import {
+  changePortalConfirmationForOwner,
   correctionDoneForOwner,
   discardForOwner,
   estiIdForOwner,
@@ -61,7 +69,144 @@ afterAll(async () => {
   await db.$client.end()
 })
 
+describe('direct ЕСТИ portal confirmation for a departed stay', () => {
+  const past = { arrivalOn: '2027-01-06', departureOn: '2027-01-08' }
+  async function checkReminders() {
+    const settings = await readJobSettings(db)
+    await runAlertChecks({
+      ...raiseDeps(ARRIVAL_EVENING),
+      settings: settings.alertChecks,
+      stayTimes: settings.stayTimes,
+      linkWritesPossible: false,
+    })
+    return (await openRows()).filter((row) => row.kind === 'esti_reminder')
+  }
+  async function confirmation(stayId: string) {
+    const { missingGuests } = await loadEstiPage(ownerDeps())
+    const item = missingGuests.find((g) => g.stayId === stayId)
+    if (!item) throw new Error('Expected a missing-guest reminder')
+    return { stayId, revision: item.revision, action: 'confirm' as const }
+  }
+  test('confirmation resolves only the matching reminder, survives checks and can be undone without submitting', async () => {
+    const stayId = await insertStay({ ...past, apartmentId: A11_ID })
+    const other = await insertStay(past)
+    await setGuestCounts(stayId, 2)
+    expect(await checkReminders()).toHaveLength(2)
+    const deps = ownerDeps()
+    const input = await confirmation(stayId)
+    const results = await Promise.all([
+      changePortalConfirmationForOwner(deps, input),
+      changePortalConfirmationForOwner(deps, input),
+    ])
+    expect(results.filter((result) => result.ok)).toHaveLength(1)
+    expect(
+      (await openRows()).filter((row) => row.kind === 'esti_reminder'),
+    ).toHaveLength(1)
+    expect(await checkReminders()).toHaveLength(1)
+    const after = await loadEstiPage(deps)
+    expect(after.missingGuests.map((item) => item.stayId)).toEqual([other])
+    expect(after.confirmedInPortal).toMatchObject([
+      { stayId, booked: 2, confirmedAt: ARRIVAL_EVENING.toISOString() },
+    ])
+    expect(after.guests).toEqual([])
+    expect(after.history).toEqual([])
+    expect(await exportForOwner(deps, A11_ID)).toMatchObject({
+      kind: 'nothing_to_export',
+    })
+    expect(await auditActions()).toEqual(['esti_stay_confirmed_in_portal'])
+    expect(
+      await changePortalConfirmationForOwner(deps, {
+        ...input,
+        action: 'undo',
+      }),
+    ).toEqual({ ok: false, reason: 'out_of_date' })
+    const undo = {
+      stayId,
+      action: 'undo' as const,
+      revision: after.confirmedInPortal[0].revision,
+    }
+    expect(await changePortalConfirmationForOwner(deps, undo)).toEqual({
+      ok: true,
+    })
+    expect(await checkReminders()).toHaveLength(2)
+    expect(await auditActions()).toEqual([
+      'esti_stay_confirmed_in_portal',
+      'esti_stay_confirmation_undone',
+    ])
+  })
+  test('stale counts and a guest entered in another tab cannot be confirmed for the whole stay', async () => {
+    const stayId = await insertStay(past)
+    const before = await confirmation(stayId)
+    await setGuestCounts(stayId, 4)
+    const deps = ownerDeps()
+    expect(await changePortalConfirmationForOwner(deps, before)).toEqual({
+      ok: false,
+      reason: 'out_of_date',
+    })
+    const current = await confirmation(stayId)
+    await addConfirmedGuest(stayId, IVAN)
+    expect(await changePortalConfirmationForOwner(deps, current)).toEqual({
+      ok: false,
+      reason: 'out_of_date',
+    })
+    const view = await loadEstiPage(deps)
+    expect(view.missingGuests).toMatchObject([
+      { stayId, missing: 3, canConfirm: false },
+    ])
+    expect(view.guests[0].manualRegistrationId).toBeTruthy()
+    expect(await auditActions()).toEqual([])
+  })
+  test('respects the reminder window and refuses an active stay', async () => {
+    const stayId = await insertStay()
+    const expired = await insertStay({
+      arrivalOn: '2027-01-02',
+      departureOn: '2027-01-04',
+    })
+    const cancelled = await insertStay(past)
+    await setStay(cancelled, { cancelled: true })
+    await insertStay({ arrivalOn: '2027-01-12', departureOn: '2027-01-14' })
+    const view = await loadEstiPage(ownerDeps())
+    expect(view.missingGuests).toMatchObject([{ stayId, canConfirm: false }])
+    const input = await confirmation(stayId)
+    for (const id of [stayId, expired, cancelled])
+      expect(
+        await changePortalConfirmationForOwner(ownerDeps(), {
+          ...input,
+          stayId: id,
+        }),
+      ).toEqual({ ok: false, reason: 'out_of_date' })
+    expect(await auditActions()).toEqual([])
+  })
+})
+
 describe('loadEstiPage', () => {
+  test('an imported past stay without guest records explains the reminder even with nothing to export', async () => {
+    const stayId = await insertStay({
+      apartmentId: A11_ID,
+      arrivalOn: '2027-01-06',
+      departureOn: '2027-01-08',
+    })
+    await db.execute(
+      sql`update stay set num_adult=2, num_child=0 where id=${stayId}`,
+    )
+    const view = await loadEstiPage(ownerDeps())
+    expect(view.missingGuests).toMatchObject([
+      { stayId, apartmentCode: 'A11', booked: 2, confirmed: 0, missing: 2 },
+    ])
+    expect(view.guests).toEqual([])
+    expect(await exportForOwner(ownerDeps(), A11_ID)).toMatchObject({
+      kind: 'nothing_to_export',
+    })
+    await addConfirmedGuest(stayId, IVAN)
+    const partial = await loadEstiPage(ownerDeps())
+    expect(partial.missingGuests).toMatchObject([
+      { stayId, booked: 2, confirmed: 1, missing: 1 },
+    ])
+    expect(partial.guests[0]?.manualRegistrationId).toBeTruthy()
+    await addConfirmedGuest(stayId, ANNA)
+    expect((await loadEstiPage(ownerDeps())).missingGuests).toEqual([])
+  })
+
   test('is empty with no stays, and lists both apartments', async () => {
     const view = await loadEstiPage(ownerDeps())
 

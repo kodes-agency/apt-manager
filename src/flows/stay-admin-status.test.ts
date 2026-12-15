@@ -143,6 +143,22 @@ describe('ЕСТИ status', () => {
     expect(status.attention).toContain('released_without_guests')
   })
 
+  test('a departed stay with a reminder needs guest details until confirmed in the portal', () => {
+    const missing = facts({
+      departed: true,
+      openAlerts: [{ kind: 'esti_reminder', severity: 'normal', repeats: 0 }],
+    })
+    expect(stayAdminStatus(missing).esti.value).toBe('data_missing')
+    const confirmed = stayAdminStatus({
+      ...missing,
+      checkInStatus: 'released',
+      openAlerts: [],
+      estiConfirmedInPortal: true,
+    })
+    expect(confirmed.esti.value).toBe('confirmed_in_portal')
+    expect(confirmed.attention).toEqual([])
+  })
+
   test.each([
     [[row('pending')], 'ready'],
     [[row('exported')], 'exported'],

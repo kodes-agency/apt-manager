@@ -127,6 +127,13 @@
       "when": 1797322683323,
       "tag": "0017_apartment_guest_wifi",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797363367559,
+      "tag": "0018_esti_portal_confirmation",
+      "breakpoints": true
     }
   ]
 }

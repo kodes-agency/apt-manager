@@ -113,7 +113,7 @@ export function AlertCard({
             className={buttonClassName({ variant: 'secondary', size: 'sm' })}
             href={alert.linkPath}
           >
-            Open
+            {alert.kind === 'esti_reminder' ? 'Open ЕСТИ' : 'Open'}
           </a>
         )}
       </Cluster>

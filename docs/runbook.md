@@ -58,7 +58,7 @@ gone. The kinds are listed in `src/modules/alerts/model/code-lists.ts`: add a ro
 | `switchbot_calls_high` | More than half of the day's SwitchBot calls are used | Normal | Look in the logs for a loop or a flapping keypad. SwitchBot refuses everything once the day's calls are spent |
 | `sync_failing` | Something keeps failing: the Beds24 pull or webhook, a refused Beds24 or SwitchBot token, or guest names that cannot be decrypted. The title says which | Urgent | Beds24 or SwitchBot "token refused": [renew the token](#renew-the-beds24-or-the-switchbot-token). "Guest names cannot be read": `DATA_KEY_V1` is wrong, see the data key section. Otherwise read `beds24_pull_failed` in the logs |
 | `job_stale` | A scheduled job has not succeeded for longer than its interval plus the grace | Normal | [A monitor is red or a job is stale](#a-monitor-is-red-or-a-job-is-stale) |
-| `esti_reminder` | Guests are not in a submitted ЕСТИ batch | Normal | Export, upload in the ЕСТИ portal and mark the batch submitted |
+| `esti_reminder` | Guest details are missing or an ЕСТИ entry is still pending | Normal | Choose **Open ЕСТИ** and [review the stay](#an-ести-reminder-with-nothing-to-export) before uploading anything |
 | `lockbox_code_change` | A guest saw the lockbox code and has left | Normal | Change the lockbox code and update the setting. Resolve it yourself |
 | `unknown_room` | Old kind: a booking in a room that is not an apartment. Nothing raises it any more; `booking_ignored` replaced it | Normal | Resolve it yourself if an old one shows |
 | `times_not_set` | No check-in or check-out time is set, so no door code can be planned | Urgent, repeats until acknowledged | Set both times in Settings |
@@ -73,6 +73,19 @@ gone. The kinds are listed in `src/modules/alerts/model/code-lists.ts`: add a ro
 
 A run where alerts were due and no send got through, whatever the error, does not raise an alert (nothing could carry it): the
 run fails, the monitor is not pinged, and the log says `alerts_undeliverable`. See [a monitor is red](#a-monitor-is-red-or-a-job-is-stale).
+
+## An ЕСТИ reminder with nothing to export
+
+Look under **Missing guest details** on the ЕСТИ page. The app compares the booking count with confirmed guests.
+A booking imported after checkout may have no guest records, so there is no CSV row to upload.
+
+- If you added only the booking, choose **Review guests**. Enter the missing details and check which entries are pending.
+- If you already registered **everyone** directly in the portal, check the apartment, dates and number of guests.
+  For a checked-out stay without any local guest or registration records, choose **Already registered in ЕСТИ** and then
+  **Confirm registration**. This records your confirmation in the app and clears that stay's reminder. It sends nothing
+  to the portal. Use **Undo confirmation** on the stay to correct a mistake.
+- If only some guests were registered in the portal, check each entry. Use **Registered by hand** on the corresponding
+  pending guest rows. Upload only the remaining entries and mark the batch submitted once the portal accepts it.
 
 ## Deploy settings that live only in Railway
 

@@ -39,8 +39,9 @@ export const DOOR_CODE_WORDS: Readonly<Record<DoorCodeStatus, string>> = {
 }
 
 export const ESTI_WORDS: Readonly<Record<EstiStatus, string>> = {
+  confirmed_in_portal: 'Registered directly in ЕСТИ',
   waiting_for_check_in: 'Waiting for check-in',
-  data_missing: 'Data missing (released)',
+  data_missing: 'Guest details missing',
   waiting_for_apartment: 'Waiting for an apartment',
   blocked: 'Blocked',
   ready: 'Ready to export',

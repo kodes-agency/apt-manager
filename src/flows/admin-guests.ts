@@ -71,6 +71,7 @@ export interface EditedGuestResult extends OwnerGuestResult {
 }
 export type AdminGuestError =
   | { readonly kind: StayGateError }
+  | { readonly kind: 'already_in_portal' }
   /** Another write of this stay's check-in held its lock past the wait. */
   | { readonly kind: 'busy' }
   | { readonly kind: 'invalid'; readonly issues: readonly FieldError[] }
@@ -150,6 +151,8 @@ async function prepare(
     requireBooked: false,
   })
   if (!stay.ok) return err({ kind: stay.error })
+  if (stay.value.estiPortalConfirmedAt)
+    return err({ kind: 'already_in_portal' })
   const confirmed = confirmGuest(
     input.identity,
     validationContext(stay.value, input, deps.now()),

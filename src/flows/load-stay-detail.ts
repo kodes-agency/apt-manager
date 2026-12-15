@@ -27,7 +27,7 @@ import { linkState } from '#/modules/guest-links'
 import type { LinkState } from '#/modules/guest-links'
 import { listStayRegistrations } from '#/modules/registration/index.server'
 import { countOpenStayReports } from '#/modules/problems/index.server'
-import { getSetting } from '#/modules/settings/index.server'
+import { getSettings } from '#/modules/settings/index.server'
 import { effectiveStayTimes } from '#/modules/stays'
 import { getStayRecord, listApartments } from '#/modules/stays/index.server'
 import type { StayRecord, StayTimeSettings } from '#/modules/stays'
@@ -45,6 +45,8 @@ import {
   toPlanStay,
 } from './plan-registrations'
 import { maskedNameOf } from './masked-name'
+import { estiGuestReview, portalCoversStay } from './esti-guest-coverage'
+import type { EstiGuestReview } from './esti-guest-coverage'
 import { chatTitleOf, codeMessageText, kindOf } from './send-code-message'
 import type { ChatCode } from './send-code-message'
 import { stayAdminStatus } from './stay-admin-status'
@@ -158,6 +160,7 @@ export interface StayAlertView {
 }
 
 export interface StayDetail {
+  readonly estiReview: EstiGuestReview | null
   readonly stay: StayFactsView
   readonly statuses: StayAdminStatus
   readonly link: LinkView | null
@@ -359,7 +362,7 @@ async function readStayParts(
     registrations,
     alerts,
     apartments,
-    correctionsInCsv,
+    estiSettings,
   ] = await Promise.all([
     getCheckIn(deps.db, stayId),
     listRegistrationGuests(deps.db, deps.cipher, stayId),
@@ -367,7 +370,7 @@ async function readStayParts(
     listStayRegistrations(deps.db, stayId),
     openStayAlerts(deps.db, stayId),
     loadPlanApartments(deps.db),
-    getSetting(deps.db, 'esti.corrections_in_csv'),
+    getSettings(deps.db, ['esti.corrections_in_csv', 'esti.reminder_time']),
   ])
   // Read only. Opening a stay must not create registrations or acquire the export lock.
   const plan = planRegistrationRows({
@@ -386,7 +389,8 @@ async function readStayParts(
     alerts,
     code: apartments.find((a) => a.id === record.apartmentId)?.code ?? null,
     estiBlocker: plan.blockers.at(0)?.kind,
-    correctionsInCsv,
+    correctionsInCsv: estiSettings['esti.corrections_in_csv'],
+    reminderTime: estiSettings['esti.reminder_time'],
     openProblemReports,
   }
 }
@@ -439,6 +443,11 @@ function statusFactsOf(
     noShow: record.noShowAt !== null,
     checkInStatus: checkIn?.status ?? 'not_started',
     bookedGuests: record.numAdult + record.numChild,
+    estiConfirmedInPortal: portalCoversStay(
+      record,
+      parts.guests,
+      parts.registrations,
+    ),
     confirmedGuests,
     link:
       link === null
@@ -521,7 +530,10 @@ function ownerCanOf(
     clearLeftEarly: record.leftEarlyOn !== null,
     clearTimeOverride: record.timesOverridden,
     newDoorCode: accessConfigured && booked && record.apartmentId !== null,
-    enterGuest: record.status !== 'cancelled' && record.purgedAt === null,
+    enterGuest:
+      record.status !== 'cancelled' &&
+      record.purgedAt === null &&
+      !record.estiPortalConfirmedAt,
     markCodeSentByHand: parts.alerts.some((a) => a.kind === 'code_chat_failed'),
     showCodeMessage:
       hasLiveGrant &&
@@ -563,6 +575,11 @@ export async function loadStayDetail(
   )
   return {
     stay: stayFactsView(record, parts.code, deps.stayTimes),
+    estiReview: estiGuestReview(record, guests, parts.registrations, {
+      now,
+      stayTimes: deps.stayTimes,
+      reminderTime: parts.reminderTime,
+    }),
     statuses: stayAdminStatus(facts),
     link: linkViewOf(parts.link, now),
     grants: grantViewsOf(grantState, deps.accessConfigured),
