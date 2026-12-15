@@ -6,6 +6,7 @@ import { adminAuth } from '#/platform/auth/admin-auth'
 import {
   loadApartmentEstiView,
   loadApartmentWifi,
+  previewApartmentWifi,
   saveApartmentEsti,
   saveApartmentWifi,
 } from './apartments-work'
@@ -37,6 +38,13 @@ export const saveApartmentEstiFn = createServerFn({ method: 'POST' })
 export const getApartmentWifiFn = createServerFn({ method: 'GET' })
   .middleware([adminAuth])
   .handler(() => loadApartmentWifi(getServices()))
+
+export const previewApartmentWifiFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(
+    z.strictObject({ apartmentId: z.string().min(1).max(MAX_ID_LENGTH) }),
+  )
+  .handler(({ data }) => previewApartmentWifi(getServices(), data.apartmentId))
 
 export const saveApartmentWifiFn = createServerFn({ method: 'POST' })
   .middleware([adminAuth])

@@ -102,7 +102,7 @@ export function WifiCard({ wifi, token, lang, canWrite }: WifiCardProps) {
           </GuestLink>
         ) : null}
       </div>
-      <WifiQrDialog wifi={wifi} isOpen={qr} onClose={() => showQr(false)} />
+      <WifiQrDialog wifi={qr ? wifi : null} onClose={() => showQr(false)} />
     </section>
   )
 }

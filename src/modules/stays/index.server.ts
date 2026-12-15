@@ -24,6 +24,7 @@ export {
 export type { PersistApplyError } from './repo-writes'
 export {
   getApartmentCode,
+  getApartmentWifiForPreview,
   getStayWifi,
   listApartmentWifi,
   listApartments,

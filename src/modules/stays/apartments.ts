@@ -253,6 +253,19 @@ export async function listApartmentWifi(
   })
 }
 
+/** Read one pair on demand for the signed-in owner's saved QR preview. */
+export async function getApartmentWifiForPreview(
+  db: StaysDb,
+  cipher: FieldCipher,
+  apartmentId: string,
+): Promise<ApartmentWifi | null> {
+  const rows = await db
+    .select({ wifiEnc: apartment.wifiEnc })
+    .from(apartment)
+    .where(eq(apartment.id, apartmentId))
+  return readWifi(cipher, apartmentId, rows.at(0)?.wifiEnc ?? null)
+}
+
 /** Only called after checking the guest link, the check-in and the stay window. */
 export async function getStayWifi(
   db: StaysDb,
