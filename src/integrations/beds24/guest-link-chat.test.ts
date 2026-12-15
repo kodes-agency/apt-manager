@@ -5,6 +5,7 @@ import {
   confirmedA10,
 } from '../../../test/fixtures/beds24/bookings'
 import { createdReply } from '../../../test/fixtures/beds24/info-items'
+import { PROPERTY_BRAND } from '#/shared/brand'
 import { URL_TEXT, json, setup } from './booking-source.test-support'
 import { SHORT_CALL_BUDGET } from './booking-source'
 
@@ -57,13 +58,25 @@ describe('guest link sent in the booking chat', () => {
         message: string
       }[]
       expect(body).toHaveLength(1)
-      expect(body[0]?.bookingId).toBe(bookingId)
-      expect(body[0]?.message).toMatch(
-        /^Добре дошли.*\n\nWelcome to .*message us here\.\n\nhttps:\/\//,
+      expect(body[0].bookingId).toBe(bookingId)
+      const { message } = body[0]
+      expect(message).toContain(`Благодаря ви, че избрахте ${PROPERTY_BRAND}`)
+      expect(message).toContain(`Thanks for choosing ${PROPERTY_BRAND}`)
+      expect(message).toContain('По закон в България')
+      expect(message).toContain(
+        'Bulgarian law requires us to register each guest',
       )
-      expect(body[0]?.message.split(URL_TEXT)).toHaveLength(2)
-      expect(body[0]?.message.endsWith(URL_TEXT)).toBe(true)
-      expect(body[0]?.message).not.toContain(confirmedA10.firstName)
+      expect(message).toContain(
+        'Ако предпочитате друг начин, просто ми пишете тук.',
+      )
+      expect(message).toContain(
+        'If you’d prefer to register another way, just message me here.',
+      )
+      expect(message).toContain('Насреща съм за всякакви въпроси')
+      expect(message).toContain('I’m happy to help with any questions')
+      expect(message.split(URL_TEXT)).toHaveLength(2)
+      expect(message.endsWith('\n\n' + URL_TEXT)).toBe(true)
+      expect(message).not.toContain(confirmedA10.firstName)
     },
   )
   test.each([
@@ -171,6 +184,14 @@ describe('guest link sent in the booking chat', () => {
     expect((await source.writeGuestLink(input)).ok).toBe(false)
     expect((await source.writeGuestLink(input)).ok).toBe(true)
     expect(calls('post')).toHaveLength(2)
+  })
+  test('a change in wording does not resend a link already in the chat', async () => {
+    const { source, calls } = setup({ get: [existing(), history([host])] })
+    expect(await source.writeGuestLink(input)).toEqual({
+      ok: true,
+      value: { infoItemId: item.id },
+    })
+    expect(calls('post')).toHaveLength(0)
   })
   test('an existing item without evidence in chat stays unconfirmed instead of reposting', async () => {
     const { source, calls } = setup({ get: [existing(), history()] })
