@@ -1,12 +1,20 @@
 // The apartments: the two fixed rows (migration 0005) with the columns flows need (the room map, the ЕСТИ rows, the
-// door-code pages). The rows themselves come from the migration; the owner edits only the ЕСТИ fields (place uin,
-// floor, default night price) in Settings, through `parseApartmentEsti` and `updateApartmentEsti`.
-import { asc, eq } from 'drizzle-orm'
+// door-code pages). The rows themselves come from the migration; the owner edits ЕСТИ fields and guest Wi-Fi in Settings.
+// Keep Wi-Fi out of the general apartment read model, including its encrypted form.
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import {
+  decryptJson,
+  encryptJson,
+  FieldDecryptionError,
+} from '#/platform/crypto/field-encryption'
+import type { FieldCipher } from '#/platform/crypto/field-encryption'
+import { logError } from '#/platform/log'
+import { validWifiNetwork, validWifiPassword } from '#/shared/guest-wifi'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import type { StaysDb } from './repo'
-import { apartment } from './schema'
+import { apartment, stay } from './schema'
 
 export interface ApartmentRecord {
   readonly id: string
@@ -185,4 +193,121 @@ export async function updateApartmentEsti(
     })
     .where(eq(apartment.id, apartmentId))
   return { changed }
+}
+
+const wifiSchema = z.strictObject({
+  network: z.string().refine(validWifiNetwork),
+  password: z.string().refine(validWifiPassword),
+})
+export type ApartmentWifi = z.infer<typeof wifiSchema>
+export interface WifiView {
+  readonly id: string
+  readonly code: string
+  readonly network: string | null
+  readonly unreadable: boolean
+}
+
+const wifiLocation = (rowId: string) => ({
+  table: 'apartment',
+  column: 'wifi_enc',
+  rowId,
+})
+
+function readWifi(
+  cipher: FieldCipher,
+  id: string,
+  stored: string | null,
+): ApartmentWifi | null {
+  if (stored === null) return null
+  try {
+    return decryptJson(cipher, wifiLocation(id), wifiSchema, stored)
+  } catch (error) {
+    if (!(error instanceof FieldDecryptionError)) throw error
+    // Do not block a guest from opening their home or the owner from replacing an unreadable pair.
+    logError('apartment_wifi_unreadable', error, { apartmentId: id })
+    return null
+  }
+}
+
+/** Only the network name goes back to the owner form. */
+export async function listApartmentWifi(
+  db: StaysDb,
+  cipher: FieldCipher,
+): Promise<readonly WifiView[]> {
+  const rows = await db
+    .select({
+      id: apartment.id,
+      code: apartment.code,
+      wifiEnc: apartment.wifiEnc,
+    })
+    .from(apartment)
+    .orderBy(asc(apartment.sortOrder), asc(apartment.code))
+  return rows.map(({ id, code, wifiEnc }) => {
+    const value = readWifi(cipher, id, wifiEnc)
+    return {
+      id,
+      code,
+      network: value?.network ?? null,
+      unreadable: wifiEnc !== null && value === null,
+    }
+  })
+}
+
+/** Only called after checking the guest link, the check-in and the stay window. */
+export async function getStayWifi(
+  db: StaysDb,
+  cipher: FieldCipher,
+  stayId: string,
+  apartmentId: string,
+): Promise<ApartmentWifi | null> {
+  const rows = await db
+    .select({ wifiEnc: apartment.wifiEnc })
+    .from(stay)
+    .innerJoin(apartment, eq(apartment.id, stay.apartmentId))
+    .where(
+      and(
+        eq(stay.id, stayId),
+        eq(apartment.id, apartmentId),
+        eq(stay.status, 'confirmed'),
+        isNull(stay.noShowAt),
+        isNull(stay.purgedAt),
+        isNull(stay.leftEarlyOn),
+      ),
+    )
+  return readWifi(cipher, apartmentId, rows.at(0)?.wifiEnc ?? null)
+}
+
+/** The pair changes together. Only an explicit null clears it. Called under the owner's audit transaction. */
+export async function updateApartmentWifi(
+  db: StaysDb,
+  cipher: FieldCipher,
+  id: string,
+  value: unknown,
+): Promise<Result<boolean, 'invalid' | 'not_found'>> {
+  const parsed = wifiSchema.nullable().safeParse(value)
+  if (!parsed.success) return err('invalid')
+  const current = (
+    await db
+      .select({ wifiEnc: apartment.wifiEnc })
+      .from(apartment)
+      .where(eq(apartment.id, id))
+      .for('update')
+  ).at(0)
+  if (!current) return err('not_found')
+  const next = parsed.data
+  if (next === null && current.wifiEnc === null) return ok(false)
+  if (next !== null) {
+    const previous = readWifi(cipher, id, current.wifiEnc)
+    if (
+      previous?.network === next.network &&
+      previous.password === next.password
+    )
+      return ok(false)
+  }
+  const wifiEnc =
+    next === null
+      ? null
+      : encryptJson(cipher, wifiLocation(id), wifiSchema, next)
+  await db.update(apartment).set({ wifiEnc }).where(eq(apartment.id, id))
+  return ok(true)
 }

@@ -19,6 +19,13 @@ export const Route = createFileRoute('/s/$token/')({
     context.shell.kind === 'ok'
       ? getGuestHome({ data: { token: params.token } })
       : UNAVAILABLE,
+  // Like the access page, a saved Home contains the credentials in its loader data too.
+  headers: ({ loaderData }) =>
+    loaderData?.kind === 'ok' &&
+    loaderData.result.kind === 'home' &&
+    loaderData.result.home.wifi
+      ? { 'x-wifi-until': String(loaderData.result.home.wifi.until) }
+      : undefined,
   head: ({ match }) => guestPageHead('home', match.context.shell),
   component: GuestHomeRoute,
 })

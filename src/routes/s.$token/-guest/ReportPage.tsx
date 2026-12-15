@@ -2,7 +2,7 @@
 // the host". The report is kept on the phone first (src/pwa/problem-outbox.ts) and sent; without a connection it
 // waits there and goes out when the phone is back online. Below: what waits on this phone, and this stay's reports
 // with their status. No photo yet.
-import { useRouter } from '@tanstack/react-router'
+import { useHydrated, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
@@ -155,7 +155,12 @@ function ReportForm({
   const t = useT(reportMessages)
   const locale = useLocale()
   const router = useRouter()
-  const [category, setCategory] = useState('')
+  // A fragment keeps the link on the same saved offline page. The form stays editable,
+  // and a normal visit still starts with no category selected.
+  const hydrated = useHydrated()
+  const [selection, setCategory] = useState<string | null>(null)
+  const category =
+    selection ?? (hydrated && window.location.hash === '#wifi' ? 'wifi' : '')
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [isBusy, setIsBusy] = useState(false)

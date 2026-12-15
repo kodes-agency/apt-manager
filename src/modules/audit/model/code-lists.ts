@@ -114,6 +114,7 @@ export const APARTMENT_FIELDS = [
   'floor',
   'esti_place_uin',
   'esti_avg_night_price',
+  'wifi',
   'sort_order',
 ] as const
 

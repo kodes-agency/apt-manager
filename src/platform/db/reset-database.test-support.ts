@@ -44,15 +44,15 @@ async function restoreSeededApartments(db: AppDb): Promise<void> {
   await db.execute(sql`
     update apartment as a
     set code = s.code, name = s.name, beds24_room_id = s.beds24_room_id, floor = s.floor,
-      esti_place_uin = s.esti_place_uin, esti_avg_night_price = s.esti_avg_night_price, sort_order = s.sort_order
+      esti_place_uin = s.esti_place_uin, esti_avg_night_price = s.esti_avg_night_price, sort_order = s.sort_order, wifi_enc = null
     from (values
       ('019b0000-0000-7000-8000-000000000a10', 'A10', 'A10', 761494, 3, 'СФ-3РФ-1Ц9-А0', null::numeric, 10),
       ('019b0000-0000-7000-8000-000000000a11', 'A11', 'A11', 761495, 3, 'СФ-3РШ-1Ц9-А0', null::numeric, 20)
     ) as s (id, code, name, beds24_room_id, floor, esti_place_uin, esti_avg_night_price, sort_order)
     where a.id = s.id
-      and (a.code, a.name, a.beds24_room_id, a.floor, a.esti_place_uin, a.esti_avg_night_price, a.sort_order)
+      and (a.wifi_enc is not null or (a.code, a.name, a.beds24_room_id, a.floor, a.esti_place_uin, a.esti_avg_night_price, a.sort_order)
         is distinct from
-        (s.code, s.name, s.beds24_room_id, s.floor, s.esti_place_uin, s.esti_avg_night_price, s.sort_order)`)
+        (s.code, s.name, s.beds24_room_id, s.floor, s.esti_place_uin, s.esti_avg_night_price, s.sort_order))`)
 }
 
 /** Empties every table the app writes to and restores the seeded apartments. Call it in `beforeEach` or `afterEach`. */

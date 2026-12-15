@@ -644,8 +644,7 @@ For those bookings, the app writes the info item only. Pausing guest messages al
 The owner sets up the Auto Action: Trigger Booking, Immediate, Status Confirmed and New (one Auto
 Action if the status filter takes both, otherwise two), Any Booking Info Code = `GUESTLINK`, Send
 Message = Booking API/Smart Email, `[BOOKINGINFOCODETEXT:GUESTLINK]` in both the Plain text and
-HTML boxes. Until the guidebook ships (phase 2), the text also carries directions and Wi-Fi (no
-lockbox code).
+HTML boxes. Keep network credentials and lockbox codes out of booking messages.
 
 **Resend link** reads the current link back from the booking's `GUESTLINK` info item
 (`getBooking` → `guestLinkItem.text`) and shows it with a ready English or Bulgarian message for the
@@ -997,6 +996,17 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   backups stay in the EU is an open question for Railway support.
 
 ### 7.7 Guidebook (no media yet)
+
+**Guest Wi-Fi** has dedicated apartment settings. The owner saves the exact network name and password
+together. The settings read returns the network name and setup state. The audit trail records the
+apartment id and field name only. Home reads the current assignment for a confirmed, checked-in or
+owner-released stay with a valid link. A held link, a no-show, early departure, purge or check-out
+hides the card. A decryption failure leaves the page usable and flags that apartment in Settings.
+The guest card and owner preview render a personal Wi-Fi QR code on the device using `qrcode.react`.
+Home responses containing the pair carry `x-wifi-until`. The service worker rejects the entire saved
+response at that deadline. An open page checks the same deadline on a timer and on resume.
+The optional `#wifi` fragment selects a category on the existing offline report page.
+
 
 - **Editing** (owner only, `/admin/guides`): a guide has an English title (required; its address, the slug, is made
   from it and changes with it), an optional Bulgarian title, a category, an apartment or "shared", when guests see it

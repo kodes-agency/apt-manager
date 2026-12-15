@@ -1,0 +1,1 @@
+ALTER TABLE "apartment" ADD COLUMN "wifi_enc" text;

@@ -46,28 +46,34 @@ const report = () => ({
 })
 
 describe('sendReport', () => {
-  test('a new report is delivered at once on both channels, with the category and no text', async () => {
-    const { services, telegram, email } = testServices(ARRIVAL_DAY, { cipher })
-    const stayId = await insertStay()
-    const outcome = await sendReport(
-      services,
-      { stayId, held: false },
-      report(),
-      later,
-    )
-    expect(outcome.kind).toBe('reported')
-    await backgroundDone()
-    expect(telegram.sent).toHaveLength(1)
-    expect(email.sent).toHaveLength(1)
-    const sentText = JSON.stringify([...telegram.sent, ...email.sent])
-    expect(sentText).toContain('heating_cooling')
-    expect(sentText).not.toContain('Radiator')
-    const alert = (
-      await rawRows(sql`select telegram_sent_at, email_sent_at from alert`)
-    ).at(0)
-    expect(alert?.telegram_sent_at).not.toBeNull()
-    expect(alert?.email_sent_at).not.toBeNull()
-  })
+  test.each(['heating_cooling', 'wifi'])(
+    'a new %s report is delivered at once on both channels, with the category and no text',
+    async (category) => {
+      const { services, telegram, email } = testServices(ARRIVAL_DAY, {
+        cipher,
+      })
+      const stayId = await insertStay()
+      const outcome = await sendReport(
+        services,
+        { stayId, held: false },
+        { ...report(), category },
+        later,
+      )
+      expect(outcome.kind).toBe('reported')
+      await backgroundDone()
+      expect(telegram.sent).toHaveLength(1)
+      expect(email.sent).toHaveLength(1)
+      const sentText = JSON.stringify([...telegram.sent, ...email.sent])
+      for (const delivery of [telegram.sent, email.sent])
+        expect(JSON.stringify(delivery)).toContain(category)
+      expect(sentText).not.toContain('Radiator')
+      const alert = (
+        await rawRows(sql`select telegram_sent_at, email_sent_at from alert`)
+      ).at(0)
+      expect(alert?.telegram_sent_at).not.toBeNull()
+      expect(alert?.email_sent_at).not.toBeNull()
+    },
+  )
 
   test('a replay starts no second delivery', async () => {
     const { services } = testServices(ARRIVAL_DAY, { cipher })

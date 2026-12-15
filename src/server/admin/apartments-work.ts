@@ -1,9 +1,12 @@
-// The per-apartment ЕСТИ fields on the settings page: the place uin, the floor and the
-// default night price of each apartment, and the owner's save. Nothing here is secret; the checks and the audit row
-// (`apartment_changed`, field names only) are in the flow.
-import { updateApartmentEstiByOwner } from '#/flows/settings-owner-actions'
+// The per-apartment settings. The owner read never returns a Wi-Fi password.
+// The flows record only names of changed fields in the audit row.
+import {
+  updateApartmentEstiByOwner,
+  updateApartmentWifiByOwner,
+} from '#/flows/settings-owner-actions'
 import type { AppServices } from '#/flows/services'
-import { listApartments } from '#/modules/stays/index.server'
+import { listApartments, listApartmentWifi } from '#/modules/stays/index.server'
+import type { WifiView } from '#/modules/stays/index.server'
 
 export interface ApartmentEstiView {
   readonly id: string
@@ -48,4 +51,22 @@ export async function saveApartmentEsti(
   return result.error.kind === 'invalid'
     ? { ok: false, kind: 'invalid', issues: { ...result.error.issues } }
     : { ok: false, kind: 'not_found', issues: {} }
+}
+
+export type ApartmentWifiView = WifiView
+export async function loadApartmentWifi(
+  services: AppServices,
+): Promise<readonly ApartmentWifiView[]> {
+  return listApartmentWifi(services.db, services.cipher)
+}
+
+export async function saveApartmentWifi(
+  services: AppServices,
+  apartmentId: string,
+  value: unknown,
+) {
+  const result = await updateApartmentWifiByOwner(apartmentId, value, services)
+  return result.ok
+    ? ({ ok: true, changed: result.value } as const)
+    : ({ ok: false, kind: result.error } as const)
 }

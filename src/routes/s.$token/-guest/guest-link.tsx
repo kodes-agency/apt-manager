@@ -14,15 +14,24 @@ export interface GuestLinkProps {
   readonly token: string
   /** The guest's language choice, kept in the address; absent means "from the browser". */
   readonly lang: Locale | undefined
+  readonly hash?: string
   readonly look?: ButtonLook
   readonly children: ReactNode
 }
 
-export function GuestLink({ to, token, lang, look, children }: GuestLinkProps) {
+export function GuestLink({
+  to,
+  token,
+  lang,
+  look,
+  hash,
+  children,
+}: GuestLinkProps) {
   return (
     <Link
       to={to}
       params={{ token }}
+      hash={hash}
       search={lang === undefined ? {} : { lang }}
       activeOptions={{ exact: true }}
       reloadDocument

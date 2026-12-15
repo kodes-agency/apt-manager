@@ -13,6 +13,8 @@ export type IconName =
   | 'ledger'
   | 'flag'
   | 'copy'
+  | 'wifi'
+  | 'qr'
   | 'close'
   | 'arrow'
   | 'chevron'
@@ -29,6 +31,17 @@ export type IconName =
   | 'exit'
 
 const PATHS: Readonly<Record<IconName, ReactNode>> = {
+  wifi: (
+    <>
+      <path d="M2 8a15 15 0 0 1 20 0M5.5 11.6a10 10 0 0 1 13 0M9 15.2a5 5 0 0 1 6 0" />
+      <circle cx="12" cy="18.5" r="1" fill="currentColor" />
+    </>
+  ),
+  qr: (
+    <>
+      <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4m-7 0v4h3m4 0h-.1M21 14h-.1" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="9" />

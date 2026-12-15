@@ -227,3 +227,15 @@
   gap: var(--space-md);
   margin-top: var(--space-sm);
 }
+
+#guest-wifi {
+  scroll-margin-block-start: var(--space-lg);
+}
+
+.ops-wifi {
+  min-width: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}

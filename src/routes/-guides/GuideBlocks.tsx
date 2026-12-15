@@ -1,6 +1,6 @@
 // The guide blocks as the guest reads them, also used by the owner's preview. All text is shown as text (never as
 // HTML), in the page's language with the other one as the fallback; `lang` marks a fallback for screen readers.
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId } from 'react'
 import { isWebLink } from '#/modules/guides'
 import type { GuideBlockContent } from '#/modules/guides'
 import {
@@ -12,6 +12,7 @@ import {
   useLocale,
   useT,
 } from '#/ui'
+import { useCopyText } from '../-use-copy-text'
 import { guideMessages } from './guide-messages'
 import { localText, paragraphsOf } from './local-text'
 import type { GuideText } from './local-text'
@@ -107,18 +108,6 @@ function ChecklistBlock({
   )
 }
 
-type CopyState = 'idle' | 'copied' | 'failed'
-const COPIED_FOR_MS = 2_500
-
-async function copyText(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function InfoCardBlock({
   content,
 }: {
@@ -127,21 +116,7 @@ function InfoCardBlock({
   const t = useT(guideMessages)
   const locale = useLocale()
   const label = localText(content.label, locale)
-  const [state, setState] = useState<CopyState>('idle')
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
-    },
-    [],
-  )
-  const copy = async () => {
-    const copied = await copyText(content.value)
-    setState(copied ? 'copied' : 'failed')
-    if (timer.current) clearTimeout(timer.current)
-    if (copied)
-      timer.current = setTimeout(() => setState('idle'), COPIED_FOR_MS)
-  }
+  const { state, copy } = useCopyText(content.value)
   return (
     <div className="guide-info">
       <p

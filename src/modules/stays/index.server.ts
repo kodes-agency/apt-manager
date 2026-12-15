@@ -24,10 +24,18 @@ export {
 export type { PersistApplyError } from './repo-writes'
 export {
   getApartmentCode,
+  getStayWifi,
+  listApartmentWifi,
   listApartments,
   parseApartmentEsti,
   updateApartmentEsti,
+  updateApartmentWifi,
 } from './apartments'
-export type { ApartmentEstiIssues, ApartmentRecord } from './apartments'
+export type {
+  ApartmentEstiIssues,
+  ApartmentRecord,
+  ApartmentWifi,
+  WifiView,
+} from './apartments'
 export { listIgnoredBookings } from './ignored-bookings'
 export type { AlertedIgnoreReason } from './ignored-bookings'

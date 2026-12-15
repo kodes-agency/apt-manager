@@ -1,9 +1,14 @@
-// The server functions of the apartments' ЕСТИ fields on the settings page (see apartments-work.ts). Saving is a POST.
+// The server functions of the apartments' ЕСТИ and guest Wi-Fi fields on the settings page (see apartments-work.ts). Saving is a POST.
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { getServices } from '#/container'
 import { adminAuth } from '#/platform/auth/admin-auth'
-import { loadApartmentEstiView, saveApartmentEsti } from './apartments-work'
+import {
+  loadApartmentEstiView,
+  loadApartmentWifi,
+  saveApartmentEsti,
+  saveApartmentWifi,
+} from './apartments-work'
 
 const MAX_ID_LENGTH = 64
 const MAX_VALUE_LENGTH = 100
@@ -27,4 +32,25 @@ export const saveApartmentEstiFn = createServerFn({ method: 'POST' })
   )
   .handler(({ data }) =>
     saveApartmentEsti(getServices(), data.apartmentId, data.values),
+  )
+
+export const getApartmentWifiFn = createServerFn({ method: 'GET' })
+  .middleware([adminAuth])
+  .handler(() => loadApartmentWifi(getServices()))
+
+export const saveApartmentWifiFn = createServerFn({ method: 'POST' })
+  .middleware([adminAuth])
+  .validator(
+    z.strictObject({
+      apartmentId: z.string().max(MAX_ID_LENGTH),
+      wifi: z
+        .strictObject({
+          network: z.string().max(256),
+          password: z.string().max(256),
+        })
+        .nullable(),
+    }),
+  )
+  .handler(({ data }) =>
+    saveApartmentWifi(getServices(), data.apartmentId, data.wifi),
   )
