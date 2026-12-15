@@ -268,6 +268,7 @@ async function deliverStep({
     now: services.now,
     repeatMinutes: settings.repeatMinutes,
     adminOrigin: services.adminOrigin,
+    previousAdminOrigin: services.previousAdminOrigin,
     notifiers: services.notifiers,
     ...(isPaused(pauses, 'door_codes') ? { holdRepeats: isDoorCodeAlert } : {}),
   })

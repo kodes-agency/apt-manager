@@ -150,6 +150,7 @@ export function buildServices(
     now: () => new Date(),
     startedAt: new Date(),
     adminOrigin: config.adminOrigin,
+    previousAdminOrigin: config.previousAdminOrigin,
     guestOrigin: config.guestOrigin,
     webhookParser: {
       parseWebhook: (request) => parseBookingSignal(request, webhookSecret),

@@ -36,6 +36,7 @@ export interface Beds24Setup {
 export interface ContainerConfig {
   /** `BETTER_AUTH_URL`: the admin origin, used for the link in every alert. */
   readonly adminOrigin: string
+  readonly previousAdminOrigin?: string
   /** `GUEST_ORIGIN`; null when unset (guest links cannot be issued: logged per apply, never the admin origin). */
   readonly guestOrigin: string | null
   readonly webhookSecret: string
@@ -132,6 +133,7 @@ export function containerConfig(env: Env): ContainerConfig {
     env.RAILWAY_ENVIRONMENT_NAME === PRODUCTION_ENVIRONMENT_NAME
   return {
     adminOrigin: env.BETTER_AUTH_URL,
+    previousAdminOrigin: env.PREVIOUS_ADMIN_ORIGIN,
     guestOrigin: env.GUEST_ORIGIN ?? null,
     webhookSecret: env.BEDS24_WEBHOOK_SECRET,
     beds24: env.BEDS24_REFRESH_TOKEN

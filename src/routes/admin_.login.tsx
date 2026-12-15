@@ -5,6 +5,7 @@ import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { authClient } from '#/platform/auth/client'
 import { ADMIN_BRAND } from '#/shared/brand'
+import { ownerReturnPath } from '#/shared/owner-links'
 import {
   Button,
   Card,
@@ -16,6 +17,10 @@ import {
 } from '#/ui'
 
 export const Route = createFileRoute('/admin_/login')({
+  // The router merges validated keys into the original search. Explicitly clear any invalid value.
+  validateSearch: (search: Record<string, unknown>): { next?: string } => ({
+    next: ownerReturnPath(search.next),
+  }),
   head: () => ({
     meta: [
       { title: 'Sign in · admin' },
@@ -29,13 +34,20 @@ type Step = 'credentials' | 'second_factor'
 
 function SignIn() {
   const router = useRouter()
+  const next = ownerReturnPath(Route.useSearch().next)
   const [step, setStep] = useState<Step>('credentials')
   const [error, setError] = useState<string | null>(null)
   const [isBusy, setIsBusy] = useState(false)
 
   const enterAdmin = async () => {
     await router.invalidate()
-    await router.navigate({ to: '/admin' })
+    const wifi =
+      next === '/admin/settings' && window.location.hash === '#guest-wifi'
+    await router.navigate({
+      to: next ?? '/admin',
+      replace: true,
+      hash: wifi ? 'guest-wifi' : '',
+    })
   }
 
   const run = async (action: () => Promise<void>) => {

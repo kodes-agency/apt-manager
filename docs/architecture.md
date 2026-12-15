@@ -84,10 +84,11 @@ are in [Open questions](#11-open-questions).
   The owner downloads the ЕСТИ CSV from admin and uploads it in the ЕСТИ portal.
 ```
 
-One host name serves the guest pages, the admin and the Beds24 webhook. The admin is told apart by path
-(`/admin`) and protected by Better Auth, not by a separate host. For now it runs on the Railway-generated domain;
-the custom domain is not chosen yet (O15). Passkeys are bound to the host name, so a new domain means registering
-the passkey again. Whether the admin moves to its own host name later is open.
+Production uses one custom domain for guest invitations and owner alerts. The two origins can be configured
+independently. Better Auth protects `/admin` on the owner site. During a domain move, `PREVIOUS_ADMIN_ORIGIN`
+lets the old host redirect owner page reads to the current site. The destination comes from `BETTER_AUTH_URL`.
+Only recognised owner paths survive sign-in. Credentials, guest links, webhooks and server functions stay on
+their original request paths. Passkeys belong to a host, so the owner registers a new passkey after the move.
 
 ## 4. Folder layout
 
@@ -1092,7 +1093,8 @@ required ones the first time they are read (not at build time) and names the mis
 | `BEDS24_WEBHOOK_SECRET` | Secret header on `/webhooks/beds24` (at least 32 characters) | Set |
 | `BETTER_AUTH_SECRET` | Signs session cookies, encrypts TOTP secrets and recovery codes (at least 32 characters). Changing it signs the owner out and makes the authenticator set-up unreadable | Set |
 | `BETTER_AUTH_SECRETS` | **Refused at start** (plural): Better Auth would use it instead of `BETTER_AUTH_SECRET` and ignore the app's secret | Never set |
-| `BETTER_AUTH_URL` | The public origin the owner signs in on, without a path; **https** everywhere but `localhost`. Also what the CSRF check compares with | Set (Railway domain for now) |
+| `BETTER_AUTH_URL` | The public origin for owner sign-in and notification links, without a path. Use HTTPS outside local development | Required |
+| `PREVIOUS_ADMIN_ORIGIN` | The previous owner origin during a move. Recognises old bookmarks and saved alert links. Grants no sign-in or CSRF trust | Optional |
 | `GUEST_ORIGIN` | The guest link host (decision 79), a bare origin; also trusted by the CSRF check. Guest links cannot be issued without it | **Required** when `BEDS24_REFRESH_TOKEN` is set; set in production |
 | `RAILWAY_ENVIRONMENT_NAME` | `production` or `staging`, set by Railway itself, never by hand. Keys the environment-safety rules above; unset locally, in CI and in the e2e build | System-set |
 | `DATA_KEY_V1` | The first data key: field encryption of ID data and door codes, 64 hex characters (`openssl rand -hex 32`). The ЕСТИ row-hash key is derived from it | **Required**: the app does not start without it |
@@ -1349,7 +1351,7 @@ spike, ЕСТИ CSV proof) come before Phase 1; their findings update this docum
 | 8 | ~~Is Cloudflare Access Independent MFA on the free plan?~~ No longer relevant: Better Auth (decision 78) | — |
 | 9 | ~~Is `waitUntil` usable? Is the Workers rate-limiting binding available?~~ No longer relevant on Railway: the process stays alive, and the 5-minute job does the follow-up work. Rate limit for failed guest-link lookups: in memory per process (decision 121) | Webhook, rate limits |
 | 10 | tesseract.js 7 CSP needs; camera in the Airbnb and Booking.com in-app browsers; offline pages there and in Safari after 7 days without a visit | Document scan, offline |
-| 11 | Domain for the guest and admin links and for Resend (O15); one host name or two; whether Railway database backups stay in the EU | Deploy, passkeys |
+| 11 | Whether Railway database backups stay in the EU | Deploy |
 | 12 | Building entrance access method; one lockbox per building or per apartment | Access points |
 | 13 | Check-in and check-out times | Code windows |
 | 14 | ЕСТИ questions (children, BG/EU fields, place ids, how UPD and DEL are matched, room moves, price) | [data-model.md](data-model.md#open-questions) |

@@ -67,6 +67,7 @@ export default async function setup(project: TestProject) {
       BEDS24_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_URL: PUBLIC_ORIGIN,
+      PREVIOUS_ADMIN_ORIGIN: 'https://previous.example.test',
       DATA_KEY_V1: randomBytes(32).toString('hex'),
     }
 

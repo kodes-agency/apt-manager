@@ -13,7 +13,7 @@ export type {
   StayRef,
   SyncFailureReason,
 } from './model/alert-subject'
-export { isAdminUrl } from './model/admin-link'
+export { isAdminUrl, splitAlertBody } from './model/admin-link'
 export {
   buildAlert,
   dedupeKeyOf,

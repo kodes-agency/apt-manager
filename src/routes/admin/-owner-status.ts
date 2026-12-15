@@ -4,6 +4,7 @@
 import { redirect } from '@tanstack/react-router'
 import { ownerPageGate } from '#/platform/auth/owner-access'
 import { getOwnerStatus } from '#/server/admin/owner-status'
+import { ownerReturnPath } from '#/shared/owner-links'
 
 export const SECURITY_PATH = '/admin/security'
 
@@ -23,7 +24,10 @@ export async function requireOwner(
 ): Promise<OwnerRouteContext> {
   const status = await getOwnerStatus()
   const gate = ownerPageGate(status)
-  if (gate === 'sign_in') throw redirect({ to: '/admin/login' })
+  if (gate === 'sign_in') {
+    const next = ownerReturnPath(pathname)
+    throw redirect({ to: '/admin/login', search: next ? { next } : {} })
+  }
   if (gate === 'security_only' && pathname !== SECURITY_PATH) {
     throw redirect({ to: SECURITY_PATH })
   }

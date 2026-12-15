@@ -89,7 +89,7 @@ const refuseTrustedDevices = createAuthMiddleware(async (ctx) => {
 
 export interface AuthSettings {
   readonly secret: string
-  /** Bare origin, e.g. https://web-production-c6c3c1bf.up.railway.app */
+  /** Bare origin, e.g. https://admin.example.test */
   readonly baseURL: string
   /**
    * Only for createOwner (the bootstrap script and tests): sign-up allowed, and the authenticator app is on as

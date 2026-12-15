@@ -123,7 +123,7 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: z
     .string()
     .min(MIN_SECRET_LENGTH, `must be at least ${MIN_SECRET_LENGTH} characters`),
-  // The origin the owner signs in on, e.g. https://web-production-c6c3c1bf.up.railway.app. Passkeys are bound to
+  // The origin the owner signs in on, e.g. https://admin.example.test. Passkeys are bound to
   // its host name, so a new domain means registering the passkey again.
   BETTER_AUTH_URL: z
     .string()
@@ -131,6 +131,8 @@ const envSchema = z.object({
       isAuthOrigin,
       'must be an https origin without a path (http only for localhost)',
     ),
+  // An old link may be recognised here. This site never gains auth or CSRF trust.
+  PREVIOUS_ADMIN_ORIGIN: z.string().refine(isAuthOrigin).optional(),
   // The AES-256-GCM key for the *_enc columns (openssl rand -hex 32). Losing it makes every stored ID unreadable.
   DATA_KEY_V1: z.string().regex(DATA_KEY_HEX, 'must be 64 hex characters'),
   // Key rotation: more data keys (up to v9), which of them encrypts new values (default v1), and the ЕСТИ row-hash

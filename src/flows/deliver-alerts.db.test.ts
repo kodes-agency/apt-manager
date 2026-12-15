@@ -63,6 +63,33 @@ afterAll(async () => {
 })
 
 describe('deliverAlerts', () => {
+  test('pending and repeated alerts use the current site on both channels without changing the saved message', async () => {
+    const previousAdminOrigin = 'https://previous.example.test'
+    const stay = fakeStayRef()
+    const row = await raiseDirect(
+      { kind: 'code_unconfirmed', stay },
+      T0,
+      previousAdminOrigin,
+    )
+    const fakes = channels()
+    const current = `${ADMIN_ORIGIN}/admin/stays/${stay.id}`
+    const previous = `${previousAdminOrigin}/admin/stays/${stay.id}`
+    expect(row.body).toContain(previous)
+
+    await deliverAlerts(deps(T0, fakes, { previousAdminOrigin }))
+    await deliverAlerts(deps(minutesAfter(15), fakes, { previousAdminOrigin }))
+
+    for (const channel of [fakes.telegram, fakes.email]) {
+      expect(channel.sent.length).toBeGreaterThan(0)
+      for (const sent of channel.sent) {
+        expect(sent.adminUrl).toBe(current)
+        expect(sent.text).toBe(row.body.replace(previous, current))
+      }
+    }
+    expect(fakes.telegram.sent).toHaveLength(2)
+    expect((await alertById(row.id)).body).toBe(row.body)
+  })
+
   test('an urgent alert goes to both channels; a failed one is kept, retried next run, the other not re-sent', async () => {
     const alert = await raiseDirect({ kind: 'times_not_set' }, T0)
     const fakes = channels()
