@@ -120,6 +120,13 @@
       "when": 1797086473332,
       "tag": "0016_clear_erased_report_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797322683323,
+      "tag": "0017_apartment_guest_wifi",
+      "breakpoints": true
     }
   ]
 }

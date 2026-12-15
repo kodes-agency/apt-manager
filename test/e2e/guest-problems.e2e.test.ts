@@ -14,6 +14,7 @@ import {
   createFieldCipher,
   keyRingFromEnv,
 } from '#/platform/crypto/field-encryption'
+import { A11_ID } from '../support/insert-stay'
 import type { CookieJar } from '../support/cookie-jar'
 import {
   auditActions,
@@ -86,6 +87,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser.close()
+  await db.execute(sql`update apartment set wifi_enc=null`)
   await clearGuestData()
   await db.$client.end()
 })
@@ -451,5 +453,178 @@ describe('a report queued on a phone by the app before this build', () => {
     expect(replay.status).toBe(200)
     expect(await replay.text()).toContain('already_sent')
     expect((await reportsOf(stay)).map((r) => r.category)).toEqual(['wifi'])
+  })
+})
+describe('the guest Wi-Fi card', () => {
+  const first = { network: 'Garden Suite', password: 'Guest!4;:,"\\ code' }
+  const second = { network: 'Тераса 11', password: 'A second room 11!' }
+  test('the owner can preview and save both apartments independently without reading back a password', async () => {
+    const owner = await visit('/admin/settings#guest-wifi', 1440, {
+      owner: true,
+    })
+    const { page } = owner
+    const a = page.getByRole('form', { name: 'Guest Wi-Fi for A10' })
+    const b = page.getByRole('form', { name: 'Guest Wi-Fi for A11' })
+    for (const [form, details] of [
+      [a, first],
+      [b, second],
+    ] as const) {
+      await form.getByLabel('Network name').fill(details.network)
+      await form.getByLabel('Wi-Fi password').fill(details.password)
+    }
+    await a.getByLabel('Network name').fill('Ж'.repeat(17))
+    expect(
+      await a.getByRole('button', { name: 'Preview QR' }).isDisabled(),
+    ).toBe(true)
+    await expect(a.getByText(/up to 32 bytes/)).toBeVisible()
+    await a.getByLabel('Network name').fill(first.network)
+    await a.getByRole('button', { name: 'Preview QR' }).click()
+    const preview = page.getByRole('dialog')
+    await expect(
+      preview.getByRole('img', { name: 'Wi-Fi QR code' }),
+    ).toBeVisible()
+    await preview.getByRole('button', { name: 'Close' }).click()
+    await a.getByRole('button', { name: 'Save Wi-Fi for A10' }).click()
+    await expect(a.getByText('Saved Wi-Fi for A10.')).toBeVisible()
+    expect(await a.getByLabel('Wi-Fi password').inputValue()).toBe('')
+    expect(await b.getByLabel('Wi-Fi password').inputValue()).toBe(
+      second.password,
+    )
+    await b.getByRole('button', { name: 'Save Wi-Fi for A11' }).click()
+    await expect(b.getByText('Saved Wi-Fi for A11.')).toBeVisible()
+    await page.reload()
+    await hydrated(page)
+    expect(await a.getByLabel('Network name').inputValue()).toBe(first.network)
+    expect(await b.getByLabel('Network name').inputValue()).toBe(second.network)
+    for (const form of [a, b])
+      expect(await form.getByLabel('Wi-Fi password').inputValue()).toBe('')
+    expect(await page.content()).not.toContain('Guest!4')
+    expect(await page.content()).not.toContain(second.password)
+    await shot(page, 'wifi-owner-1440')
+    if (SCREENS_DIR)
+      await page
+        .locator('#guest-wifi')
+        .screenshot({ path: join(SCREENS_DIR, 'wifi-settings.png') })
+    await expectClean(owner)
+    await owner.context.close()
+  })
+  test('copy, reveal, QR and report from the guest’s network at phone width', async () => {
+    const visitA = await visit(`/s/${duringStay.token}`, 390)
+    const { page, context } = visitA
+    await context.grantPermissions(['clipboard-write', 'clipboard-read'])
+    const card = page.getByRole('region', { name: 'Guest Wi-Fi' })
+    await expect(card.getByText(first.network)).toBeVisible()
+    expect(await page.content()).not.toContain(second.password)
+    expect(await page.content()).not.toContain(second.network)
+    expect(await card.getByText(first.password).count()).toBe(0)
+    await shot(page, 'wifi-card-390')
+    if (SCREENS_DIR)
+      await card.screenshot({ path: join(SCREENS_DIR, 'wifi-card.png') })
+    await expectAxeClean(page)
+    await card.getByRole('button', { name: 'Copy password' }).click()
+    await expect(
+      card.getByRole('button', { name: 'Password copied' }),
+    ).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      first.password,
+    )
+    await card.getByRole('button', { name: 'Show QR code' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(
+      dialog.getByRole('img', { name: 'Wi-Fi QR code' }),
+    ).toBeVisible()
+    await settled(page)
+    await shot(page, 'wifi-code-390')
+    if (SCREENS_DIR)
+      await dialog.screenshot({ path: join(SCREENS_DIR, 'wifi-qr.png') })
+    await expectAxeClean(page)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', { value: undefined }),
+    )
+    await card.getByRole('button', { name: 'Copy password' }).click()
+    await expect(card.getByText(/Copying is blocked/)).toBeVisible()
+    await card.getByRole('button', { name: 'Show password' }).click()
+    await expect(card.getByText(first.password)).toBeVisible()
+    await card.getByRole('button', { name: 'Hide password' }).click()
+    expect(await card.getByText(first.password).count()).toBe(0)
+    await expectClean(visitA)
+    await card.getByRole('link', { name: 'Wi-Fi trouble?' }).click()
+    await page.waitForURL(/\/report#wifi$/)
+    await hydrated(page)
+    await expect
+      .poll(() => page.getByRole('radio', { name: 'Wi-Fi' }).isChecked())
+      .toBe(true)
+    const text = 'The guest network is missing on my phone.'
+    await page.getByRole('textbox', { name: 'What happened?' }).fill(text)
+    await page.getByRole('button', { name: 'Send to the host' }).click()
+    await expect(page.getByText('The host has been told')).toBeVisible()
+    expect(
+      (await reportsOf(duringStay))
+        .filter((row) => row.category === 'wifi')
+        .map((row) => row.message),
+    ).toEqual([text])
+    expect(JSON.stringify(await problemAlerts())).not.toContain(text)
+    await expectClean(visitA)
+    await context.close()
+  })
+  test('the other apartment in Bulgarian, a closed window, and a confirmed removal', async () => {
+    const early = await visit(`/s/${beforeArrival.token}`, 320)
+    expect(await early.page.content()).not.toContain(first.network)
+    expect(await early.page.content()).not.toContain('Guest!4')
+    await early.context.close()
+    const b = await seedStay({
+      apartmentId: A11_ID,
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+    })
+    const guest = await visit(`/s/${b.token}?lang=bg`, 320)
+    const { page } = guest
+    const card = page.getByRole('region', { name: 'Wi-Fi за гости' })
+    await expect(card.getByText(second.network)).toBeVisible()
+    expect(await page.content()).not.toContain('Guest!4')
+    await card.getByRole('button', { name: 'Покажи паролата' }).click()
+    await expect(card.getByText(second.password)).toBeVisible()
+    await shot(page, 'wifi-card-bg-320')
+    await expectClean(guest)
+    await expectAxeClean(page)
+    await card.getByRole('button', { name: 'Покажи QR код' }).click()
+    await expect(
+      page.getByRole('img', { name: 'QR код за Wi-Fi' }),
+    ).toBeVisible()
+    await settled(page)
+    await shot(page, 'wifi-code-bg-320')
+    await expectClean(guest)
+    await page.keyboard.press('Escape')
+    await page.clock.setFixedTime(new Date(Date.now() + 4 * 86400000))
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await card.waitFor({ state: 'detached' })
+    await guest.context.close()
+    const owner = await visit('/admin/settings#guest-wifi', 320, {
+      owner: true,
+    })
+    const form = owner.page.getByRole('form', { name: 'Guest Wi-Fi for A11' })
+    await form.getByRole('button', { name: 'Remove Wi-Fi' }).click()
+    await owner.page.getByRole('button', { name: 'Remove details' }).click()
+    await expect(form.getByText('Removed Wi-Fi for A11.')).toBeVisible()
+    await expectClean(owner)
+    await owner.context.close()
+    const refreshed = await visit(`/s/${b.token}`, 320)
+    expect(await refreshed.page.content()).not.toContain(second.password)
+    expect(
+      await refreshed.page.getByRole('region', { name: 'Guest Wi-Fi' }).count(),
+    ).toBe(0)
+    await refreshed.context.close()
+    expect(
+      (
+        await db.execute(
+          sql`select code from apartment where wifi_enc is not null`,
+        )
+      ).rows,
+    ).toEqual([{ code: 'A10' }])
   })
 })

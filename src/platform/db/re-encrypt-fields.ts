@@ -30,6 +30,7 @@ export interface EncryptedField {
 export const ENCRYPTED_FIELDS: readonly EncryptedField[] = [
   { table: 'access_grant', idColumn: 'id', column: 'pin_enc' },
   { table: 'access_point', idColumn: 'id', column: 'static_code_enc' },
+  { table: 'apartment', idColumn: 'id', column: 'wifi_enc' },
   { table: 'guest', idColumn: 'id', column: 'identity_enc' },
   { table: 'guest_link', idColumn: 'id', column: 'url_enc' },
   { table: 'integration_state', idColumn: 'key', column: 'value_enc' },

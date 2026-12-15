@@ -83,12 +83,17 @@ const PAGE_REFRESH_MS = 12 * 60 * 60 * 1000
 // The router matches the route name in any case. Keep the token and the cache key case-sensitive.
 const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/i
 
-// Access HTML contains both rendered digits and serialized loader data. Discard the whole
-// response at checkout, including old copies that predate the server deadline header.
+// The access page and any Home with Wi-Fi include credentials in their serialized loader data.
+// Drop the whole response at checkout. Older access pages without a deadline also fail closed.
+// A Home without Wi-Fi (including any older Home) has no Wi-Fi deadline and stays available.
 /** @param {string} key @param {Response} response */
-function expiredAccess(key, response) {
-  if (!ACCESS_PAGE_PATH.test(new URL(key).pathname)) return false
-  const deadline = Number(response.headers.get('x-access-until'))
+function expiredPrivatePage(key, response) {
+  const access = ACCESS_PAGE_PATH.test(new URL(key).pathname)
+  const header = response.headers.get(
+    access ? 'x-access-until' : 'x-wifi-until',
+  )
+  if (!access && header === null) return false
+  const deadline = Number(header)
   return (
     !Number.isFinite(deadline) ||
     deadline <= Math.max(Date.now(), madeAt(response))
@@ -98,7 +103,7 @@ function expiredAccess(key, response) {
 /** @param {Cache} cache @param {string} key */
 async function usableCopy(cache, key) {
   const copy = await cache.match(key, { ignoreVary: true })
-  if (copy && expiredAccess(key, copy)) {
+  if (copy && expiredPrivatePage(key, copy)) {
     await cache.delete(key, { ignoreVary: true })
     return undefined
   }
@@ -298,7 +303,7 @@ function withTimeout(promise, ms) {
  * @returns {Promise<unknown> | undefined}
  */
 function settleSavedCopy(response, key) {
-  if (response.ok && expiredAccess(key, response))
+  if (response.ok && expiredPrivatePage(key, response))
     return caches
       .open(PAGES)
       .then((cache) => cache.delete(key, { ignoreVary: true }))
@@ -437,7 +442,7 @@ async function savePageItself(page, fresh) {
   if (!fresh && existing && Date.now() - madeAt(existing) < RECENT_MS)
     return true
   const response = await fetch(page, { cache: 'no-cache' })
-  if (response.ok && expiredAccess(key, response)) {
+  if (response.ok && expiredPrivatePage(key, response)) {
     await pages.delete(key, { ignoreVary: true })
     return false
   }
@@ -576,7 +581,7 @@ async function saveListedPage(path, lang, refresh) {
   if (lang) url.searchParams.set('lang', lang)
   const response = await fetch(url, { cache: 'no-cache' }).catch(() => null)
   if (response === null) return 'stop'
-  if (response.ok && expiredAccess(key, response)) {
+  if (response.ok && expiredPrivatePage(key, response)) {
     await pages.delete(key, { ignoreVary: true })
     return 'stop'
   }

@@ -3,11 +3,15 @@
 // environment), and "Send a test alert" for the alert channels.
 import { createFileRoute } from '@tanstack/react-router'
 import { getAccessPointsView } from '#/server/admin/access-points'
-import { getApartmentEstiView } from '#/server/admin/apartments'
+import {
+  getApartmentEstiView,
+  getApartmentWifiFn,
+} from '#/server/admin/apartments'
 import { getSettingsView } from '#/server/admin/settings'
 import { Card, FactList, Heading, Lede, Stack } from '#/ui'
 import { AccessPointsPanel } from './-ops/AccessPointsPanel'
 import { ApartmentEstiPanel } from './-ops/ApartmentEstiPanel'
+import { ApartmentWifiPanel } from './-ops/ApartmentWifiPanel'
 import { HouseRulesForm } from './-ops/HouseRulesForm'
 import { SettingsGroupForm } from './-ops/SettingsGroupForm'
 import { TestAlertPanel } from './-ops/TestAlertPanel'
@@ -15,12 +19,13 @@ import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
 export const Route = createFileRoute('/admin/settings')({
   loader: async () => {
-    const [settings, accessPoints, apartments] = await Promise.all([
+    const [settings, accessPoints, apartments, wifi] = await Promise.all([
       getSettingsView(),
       getAccessPointsView(),
       getApartmentEstiView(),
+      getApartmentWifiFn(),
     ])
-    return { settings, accessPoints, apartments }
+    return { settings, accessPoints, apartments, wifi }
   },
   head: () => ({ meta: [{ title: 'Settings · admin' }] }),
   component: Settings,
@@ -29,7 +34,7 @@ export const Route = createFileRoute('/admin/settings')({
 })
 
 function Settings() {
-  const { settings, accessPoints, apartments } = Route.useLoaderData()
+  const { settings, accessPoints, apartments, wifi } = Route.useLoaderData()
   return (
     <Stack gap="xl">
       <Stack as="section" gap="md" labelledBy="settings-heading">
@@ -37,10 +42,10 @@ function Settings() {
           Settings
         </Heading>
         <Lede>
-          Times, thresholds and texts. A change applies at the next run of the
-          jobs.
+          Manage guest Wi-Fi, access, house rules and property settings.
         </Lede>
       </Stack>
+      <ApartmentWifiPanel apartments={wifi} />
       <AccessPointsPanel view={accessPoints} />
       {settings.groups.map((group) => (
         <SettingsGroupForm key={group.id} group={group} />

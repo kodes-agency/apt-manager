@@ -37,8 +37,7 @@ const messages = defineCatalogue({
     bundled: 'Bundled with tesseract.js',
     fonts: 'Fonts',
     others: 'Other parts',
-    othersText:
-      'These parts make up the pages themselves (what the browser loads first on every page), each under the MIT License.',
+    othersText: 'These libraries power the guest pages and the Wi-Fi QR code.',
     fullText: 'Full licence text',
   },
   bg: {
@@ -53,7 +52,7 @@ const messages = defineCatalogue({
     fonts: 'Шрифтове',
     others: 'Други части',
     othersText:
-      'Тези части изграждат самите страници (какво зарежда браузърът първо на всяка страница), всяка под лиценза MIT.',
+      'Тези библиотеки се използват за страниците за гости и за QR кода за Wi-Fi.',
     fullText: 'Пълен текст на лиценза',
   },
 })
@@ -258,6 +257,13 @@ const FONTS: readonly Notice[] = [
 // above. The versions are the installed ones; the notice texts are the packages' own LICENSE files. The TanStack
 // packages of one family share one text. uuid is used by the server only and is not in the browser build.
 const PAGE_PARTS: readonly Notice[] = [
+  {
+    name: 'qrcode.react',
+    version: '4.2.0',
+    licence: 'ISC License (includes QR Code Generator, MIT License)',
+    copyright: 'Copyright (c) 2015, Paul O’Shannessy and (c) Project Nayuki',
+    href: '/notices/qrcode-react.txt',
+  },
   {
     name: 'React',
     version: '19.3.1',

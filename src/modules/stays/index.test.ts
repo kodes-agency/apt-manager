@@ -26,6 +26,8 @@ describe('stays public API', () => {
       'getApartmentCode',
       'getStayRecord',
       'getStayRecordForUpdate',
+      'getStayWifi',
+      'listApartmentWifi',
       'listApartments',
       'listIgnoredBookings',
       'listStaysInWindow',
@@ -40,6 +42,7 @@ describe('stays public API', () => {
       'setLinkItemId',
       'setTimeOverride',
       'updateApartmentEsti',
+      'updateApartmentWifi',
     ])
   })
 

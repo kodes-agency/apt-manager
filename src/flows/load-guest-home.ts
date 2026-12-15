@@ -10,10 +10,11 @@ import {
 } from '#/modules/access/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import { isWaitingForApartment } from '#/modules/stays'
-import { listApartments } from '#/modules/stays/index.server'
+import { getStayWifi, listApartments } from '#/modules/stays/index.server'
+import type { ApartmentWifi } from '#/modules/stays/index.server'
 import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
-import { compareDays, sofiaDateOf } from '#/shared/sofia-time'
+import { compareDays, endOfSofiaDay, sofiaDateOf } from '#/shared/sofia-time'
 import { loadAccessStay } from './access-support'
 
 export const HOME_STAGES = [
@@ -51,6 +52,11 @@ export interface GuestHome {
   readonly checkOutAt: string | null
   /** The apartment's name; null while the stay waits for one. */
   readonly apartmentName: string | null
+  /** Included only on a checked-in guest's own home while the stay is current. */
+  readonly wifi?: ApartmentWifi & {
+    readonly until: number
+    readonly serverNow: number
+  }
   readonly waitingForApartment: boolean
   readonly checkInDone: boolean
   /**
@@ -194,12 +200,16 @@ export async function loadGuestHomePage(
   const checkInDone =
     stay.checkInStatus === 'completed' || stay.checkInStatus === 'released'
   const waitingForApartment = isWaitingForApartment(stay)
-  // The apartment's name and the directions do not depend on each other: read them together.
-  const [apartmentName, directions] = await Promise.all([
+  // Use the same release and check-out gates as a private apartment guide. Never use a
+  // client-supplied apartment id. The query also checks that the assignment has not changed.
+  const [apartmentName, directions, wifi] = await Promise.all([
     apartmentNameOf(deps.db, stay.apartmentId),
     stage === 'after_stay'
       ? Promise.resolve<readonly HomeDirection[]>([])
       : directionsOf(deps, loaded, now),
+    checkInDone && stage !== 'after_stay' && stay.apartmentId !== null
+      ? getStayWifi(deps.db, deps.cipher, stay.id, stay.apartmentId)
+      : null,
   ])
   const home: GuestHome = {
     stage,
@@ -214,6 +224,17 @@ export async function loadGuestHomePage(
     checkInAt: stay.checkInAt?.toISOString() ?? null,
     checkOutAt: stay.checkOutAt?.toISOString() ?? null,
     apartmentName,
+    ...(wifi
+      ? {
+          wifi: {
+            ...wifi,
+            until:
+              stay.checkOutAt?.getTime() ??
+              endOfSofiaDay(stay.departureOn).getTime() + 1,
+            serverNow: now.getTime(),
+          },
+        }
+      : {}),
     waitingForApartment,
     checkInDone,
     hasBookingChat: hasPlatformChat(loaded.record.channel),

@@ -31,6 +31,8 @@ export const apartment = pgTable(
     beds24RoomId: integer('beds24_room_id').notNull().unique(),
     floor: integer(),
     estiPlaceUin: text('esti_place_uin'),
+    // Guest network name and password together, encrypted for this apartment only.
+    wifiEnc: text('wifi_enc'),
     // The default night price on the ЕСТИ rows, in euro (an assumption, see data-model.md).
     estiAvgNightPrice: numeric('esti_avg_night_price', {
       precision: 10,

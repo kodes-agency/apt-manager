@@ -8,6 +8,7 @@ import { recordAudit } from '#/modules/audit/index.server'
 import {
   parseApartmentEsti,
   updateApartmentEsti,
+  updateApartmentWifi,
 } from '#/modules/stays/index.server'
 import type { ApartmentEstiIssues } from '#/modules/stays/index.server'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
@@ -83,4 +84,26 @@ export async function updateApartmentEstiByOwner(
   if (result === null) return err({ kind: 'not_found' })
   logInfo('apartment_esti_saved', { apartmentId, changed: result })
   return ok({ changed: result })
+}
+
+/** One apartment, one audit entry. The network name and password never enter the audit record. */
+export async function updateApartmentWifiByOwner(
+  apartmentId: string,
+  value: unknown,
+  deps: { readonly db: AppDb; readonly cipher: FieldCipher },
+): Promise<Result<boolean, 'invalid' | 'not_found'>> {
+  if (!isRowId(apartmentId)) return err('not_found')
+  return deps.db.transaction(async (tx) => {
+    const saved = await updateApartmentWifi(tx, deps.cipher, apartmentId, value)
+    if (saved.ok && saved.value) {
+      await recordAudit(tx, {
+        actor: 'owner',
+        action: 'apartment_changed',
+        subjectType: 'apartment',
+        subjectId: apartmentId,
+        details: { apartmentId, fields: ['wifi'] },
+      })
+    }
+    return saved
+  })
 }

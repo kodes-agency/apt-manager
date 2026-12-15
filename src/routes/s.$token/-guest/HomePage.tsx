@@ -32,6 +32,7 @@ import { askQuestionFor } from './ask-question'
 import { CheckOutCard } from './CheckOutCard'
 import { GuestLink } from './guest-link'
 import { HouseRulesCard } from './HouseRules'
+import { WifiCard } from './WifiCard'
 import { homeMessages } from './home-messages'
 
 interface HomePageProps {
@@ -110,6 +111,14 @@ export function HomePage({
       ) : (
         <NextStep home={home} token={token} lang={lang} />
       )}
+      {home.wifi ? (
+        <WifiCard
+          wifi={home.wifi}
+          token={token}
+          lang={lang}
+          canWrite={canWrite}
+        />
+      ) : null}
       <Stack gap="sm">
         <StayFacts home={home} />
         <AskLine home={home} canWrite={canWrite} token={token} lang={lang} />

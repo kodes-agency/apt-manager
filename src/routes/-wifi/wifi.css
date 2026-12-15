@@ -1,0 +1,134 @@
+/* A companion to the door key card. The network stays legible at arm's length.
+   The pale strip below holds the actions for a second device and for the host. */
+.wifi-card {
+  min-width: 0;
+  border-radius: var(--radius-plate);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sheet);
+}
+.wifi-card__face {
+  --focus-color: var(--keycard-brass);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1rem, 5vw, 1.5rem);
+  border-radius: var(--radius-plate) var(--radius-plate) 0 0;
+  background: var(--keycard);
+  color: var(--on-keycard);
+}
+.wifi-card__face::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  background: repeating-radial-gradient(
+    circle at 100% 0%,
+    transparent 0 1.1rem,
+    var(--keycard-edge) 1.1rem calc(1.1rem + 1px)
+  );
+  mask-image: radial-gradient(circle at 100% 0%, black, transparent 12rem);
+}
+.wifi-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  font: 800 var(--text-xs)/var(--leading-snug) var(--font-sans);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--keycard-brass);
+}
+.wifi-card__title .ui-icon {
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: none;
+}
+.wifi-value {
+  display: block;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.wifi-card__network {
+  margin: var(--space-xs) 0 var(--space-md);
+  font-size: clamp(1.5rem, 1.15rem + 1.65vw, 2rem);
+  line-height: var(--leading-snug);
+  font-weight: 700;
+}
+.wifi-card__password {
+  margin-top: var(--space-sm);
+  padding: var(--space-sm);
+  border-radius: var(--radius-control);
+  background: var(--accent-strong);
+  font:
+    600 var(--text-lg)/var(--leading-snug) ui-monospace,
+    monospace;
+}
+.wifi-card__hint {
+  color: var(--on-keycard-soft);
+  font-size: var(--text-sm);
+  margin: var(--space-sm) 0 0;
+}
+.wifi-card__actions,
+.wifi-card__foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.wifi-card__actions .ui-button {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wifi-card__actions .ui-button--secondary {
+  padding-inline: var(--space-md);
+  border-color: transparent;
+}
+.wifi-card__actions .ui-button--quiet {
+  color: var(--on-keycard);
+}
+.wifi-card__actions .ui-button--quiet:hover {
+  background: var(--keycard-edge);
+}
+.wifi-card__foot {
+  padding: var(--space-xs) var(--space-md);
+  justify-content: space-between;
+  column-gap: var(--space-xs);
+}
+.wifi-card__foot .ui-button {
+  padding-inline: 0;
+  text-decoration: none;
+}
+.wifi-card__foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.wifi-qr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--space-sm);
+  text-align: center;
+}
+.wifi-qr svg {
+  width: min(100%, 18rem);
+  height: auto;
+  forced-color-adjust: none;
+}
+.wifi-qr .wifi-value {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+.wifi-qr p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}

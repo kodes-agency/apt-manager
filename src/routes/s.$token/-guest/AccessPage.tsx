@@ -2,7 +2,7 @@
 // "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
 // saves itself on the phone (public/sw.js) so the code and the night contact show without a connection, and saves
 // itself again when a code appears while it is open (offline-save.ts).
-import { useEffect, useState } from 'react'
+import { useWindowEnded } from './use-window-ended'
 import { accessPointTitle } from '#/modules/access'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import type { GuestAccessItem, GuestAccessScreen } from '#/server/guest/access'
@@ -33,36 +33,12 @@ interface AccessPageProps {
   readonly view: GuestAccessScreen
 }
 
-// A suspended tab may miss its timer. Recheck before showing the page again.
-// A slow device clock cannot extend the window past its server-reported remaining duration.
-function useAccessEnded(view: GuestAccessScreen) {
-  const end = view.accessUntil.getTime()
-  const server = view.serverNow.getTime()
-  const [expired, setExpired] = useState<number | null>(null)
-  useEffect(() => {
-    const started = Date.now()
-    const deadline = Math.min(end, started + (end - server))
-    let timer: ReturnType<typeof setTimeout>
-    const check = () => {
-      clearTimeout(timer)
-      const left = deadline - Date.now()
-      if (left <= 0) setExpired(end)
-      else timer = setTimeout(check, Math.min(left, 60_000))
-    }
-    check()
-    window.addEventListener('pageshow', check)
-    document.addEventListener('visibilitychange', check)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('pageshow', check)
-      document.removeEventListener('visibilitychange', check)
-    }
-  }, [end, server])
-  return view.isAfterCheckOut || expired === end
-}
-
 export function AccessPage({ token, lang, view: original }: AccessPageProps) {
-  const ended = useAccessEnded(original)
+  const expired = useWindowEnded(
+    original.accessUntil.getTime(),
+    original.serverNow.getTime(),
+  )
+  const ended = original.isAfterCheckOut || expired
   const view: GuestAccessScreen = ended
     ? {
         ...original,

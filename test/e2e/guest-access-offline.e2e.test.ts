@@ -17,7 +17,13 @@ import {
   unpublishGuide,
 } from '#/modules/guides/index.server'
 import type { BrowserContext, Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { updateApartmentWifi } from '#/modules/stays/index.server'
+import {
+  createFieldCipher,
+  keyRingFromEnv,
+} from '#/platform/crypto/field-encryption'
+import { A10_ID } from '../support/insert-stay'
 import {
   LOCKBOX_CODE,
   NIGHT_PHONE,
@@ -136,6 +142,54 @@ async function openConnection(holdGuideScript?: () => Promise<void>): Promise<{
 }
 
 describe('without a connection', () => {
+  test('Home keeps Wi-Fi and the QR code offline until check-out, then drops the whole saved response', async () => {
+    const cipher = createFieldCipher(
+      keyRingFromEnv({ DATA_KEY_V1: inject('dataKeyV1') }),
+    )
+    const wifi = { network: 'Demo Guest', password: 'An offline example!' }
+    const connection = await openConnection()
+    const context = await browser.newContext()
+    try {
+      expect((await updateApartmentWifi(db, cipher, A10_ID, wifi)).ok).toBe(
+        true,
+      )
+      const page = await context.newPage()
+      const url = connection.url + path(duringStay)
+      const reply = await page.goto(url)
+      expect(Number(reply?.headers()['x-wifi-until'])).toBeGreaterThan(
+        Date.now(),
+      )
+      await expect
+        .poll(() => savedPaths(page), SAVE_WAIT)
+        .toContain(path(duringStay))
+      connection.cut()
+      const offline = await context.newPage()
+      await offline.goto(url)
+      const card = offline.getByRole('region', { name: 'Guest Wi-Fi' })
+      await expect(card.getByText(wifi.network)).toBeVisible()
+      await card.getByRole('button', { name: 'Show QR code' }).click()
+      await expect(
+        offline.getByRole('img', { name: 'Wi-Fi QR code' }),
+      ).toBeVisible()
+      await offline.close()
+      await page.evaluate(async (key) => {
+        const cache = await caches.open('pages')
+        const copy = await cache.match(key, { ignoreVary: true })
+        if (!copy) throw new Error('Missing saved Home')
+        const headers = new Headers(copy.headers)
+        headers.set('x-wifi-until', '1')
+        await cache.put(key, new Response(await copy.text(), { headers }))
+      }, url)
+      const expired = await context.newPage()
+      await expect(expired.goto(url)).rejects.toThrow()
+      expect(await savedPaths(page)).not.toContain(path(duringStay))
+    } finally {
+      connection.cut()
+      await context.close()
+      await updateApartmentWifi(db, cipher, A10_ID, null)
+    }
+  })
+
   test('checkout hides codes on resume and a stale or unversioned offline page cannot replay them', async () => {
     const connection = await openConnection()
     const context = await browser.newContext()

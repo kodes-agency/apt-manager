@@ -383,7 +383,7 @@ Rules:
 - English and Bulgarian only (decision 86). Each block holds both languages; a missing translation
   falls back to the other language.
 - **Blocks:** text, steps with a photo, short video, checklist, info card with a copy button (for
-  example the Wi-Fi password), and link button (for example "Open in Maps").
+  example the property address), and link button (for example "Open in Maps").
 - **Guides:** shared guides (building, entrance, area) plus notes for each apartment, and check-out
   guides, listed last; the home page links them on the departure day (decision 167). Each guide is
   marked visible **before** or **after** check-in. Apartment notes appear only once the stay has a
@@ -399,28 +399,26 @@ Rules:
 - **Design:** "Keycard", a quiet boutique-hotel look (decision 48). Limestone and plaster surfaces,
   pine green actions, serif titles over a sans text face, tabs at the bottom edge on a phone, light
   theme only.
-- **Phase 1 adds nothing for the stay, check-out or after-stay stages.** Until the guidebook ships
-  (phase 2), the `GUESTLINK` message carries the directions and Wi-Fi, and the platform chat covers
-  the rest (decision 85).
+- **Guest Wi-Fi** has its own Home card in English and Bulgarian. After check-in or owner release and
+  until check-out, a guest can copy or reveal the password for the assigned apartment. A second phone
+  can scan a locally generated QR code. The owner can preview the code before saving each apartment
+  in Settings. Leave an apartment empty to hide its card. Never put credentials in the invitation.
 - **Accessibility:** the guest pages meet WCAG 2.2 AA. They are tested in phase 1 with the phone's
   largest text size and a screen reader, and the door code uses large, high-contrast digits
   (decision 99).
 
 ### 3.6 Problem reports
 
-- The guest can report a problem at any time during the stay: category, text and an optional
-  photo. The photo is uploaded through the app and the server makes the thumbnail with `sharp`
-  (decision 78). *Assumption:* reporting is open from the arrival day until the link expires. Before that,
-  the platform chat is the channel.
-- *Assumption (proposed categories):* door or access, heating or cooling, water, electricity,
-  Wi-Fi, appliance, cleanliness, other.
-- The owner is alerted urgently (Telegram and email; the alert carries the category and a link to
-  the admin, not the text) and marks the report **resolved**. The guest sees whether it is open or resolved.
-- Without a connection, the report waits on the phone and is sent when the phone is back online.
-- *Assumption:* report text and photos are deleted after their own retention period, counted from
-  check-out (`retention.problem_days`).
-- Problem reports ship in phase 3. In phase 1, "Code not working?" (3.4) covers the urgent access
-  case and the platform chat covers the rest.
+- From arrival day in Sofia until the link expires, a guest with an active confirmed booking can
+  send a category and a message. The guest can choose door or access, heating or cooling, water,
+  electricity, Wi-Fi, appliance, cleanliness or other. The Wi-Fi card opens the form with Wi-Fi selected.
+  Photo attachments are planned separately.
+- The owner receives an urgent Telegram and email alert with the category and a link to Problems.
+  The guest’s text stays in the app. Reading it is audited. Resolving a report closes its alert and
+  the guest sees the updated status. Any resolution note stays private.
+- Without a connection, the report waits on the phone and retries when the app is online. A client
+  id keeps retries from duplicating the report. The retention setting `retention.problem_days`
+  applies to the message and owner note.
 
 ### 3.7 Admin
 

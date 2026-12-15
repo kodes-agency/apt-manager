@@ -6,4 +6,5 @@
 @import './routes/admin/-stay/stay.css';
 @import './routes/s.$token/-guest/report.css';
 @import './routes/-guides/guides.css';
+@import './routes/-wifi/wifi.css';
 @import './routes/admin/-guides/guides-admin.css';

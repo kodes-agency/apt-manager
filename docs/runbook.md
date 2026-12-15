@@ -267,6 +267,21 @@ delete from job_lease where name = 'every-5-minutes';
 
 The next scheduled mark takes the lease again.
 
+## Guest Wi-Fi and problem reports
+
+1. Open **Settings → Guest Wi-Fi** and enter the guest network and password for one apartment.
+   Match spaces and capitalization exactly. Use a visible personal WPA/WPA2 network.
+2. Select **Preview QR**. At the apartment, scan it with another phone and check that the phone
+   joins the expected network. Save that apartment, then repeat for the other one.
+3. The settings page shows the name and clears the password field after saving. To replace the pair,
+   enter the password again. Removing it hides the card on the next online refresh. To invalidate
+   credentials already saved by a guest, change the guest network password on the router as well.
+4. Guests see their own card on Home after check-in or owner release, through check-out.
+   **Wi-Fi trouble?** opens the problem form with Wi-Fi selected once reporting opens on arrival day.
+   **Problems → Read the message** shows the guest’s text. **Resolve** closes the alert and updates
+   the status the guest sees. The note stays private. A report saved offline needs the app back
+   online with a working guest link to reach the owner.
+
 ## Guest link delivery
 
 Choose one sender. A Beds24 template sending `GUESTLINK` and direct messages from the app would duplicate
