@@ -12,6 +12,31 @@ const SOURCE = {
 } as const
 
 describe('toNotifyMessage', () => {
+  test('only an exact admin link on the configured former site can move', () => {
+    const previousAdminOrigin = 'https://previous.example.test'
+    const old = ADMIN_URL.replace(ORIGIN, previousAdminOrigin)
+    const send = (url: string) =>
+      toNotifyMessage(
+        { ...SOURCE, body: `Reminder\n${url}` },
+        { adminOrigin: ORIGIN, previousAdminOrigin },
+      )
+    expect(send(old)).toMatchObject({
+      text: `Reminder\n${ADMIN_URL}`,
+      adminUrl: ADMIN_URL,
+    })
+    for (const url of [
+      `${previousAdminOrigin}.example.org/admin`,
+      `${previousAdminOrigin}/s/invalid`,
+      `${old}?other=stay`,
+      `${old}#other`,
+      `${previousAdminOrigin}/admin/stays/invalid`,
+      'https://unrelated.example.test/admin/settings',
+    ]) {
+      expect(send(url)).not.toHaveProperty('adminUrl')
+      expect(send(url).text).toBe(`Reminder\n${url}`)
+    }
+  })
+
   test('carries title, body as text and the severity as urgency', () => {
     expect(
       toNotifyMessage({ title: 'T', body: 'B', severity: 'urgent' }),

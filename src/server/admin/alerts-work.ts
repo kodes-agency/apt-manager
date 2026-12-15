@@ -5,7 +5,7 @@
 import { acknowledgeAlertByOwner } from '#/flows/acknowledge-alert'
 import { resolveAlertByOwner } from '#/flows/resolve-alert'
 import type { AppServices } from '#/flows/services'
-import { isAdminUrl, ownerActionsFor } from '#/modules/alerts'
+import { ownerActionsFor, splitAlertBody } from '#/modules/alerts'
 import {
   listOpenAlerts,
   listResolvedAlertsSince,
@@ -60,20 +60,20 @@ export interface AlertsView {
   readonly resolved: readonly AlertItem[]
 }
 
-function bodyWithoutLink(body: string, adminOrigin: string): string {
-  const lines = body.split('\n')
-  const last = lines.at(-1) ?? ''
-  return isAdminUrl(last, adminOrigin) ? lines.slice(0, -1).join('\n') : body
-}
-
-function itemOf(alert: Alert, adminOrigin: string): AlertItem {
+function itemOf(
+  alert: Alert,
+  {
+    adminOrigin,
+    previousAdminOrigin,
+  }: Pick<AppServices, 'adminOrigin' | 'previousAdminOrigin'>,
+): AlertItem {
   const actions = ownerActionsFor(alert)
   return {
     id: alert.id,
     kind: alert.kind,
     severity: alert.severity,
     title: alert.title,
-    body: bodyWithoutLink(alert.body, adminOrigin),
+    body: splitAlertBody(alert.body, adminOrigin, previousAdminOrigin).content,
     createdAt: alert.createdAt.toISOString(),
     resolvedAt: alert.resolvedAt?.toISOString() ?? null,
     acknowledgedAt: alert.acknowledgedAt?.toISOString() ?? null,
@@ -101,8 +101,8 @@ export async function loadAlertsView(
   // listOpenAlerts is newest first; a stable sort keeps that inside each severity.
   const sorted = [...open].sort((a, b) => severityRank(a) - severityRank(b))
   return {
-    open: sorted.map((a) => itemOf(a, services.adminOrigin)),
-    resolved: resolved.map((a) => itemOf(a, services.adminOrigin)),
+    open: sorted.map((a) => itemOf(a, services)),
+    resolved: resolved.map((a) => itemOf(a, services)),
   }
 }
 

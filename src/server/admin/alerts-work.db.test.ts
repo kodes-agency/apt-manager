@@ -27,6 +27,33 @@ afterAll(async () => {
 })
 
 describe('loadAlertsView', () => {
+  test('after a domain move the owner sees only the local link for both open and resolved alerts', async () => {
+    const previousAdminOrigin = 'https://previous.example.test'
+    const stay = fakeStayRef()
+    await raiseDirect(
+      { kind: 'link_not_opened', stay },
+      NOW,
+      previousAdminOrigin,
+    )
+    const recent = await raiseDirect(
+      { kind: 'times_not_set' },
+      daysAgo(2),
+      previousAdminOrigin,
+    )
+    await resolveAlertsByDedupeKey(db, recent.dedupeKey, daysAgo(1))
+
+    const view = await loadAlertsView(
+      { ...testServices(NOW).services, previousAdminOrigin },
+      NOW,
+    )
+    expect(view.open[0].linkPath).toBe(`/admin/stays/${stay.id}`)
+    expect(view.resolved[0].linkPath).toBe('/admin/settings')
+    for (const item of [...view.open, ...view.resolved]) {
+      expect(item.body).not.toContain('https://')
+      expect(item.body.length).toBeGreaterThan(0)
+    }
+  })
+
   test('lists urgent alerts first, then normal ones, newest first inside each', async () => {
     await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },

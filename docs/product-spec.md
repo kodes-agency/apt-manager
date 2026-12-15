@@ -117,7 +117,7 @@ in ЕСТИ by hand (see the [roadmap's interim process](roadmap.md#interim-proc
   Beds24 batches. Check the booking thread before sending a link manually, especially after an error.
 - **Same-day bookings** close at a cut-off hour set in Beds24 for all channels (*proposal:* 12:00
   Sofia time), so that a later same-day guest cannot arrive before the link does (decision 87).
-- **Domain:** guest links use a property-branded domain (the name is part of owner action O15). The
+- Guest links and owner alerts use the property's custom domain in production. The
   owner adds it to Booking.com's approved links (Extranet, Messaging preferences, Security
   settings), because Booking.com blocks links from other domains in host messages. A test with a
   real Booking.com booking, showing that the link arrives and opens, is a go-live condition for

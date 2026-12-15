@@ -390,8 +390,15 @@ The guest and admin addresses can be different. Adding an address to Railway lea
 4. Links already sent retain their old host. Keep it working while guests rely on those links. A guest opening the new host
    must save a new offline copy there. Replacing a link rotates the token and requires getting the new link to the guest.
    To undo the change, restore the previous guest origin and verify both hosts and any links issued during the change.
-5. Move admin sign-in separately if desired. Verify password and authenticator access first, then update `BETTER_AUTH_URL`
-   and deploy. Sign in on the new host and add a new passkey there. Check the admin links in alerts.
+5. To move owner sign-in and alert links, verify password and authenticator access first. Put the old bare origin in
+   `PREVIOUS_ADMIN_ORIGIN`, set `BETTER_AUTH_URL` to the new origin and deploy. For one branded site, use the same
+   value for `BETTER_AUTH_URL` and `GUEST_ORIGIN`. Keep the old host attached for existing emails and bookmarks.
+   Open a previously delivered alert and confirm it reaches the matching page on the new host after sign-in.
+   In **Security**, add a passkey on the new host within ten minutes of sign-in. Check sign-in with it on a second tab
+   or in a private window. A passkey saved for the old host cannot sign in on the new one.
+   The app uses the current host for valid stored alert links on first sends and repeats. It leaves the original
+   records intact. Keep `PREVIOUS_ADMIN_ORIGIN` while those alerts or old links are in use. To roll back, swap
+   the two owner origins and deploy. The guest origin is independent.
 6. If moving the webhook, update Beds24 to `https://<host>/webhooks/beds24` and verify a controlled booking update.
    A sending domain verified in Resend is separate. Change `ALERT_EMAIL_FROM` only if the sending domain changes.
 

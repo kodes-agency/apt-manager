@@ -1,7 +1,7 @@
 // The Notifier port (architecture section 5): Telegram and either Resend or SES email live in
 // integrations/. Messages come from alerts, so they hold no names, ID data, PINs or report text.
 import type { Result } from '#/shared/result'
-import { isAdminUrl } from './model/admin-link'
+import { splitAlertBody } from './model/admin-link'
 
 export type NotifyChannel = 'telegram' | 'email'
 export type NotifyUrgency = 'urgent' | 'normal'
@@ -47,11 +47,8 @@ export interface MessageSource {
 export interface MessageOptions {
   /** The admin origin: with it, the body's last line becomes the message's `adminUrl` when it is a valid admin link. */
   readonly adminOrigin?: string
+  readonly previousAdminOrigin?: string
   readonly idempotencyKey?: string
-}
-
-function lastLine(text: string): string {
-  return text.split('\n').at(-1) ?? ''
 }
 
 /**
@@ -63,14 +60,17 @@ export function toNotifyMessage(
   source: MessageSource,
   options: MessageOptions = {},
 ): NotifyMessage {
-  const { adminOrigin, idempotencyKey } = options
-  const link = lastLine(source.body)
-  const hasButton = adminOrigin !== undefined && isAdminUrl(link, adminOrigin)
+  const { adminOrigin, previousAdminOrigin, idempotencyKey } = options
+  const { adminUrl, text } = splitAlertBody(
+    source.body,
+    adminOrigin,
+    previousAdminOrigin,
+  )
   return {
     title: source.title,
-    text: source.body,
+    text,
     urgency: source.severity,
-    ...(hasButton ? { adminUrl: link } : {}),
+    ...(adminUrl === undefined ? {} : { adminUrl }),
     ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
   }
 }

@@ -31,6 +31,17 @@ const ALL = {
 }
 
 describe('containerConfig', () => {
+  test('a former admin site stays separate from the current admin and guest sites', () => {
+    const previous = 'https://previous.example.test'
+    expect(
+      containerConfig(parseEnv({ ...ALL, PREVIOUS_ADMIN_ORIGIN: previous })),
+    ).toMatchObject({
+      adminOrigin: BASE.BETTER_AUTH_URL,
+      guestOrigin: ALL.GUEST_ORIGIN,
+      previousAdminOrigin: previous,
+    })
+  })
+
   test('with only the required variables, every integration is off', () => {
     const config = containerConfig(parseEnv(BASE))
     expect(config).toEqual({

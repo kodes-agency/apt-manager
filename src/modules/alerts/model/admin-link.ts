@@ -1,6 +1,6 @@
 // The admin link at the end of every alert. The caller never supplies one: it is built here from the admin origin, a
 // closed list of admin pages and row ids, so no name, token or other text can ride in a path, query or fragment.
-import { isRowId } from '#/shared/ids'
+import { isAlertPath } from '#/shared/owner-links'
 import type { AlertSubject } from './alert-subject'
 
 const ADMIN_HOME = '/admin'
@@ -42,17 +42,6 @@ export function adminUrlOf(subject: AlertSubject, adminOrigin: string): string {
   return `${adminOrigin}${adminPathOf(subject)}`
 }
 
-function isAdminPath(path: string): boolean {
-  // '/admin/stays/<id>' splits into ['', 'admin', 'stays', '<id>'].
-  const [empty, root, ...rest] = path.split('/')
-  if (empty !== '' || root !== 'admin') return false
-  if (rest.length === 0) return true
-  const [page, id] = rest
-  if (rest.length === 1)
-    return page === 'alerts' || page === 'settings' || page === 'problems'
-  return rest.length === 2 && page === 'stays' && isRowId(id)
-}
-
 /**
  * Whether `url` is exactly a link `adminUrlOf` could have built on this origin. The check parses the URL and then
  * demands that the text equals origin + path: any query, fragment, user info, percent-encoding, dot segment, tab,
@@ -66,6 +55,25 @@ export function isAdminUrl(url: string, adminOrigin: string): boolean {
     bare &&
     parsed.origin === adminOrigin &&
     url === `${adminOrigin}${parsed.pathname}` &&
-    isAdminPath(parsed.pathname)
+    isAlertPath(parsed.pathname)
   )
+}
+
+/** Split only a recognised final link from the message. An alert can outlive a domain move.
+ * The old origin can identify the path but never becomes the destination of a new button. */
+export function splitAlertBody(
+  body: string,
+  adminOrigin: string | undefined,
+  previousAdminOrigin?: string,
+): { content: string; text: string; adminUrl?: string } {
+  const start = body.lastIndexOf('\n') + 1
+  const last = body.slice(start)
+  if (!adminOrigin) return { content: body, text: body }
+  const link =
+    previousAdminOrigin && isAdminUrl(last, previousAdminOrigin)
+      ? adminOrigin + last.slice(previousAdminOrigin.length)
+      : last
+  if (!isAdminUrl(link, adminOrigin)) return { content: body, text: body }
+  const prefix = body.slice(0, start)
+  return { content: prefix.slice(0, -1), text: prefix + link, adminUrl: link }
 }

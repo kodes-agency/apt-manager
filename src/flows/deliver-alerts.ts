@@ -58,6 +58,7 @@ export interface DeliverAlertsDeps {
   readonly repeatMinutes: number
   /** The admin origin; the alert's admin link becomes a button only when it is https (Telegram refuses others). */
   readonly adminOrigin: string
+  readonly previousAdminOrigin?: string
   /** Built only when the channel's env vars are set. */
   readonly notifiers: {
     readonly telegram?: Notifier
@@ -158,6 +159,7 @@ async function sendOn(
 ): Promise<ChannelOutcome> {
   const message = toNotifyMessage(alert, {
     adminOrigin: buttonOrigin(deps.adminOrigin),
+    previousAdminOrigin: deps.previousAdminOrigin,
     idempotencyKey: `${alert.id}:${notifier.channel}:${attemptNumber(alert, now)}`,
   })
   try {

@@ -51,6 +51,8 @@ export interface AppServices {
   readonly now: () => Date
   /** `BETTER_AUTH_URL`. */
   readonly adminOrigin: string
+  /** A former host whose stored alert links can be moved to the current admin site. */
+  readonly previousAdminOrigin?: string
   /** `GUEST_ORIGIN`, or null when unset. */
   readonly guestOrigin: string | null
   /** Checks the webhook secret and parses the body; needs only `BEDS24_WEBHOOK_SECRET`, so it is always there. */

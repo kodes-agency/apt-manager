@@ -13,6 +13,7 @@
 // 3. CSRF (P0.4 check 7): server function calls and unsafe methods must come from the admin or the guest origin
 //    (Sec-Fetch-Site, then Origin, then Referer; nothing at all is refused). Webhooks are exempt. See
 //    appCsrfOptions in src/platform/csrf.ts.
+// 4. After a domain move, redirect old owner page links before rendering the page.
 // Function middleware: hideServerErrors logs an unexpected server function error and sends the browser a generic
 // one (src/platform/server-fn-errors.ts).
 //
@@ -28,6 +29,7 @@ import {
   createServerOnlyFn,
   createStart,
 } from '@tanstack/react-start'
+import { formerAdminRedirect } from '#/platform/admin-redirect'
 import { createNonce } from '#/platform/csp'
 import { appCsrfOptions } from '#/platform/csrf'
 import { getEnv } from '#/platform/env'
@@ -77,7 +79,23 @@ const securityHeaders = createMiddleware().server(
 
 const csrf = createCsrfMiddleware(appCsrfOptions(createServerOnlyFn(getEnv)))
 
+const ownerLinks = createMiddleware().server(
+  ({ handlerType, request, next }) => {
+    if (handlerType === 'router') {
+      const redirect = formerAdminRedirect(request, getEnv)
+      if (redirect) return redirect
+    }
+    return next()
+  },
+)
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [serverTiming, requestIds, securityHeaders, csrf],
+  requestMiddleware: [
+    serverTiming,
+    requestIds,
+    securityHeaders,
+    csrf,
+    ownerLinks,
+  ],
   functionMiddleware: [hideServerErrors],
 }))

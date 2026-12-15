@@ -12,6 +12,25 @@ const VALID = {
 }
 
 describe('parseEnv', () => {
+  test('a previous admin address must also be a bare HTTPS site outside local development', () => {
+    const previous = 'https://previous.example.test'
+    expect(
+      parseEnv({ ...VALID, PREVIOUS_ADMIN_ORIGIN: previous })
+        .PREVIOUS_ADMIN_ORIGIN,
+    ).toBe(previous)
+    for (const bad of [
+      'http://previous.example.test',
+      previous + '/',
+      previous + '/admin',
+      previous + '?query',
+      'https://user@previous.example.test',
+    ]) {
+      expect(() => parseEnv({ ...VALID, PREVIOUS_ADMIN_ORIGIN: bad })).toThrow(
+        /PREVIOUS_ADMIN_ORIGIN: invalid/,
+      )
+    }
+  })
+
   test('returns the typed, frozen settings', () => {
     const env = parseEnv(VALID)
     expect(env).toEqual(VALID)
@@ -102,14 +121,14 @@ describe('parseEnv', () => {
   test('takes the auth URL over https only, except on this machine', () => {
     for (const bad of [
       'http://admin.example.com',
-      'http://web-production-c6c3c1bf.up.railway.app',
+      'http://previous.example.test',
     ]) {
       expect(() => parseEnv({ ...VALID, BETTER_AUTH_URL: bad })).toThrow(
         /BETTER_AUTH_URL: invalid/,
       )
     }
     for (const good of [
-      'https://web-production-c6c3c1bf.up.railway.app',
+      'https://previous.example.test',
       'http://localhost:3000',
       'http://127.0.0.1:3000',
       'http://[::1]:3000',
