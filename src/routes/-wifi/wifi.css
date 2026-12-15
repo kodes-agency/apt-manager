@@ -111,6 +111,18 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
+/* Leave room for the QR modules and their white border on a narrow phone.
+   Larger text can wrap without the dialog gutters also growing with it. */
+@media (max-width: 30rem) {
+  .ui-dialog:has(.wifi-qr) {
+    width: calc(100% - 24px);
+  }
+
+  .ui-dialog__box:has(.wifi-qr) {
+    padding-inline: min(var(--space-md), 16px);
+  }
+}
+
 .wifi-qr {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

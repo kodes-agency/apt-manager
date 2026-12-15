@@ -1,10 +1,18 @@
 // The guest home page in Chromium against the production build: larger text on a small phone (decision 99; WCAG 1.4.4
 // and 1.4.10) and the fonts.
 import type { Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { updateApartmentWifi } from '#/modules/stays/index.server'
+import {
+  createFieldCipher,
+  keyRingFromEnv,
+} from '#/platform/crypto/field-encryption'
+import { db } from '../support/guest-pages-seed'
+import { A10_ID } from '../support/insert-stay'
 import '../support/locator-matchers'
 import {
   beforeArrival,
+  duringStay,
   visit,
   sidewaysOverflow,
   shot,
@@ -62,6 +70,51 @@ async function splitTabWords(page: Page): Promise<Array<string>> {
 }
 
 describe('larger text on a small phone (decision 99; WCAG 1.4.4 and 1.4.10)', () => {
+  test('a 320 px phone with double text keeps a dense Wi-Fi code large enough to scan', async () => {
+    const cipher = createFieldCipher(
+      keyRingFromEnv({ DATA_KEY_V1: inject('dataKeyV1') }),
+    )
+    const wifi = {
+      network: 'S'.repeat(32),
+      password: 'abcdefghij'.repeat(6) + ';<&',
+    }
+    expect((await updateApartmentWifi(db, cipher, A10_ID, wifi)).ok).toBe(true)
+    const visitor = await visit(path(duringStay, '?lang=bg'), 320, {
+      reducedMotion: 'reduce',
+    })
+    const { page } = visitor
+    try {
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty(
+          'font-size',
+          '200%',
+          'important',
+        ),
+      )
+      await page.getByRole('button', { name: 'Покажи паролата' }).click()
+      await expect(page.getByText(wifi.password)).toBeVisible()
+      await expectClean(visitor)
+      await page.getByRole('button', { name: 'Покажи QR код' }).click()
+      const dialog = page.getByRole('dialog')
+      const qr = dialog.getByRole('img', { name: 'QR код за Wi-Fi' })
+      await expect(qr).toBeVisible()
+      // The SVG's view box uses one unit per QR module, including the blank margin.
+      // At less than three pixels per module this fixture did not decode at 1x.
+      const pixelsPerModule = await qr.evaluate(
+        (svg: SVGSVGElement) =>
+          svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+      )
+      expect(pixelsPerModule).toBeGreaterThanOrEqual(4)
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBe(0)
+      await expectClean(visitor)
+    } finally {
+      await visitor.context.close()
+      await updateApartmentWifi(db, cipher, A10_ID, null)
+    }
+  })
+
   test.each(
     (['bg', 'en'] as const).flatMap((lang) =>
       [
