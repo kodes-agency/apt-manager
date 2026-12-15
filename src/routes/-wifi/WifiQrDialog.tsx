@@ -1,7 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react'
+import { WIFI_QR_OPTIONS, wifiQr } from '#/shared/wifi-qr'
+import type { WifiDetails, WifiQrImage } from '#/shared/wifi-qr'
 import { Dialog, defineCatalogue, useT } from '#/ui'
-import { wifiQr } from './wifi-qr'
-import type { WifiDetails } from './wifi-qr'
 
 const messages = defineCatalogue({
   en: {
@@ -20,34 +20,39 @@ const messages = defineCatalogue({
   },
 })
 
-// The SVG stays on this device. No URL, external renderer, saved image or share sheet.
+// Guests and unsaved drafts render locally. A saved owner preview arrives as an image.
 export function WifiQrDialog({
   wifi,
-  isOpen,
   onClose,
 }: {
-  readonly wifi: WifiDetails
-  readonly isOpen: boolean
+  readonly wifi: WifiDetails | WifiQrImage | null
   readonly onClose: () => void
 }) {
   const t = useT(messages)
   return (
     <Dialog
-      isOpen={isOpen}
+      isOpen={wifi !== null}
       onClose={onClose}
       title={t('title')}
       description={t('scan')}
     >
-      {isOpen ? (
+      {wifi ? (
         <div className="wifi-qr">
-          <QRCodeSVG
-            value={wifiQr(wifi)}
-            size={288}
-            marginSize={4}
-            level="M"
-            role="img"
-            aria-label={t('code')}
-          />
+          {'image' in wifi ? (
+            <img
+              src={wifi.image}
+              alt={t('code')}
+              width={WIFI_QR_OPTIONS.size}
+              height={WIFI_QR_OPTIONS.size}
+            />
+          ) : (
+            <QRCodeSVG
+              {...WIFI_QR_OPTIONS}
+              value={wifiQr(wifi)}
+              role="img"
+              aria-label={t('code')}
+            />
+          )}
           <bdi className="wifi-value" translate="no">
             {wifi.network}
           </bdi>

@@ -1,12 +1,21 @@
-// The per-apartment settings. The owner read never returns a Wi-Fi password.
+// The per-apartment settings. The owner read never returns a plaintext Wi-Fi password.
 // The flows record only names of changed fields in the audit row.
+import { QRCodeSVG } from 'qrcode.react'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import {
   updateApartmentEstiByOwner,
   updateApartmentWifiByOwner,
 } from '#/flows/settings-owner-actions'
 import type { AppServices } from '#/flows/services'
-import { listApartments, listApartmentWifi } from '#/modules/stays/index.server'
+import {
+  getApartmentWifiForPreview,
+  listApartments,
+  listApartmentWifi,
+} from '#/modules/stays/index.server'
 import type { WifiView } from '#/modules/stays/index.server'
+import { WIFI_QR_OPTIONS, wifiQr } from '#/shared/wifi-qr'
+import type { WifiQrImage } from '#/shared/wifi-qr'
 
 export interface ApartmentEstiView {
   readonly id: string
@@ -58,6 +67,30 @@ export async function loadApartmentWifi(
   services: AppServices,
 ): Promise<readonly ApartmentWifiView[]> {
   return listApartmentWifi(services.db, services.cipher)
+}
+
+/** The image encodes the password. Only return it on an explicit owner request, never in the settings loader. */
+export async function previewApartmentWifi(
+  services: AppServices,
+  apartmentId: string,
+): Promise<WifiQrImage | null> {
+  const wifi = await getApartmentWifiForPreview(
+    services.db,
+    services.cipher,
+    apartmentId,
+  )
+  if (!wifi) return null
+  const svg = renderToStaticMarkup(
+    createElement(QRCodeSVG, {
+      ...WIFI_QR_OPTIONS,
+      xmlns: 'http://www.w3.org/2000/svg',
+      value: wifiQr(wifi),
+    }),
+  )
+  return {
+    network: wifi.network,
+    image: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
+  }
 }
 
 export async function saveApartmentWifi(

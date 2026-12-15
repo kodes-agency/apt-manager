@@ -5,6 +5,13 @@ export interface WifiDetails {
   readonly password: string
 }
 
+export interface WifiQrImage {
+  readonly network: string
+  readonly image: string
+}
+
+export const WIFI_QR_OPTIONS = { size: 288, marginSize: 4, level: 'M' } as const
+
 function field(value: string) {
   return value.replace(/[\\;,":]/g, '\\$&')
 }

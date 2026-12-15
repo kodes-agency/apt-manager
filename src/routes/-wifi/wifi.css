@@ -130,7 +130,8 @@
   gap: var(--space-sm);
   text-align: center;
 }
-.wifi-qr svg {
+.wifi-qr svg,
+.wifi-qr img {
   width: min(100%, 18rem);
   height: auto;
   forced-color-adjust: none;

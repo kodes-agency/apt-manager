@@ -24,6 +24,7 @@ describe('stays public API', () => {
       'clearStayPurge',
       'clearTimeOverride',
       'getApartmentCode',
+      'getApartmentWifiForPreview',
       'getStayRecord',
       'getStayRecordForUpdate',
       'getStayWifi',

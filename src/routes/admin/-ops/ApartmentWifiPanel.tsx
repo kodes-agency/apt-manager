@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { validWifiNetwork, validWifiPassword } from '#/shared/guest-wifi'
-import { saveApartmentWifiFn } from '#/server/admin/apartments'
+import type { WifiDetails, WifiQrImage } from '#/shared/wifi-qr'
+import {
+  previewApartmentWifiFn,
+  saveApartmentWifiFn,
+} from '#/server/admin/apartments'
 import type { ApartmentWifiView } from '#/server/admin/apartments-work'
 import {
   Button,
@@ -15,6 +19,8 @@ import {
 } from '#/ui'
 import { WifiQrDialog } from '../../-wifi/WifiQrDialog'
 import { ActionStatus } from '../-shared/ActionStatus'
+import { failureLine } from '../-shared/action-line'
+import type { ActionLine } from '../-shared/action-line'
 import { useAdminAction } from '../-shared/use-admin-action'
 
 function RemoveWifi({
@@ -73,26 +79,68 @@ function WifiStatus({ apartment }: { readonly apartment: ApartmentWifiView }) {
   )
 }
 
+function useWifiPreview(apartment: ApartmentWifiView) {
+  const [wifi, setWifi] = useState<WifiDetails | WifiQrImage | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<ActionLine | null>(null)
+
+  const open = async (draft: WifiDetails | null) => {
+    setError(null)
+    if (draft) {
+      setWifi(draft)
+      return
+    }
+    setLoading(true)
+    try {
+      const saved = await previewApartmentWifiFn({
+        data: { apartmentId: apartment.id },
+      })
+      if (saved && saved.network === apartment.network) setWifi(saved)
+      else
+        setError({
+          tone: 'danger',
+          text: `The saved Wi-Fi for ${apartment.code} has changed or is unavailable. Reload the page to check it.`,
+        })
+    } catch (cause) {
+      setError(failureLine(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+  return {
+    wifi,
+    loading,
+    error,
+    open,
+    close: () => setWifi(null),
+    clear: () => setError(null),
+  }
+}
+
 function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
   const { code, unreadable } = apartment
-  const { isBusy, line, run, clear, busy } = useAdminAction({ refresh: true })
+  const { line, run, clear, busy } = useAdminAction({ refresh: true })
+  const preview = useWifiPreview(apartment)
+  const isBusy = busy !== null || preview.loading
   const [draft, setDraft] = useState<string | null>(null)
   const network = draft ?? apartment.network ?? ''
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
-  const [dialog, setDialog] = useState<'remove' | 'preview' | null>(null)
+  const [removing, setRemoving] = useState(false)
   const stored = apartment.network !== null
   const networkOk = validWifiNetwork(network)
   const passwordOk = validWifiPassword(password)
-  const close = () => setDialog(null)
+  const previewSaved = network === apartment.network && password === ''
+  const draftWifi = networkOk && passwordOk ? { network, password } : null
   const save = (remove: boolean) => {
-    if (isBusy || (!remove && !(networkOk && passwordOk))) return
-    close()
+    if (isBusy || (!remove && !draftWifi)) return
+    setRemoving(false)
+    preview.clear()
     void run(remove ? 'remove' : 'save', async () => {
       const outcome = await saveApartmentWifiFn({
         data: {
           apartmentId: apartment.id,
-          wifi: remove ? null : { network, password },
+          wifi: remove ? null : draftWifi,
         },
       })
       if (!outcome.ok)
@@ -119,7 +167,10 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
       className="ui-stack ui-gap-sm ops-wifi"
       aria-label={`Guest Wi-Fi for ${code}`}
       method="post"
-      onChange={clear}
+      onChange={() => {
+        clear()
+        preview.clear()
+      }}
       onSubmit={(event) => {
         event.preventDefault()
         save(false)
@@ -146,6 +197,11 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
       <TextField
         label="Wi-Fi password"
         name="wifiPassword"
+        hint={
+          stored && network !== apartment.network && !password
+            ? 'Enter the password for the new network to preview or save it.'
+            : undefined
+        }
         error={
           password && !passwordOk
             ? 'Use a password of up to 128 characters on one line.'
@@ -160,11 +216,11 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
         autoComplete="new-password"
         disabled={isBusy}
         placeholder={
-          stored
+          network === apartment.network
             ? 'Enter to replace the saved password'
             : 'Enter the guest password'
         }
-        required
+        required={!previewSaved}
       />
       <CheckboxField
         label="Show entered password"
@@ -175,10 +231,12 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
       <Cluster gap="xs">
         <Button
           type="submit"
-          variant="primary"
+          variant={previewSaved ? 'secondary' : 'primary'}
           isLoading={busy === 'save'}
           disabled={
             busy === 'remove' ||
+            preview.loading ||
+            previewSaved ||
             (!!network && !networkOk) ||
             (!!password && !passwordOk)
           }
@@ -187,8 +245,10 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
         </Button>
         <Button
           icon="qr"
-          disabled={isBusy || !networkOk || !passwordOk}
-          onClick={() => setDialog('preview')}
+          variant={previewSaved ? 'primary' : 'secondary'}
+          isLoading={preview.loading}
+          disabled={busy !== null || (!previewSaved && !draftWifi)}
+          onClick={() => void preview.open(draftWifi)}
         >
           Preview QR
         </Button>
@@ -196,23 +256,19 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
           <Button
             variant="quiet"
             isLoading={busy === 'remove'}
-            disabled={busy === 'save'}
-            onClick={() => setDialog('remove')}
+            disabled={busy === 'save' || preview.loading}
+            onClick={() => setRemoving(true)}
           >
             Remove Wi-Fi
           </Button>
         ) : null}
       </Cluster>
-      <ActionStatus line={line} />
-      <WifiQrDialog
-        wifi={{ network, password }}
-        isOpen={dialog === 'preview'}
-        onClose={close}
-      />
+      <ActionStatus line={preview.error ?? line} />
+      <WifiQrDialog wifi={preview.wifi} onClose={preview.close} />
       <RemoveWifi
         code={code}
-        isOpen={dialog === 'remove'}
-        close={close}
+        isOpen={removing}
+        close={() => setRemoving(false)}
         remove={() => save(true)}
       />
     </form>
@@ -231,7 +287,8 @@ export function ApartmentWifiPanel({
           <Text tone="soft">
             After check-in, guests see their apartment’s network on Home until
             check-out. Use the guest network and password, never the router
-            admin password. Preview the QR code to test it before you save.
+            admin password. Preview QR works before and after saving. Leave the
+            password blank to preview the saved network.
           </Text>
           <div className="ops-grid-2">
             {apartments.map((apartment) => (

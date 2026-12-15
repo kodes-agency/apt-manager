@@ -17,7 +17,11 @@ import {
 } from '#/flows/access-flows.test-support'
 import { testServices } from '#/flows/scheduled/jobs.test-support'
 import { loadGuestHomeAnswer } from '../guest/home-work'
-import { loadApartmentWifi, saveApartmentWifi } from './apartments-work'
+import {
+  loadApartmentWifi,
+  previewApartmentWifi,
+  saveApartmentWifi,
+} from './apartments-work'
 
 const network = { network: '  Test & Guest  ', password: 'a;b:c,"Δ test! ' }
 const second = { network: 'Fictional 2', password: 'sample-guest-2' }
@@ -69,6 +73,35 @@ describe('apartment guest Wi-Fi', () => {
         details: { apartmentId: A10_ID, fields: ['wifi'] },
       },
     ])
+  })
+  test('the owner can request just one saved QR, including after a password change', async () => {
+    const preview = (id: string) => previewApartmentWifi(services(), id)
+    await save(A10_ID, network)
+    expect(await preview(A11_ID)).toBeNull()
+    expect(await preview('unknown')).toBeNull()
+    const before = await preview(A10_ID)
+    if (!before) throw new Error('missing saved Wi-Fi preview')
+    expect(Object.keys(before).sort()).toEqual(['image', 'network'])
+    expect(before.network).toBe(network.network)
+    expect(before.image).toMatch(/^data:image\/svg\+xml;base64,/)
+    const svg = Buffer.from(before.image.split(',')[1], 'base64').toString(
+      'utf8',
+    )
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"')
+    expect(svg).toContain('<path')
+    expect(svg).not.toContain('Test &')
+    expect(svg).not.toContain('a;b:c')
+    expect(svg).not.toContain('WIFI:')
+    await save(A11_ID, second)
+    expect((await preview(A11_ID))?.network).toBe(second.network)
+    expect(await preview(A10_ID)).toEqual(before)
+    await save(A10_ID, { ...network, password: 'Replacement passphrase' })
+    const after = await preview(A10_ID)
+    expect(after?.network).toBe(network.network)
+    expect(after?.image).not.toBe(before.image)
+    await save(A10_ID, null)
+    expect(await preview(A10_ID)).toBeNull()
+    expect(await auditRows()).toHaveLength(4)
   })
   test('an invalid or incomplete edit cannot erase the current pair', async () => {
     await save(A10_ID, network)
@@ -150,6 +183,7 @@ describe('apartment guest Wi-Fi', () => {
     await completeCheckIn(id, CHECK_IN)
     const logs = await captureLogs(async () => {
       expect(await guest(id)).toBeUndefined()
+      expect(await previewApartmentWifi(services(), A11_ID)).toBeNull()
       expect((await loadApartmentWifi(services()))[1]).toMatchObject({
         network: null,
         unreadable: true,

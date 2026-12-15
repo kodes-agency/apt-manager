@@ -1003,7 +1003,11 @@ together. The settings read returns the network name and setup state. The audit 
 apartment id and field name only. Home reads the current assignment for a confirmed, checked-in or
 owner-released stay with a valid link. A held link, a no-show, early departure, purge or check-out
 hides the card. A decryption failure leaves the page usable and flags that apartment in Settings.
-The guest card and owner preview render a personal Wi-Fi QR code on the device using `qrcode.react`.
+The guest card and an owner's unsaved draft render a personal Wi-Fi QR code on the device with
+`qrcode.react`. To preview a saved network, a separate owner-authenticated POST reads one apartment
+and renders the same QR on the server. Its `no-store` response contains the name and an SVG image.
+The image encodes the password and is discarded when the dialog closes. The owner form stays blank
+for the saved password.
 Home responses containing the pair carry `x-wifi-until`. The service worker rejects the entire saved
 response at that deadline. An open page checks the same deadline on a timer and on resume.
 The optional `#wifi` fragment selects a category on the existing offline report page.

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
-import type { Browser, BrowserContext, Page } from 'playwright'
+import type { Browser, BrowserContext, Locator, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
 import {
   createFieldCipher,
@@ -455,6 +455,42 @@ describe('a report queued on a phone by the app before this build', () => {
     expect((await reportsOf(stay)).map((r) => r.category)).toEqual(['wifi'])
   })
 })
+
+async function previewSavedWifi(
+  page: Page,
+  form: Locator,
+  network: string,
+  code: string,
+) {
+  const button = form.getByRole('button', { name: 'Preview QR' })
+  expect(await button.isDisabled()).toBe(false)
+  expect(
+    await form.getByLabel('Wi-Fi password').getAttribute('required'),
+  ).toBeNull()
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST'),
+    button.click(),
+  ])
+  expect(response.headers()['cache-control']).toBe('no-store')
+  expect(await response.text()).not.toContain('password')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText(network, { exact: true })).toBeVisible()
+  const qr = dialog.getByRole('img', { name: 'Wi-Fi QR code' })
+  await expect(qr).toBeVisible()
+  await qr.evaluate((image: HTMLImageElement) => image.decode())
+  expect(await form.getByLabel('Wi-Fi password').inputValue()).toBe('')
+  if (SCREENS_DIR) {
+    await mkdir(SCREENS_DIR, { recursive: true })
+    await qr.screenshot({ path: join(SCREENS_DIR, `wifi-saved-${code}.png`) })
+  }
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.locator('.wifi-qr img').waitFor({ state: 'detached' })
+  expect(
+    await button.evaluate((element) => element === document.activeElement),
+  ).toBe(true)
+}
+
 describe('the guest Wi-Fi card', () => {
   const first = { network: 'Garden Suite', password: 'Guest!4;:,"\\ code' }
   const second = { network: 'Тераса 11', password: 'A second room 11!' }
@@ -487,6 +523,7 @@ describe('the guest Wi-Fi card', () => {
     await a.getByRole('button', { name: 'Save Wi-Fi for A10' }).click()
     await expect(a.getByText('Saved Wi-Fi for A10.')).toBeVisible()
     expect(await a.getByLabel('Wi-Fi password').inputValue()).toBe('')
+    await previewSavedWifi(page, a, first.network, 'A10')
     expect(await b.getByLabel('Wi-Fi password').inputValue()).toBe(
       second.password,
     )
@@ -498,6 +535,22 @@ describe('the guest Wi-Fi card', () => {
     expect(await b.getByLabel('Network name').inputValue()).toBe(second.network)
     for (const form of [a, b])
       expect(await form.getByLabel('Wi-Fi password').inputValue()).toBe('')
+    await a.getByLabel('Network name').fill('Edited network')
+    expect(
+      await a.getByRole('button', { name: 'Preview QR' }).isDisabled(),
+    ).toBe(true)
+    await expect(
+      a.getByText(/Enter the password for the new network/),
+    ).toBeVisible()
+    await a.getByLabel('Wi-Fi password').fill('Some replacement')
+    await a.getByRole('button', { name: 'Preview QR' }).click()
+    await expect(preview.getByText('Edited network')).toBeVisible()
+    await expect(preview.locator('svg[role="img"]')).toBeVisible()
+    await preview.getByRole('button', { name: 'Close' }).click()
+    await a.getByLabel('Wi-Fi password').fill('')
+    await a.getByLabel('Network name').fill(first.network)
+    await previewSavedWifi(page, a, first.network, 'A10')
+    await previewSavedWifi(page, b, second.network, 'A11')
     expect(await page.content()).not.toContain('Guest!4')
     expect(await page.content()).not.toContain(second.password)
     await shot(page, 'wifi-owner-1440')
@@ -608,9 +661,20 @@ describe('the guest Wi-Fi card', () => {
       owner: true,
     })
     const form = owner.page.getByRole('form', { name: 'Guest Wi-Fi for A11' })
+    await previewSavedWifi(owner.page, form, second.network, 'A11-mobile')
+    const otherTab = await owner.context.newPage()
+    await otherTab.goto(`${server.url}/admin/settings#guest-wifi`)
+    await hydrated(otherTab)
     await form.getByRole('button', { name: 'Remove Wi-Fi' }).click()
     await owner.page.getByRole('button', { name: 'Remove details' }).click()
     await expect(form.getByText('Removed Wi-Fi for A11.')).toBeVisible()
+    expect(
+      await form.getByRole('button', { name: 'Preview QR' }).isDisabled(),
+    ).toBe(true)
+    const stale = otherTab.getByRole('form', { name: 'Guest Wi-Fi for A11' })
+    await stale.getByRole('button', { name: 'Preview QR' }).click()
+    await expect(stale.getByText(/changed or is unavailable/)).toBeVisible()
+    expect(await otherTab.getByRole('dialog').count()).toBe(0)
     await expectClean(owner)
     await owner.context.close()
     const refreshed = await visit(`/s/${b.token}`, 320)
