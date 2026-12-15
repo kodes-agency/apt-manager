@@ -156,21 +156,32 @@ beforeAll(async () => {
   alerted = await seedStay(1)
   past = await seedStay(-30)
   const today = sofiaDateOf(new Date())
-  const built = buildAlert(
-    {
-      kind: 'link_not_opened',
-      stay: {
-        id: alerted,
-        beds24BookingId: bookingId - 1,
-        apartmentCode: 'A10',
-        arrivalOn: addDays(today, 1),
-        departureOn: addDays(today, 3),
-      },
-    },
-    { now: new Date(), adminOrigin: server.origin, linkFailureUrgentHours: 72 },
+  // The actual five-minute check runs in the test server. Keep the unopened link due
+  // across a tick and exercise two different sets of actions on the same stay.
+  await db.execute(
+    sql`update guest_link set written_at = now() - interval '3 days' where stay_id = ${alerted}`,
   )
-  if (!built.ok) throw new Error('test alert refused')
-  await raiseAlert(db, built.value, new Date())
+  for (const kind of ['link_not_opened', 'code_not_working'] as const) {
+    const built = buildAlert(
+      {
+        kind,
+        stay: {
+          id: alerted,
+          beds24BookingId: bookingId - 1,
+          apartmentCode: 'A10',
+          arrivalOn: addDays(today, 1),
+          departureOn: addDays(today, 3),
+        },
+      },
+      {
+        now: new Date(),
+        adminOrigin: server.origin,
+        linkFailureUrgentHours: 72,
+      },
+    )
+    if (!built.ok) throw new Error('test alert refused')
+    await raiseAlert(db, built.value, new Date())
+  }
 })
 
 describe('the stays list', () => {
@@ -221,17 +232,31 @@ describe('the stay page', () => {
     await expect
       .poll(() => v.page.getByRole('heading', { level: 1 }).textContent())
       .toContain('A10')
+    const alerts = v.page.getByRole('region', { name: 'Open alerts' })
+    expect(await alerts.isVisible()).toBe(true)
+    // The scheduled job can add further alerts at any time. Check each alert's own controls.
+    const unopened = alerts
+      .getByRole('listitem')
+      .filter({ hasText: 'Guest link not opened' })
+    expect(await unopened.isVisible()).toBe(true)
     expect(
-      await v.page.getByRole('button', { name: 'Acknowledge' }).count(),
+      await unopened.getByRole('button', { name: 'Acknowledge' }).count(),
     ).toBe(0)
-    expect(await v.page.getByText('Open alerts').isVisible()).toBe(true)
-    // A check owns "link not opened": no Resolve, it clears by itself.
     expect(
-      await v.page.getByText('Clears by itself when fixed.').isVisible(),
+      await unopened.getByText('Clears by itself when fixed.').isVisible(),
     ).toBe(true)
-    expect(await v.page.getByRole('button', { name: 'Resolve' }).count()).toBe(
-      0,
-    )
+    expect(
+      await unopened.getByRole('button', { name: 'Resolve' }).count(),
+    ).toBe(0)
+    const urgent = alerts
+      .getByRole('listitem')
+      .filter({ hasText: 'Guest says the code does not work' })
+    expect(
+      await urgent.getByRole('button', { name: 'Acknowledge' }).isVisible(),
+    ).toBe(true)
+    expect(
+      await urgent.getByRole('button', { name: 'Resolve' }).isVisible(),
+    ).toBe(true)
     // The test server has no SwitchBot: no code action, and a note says why.
     expect(
       await v.page.getByRole('button', { name: 'New door code' }).count(),
