@@ -254,7 +254,9 @@ describe('without a connection', () => {
     await expect(page.getByRole('dialog').getByText(NIGHT_PHONE)).toBeVisible()
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: 'Tell the host and show the backup code' })
+      .getByRole('button', {
+        name: 'Tell the host and check for another way in',
+      })
       .click()
     await expect(
       page.getByRole('dialog').getByText(/call the number above/i),
@@ -320,7 +322,9 @@ describe('without a connection', () => {
     await page.getByRole('button', { name: 'Code not working?' }).click()
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: 'Tell the host and show the backup code' })
+      .getByRole('button', {
+        name: 'Tell the host and check for another way in',
+      })
       .click()
     await page
       .getByRole('dialog')

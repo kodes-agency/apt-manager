@@ -143,6 +143,12 @@ describe('the pages restyled with the system', () => {
   ])('%s fits a 320 px phone and a 1024 px screen', async (name, path) => {
     for (const width of [320, 1024]) {
       const { page, context, errors } = await visit(path, width)
+      if (name === 'sign-in') {
+        expect(await page.locator('.ui-shell__brand-note').isVisible()).toBe(
+          width === 1024,
+        )
+        expect(await page.locator('.ui-shell__mark').count()).toBe(0)
+      }
       if (SCREENS_DIR) {
         await page.screenshot({
           path: join(SCREENS_DIR, `page-${name}-${width}.png`),

@@ -19,6 +19,9 @@ export type IconName =
   | 'refresh'
   | 'next'
   | 'previous'
+  | 'globe'
+  | 'location'
+  | 'clock'
   | 'info'
   | 'check'
   | 'warning'
@@ -110,6 +113,25 @@ const PATHS: Readonly<Record<IconName, ReactNode>> = {
   qr: (
     <>
       <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4m-7 0v4h3m4 0h-.1M21 14h-.1" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <ellipse cx="12" cy="12" rx="4" ry="9.5" />
+      <path d="M3 12h18" />
+    </>
+  ),
+  location: (
+    <>
+      <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+      <circle cx="12" cy="10" r="2.8" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M12 6v6l4 2" />
     </>
   ),
   info: (

@@ -1,4 +1,4 @@
-/* Buttons: pills. Pine for the one main action on a screen, an outlined pill for the rest. */
+/* Buttons: pills. The accent for the one main action on a screen, an outlined pill for the rest. */
 
 .ui-button {
   position: relative;
@@ -83,13 +83,13 @@
 .ui-button--primary {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 8px 18px -10px oklch(30% 0.05 170 / 0.7);
+  box-shadow: 0 8px 18px -10px oklch(30% 0.05 var(--shadow-hue, 170) / 0.7);
 }
 
 .ui-button--primary:hover {
   background: var(--accent-strong);
   color: var(--on-accent);
-  box-shadow: 0 12px 22px -10px oklch(30% 0.05 170 / 0.8);
+  box-shadow: 0 12px 22px -10px oklch(30% 0.05 var(--shadow-hue, 170) / 0.8);
 }
 
 .ui-button--secondary {

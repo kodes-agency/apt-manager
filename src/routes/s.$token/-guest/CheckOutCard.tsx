@@ -5,7 +5,7 @@
 import type { GuestGuideLink } from '#/server/guest/guides'
 import type { GuestHome } from '#/server/guest/home'
 import { sofiaTimeOf } from '#/shared/sofia-time'
-import { Card, Heading, Lede, Stack, useT } from '#/ui'
+import { Card, Heading, Icon, Stack, Text, useT } from '#/ui'
 import type { Locale } from '#/ui'
 import { GuideLinkList } from '../../-guides/GuideLinkList'
 import { AskTheHost } from './AskTheHost'
@@ -32,9 +32,14 @@ export function CheckOutCard({
       ? t('checkOutTitleToday')
       : t('checkOutTitle', { time: sofiaTimeOf(new Date(home.checkOutAt)) })
   return (
-    <Card padding="lg" kicker={t('nextStep')} title={title}>
+    <Card
+      className="stay-next"
+      kicker={t('nextStep')}
+      title={title}
+      actions={<Icon name="clock" />}
+    >
       <Stack gap="md">
-        <Lede>{t('checkOutText')}</Lede>
+        <Text tone="soft">{t('checkOutText')}</Text>
         {guides.length === 0 ? null : (
           <Stack gap="xs">
             <Heading level={3} size="sm">

@@ -1,8 +1,7 @@
 // "Code not working?" (spec 3.4, decision 80). The dialog is part of the page, so the night contact and 112 are in the
-// saved copy and show without a connection. Telling the host (which also shows the backup code) needs one; without it
-// the guest is pointed at the number.
-import { useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+// saved copy and show without a connection. Telling the host and checking for a backup code or instructions
+// need a connection. The number remains available if either request fails.
+import { useEffect, useRef, useState } from 'react'
 import { pressCodeNotWorkingFn } from '#/server/guest/access'
 import { Button, Dialog, LinkButton, Notice, Stack, useT } from '#/ui'
 import { accessMessages } from './access-messages'
@@ -10,6 +9,8 @@ import { EmergencyNumber } from './EmergencyNumber'
 import { dialable } from './phone'
 import { useReportOpen } from './report-window'
 import type { ReportWindow } from './report-window'
+
+const BACKUP_READ_TIMEOUT_MS = 12_000
 
 type Progress =
   | 'idle'
@@ -27,8 +28,9 @@ interface CodeNotWorkingProps {
   readonly canReportAtLoad: boolean
   /** When the button is offered, by the phone's clock; null when never. */
   readonly reportWindow: ReportWindow | null
-  /** The id of the backup section to move to once the backup code is shown. */
-  readonly backupId: string
+  /** A backup can be instructions alone. Only offer a focus target already on the page. */
+  readonly backup: { readonly id: string; readonly hasCode: boolean } | null
+  readonly refreshAccess: (signal: AbortSignal) => Promise<void>
   /** The server's clock when the view was made (corrects a phone clock that runs late). */
   readonly serverNow: Date
 }
@@ -38,18 +40,40 @@ export function CodeNotWorking({
   emergencyPhone,
   canReportAtLoad,
   reportWindow,
-  backupId,
+  backup,
+  refreshAccess,
   serverNow,
 }: CodeNotWorkingProps) {
   const t = useT(accessMessages)
-  const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
+  const focusBackupOnClose = useRef(false)
   const [progress, setProgress] = useState<Progress>('idle')
+  const [checking, setChecking] = useState(false)
   const { isOpen: canReport, recheck } = useReportOpen(
     reportWindow,
     canReportAtLoad,
     serverNow,
   )
+
+  const isDone = progress === 'reported' || progress === 'already_reported'
+  const needsBackup = isDone && !backup && canReport
+  // Retrying the read never submits another report or replaces the confirmation with a network error.
+  useEffect(() => {
+    if (!needsBackup || !checking) return
+    const request = new AbortController()
+    const timer = setTimeout(() => {
+      request.abort()
+      setChecking(false)
+    }, BACKUP_READ_TIMEOUT_MS)
+    const finished = () => {
+      if (!request.signal.aborted) setChecking(false)
+    }
+    void refreshAccess(request.signal).then(finished, finished)
+    return () => {
+      clearTimeout(timer)
+      request.abort()
+    }
+  }, [checking, needsBackup, refreshAccess])
 
   const report = async () => {
     setProgress('working')
@@ -60,7 +84,7 @@ export function CodeNotWorking({
         return
       }
       setProgress(answer.outcome)
-      if (answer.outcome !== 'not_available') await router.invalidate()
+      if (answer.outcome !== 'not_available') setChecking(true)
     } catch {
       // No connection, or the server could not be reached: the number above still works.
       setProgress(navigator.onLine ? 'failed' : 'offline')
@@ -68,12 +92,19 @@ export function CodeNotWorking({
   }
 
   const showBackup = () => {
+    focusBackupOnClose.current = true
     setIsOpen(false)
-    // After the dialog has closed and given focus back, move to the backup code.
-    setTimeout(() => document.getElementById(backupId)?.focus(), 0)
   }
 
-  const isDone = progress === 'reported' || progress === 'already_reported'
+  // Dialog calls onClose after restoring focus to the opener, including on slow phones.
+  const onClose = () => {
+    setIsOpen(false)
+    if (focusBackupOnClose.current) {
+      focusBackupOnClose.current = false
+      if (backup) document.getElementById(backup.id)?.focus()
+    }
+  }
+
   return (
     <>
       <div>
@@ -90,13 +121,15 @@ export function CodeNotWorking({
       </div>
       <Dialog
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={onClose}
         title={t('dialogTitle')}
         description={t('dialogText')}
         actions={
-          isDone ? (
+          isDone && backup ? (
             <Button variant="primary" onClick={showBackup}>
-              {t('showBackupButton')}
+              {t(
+                backup.hasCode ? 'showBackupButton' : 'showInstructionsButton',
+              )}
             </Button>
           ) : (
             <Button variant="quiet" onClick={() => setIsOpen(false)}>
@@ -145,6 +178,17 @@ export function CodeNotWorking({
             </Notice>
           )}
           <Outcome progress={progress} />
+          {needsBackup ? (
+            <div>
+              <Button
+                variant="secondary"
+                isLoading={checking}
+                onClick={() => setChecking(true)}
+              >
+                {t(checking ? 'checkingBackup' : 'retryBackup')}
+              </Button>
+            </div>
+          ) : null}
         </Stack>
       </Dialog>
     </>

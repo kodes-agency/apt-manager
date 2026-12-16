@@ -37,7 +37,7 @@ function GuestHomeRoute() {
   useStaySave(stayPages(token, answer))
   if (answer.kind === 'unavailable') return <GuestUnavailable />
   return (
-    <Stack gap="xl">
+    <Stack gap="lg">
       <HomePage
         token={token}
         lang={lang}
@@ -48,9 +48,6 @@ function GuestHomeRoute() {
         )}
         canWrite={answer.canReportProblem}
       />
-      {answer.canReportProblem ? (
-        <ReportProblemLink token={token} lang={lang} />
-      ) : null}
       <GuideShelf
         token={token}
         lang={lang}
@@ -59,6 +56,9 @@ function GuestHomeRoute() {
           answer.result.kind === 'home' && answer.result.home.checkInDone
         }
       />
+      {answer.canReportProblem ? (
+        <ReportProblemLink token={token} lang={lang} />
+      ) : null}
     </Stack>
   )
 }

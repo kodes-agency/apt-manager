@@ -11,9 +11,14 @@ import {
   LOCKBOX_CODE,
   db,
   putSetting,
+  seedStay,
 } from '../support/guest-pages-seed'
 import '../support/locator-matchers'
 import {
+  browser,
+  server,
+  HEIGHT,
+  sidewaysOverflow,
   WIDTHS,
   beforeArrival,
   duringStay,
@@ -91,6 +96,42 @@ describe('the home page', () => {
     },
   )
 
+  test.each(['en', 'bg'])(
+    'the skyline is embedded and the first action is above the tabs on short phones in %s',
+    async (lang) => {
+      const visitor = await visit(path(beforeArrival, `?lang=${lang}`), 390)
+      const { page } = visitor
+      try {
+        const panorama = page.locator('.guest-panorama')
+        expect(
+          await panorama.evaluate((el) => getComputedStyle(el).backgroundImage),
+        ).toContain('data:image/svg+xml')
+        const action = page.getByRole('main').getByRole('link', {
+          name: lang === 'bg' ? 'Започнете регистрацията' : 'Start check-in',
+        })
+        for (const [width, height] of [
+          [320, 640],
+          [375, 667],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width, height })
+          await page.evaluate(() => document.fonts.ready)
+          const button = await action.boundingBox()
+          const tabs = await page.locator('.ui-shell__nav').boundingBox()
+          if (!button || !tabs)
+            throw new Error('Missing check-in action or tabs')
+          expect(
+            button.y + button.height,
+            `action at ${width} × ${height}`,
+          ).toBeLessThanOrEqual(tabs.y)
+          await expectClean(visitor)
+        }
+      } finally {
+        await visitor.context.close()
+      }
+    },
+  )
+
   test('navigation links go to the three pages, keep the chosen language and mark the current page', async () => {
     const visitor = await visit(path(beforeArrival, '?lang=bg'), 1024)
     const { page } = visitor
@@ -132,6 +173,62 @@ describe('the home page', () => {
     await visitor.context.close()
   })
 
+  test('the language switch fits the phone header and keeps the current page without scripts', async () => {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 320, height: HEIGHT },
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto(server.url + path(beforeArrival, '/access?lang=en'))
+      const languages = page.getByRole('navigation', { name: 'Language' })
+      const english = languages.getByRole('link', { name: /English/ })
+      const bulgarian = languages.getByRole('link', { name: /Български/ })
+      await expect(english).toHaveAttribute('aria-current', 'true')
+      expect(await english.innerText()).toBe('EN')
+      expect(await bulgarian.innerText()).toBe('БГ')
+      const brand = await page.locator('.ui-shell__brand').boundingBox()
+      const control = await bulgarian.boundingBox()
+      if (!brand || !control) throw new Error('Missing header')
+      expect(control.height).toBeGreaterThanOrEqual(44)
+      expect(control.width).toBeGreaterThanOrEqual(44)
+      expect(control.y).toBeLessThan(brand.y + brand.height)
+      await bulgarian.click()
+      await page.waitForURL(/\/access\?lang=bg$/)
+      await expect(page.locator('html')).toHaveAttribute('lang', 'bg-BG')
+      await expect(
+        page
+          .getByRole('navigation', { name: 'Език' })
+          .getByRole('link', { name: /Български/ }),
+      ).toHaveAttribute('aria-current', 'true')
+      expect(await sidewaysOverflow(page)).toBe(0)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('keyboard focus follows the visible desktop header from languages to stay tabs', async () => {
+    const { page, context } = await visit(path(beforeArrival), 1440)
+    try {
+      const lastLanguage = page
+        .getByRole('navigation', { name: 'Language' })
+        .getByRole('link')
+        .last()
+      const home = page
+        .getByRole('navigation', { name: 'Your stay' })
+        .getByRole('link', { name: 'Home' })
+      await lastLanguage.focus()
+      await page.keyboard.press('Tab')
+      await expect(home).toBeFocused()
+      const languageBox = await lastLanguage.boundingBox()
+      const homeBox = await home.boundingBox()
+      if (!languageBox || !homeBox) throw new Error('Missing header links')
+      expect(languageBox.x + languageBox.width).toBeLessThan(homeBox.x)
+    } finally {
+      await context.close()
+    }
+  })
+
   test('during the stay: enjoy, and a link to the access page', async () => {
     const visitor = await visit(path(duringStay), 320)
     await expect(
@@ -141,6 +238,37 @@ describe('the home page', () => {
     await expectClean(visitor)
     await expectAxeClean(visitor.page)
     await visitor.context.close()
+  })
+
+  test('direct bookings get a way to ask for help without a platform chat', async () => {
+    const early = await seedStay({
+      arrivalIn: 2,
+      departureIn: 4,
+      channel: 'direct',
+    })
+    const before = await visit(path(early), 320)
+    expect(await pageText(before.page)).toContain('contact your host')
+    expect(await pageText(before.page)).not.toContain('booking chat')
+    await before.context.close()
+
+    const active = await seedStay({
+      arrivalIn: -1,
+      departureIn: 2,
+      checkedIn: true,
+      channel: 'direct',
+    })
+    for (const [lang, chat, contact] of [
+      ['en', 'booking chat', 'Write to us'],
+      ['bg', 'чата на резервацията', 'Пишете ни'],
+    ] as const) {
+      const { page, context } = await visit(path(active, `?lang=${lang}`), 320)
+      expect(await pageText(page)).not.toContain(chat)
+      await expect(page.getByRole('link', { name: contact })).toHaveAttribute(
+        'href',
+        path(active, `/report?lang=${lang}`),
+      )
+      await context.close()
+    }
   })
 
   test('a stay without an apartment says it is confirming one; a held link shows only the notice', async () => {

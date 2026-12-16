@@ -27,7 +27,7 @@ export const reportMessages = defineCatalogue({
     closedTitle: 'Reporting opens on your arrival day',
     closedText: 'Until then, please write to the host in the booking chat.',
     doorHint:
-      'Door code not working? Use “Code not working?” on the Access page: it also shows the backup code.',
+      'Trouble getting in? Open Access and choose “Code not working?” if you see it.',
     accessLink: 'Go to Access',
     categoryLabel: 'What is it about?',
     messageLabel: 'What happened?',
@@ -85,7 +85,7 @@ export const reportMessages = defineCatalogue({
     closedTitle: 'Съобщенията се отварят в деня на пристигане',
     closedText: 'Дотогава, моля, пишете на домакина в чата на резервацията.',
     doorHint:
-      'Кодът за вратата не работи? Използвайте „Кодът не работи?“ на страницата „Достъп“: там е и резервният код.',
+      'Не можете да влезете? Отворете „Достъп“ и изберете „Кодът не работи?“, ако виждате тази опция.',
     accessLink: 'Към „Достъп“',
     categoryLabel: 'За какво се отнася?',
     messageLabel: 'Какво се случи?',

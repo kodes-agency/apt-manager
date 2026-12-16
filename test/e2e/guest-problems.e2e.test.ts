@@ -389,12 +389,28 @@ describe('every problem page at both widths', () => {
       await expect(
         guest.page.getByRole('heading', { level: 2, name: 'Report a problem' }),
       ).toBeVisible()
+      const englishHint = guest.page.locator('.report-door-hint')
+      expect(await englishHint.innerText()).toContain('Code not working?')
+      expect(await englishHint.innerText()).not.toContain('backup code')
+      await expect(englishHint.getByRole('link')).toHaveAttribute(
+        'href',
+        `/s/${offlineStay.token}/access`,
+      )
       await shot(guest.page, `guest-report-${width}`)
       await expectClean(guest)
       await expectAxeClean(guest.page)
       await guest.context.close()
 
       const bg = await visit(`${reportPath(offlineStay)}?lang=bg`, width)
+      const bulgarianHint = bg.page.locator('.report-door-hint')
+      expect(await bulgarianHint.innerText()).toContain('Кодът не работи?')
+      expect(await bulgarianHint.innerText()).not.toMatch(
+        /резервен код|резервният? код/i,
+      )
+      await expect(bulgarianHint.getByRole('link')).toHaveAttribute(
+        'href',
+        `/s/${offlineStay.token}/access?lang=bg`,
+      )
       await shot(bg.page, `guest-report-bg-${width}`)
       await expectClean(bg)
       await expectAxeClean(bg.page)

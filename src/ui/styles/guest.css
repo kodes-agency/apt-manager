@@ -1,0 +1,16 @@
+/* The guest book pairs navy and brass. Keep status colours and the owner's palette independent. */
+.ui-shell--guest {
+  --ink: oklch(23.6% 0.044 259);
+  --ink-soft: oklch(39.6% 0.035 257);
+  --ink-faint: oklch(47.5% 0.029 257);
+  --paper-edge: oklch(58.5% 0.025 255);
+  --accent: oklch(35% 0.085 258);
+  --accent-strong: oklch(27% 0.067 259);
+  --accent-tint: oklch(93.5% 0.02 253);
+  --focus-color: var(--accent);
+  --keycard: oklch(27% 0.065 260);
+  --keycard-edge: oklch(39% 0.083 258);
+  --on-keycard-soft: oklch(85% 0.027 255);
+  --shadow-hue: 258;
+  color: var(--ink);
+}

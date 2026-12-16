@@ -24,20 +24,22 @@ export const homeMessages = defineCatalogue({
     nextStep: 'Next step',
     checkInTitle: 'Check in online',
     checkInText:
-      'Registering your stay is required by Bulgarian law. Do it before you arrive, and your door code then appears on your phone.',
+      'Bulgarian law requires all guests to register. Check in to see your access details.',
     checkInButton: 'Start check-in',
     checkInOtherWay:
       'If you cannot or would rather not check in online, write to the host in the booking chat. They can let you in another way.',
-    seeCodeTitle: 'See your door code',
+    checkInOtherWayDirect:
+      'If you cannot or would rather not check in online, contact your host. They can let you in another way.',
+    seeCodeTitle: 'How to get in',
     seeCodeText:
-      'Open the Access page to see your code and save it on your phone, so that it works at the door without internet.',
-    accessButton: 'Open the Access page',
+      'Open Access for your door codes. Save the page on your phone so you can use it without internet.',
+    accessButton: 'Open Access',
     checkedInTitle: 'Check-in is done',
     checkedInText:
       'We are confirming your apartment. The host will message you, and your door code follows.',
     enjoyTitle: 'Enjoy your stay',
     enjoyText:
-      'Your door code is on the Access page. If anything is wrong, write to the host in the booking chat.',
+      'You’ll find your door codes under Access. We’re here if you need anything.',
     checkOutTitle: 'Check out by {time}',
     checkOutTitleToday: 'Check out today',
     checkOutText: 'We hope you enjoyed your stay.',
@@ -53,8 +55,7 @@ export const homeMessages = defineCatalogue({
       'We hope you enjoyed your stay and will be glad to welcome you again.',
     directionsTitle: 'Getting here',
     heldTitle: 'This booking has changed',
-    heldText:
-      'Please check the messages from your host in the booking chat. Everything you need to know will be there.',
+    heldText: 'Please check the latest messages from your host for details.',
   },
   bg: {
     kickerBefore: 'Преди пристигането',
@@ -78,20 +79,22 @@ export const homeMessages = defineCatalogue({
     nextStep: 'Следваща стъпка',
     checkInTitle: 'Регистрирайте се онлайн',
     checkInText:
-      'Регистрацията на престоя е задължителна по българското законодателство. Направете я преди пристигане и кодът за вратата ще се появи на телефона Ви.',
+      'По закон всички гости трябва да се регистрират. След това ще видите как да влезете.',
     checkInButton: 'Започнете регистрацията',
     checkInOtherWay:
       'Ако не можете или не искате да се регистрирате онлайн, пишете на домакина в чата на резервацията. Той може да Ви пусне по друг начин.',
-    seeCodeTitle: 'Вижте кода за вратата',
+    checkInOtherWayDirect:
+      'Ако не можете или не искате да се регистрирате онлайн, свържете се с домакина. Той може да Ви пусне по друг начин.',
+    seeCodeTitle: 'Как да влезете',
     seeCodeText:
-      'Отворете страницата „Достъп“, за да видите кода и да го запазите на телефона си, така че да работи пред вратата и без интернет.',
-    accessButton: 'Към страницата „Достъп“',
+      'В „Достъп“ ще намерите кодовете за вратите. Запазете страницата на телефона си, за да я отваряте и без интернет.',
+    accessButton: 'Към „Достъп“',
     checkedInTitle: 'Регистрацията е готова',
     checkedInText:
       'Уточняваме Вашия апартамент. Домакинът ще Ви пише, а кодът за вратата следва.',
     enjoyTitle: 'Приятен престой',
     enjoyText:
-      'Кодът за вратата е на страницата „Достъп“. Ако нещо не е наред, пишете на домакина в чата на резервацията.',
+      'Кодовете за вратите са в „Достъп“. Насреща сме, ако имате нужда от нещо.',
     checkOutTitle: 'Освободете апартамента до {time} ч.',
     checkOutTitleToday: 'Днес освобождавате апартамента',
     checkOutText: 'Надяваме се престоят да Ви е харесал.',
@@ -107,7 +110,6 @@ export const homeMessages = defineCatalogue({
       'Надяваме се престоят да Ви е харесал и ще се радваме да Ви посрещнем отново.',
     directionsTitle: 'Как да стигнете',
     heldTitle: 'Резервацията е променена',
-    heldText:
-      'Моля, проверете съобщенията от домакина в чата на резервацията. Там ще намерите всичко, което трябва да знаете.',
+    heldText: 'За подробности проверете последните съобщения от домакина.',
   },
 })
