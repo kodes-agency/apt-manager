@@ -5,6 +5,7 @@ import { defineCatalogue } from '#/ui'
 export const accessMessages = defineCatalogue({
   en: {
     kicker: 'Your way in',
+    doorCodes: '{count} door codes',
     title: 'Access',
     codeChangedTitle: 'Your code has changed',
     codeChangedText:
@@ -23,6 +24,7 @@ export const accessMessages = defineCatalogue({
     noAccessText:
       'There is nothing to show for this booking. Please check the messages from your host.',
     saveTitle: 'Save your code on your phone',
+    saveCodesTitle: 'Save all your codes on your phone',
     saveText:
       'Take a screenshot, or choose “Add to Home Screen” in your browser menu. Some browsers forget pages, and the door may have no signal.',
     saving: 'Saving this page on your phone…',
@@ -41,21 +43,24 @@ export const accessMessages = defineCatalogue({
     saveFailed:
       'This browser could not save the page. Please take a screenshot of the code.',
     backupTitle: 'Backup code',
+    backupInstructions: 'Another way in',
     backupReasonNotConfirmed:
-      'Your door code is not ready yet, so here is the backup code. Use it only until the door code appears.',
+      'Your door code is not ready yet. Use this way in until it appears.',
     backupReasonShownBefore: 'Use this only if the door code does not work.',
     notWorkingButton: 'Code not working?',
     dialogTitle: 'Code not working?',
     dialogText:
-      'Call the host now. You can also tell the host from here: the backup code then shows on this page.',
+      'Call your host now. You can also alert them here and check for another way in.',
     phoneLabel: 'Night contact',
     callButton: 'Call the host',
     noPhone: 'No night contact is set. Write to the host in the booking chat.',
-    reportButton: 'Tell the host and show the backup code',
-    reportedText:
-      'The host has been told. The backup code is now on this page.',
+    reportButton: 'Tell the host and check for another way in',
+    checkingBackup: 'Checking for another way in…',
+    retryBackup: 'Check again for another way in',
+    showInstructionsButton: 'Show entry instructions',
+    reportedText: 'The host has been told.',
     alreadyText:
-      'The host was told a moment ago. The backup code is on this page. If nobody has contacted you yet, call the number above.',
+      'The host was told a moment ago. If you have not heard back, call your host now.',
     notAvailableText:
       'This works from the day of arrival, during your stay. Before that, the code is not active yet.',
     unavailableText:
@@ -66,6 +71,7 @@ export const accessMessages = defineCatalogue({
   },
   bg: {
     kicker: 'Вашият вход',
+    doorCodes: '{count} кода за достъп',
     title: 'Достъп',
     codeChangedTitle: 'Кодът Ви е сменен',
     codeChangedText:
@@ -84,6 +90,7 @@ export const accessMessages = defineCatalogue({
     noAccessText:
       'За тази резервация няма какво да се покаже. Моля, проверете съобщенията от домакина.',
     saveTitle: 'Запазете кода на телефона си',
+    saveCodesTitle: 'Запазете всички кодове на телефона си',
     saveText:
       'Направете екранна снимка или изберете „Добавяне към началния екран“ от менюто на браузъра. Някои браузъри забравят страниците, а пред вратата може да няма сигнал.',
     saving: 'Страницата се запазва на телефона Ви…',
@@ -102,23 +109,26 @@ export const accessMessages = defineCatalogue({
     saveFailed:
       'Този браузър не успя да запази страницата. Моля, направете екранна снимка на кода.',
     backupTitle: 'Резервен код',
+    backupInstructions: 'Друг начин за влизане',
     backupReasonNotConfirmed:
-      'Кодът за вратата още не е готов, затова ето резервния код. Използвайте го само докато се появи кодът за вратата.',
+      'Кодът за вратата още не е готов. Дотогава използвайте този начин за влизане.',
     backupReasonShownBefore:
       'Използвайте го само ако кодът за вратата не работи.',
     notWorkingButton: 'Кодът не работи?',
     dialogTitle: 'Кодът не работи?',
     dialogText:
-      'Обадете се на домакина веднага. Можете и да го уведомите оттук: тогава резервният код се показва на тази страница.',
+      'Обадете се на домакина веднага. Можете и да го уведомите оттук и да проверите за друг начин за влизане.',
     phoneLabel: 'Нощен контакт',
     callButton: 'Обадете се на домакина',
     noPhone:
       'Няма зададен нощен контакт. Пишете на домакина в чата на резервацията.',
-    reportButton: 'Уведоми домакина и покажи резервния код',
-    reportedText:
-      'Домакинът е уведомен. Резервният код вече е на тази страница.',
+    reportButton: 'Уведоми домакина и провери за друг начин за влизане',
+    checkingBackup: 'Проверяваме за друг начин за влизане…',
+    retryBackup: 'Провери отново за друг начин за влизане',
+    showInstructionsButton: 'Покажи инструкциите за влизане',
+    reportedText: 'Домакинът е уведомен.',
     alreadyText:
-      'Домакинът беше уведомен преди малко. Резервният код е на тази страница. Ако още никой не се е свързал с Вас, обадете се на номера по-горе.',
+      'Домакинът беше уведомен преди малко. Ако още нямате отговор, обадете му се сега.',
     notAvailableText:
       'Това работи от деня на пристигане, по време на престоя. Преди това кодът още не е активен.',
     unavailableText:

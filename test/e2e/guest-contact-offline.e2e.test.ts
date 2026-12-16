@@ -12,6 +12,7 @@ import { createServer, request } from 'node:http'
 import type { ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import AxeBuilder from '@axe-core/playwright'
+import { sql } from 'drizzle-orm'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
@@ -80,7 +81,11 @@ const path = (stay: SeededStay, rest = '') => `/s/${stay.token}${rest}`
 
 async function open(
   url: string,
-  options: { readonly locale?: string; readonly width?: number } = {},
+  options: {
+    readonly locale?: string
+    readonly width?: number
+    readonly clockAt?: Date
+  } = {},
 ): Promise<{ readonly page: Page; readonly context: BrowserContext }> {
   const context = await browser.newContext({
     viewport: { width: options.width ?? 390, height: 900 },
@@ -92,6 +97,7 @@ async function open(
       : {}),
   })
   const page = await context.newPage()
+  if (options.clockAt) await page.clock.install({ time: options.clockAt })
   await page.goto(url)
   await hydrated(page)
   return { page, context }
@@ -549,23 +555,29 @@ describe('the saved door-code page on the phone', () => {
 
 describe('the guest pages own error and not-found screens', () => {
   test('a page whose reload fails says so in Bulgarian, with a retry that works', async () => {
-    // Its own stay: pressing "Code not working?" below tells the host and changes what the page shows.
+    // A prepared door code triggers a real route reload. The post-report read is intentionally
+    // independent of this error boundary so a network failure keeps the host's number accessible.
     const stay = await seedStay({
       arrivalIn: -1,
       departureIn: 2,
       checkedIn: true,
     })
-    await seedGrant({
+    const grant = await seedGrant({
       stayId: stay.stayId,
       accessPointId: doorPoint,
       pin: '593816',
     })
+    await db.execute(
+      sql`update access_grant set status = 'creating', confirmed_at = null where id = ${grant}`,
+    )
     const { page, context } = await open(
       `${server.url}${path(stay, '/access')}`,
       {
         locale: 'bg-BG',
+        clockAt: new Date(),
       },
     )
+    await expect(page.getByText('Кодът Ви се подготвя')).toBeVisible()
     const violations: Array<string> = []
     await page.exposeFunction('reportViolation', (text: string) =>
       violations.push(text),
@@ -579,22 +591,23 @@ describe('the guest pages own error and not-found screens', () => {
           ).reportViolation(`${event.violatedDirective} ${event.blockedURI}`),
       ),
     )
-    // The press goes through; the page then reloads its data (router.invalidate), and that read fails. Guest reads
-    // are POST like the press, so the press is told apart by its frozen function id.
-    const pressId =
+    // Let the poll discover the change. Fail the subsequent route reload.
+    const readId =
       GUEST_FUNCTION_IDS[
-        'src/server/guest/access.ts--pressCodeNotWorkingFn_createServerFn_handler'
+        'src/server/guest/access.ts--getGuestAccess_createServerFn_handler'
       ]
-    await page.route('**/_serverFn/**', (route) =>
-      route.request().url().includes(`/_serverFn/${pressId}`)
-        ? route.continue()
-        : route.fulfill({ status: 500, body: 'boom' }),
+    let polled = false
+    await page.route('**/_serverFn/**', (route) => {
+      if (!polled && route.request().url().includes(`/_serverFn/${readId}`)) {
+        polled = true
+        return route.continue()
+      }
+      return route.fulfill({ status: 500, body: 'boom' })
+    })
+    await db.execute(
+      sql`update access_grant set status = 'confirmed', confirmed_at = now() where id = ${grant}`,
     )
-    await page.getByRole('button', { name: 'Кодът не работи?' }).click()
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Уведоми домакина и покажи резервния код' })
-      .click()
+    await page.clock.fastForward(30_000)
 
     await expect(
       page.getByRole('heading', { name: 'Страницата не можа да се зареди' }),

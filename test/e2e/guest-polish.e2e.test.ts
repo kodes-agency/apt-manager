@@ -243,10 +243,10 @@ describe('browser translation', () => {
     await access.context.close()
 
     const home = await open(path(duringStay))
-    const name = home.page.locator('.ui-facts__value [translate="no"]')
+    const name = home.page.locator('main dl dd [translate="no"]')
     await expect(name).toBeVisible()
     expect(await name.count()).toBe(1)
-    expect((await name.innerText()).trim()).not.toBe('')
+    expect((await name.innerText()).trim()).toBe('A10')
     await home.context.close()
   })
 })

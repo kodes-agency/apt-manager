@@ -65,7 +65,7 @@ export function LeadStep({
             {t('needDocument')}
           </li>
           <li>
-            <Icon name="info" />
+            <Icon name="clock" />
             {t('needTime')}
           </li>
           <li>
@@ -77,6 +77,7 @@ export function LeadStep({
         <Cluster className="check-in-actions">
           <Button variant="primary" size="lg" onClick={onStart}>
             {t('start')}
+            <Icon name="arrow" />
           </Button>
         </Cluster>
       </Stack>

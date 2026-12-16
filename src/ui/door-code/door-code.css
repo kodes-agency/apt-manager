@@ -1,5 +1,5 @@
-/* The door code: a hotel key card. Plaster digits on dark pine (the palette's strongest contrast), tabular
-   figures, a brass label. Controls inside take a brass focus ring, because pine on pine would not show. */
+/* The door code: a hotel key card. Plaster digits on the dark card (the palette's strongest contrast), tabular
+   figures, a brass label. Controls inside take a brass focus ring, for contrast on the dark surface. */
 
 .ui-door-code {
   --focus-color: var(--keycard-brass);

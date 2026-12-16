@@ -1,14 +1,16 @@
 // The online check-in page (product spec 3.2): a "before you start" screen with the short privacy notice, the lead
 // guest's card, other guests, house rules, the privacy notice and a review, then "complete". One short screen at a
-// time; on a phone the tab bar gives way to the step's own action at the bottom edge (check-in.css). Once submitted, only names and a "complete" mark show (spec 3.1, 3.2); the other
-// guests can still be added through the link. The container holds the form view and re-reads it after each change
-// (use-check-in-form.ts); the step is in the address (check-in-steps.ts).
+// time: the title, booking and steps beside the step's card on a wide screen, above it on a phone, where the tab bar
+// gives way to the step's own action at the bottom edge (check-in.css). Once submitted, only names and a "complete"
+// mark show (spec 3.1, 3.2); the other guests can still be added through the link. The container holds the form
+// view and re-reads it after each change (use-check-in-form.ts); the step is in the address (check-in-steps.ts).
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
   Cluster,
   Heading,
+  Icon,
   Lede,
   Stack,
   Stepper,
@@ -19,7 +21,7 @@ import type { CheckInFormView } from '#/server/guest/check-in'
 import type { Locale } from '#/ui'
 import { GuestLink } from '../-guest/guest-link'
 import { CheckInDone } from './CheckInDone'
-import { CheckInIntro } from './CheckInIntro'
+import { CheckInBooking } from './CheckInIntro'
 import { GuestsSection } from './GuestsSection'
 import { LeadStep } from './LeadStep'
 import { PrivacyStep } from './PrivacyStep'
@@ -204,23 +206,27 @@ export function CheckInPage({
 
   return (
     <Stack gap="lg" className="check-in-flow">
-      <div className="check-in-exit">
-        <GuestLink to="/s/$token" token={token} lang={lang}>
-          {t('exit')}
-        </GuestLink>
+      <div className="check-in-overview">
+        <div className="check-in-title">
+          <Heading
+            level={1}
+            size={isAtStart ? 'xl' : 'md'}
+            kicker={t('kicker')}
+          >
+            {t('pageTitle')}
+          </Heading>
+          <GuestLink to="/s/$token" token={token} lang={lang}>
+            <Icon name="close" />
+            {t('exit')}
+          </GuestLink>
+        </div>
+        {isAtStart ? <CheckInBooking stay={form.stay} /> : null}
+        <Stepper
+          label={t('stepsLabel')}
+          current={step}
+          steps={STEP_IDS.map((id) => ({ id, label: labels[id] }))}
+        />
       </div>
-      {isAtStart ? (
-        <CheckInIntro stay={form.stay} />
-      ) : (
-        <Heading level={1} size="md" kicker={t('kicker')}>
-          {t('pageTitle')}
-        </Heading>
-      )}
-      <Stepper
-        label={t('stepsLabel')}
-        current={step}
-        steps={STEP_IDS.map((id) => ({ id, label: labels[id] }))}
-      />
       <section aria-labelledby="check-in-step-heading">
         <Stack gap="lg">
           <div

@@ -81,19 +81,127 @@
 
 /* --- One short screen at a time ---------------------------------------------------------------------- */
 
-.check-in-exit {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: calc(-1 * var(--space-md));
+/* The title, the booking and the steps: above the step on a phone, a column beside it on a wide screen (the shell
+   widens the main column for .check-in-flow). */
+.check-in-overview,
+.check-in-intro {
+  display: grid;
+  gap: var(--space-md);
+  align-content: start;
 }
 
-.check-in-exit a {
+.check-in-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+/* "Exit": on a phone the tab bar gives way during check-in, so this is the way back home. */
+.check-in-title a {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  gap: var(--space-2xs);
   min-block-size: 2.75rem;
   color: var(--ink-soft);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.check-in-title a:hover {
+  text-decoration: underline;
+}
+
+.check-in-title .ui-icon,
+.check-in-booking .ui-icon {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.check-in-booking {
+  display: grid;
+  gap: var(--space-2xs);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+
+.check-in-booking p {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+  margin: 0;
+}
+
+.check-in-booking .ui-icon {
+  color: var(--ribbon-ink);
+}
+
+/* Wide screens: the overview and its steps in a column on the left, the step itself on a raised sheet. The tab bar
+   is at the top here, so it is the way back and "Exit" is not repeated. */
+@media (min-width: 52rem) {
+  .ui-shell--guest .ui-stack.check-in-flow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    gap: clamp(2rem, 5vw, 5rem);
+    align-items: start;
+  }
+
+  .check-in-overview {
+    gap: var(--space-lg);
+    padding-block: var(--space-lg);
+  }
+
+  .check-in-title a {
+    display: none;
+  }
+
+  .check-in-title .ui-heading {
+    font-size: var(--text-2xl);
+  }
+
+  .check-in-overview .ui-stepper__list {
+    flex-direction: column;
+  }
+
+  .check-in-overview .ui-stepper__step {
+    flex: none;
+    flex-direction: row;
+    gap: var(--space-md);
+    align-items: center;
+    padding-block: var(--space-sm);
+  }
+
+  /* The rule joining the markers runs down between them instead of across. */
+  .check-in-overview .ui-stepper__step:not(:last-child)::after {
+    top: calc(100% - var(--space-xs));
+    right: auto;
+    left: calc(1rem - 1px);
+    width: 2px;
+    height: var(--space-md);
+  }
+
+  .check-in-overview .ui-stepper__label {
+    font-size: var(--text-base);
+  }
+
+  .check-in-overview
+    .ui-stepper__step[data-state='current']
+    .ui-stepper__marker {
+    color: var(--on-accent);
+    background-color: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-tint);
+  }
+
+  .check-in-flow > section {
+    padding: clamp(1.5rem, 3vw, 2.5rem);
+    border: 1px solid var(--paper-rule);
+    border-radius: var(--radius-plate);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-sheet);
+  }
 }
 
 /* "Before you start": what to have ready. */
@@ -112,10 +220,14 @@
   font-weight: 500;
 }
 
+/* Each icon on a small tinted disc. */
 .check-in-needs .ui-icon {
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 2rem;
+  height: 2rem;
+  padding: 0.375rem;
+  border-radius: 50%;
+  background: var(--accent-tint);
   color: var(--accent);
 }
 

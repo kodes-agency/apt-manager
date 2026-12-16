@@ -69,6 +69,11 @@ describe('the whole path in English', () => {
         page.getByRole('heading', { level: 1, name: 'Online check-in' }),
       )
       await shows(page.getByText('Guests in the booking: 2 adults'))
+      // A wide screen keeps the tab bar, so it is the way back and the phone's "Exit" is not repeated.
+      if (width >= 1440) {
+        await shows(page.locator('.ui-shell__nav'))
+        await hasCount(page.getByRole('link', { name: 'Exit', exact: true }), 0)
+      }
       // The short privacy notice is on the first screen, readable without opening anything, and no field is on
       // that screen: nothing can be typed before it has been shown (GDPR Art. 13).
       const notice = page.getByRole('heading', {
@@ -325,6 +330,10 @@ describe('the whole path in English', () => {
     await page.getByRole('button', { name: 'Save guest' }).click()
     const summary = page.getByText('Please check these fields:')
     await shows(summary)
+    // Draft errors may appear while the save is still busy. The final result moves focus here.
+    await expect
+      .poll(() => page.locator('.check-in-summary:focus').count())
+      .toBe(1)
     await shows(page.getByRole('link', { name: 'Last name' }))
     await shows(page.getByText('This is needed.').first())
     await shot(page, 'check-in-en-320-errors')

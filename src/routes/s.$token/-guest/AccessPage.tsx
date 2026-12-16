@@ -23,7 +23,11 @@ import { CodeNotWorking } from './CodeNotWorking'
 import { GuestLink } from './guest-link'
 import { HostContact } from './HostContact'
 import { useOfflineSave } from './offline-save'
-import { accessSignature, usePreparingRefresh } from './preparing-refresh'
+import {
+  accessSignature,
+  usePreparingRefresh,
+  waitsForCode,
+} from './preparing-refresh'
 
 const BACKUP_ID = 'backup-code'
 
@@ -31,9 +35,19 @@ interface AccessPageProps {
   readonly token: string
   readonly lang: Locale | undefined
   readonly view: GuestAccessScreen
+  readonly refreshAccess: (signal: AbortSignal) => Promise<void>
 }
 
-export function AccessPage({ token, lang, view: original }: AccessPageProps) {
+function showsCode(item: GuestAccessItem) {
+  return item.code.kind === 'pin' || item.code.kind === 'static'
+}
+
+export function AccessPage({
+  token,
+  lang,
+  view: original,
+  refreshAccess,
+}: AccessPageProps) {
   const expired = useWindowEnded(
     original.accessUntil.getTime(),
     original.serverNow.getTime(),
@@ -59,15 +73,21 @@ export function AccessPage({ token, lang, view: original }: AccessPageProps) {
   usePreparingRefresh(token, view)
   const main = view.items.filter((item) => !item.isFallback)
   const backup = view.items.filter((item) => item.isFallback)
-  const hasCode = main.some(
-    (item) => item.code.kind === 'pin' || item.code.kind === 'static',
-  )
+  const hasBackupCode = backup.some(showsCode)
+  const codeCount = main.filter(showsCode).length
+  const hasCode = codeCount > 0
   const hasChangedCode = main.some((item) => item.codeChanged)
   const showsNotWorking =
     view.reportWindow !== null || (hasCode && view.emergencyPhone !== null)
+  const showContact = !showsNotWorking && view.canReportProblem
   return (
-    <Stack gap="xl">
-      <Heading level={1} kicker={t('kicker')}>
+    <Stack gap="lg" className="guest-access">
+      <Heading
+        level={1}
+        kicker={
+          codeCount > 1 ? t('doorCodes', { count: codeCount }) : t('kicker')
+        }
+      >
         {t('title')}
       </Heading>
       {saved === 'offline-copy' ? (
@@ -118,46 +138,65 @@ export function AccessPage({ token, lang, view: original }: AccessPageProps) {
           {t('codeChangedText')}
         </Notice>
       ) : null}
-      {main.map((item) => (
-        <AccessItem key={item.accessPointId} item={item} view={view} />
-      ))}
-      <AccessGuides token={token} lang={lang} items={view.items} />
-      {backup.length > 0 ? (
-        <section
-          id={BACKUP_ID}
-          className="guest-section"
-          tabIndex={-1}
-          aria-labelledby={`${BACKUP_ID}-title`}
-        >
-          <Stack gap="md">
-            <Heading level={2} size="lg" id={`${BACKUP_ID}-title`}>
-              {t('backupTitle')}
-            </Heading>
-            <p className="ui-text">
-              {view.fallback === 'code_not_confirmed'
-                ? t('backupReasonNotConfirmed')
-                : t('backupReasonShownBefore')}
-            </p>
-            {backup.map((item) => (
-              <AccessItem key={item.accessPointId} item={item} view={view} />
-            ))}
+      <Stack gap="lg" className={hasCode ? 'guest-columns' : undefined}>
+        <Stack gap="lg">
+          {main.map((item) => (
+            <AccessItem key={item.accessPointId} item={item} view={view} />
+          ))}
+          <AccessGuides token={token} lang={lang} items={view.items} />
+          {backup.length > 0 ? (
+            <section
+              id={BACKUP_ID}
+              className="guest-section"
+              tabIndex={-1}
+              aria-labelledby={`${BACKUP_ID}-title`}
+            >
+              <Stack gap="md">
+                <Heading level={2} size="lg" id={`${BACKUP_ID}-title`}>
+                  {t(hasBackupCode ? 'backupTitle' : 'backupInstructions')}
+                </Heading>
+                <p className="ui-text">
+                  {waitsForCode(view)
+                    ? t('backupReasonNotConfirmed')
+                    : t('backupReasonShownBefore')}
+                </p>
+                {backup.map((item) => (
+                  <AccessItem
+                    key={item.accessPointId}
+                    item={item}
+                    view={view}
+                  />
+                ))}
+              </Stack>
+            </section>
+          ) : null}
+        </Stack>
+        {hasCode || showsNotWorking || showContact ? (
+          <Stack gap="lg">
+            {hasCode ? (
+              <SaveHint saved={saved} multiple={codeCount > 1} />
+            ) : null}
+            {showContact ? (
+              <HostContact emergencyPhone={view.emergencyPhone} />
+            ) : null}
+            {showsNotWorking ? (
+              <CodeNotWorking
+                token={token}
+                emergencyPhone={view.emergencyPhone}
+                canReportAtLoad={view.canReportCodeNotWorking}
+                reportWindow={view.reportWindow}
+                backup={
+                  backup.length > 0
+                    ? { id: BACKUP_ID, hasCode: hasBackupCode }
+                    : null
+                }
+                refreshAccess={refreshAccess}
+                serverNow={view.serverNow}
+              />
+            ) : null}
           </Stack>
-        </section>
-      ) : null}
-      {hasCode ? <SaveHint saved={saved} /> : null}
-      {!showsNotWorking && view.canReportProblem ? (
-        <HostContact emergencyPhone={view.emergencyPhone} />
-      ) : null}
-      {showsNotWorking ? (
-        <CodeNotWorking
-          token={token}
-          emergencyPhone={view.emergencyPhone}
-          canReportAtLoad={view.canReportCodeNotWorking}
-          reportWindow={view.reportWindow}
-          backupId={BACKUP_ID}
-          serverNow={view.serverNow}
-        />
-      ) : null}
+        ) : null}
+      </Stack>
     </Stack>
   )
 }
@@ -222,10 +261,16 @@ const SAVE_STATUS = {
 } as const satisfies Record<OfflineSaveResult, string>
 
 /** Suggests keeping the code on the phone, and says whether this page is saved for offline use. */
-function SaveHint({ saved }: { readonly saved: OfflineSaveResult | null }) {
+function SaveHint({
+  saved,
+  multiple,
+}: {
+  readonly saved: OfflineSaveResult | null
+  readonly multiple: boolean
+}) {
   const t = useT(accessMessages)
   return (
-    <Card tone="inset" title={t('saveTitle')}>
+    <Card tone="inset" title={t(multiple ? 'saveCodesTitle' : 'saveTitle')}>
       <Stack gap="sm">
         <p className="ui-text">{t('saveText')}</p>
         <p className="guest-save-status" role="status">
