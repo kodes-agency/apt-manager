@@ -12,26 +12,29 @@ const config = {
   accessKeyId: 'sample-id',
   secretAccessKey: 'fake-test-key',
 }
-function setup() {
+function setup(region = config.region) {
   const requests: Request[] = []
   const objects = new Map<string, Uint8Array<ArrayBuffer>>()
-  const store = createGuidePhotos(config, async (input, init) => {
-    const r = new Request(input, init)
-    requests.push(r)
-    const path = new URL(r.url).pathname
-    if (r.method === 'PUT') {
-      objects.set(path, new Uint8Array(await r.arrayBuffer()))
-      return new Response(null, { status: 200 })
-    }
-    if (r.method === 'DELETE') {
-      objects.delete(path)
-      return new Response(null, { status: 204 })
-    }
-    const value = objects.get(path)
-    return value
-      ? new Response(value, { headers: { 'content-type': 'image/webp' } })
-      : new Response(null, { status: 404 })
-  })
+  const store = createGuidePhotos(
+    { ...config, region },
+    async (input, init) => {
+      const r = new Request(input, init)
+      requests.push(r)
+      const path = new URL(r.url).pathname
+      if (r.method === 'PUT') {
+        objects.set(path, new Uint8Array(await r.arrayBuffer()))
+        return new Response(null, { status: 200 })
+      }
+      if (r.method === 'DELETE') {
+        objects.delete(path)
+        return new Response(null, { status: 204 })
+      }
+      const value = objects.get(path)
+      return value
+        ? new Response(value, { headers: { 'content-type': 'image/webp' } })
+        : new Response(null, { status: 404 })
+    },
+  )
   return { store, requests }
 }
 const key = photoKey(newId(), crypto.randomUUID())!
@@ -74,49 +77,54 @@ test('unreadable, active, oversized and excessive-pixel input cannot reach stora
   expect(requests).toHaveLength(0)
 })
 
-test('the real signed transport and the in-memory store agree on the private photo lifecycle', async () => {
-  const { store, requests } = setup()
-  const bytes = await sharp({
-    create: { width: 90, height: 95, channels: 3, background: 'green' },
-  })
-    .webp()
-    .toBuffer()
-  const image = { width: 90, height: 95, bytes: new Uint8Array(bytes) }
-  for (const storage of [store, fakeGuidePhotos(image)]) {
-    for (const path of [
-      '../id',
-      'https://other.invalid/image.webp',
-      key + '/../x',
-      key + '?secret',
-    ]) {
-      expect(await storage.get(path)).toEqual({ ok: false, error: 'invalid' })
-      expect((await storage.put(path, bytes)).ok).toBe(false)
-      expect((await storage.remove(path)).ok).toBe(false)
+test.each(['auto', 'ams'])(
+  'the real signed transport (%s) and the in-memory store agree on the private photo lifecycle',
+  async (region) => {
+    const { store, requests } = setup(region)
+    const bytes = await sharp({
+      create: { width: 90, height: 95, channels: 3, background: 'green' },
+    })
+      .webp()
+      .toBuffer()
+    const image = { width: 90, height: 95, bytes: new Uint8Array(bytes) }
+    for (const storage of [store, fakeGuidePhotos(image)]) {
+      for (const path of [
+        '../id',
+        'https://other.invalid/image.webp',
+        key + '/../x',
+        key + '?secret',
+      ]) {
+        expect(await storage.get(path)).toEqual({ ok: false, error: 'invalid' })
+        expect((await storage.put(path, bytes)).ok).toBe(false)
+        expect((await storage.remove(path)).ok).toBe(false)
+      }
+      expect(await storage.get(key)).toEqual({ ok: false, error: 'missing' })
+      expect((await storage.thumbnail(image.bytes)).ok).toBe(true)
+      expect((await storage.thumbnail(new Uint8Array())).ok).toBe(false)
+      expect((await storage.put(key, image.bytes)).ok).toBe(true)
+      expect(await storage.get(key)).toEqual({ ok: true, value: image.bytes })
+      expect((await storage.remove(key)).ok).toBe(true)
+      expect((await storage.remove(key)).ok).toBe(true)
+      expect((await storage.get(key)).ok).toBe(false)
     }
-    expect(await storage.get(key)).toEqual({ ok: false, error: 'missing' })
-    expect((await storage.thumbnail(image.bytes)).ok).toBe(true)
-    expect((await storage.thumbnail(new Uint8Array())).ok).toBe(false)
-    expect((await storage.put(key, image.bytes)).ok).toBe(true)
-    expect(await storage.get(key)).toEqual({ ok: true, value: image.bytes })
-    expect((await storage.remove(key)).ok).toBe(true)
-    expect((await storage.remove(key)).ok).toBe(true)
-    expect((await storage.get(key)).ok).toBe(false)
-  }
-  expect(requests.map((r) => r.method)).toEqual([
-    'GET',
-    'PUT',
-    'GET',
-    'DELETE',
-    'DELETE',
-    'GET',
-  ])
-  for (const r of requests) {
-    expect(r.redirect).toBe('error')
-    expect(r.url).toBe('https://guide-test.t3.storageapi.dev/' + key)
-    expect(r.headers.get('authorization')).toContain('/auto/s3/aws4_request')
-    expect(r.headers.get('authorization')).not.toContain(config.secretAccessKey)
-  }
-})
+    expect(requests.map((r) => r.method)).toEqual([
+      'GET',
+      'PUT',
+      'GET',
+      'DELETE',
+      'DELETE',
+      'GET',
+    ])
+    for (const r of requests) {
+      expect(r.redirect).toBe('error')
+      expect(r.url).toBe('https://guide-test.t3.storageapi.dev/' + key)
+      expect(r.headers.get('authorization')).toContain('/auto/s3/aws4_request')
+      expect(r.headers.get('authorization')).not.toContain(
+        config.secretAccessKey,
+      )
+    }
+  },
+)
 
 test('a provider outage or unexpected content never returns unsafe bytes or credentials', async () => {
   for (const handler of [

@@ -1206,7 +1206,7 @@ required ones the first time they are read (not at build time) and names the mis
 | `GUEST_LINK_CHAT` | `on` sends the first check-in link through the booking message API in production. Leave off if a Beds24 template handles links. | Unset (off) |
 | `BEDS24_REFRESH_TOKEN` | Beds24 long-lived refresh token, made once from an invite code; needs `GUEST_ORIGIN` | Production: required for a clean run |
 | `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET` | SwitchBot Open API credentials, set both or neither; `SWITCHBOT_TOKEN` needs `ACCESS_CODE_PREFIX` | Production: required for a clean run |
-| `GUIDE_PHOTO_BUCKET`, `GUIDE_PHOTO_ENDPOINT`, `GUIDE_PHOTO_REGION`, `GUIDE_PHOTO_ACCESS_KEY_ID`, `GUIDE_PHOTO_SECRET_ACCESS_KEY` | Reference all five from the private EU bucket in that environment. Missing values or an unsupported host or signing region disable photo storage. Check `guidePhotos` in the startup log. | Required for guide photos |
+| `GUIDE_PHOTO_BUCKET`, `GUIDE_PHOTO_ENDPOINT`, `GUIDE_PHOTO_REGION`, `GUIDE_PHOTO_ACCESS_KEY_ID`, `GUIDE_PHOTO_SECRET_ACCESS_KEY` | Reference all five from the private EU bucket in that environment. For Amsterdam the app accepts `ams` from the service reference or `auto` from the credentials panel. It signs both with `auto`. Missing values or an unsupported destination disable photos. Check `guidePhotos` in the startup log. | Required for guide photos |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | The urgent-alert bot, set both or neither | Production: Telegram or email is required |
 | `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Verified sender and owner inbox, both required for email | Use one provider |
 | `RESEND_API_KEY` | API key for Resend | Leave blank with SES |

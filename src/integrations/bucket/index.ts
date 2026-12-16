@@ -6,8 +6,8 @@ import { readBytes } from '#/platform/read-bytes'
 import { err, ok } from '#/shared/result'
 import { prepare, thumbnail } from './prepare'
 
-// Only sign requests to the private Railway object store. The region here is
-// the S3 signing region, separate from the bucket's physical location.
+// Only sign requests to Railway. An Amsterdam bucket exposes "ams" as a
+// service reference and "auto" in its S3 credentials.
 export function isRailwayBucket(
   bucket: string,
   endpoint: string,
@@ -17,7 +17,7 @@ export function isRailwayBucket(
     /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) &&
     (endpoint === 'https://t3.storageapi.dev' ||
       endpoint === 'https://t3.storageapi.dev/') &&
-    region === 'auto'
+    (region === 'auto' || region === 'ams')
   )
 }
 
@@ -46,7 +46,8 @@ export function createGuidePhotos(
   const signer = new AwsClient({
     accessKeyId,
     secretAccessKey,
-    region,
+    // Use the S3 credential scope for both supported configuration formats.
+    region: 'auto',
     service: 's3',
     retries: 0,
   })

@@ -348,6 +348,7 @@ test('only a complete Railway bucket enables photos, malformed references leave 
   const config = (change: Record<string, string | undefined>) =>
     containerConfig(parseEnv({ ...BASE, ...vars, ...change }))
   expect(config({}).guidePhotos?.bucket).toBe('guide-test')
+  expect(config({ GUIDE_PHOTO_REGION: 'ams' }).guidePhotos?.region).toBe('ams')
   expect(
     integrationSwitches(
       config({ GUIDE_PHOTO_ENDPOINT: 'https://t3.storageapi.dev/' }),
