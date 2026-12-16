@@ -18,13 +18,18 @@ export type GuestGuideAnswer =
  */
 export async function loadGuestGuideAnswer(
   services: AppServices,
-  opened: OpenedStay,
+  opened: OpenedStay & { readonly linkUntil?: number },
   slug: string,
 ): Promise<GuestGuideAnswer> {
   if (!SLUG_PATTERN.test(slug)) return { kind: 'not_found' }
   const settings = await readGuestPageSettings(services.db)
   const guide = await loadGuestGuide(
-    { stayId: opened.stayId, held: opened.held, slug },
+    {
+      stayId: opened.stayId,
+      held: opened.held,
+      slug,
+      linkUntil: opened.linkUntil,
+    },
     {
       db: services.db,
       cipher: services.cipher,

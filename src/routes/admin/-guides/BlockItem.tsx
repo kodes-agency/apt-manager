@@ -1,7 +1,9 @@
 // One block of the guide in the list: its place, type and summary, and either its edit form or its buttons (move up,
 // move down, edit, delete).
 import type { EditorBlock } from '#/server/admin/guides-work'
-import { Button, Card, Cluster, Stack, Text } from '#/ui'
+import { blockPhotoIds } from '#/modules/guides'
+import { ownerPhotoUrl } from './photo-upload'
+import { Button, Card, Icon, Stack, Text } from '#/ui'
 import { BlockForm } from './BlockForm'
 import { blockSummary } from './block-form'
 import { BLOCK_TYPE_NAMES, EDITABLE_TYPES } from './labels'
@@ -22,6 +24,7 @@ interface Props {
   readonly index: number
   readonly count: number
   readonly isBusy: boolean
+  readonly isOccupied: boolean
   readonly isEditing: boolean
   readonly onMove: (direction: Direction) => void
   readonly onEdit: () => void
@@ -35,16 +38,18 @@ export function BlockItem({
   index,
   count,
   isBusy,
+  isOccupied,
   isEditing,
   onMove,
   onEdit,
   onEditDone,
   onDelete,
 }: Props) {
+  const photos = blockPhotoIds(block.content)
   const place = index + 1
   const name = `block ${place} (${typeName(block.type)})`
   return (
-    <li className="guides-blocks__item">
+    <li className="guides-blocks__item" data-editing={isEditing}>
       <Card as="article" padding="sm" className="guides-block">
         <Stack gap="sm">
           <div className="guides-block__head">
@@ -55,10 +60,20 @@ export function BlockItem({
               <h3 className="guides-block__type">{typeName(block.type)}</h3>
               <Text size="sm" tone="soft">
                 {block.content === null
-                  ? 'Not shown to guests: videos come with photo upload.'
+                  ? 'This block is unavailable to guests.'
                   : blockSummary(block.content)}
               </Text>
             </div>
+            {photos[0] && !isEditing ? (
+              <div className="guides-block__thumb">
+                <img
+                  alt=""
+                  loading="lazy"
+                  src={ownerPhotoUrl(guideId, photos[0], 'thumbnail')}
+                />
+                {photos.length > 1 ? <span>+{photos.length - 1}</span> : null}
+              </div>
+            ) : null}
           </div>
           {isEditing && block.content !== null ? (
             <BlockForm
@@ -69,47 +84,50 @@ export function BlockItem({
               onDone={onEditDone}
             />
           ) : (
-            <Cluster gap="xs">
-              <Button
-                id={moveButtonId(block.id, 'up')}
-                size="sm"
-                variant="quiet"
-                disabled={isBusy || index === 0}
-                aria-label={`Move ${name} up`}
-                onClick={() => onMove('up')}
-              >
-                ↑ Up
-              </Button>
-              <Button
-                id={moveButtonId(block.id, 'down')}
-                size="sm"
-                variant="quiet"
-                disabled={isBusy || index === count - 1}
-                aria-label={`Move ${name} down`}
-                onClick={() => onMove('down')}
-              >
-                ↓ Down
-              </Button>
-              {block.content === null ? null : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={`Edit ${name}`}
-                  onClick={onEdit}
+            <div className="guides-block__controls">
+              <div className="guides-tools">
+                {(['up', 'down'] as const).map((direction) => (
+                  <button
+                    type="button"
+                    key={direction}
+                    id={moveButtonId(block.id, direction)}
+                    title={direction === 'up' ? 'Move up' : 'Move down'}
+                    disabled={
+                      isBusy ||
+                      (direction === 'up' ? index === 0 : index === count - 1)
+                    }
+                    aria-label={'Move ' + name + ' ' + direction}
+                    onClick={() => onMove(direction)}
+                  >
+                    {direction === 'up' ? '↑' : '↓'}
+                  </button>
+                ))}
+              </div>
+              <div className="guides-tools">
+                {block.content === null ? null : (
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    icon="edit"
+                    aria-label={'Edit ' + name}
+                    onClick={onEdit}
+                    disabled={isBusy || isOccupied}
+                  >
+                    Edit
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  className="guides-delete"
+                  title="Delete block"
+                  disabled={isBusy || isOccupied}
+                  aria-label={'Delete ' + name}
+                  onClick={onDelete}
                 >
-                  Edit
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="danger"
-                disabled={isBusy}
-                aria-label={`Delete ${name}`}
-                onClick={onDelete}
-              >
-                Delete
-              </Button>
-            </Cluster>
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </div>
           )}
         </Stack>
       </Card>

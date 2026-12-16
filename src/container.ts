@@ -20,6 +20,7 @@ import type {
   TokenStore,
 } from '#/integrations/beds24'
 import { createSesNotifier, putJobHeartbeat } from '#/integrations/aws'
+import { createGuidePhotos } from '#/integrations/bucket'
 import { createOwnerPush } from '#/integrations/web-push'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { pingHealthcheck } from '#/integrations/healthcheck'
@@ -197,6 +198,9 @@ export function buildServices(
           }),
     access: accessOf(config.switchbot),
     notifiers: notifiersOf(config),
+    ...(config.guidePhotos
+      ? { guidePhotos: createGuidePhotos(config.guidePhotos) }
+      : {}),
     ...(config.ownerPushEnabled ? { ownerPush: createOwnerPush() } : {}),
     pingHealthcheck: monitorOf(config),
     estiChannel: createEstiCsvChannel(),

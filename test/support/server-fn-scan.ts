@@ -579,6 +579,16 @@ export const HANDLER_ROUTES: ReadonlyArray<{
       'without one (src/flows/receive-beds24-webhook.test.ts and the operations e2e test cover it).',
   },
   {
+    file: 'src/routes/api/guide-photos.$guideId.ts',
+    reason:
+      'The owner photo handler verifies the session and second factor. Global CSRF protection applies to the JPEG POST (guides e2e).',
+  },
+  {
+    file: 'src/routes/s.$token/photos.$slug.$photoId.ts',
+    reason:
+      'Photo reads always open the guest link and check the current guide visibility and photo membership (guides e2e).',
+  },
+  {
     file: 'src/routes/api/auth/$.ts',
     reason:
       "Better Auth's own endpoints: only the paths in src/platform/auth/http-allowlist.ts are passed on, every other " +

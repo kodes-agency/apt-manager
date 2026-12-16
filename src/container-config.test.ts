@@ -336,3 +336,34 @@ test('link messages require an explicit production opt-in', () => {
   expect(direct('production', 'on')).toBe(true)
   expect(() => direct('production', 'invalid')).toThrow()
 })
+
+test('only a complete Railway bucket enables photos, malformed references leave check-in running', () => {
+  const vars = {
+    GUIDE_PHOTO_BUCKET: 'guide-test',
+    GUIDE_PHOTO_REGION: 'auto',
+    GUIDE_PHOTO_ENDPOINT: 'https://t3.storageapi.dev',
+    GUIDE_PHOTO_ACCESS_KEY_ID: 'test-id',
+    GUIDE_PHOTO_SECRET_ACCESS_KEY: 'secret-sentinel',
+  }
+  const config = (change: Record<string, string | undefined>) =>
+    containerConfig(parseEnv({ ...BASE, ...vars, ...change }))
+  expect(config({}).guidePhotos?.bucket).toBe('guide-test')
+  expect(
+    integrationSwitches(
+      config({ GUIDE_PHOTO_ENDPOINT: 'https://t3.storageapi.dev/' }),
+    ).guidePhotos,
+  ).toBe(true)
+  expect(JSON.stringify(integrationSwitches(config({})))).not.toContain(
+    'secret-sentinel',
+  )
+  for (const name of Object.keys(vars))
+    expect(config({ [name]: undefined }).guidePhotos).toBeUndefined()
+  for (const bad of [
+    { GUIDE_PHOTO_BUCKET: 'untrusted.example' },
+    { GUIDE_PHOTO_REGION: 'other' },
+    { GUIDE_PHOTO_ENDPOINT: 'https://elsewhere.test' },
+  ]) {
+    expect(config(bad).guidePhotos).toBeUndefined()
+    expect(config(bad).adminOrigin).toBe(BASE.BETTER_AUTH_URL)
+  }
+})

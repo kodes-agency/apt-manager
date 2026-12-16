@@ -1,5 +1,9 @@
 // The daily job (01:30 UTC) against a real Postgres with the fake keypad: battery and keypad checks into alerts, the
 // purge-expired (which also deletes alerts resolved more than 90 days ago), and `last_success` only after a clean run.
+import { fakeGuidePhotos } from '#/integrations/fakes/guide-photos'
+import { photoKey } from '#/modules/media'
+import { registerGuidePhoto } from '#/modules/media/index.server'
+import { newId } from '#/shared/ids'
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { z } from 'zod'
@@ -58,6 +62,40 @@ async function resolvedAlertDaysAgo(days: number): Promise<string> {
 }
 
 describe('the daily job', () => {
+  test('a bucket failure fails only the photo step and the daily job, keeping the purge heartbeat current', async () => {
+    const photo = { bytes: Uint8Array.of(7, 8), height: 2, width: 1 }
+    const guidePhotos = fakeGuidePhotos(photo)
+    const { services } = testServices(
+      NOW,
+      {},
+      createFakeAccessProvider({ keypads: { [KEYPAD_A10]: [] } }),
+    )
+    const id = crypto.randomUUID()
+    const key = photoKey(newId(), id)
+    if (!key) throw Error('Invalid key')
+    await registerGuidePhoto(
+      db,
+      id,
+      key,
+      photo,
+      new Date(NOW.getTime() - 2 * DAY_MS),
+    )
+    await guidePhotos.put(key, photo.bytes)
+    guidePhotos.down = true
+    const failed = await dailyJob({ ...services, guidePhotos })
+    expect(failed.steps).toEqual({
+      dailyAccessChecks: 'ok',
+      purgeExpired: 'ok',
+      guidePhotoCleanup: 'failed',
+    })
+    expect(await lastSuccess('purge-expired')).toBe(NOW.toISOString())
+    expect(await lastSuccess('daily-checks')).toBeNull()
+    guidePhotos.down = false
+    const retry = await dailyJob({ ...services, guidePhotos })
+    expect(retry.steps.guidePhotoCleanup).toBe('ok')
+    expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
+    expect(guidePhotos.objects.size).toBe(0)
+  })
   test('a low keypad battery before an arrival raises battery_low; old resolved alerts are purged', async () => {
     await insertPoint({ deviceId: KEYPAD_A10 })
     await insertStay()
@@ -135,6 +173,7 @@ describe('the daily job', () => {
     expect(result.steps).toEqual({
       dailyAccessChecks: 'failed',
       purgeExpired: 'ok',
+      guidePhotoCleanup: 'skipped',
     })
     // The resolved alert is purged; only the "renew the token" alert is there.
     expect((await alertRows()).map((r) => r.dedupeKey)).toEqual([
@@ -196,6 +235,7 @@ describe('the daily job', () => {
     expect(result.steps).toEqual({
       dailyAccessChecks: 'paused',
       purgeExpired: 'ok',
+      guidePhotoCleanup: 'skipped',
     })
     expect(t.provider.calls).toEqual([])
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())
@@ -210,6 +250,7 @@ describe('the daily job', () => {
     expect(pausedRun.steps).toEqual({
       dailyAccessChecks: 'paused',
       purgeExpired: 'ok',
+      guidePhotoCleanup: 'skipped',
     })
     expect(t.provider.calls).toEqual([])
     expect(await lastSuccess('daily-checks')).toBe(NOW.toISOString())

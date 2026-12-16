@@ -3,6 +3,7 @@
 // A null adapter means "not configured": the step that needs it is skipped and logged (no fakes in production).
 import type { AccessProvider, GuestMessenger } from '#/modules/access'
 import type { Notifier } from '#/modules/alerts'
+import type { GuidePhotos } from '#/modules/media'
 import type { OwnerPush } from '#/modules/owner-push'
 import type { HashKey, RegistrationChannel } from '#/modules/registration'
 import type { BookingSource, WebhookError } from '#/modules/stays'
@@ -48,6 +49,7 @@ export type HealthcheckPing = () => Promise<
 
 export interface AppServices {
   readonly ownerPush?: OwnerPush
+  readonly guidePhotos?: GuidePhotos
   readonly db: AppDb
   readonly cipher: FieldCipher
   readonly now: () => Date

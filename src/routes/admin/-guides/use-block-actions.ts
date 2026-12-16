@@ -23,6 +23,17 @@ export function useBlockActions(
   const [deleting, setDeleting] = useState<EditorBlock | null>(null)
   const [focus, setFocus] = useState<Focus | null>(null)
 
+  // A refresh can remove the open form (deleted in another tab, or unreadable).
+  // In that case there is no Cancel button left to release the other controls.
+  useEffect(() => {
+    if (
+      editing &&
+      editing !== 'new' &&
+      !blocks.some((b) => b.id === editing && b.content !== null)
+    )
+      setEditing(null)
+  }, [blocks, editing])
+
   // After a move, the moved block's button keeps the focus (the other one when it reached the top or the bottom).
   useEffect(() => {
     if (focus === null || isBusy) return

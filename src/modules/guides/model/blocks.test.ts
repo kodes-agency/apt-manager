@@ -16,6 +16,7 @@ describe('parseBlockInput', () => {
   test('the editor offers every type but video', () => {
     expect(EDITABLE_BLOCK_TYPES).toEqual([
       'text',
+      'photo',
       'steps',
       'checklist',
       'info_card',
@@ -61,7 +62,37 @@ describe('parseBlockInput', () => {
     expect(parsed.ok).toBe(true)
   })
 
-  test('a step with a photo is refused until the media module exists', () => {
+  test('a photo or step can refer to an uploaded image, never to a URL or a row id', () => {
+    const mediaId = crypto.randomUUID()
+    for (const block of [
+      { type: 'photo', content: { caption: both(''), mediaId } },
+      { type: 'photo', content: { caption: both('Gate', 'Вход'), mediaId } },
+      { type: 'steps', content: { steps: [{ text: both('Gate'), mediaId }] } },
+    ]) {
+      expect(parseBlockInput(block)).toEqual({ ok: true, value: block })
+      expect(readStoredBlock(block.type, block.content)).toEqual(block)
+    }
+    for (const id of [
+      '',
+      'not-an-id',
+      'https://images.example.test/x.png',
+      'data:image/png;base64,aa',
+      newId(),
+    ]) {
+      expect(
+        parseBlockInput({
+          type: 'photo',
+          content: { caption: both('Lift'), mediaId: id },
+        }).ok,
+      ).toBe(false)
+    }
+    expect(
+      parseBlockInput({
+        type: 'photo',
+        content: { caption: both('A'.repeat(601)), mediaId },
+      }).ok,
+    ).toBe(false)
+
     const parsed = parseBlockInput({
       type: 'steps',
       content: { steps: [{ text: both('Gate'), mediaId: newId() }] },

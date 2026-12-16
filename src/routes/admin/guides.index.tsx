@@ -5,7 +5,18 @@ import { useState } from 'react'
 import { GUIDE_CATEGORIES } from '#/modules/guides'
 import { getGuidesList } from '#/server/admin/guides'
 import type { GuideListItem } from '#/server/admin/guides-work'
-import { Button, Card, EmptyState, Heading, Lede, Stack } from '#/ui'
+import { ownerPhotoUrl } from './-guides/photo-upload'
+import {
+  Button,
+  Card,
+  EmptyState,
+  Heading,
+  Icon,
+  Stack,
+  Text,
+  TextField,
+  SelectField,
+} from '#/ui'
 import { GuideMetaForm } from './-guides/GuideMetaForm'
 import { GuideStatusPill } from './-guides/GuideStatusPill'
 import { CATEGORY_NAMES, VISIBILITY_NAMES } from './-guides/labels'
@@ -28,6 +39,29 @@ function byPlace(a: GuideListItem, b: GuideListItem): number {
 function GuideRow({ guide }: { readonly guide: GuideListItem }) {
   return (
     <li className="guides-row">
+      <div className="guides-cover" aria-hidden="true">
+        {guide.coverId ? (
+          <img
+            alt=""
+            loading="lazy"
+            src={ownerPhotoUrl(guide.id, guide.coverId, 'thumbnail')}
+          />
+        ) : (
+          <Icon
+            name={
+              guide.category === 'entrance'
+                ? 'key'
+                : guide.category === 'check_out'
+                  ? 'depart'
+                  : guide.category === 'apartment'
+                    ? 'bed'
+                    : guide.category === 'building'
+                      ? 'home'
+                      : 'book'
+            }
+          />
+        )}
+      </div>
       <div className="guides-row__main">
         <Link
           to="/admin/guides/$guideId"
@@ -43,9 +77,6 @@ function GuideRow({ guide }: { readonly guide: GuideListItem }) {
         )}
       </div>
       <ul className="guides-row__facts" aria-label="About this guide">
-        <li>
-          <GuideStatusPill status={guide.status} />
-        </li>
         <li className="guides-chip">
           {guide.apartmentCode === null
             ? 'Shared'
@@ -55,7 +86,15 @@ function GuideRow({ guide }: { readonly guide: GuideListItem }) {
         <li className="guides-chip">
           {guide.blockCount} {guide.blockCount === 1 ? 'block' : 'blocks'}
         </li>
+        {guide.photoCount ? (
+          <li className="guides-chip">
+            <Icon name="photo" />
+            {guide.photoCount} {guide.photoCount === 1 ? 'photo' : 'photos'}
+          </li>
+        ) : null}
       </ul>
+      <GuideStatusPill status={guide.status} />
+      <Icon name="next" className="guides-row__arrow" />
     </li>
   )
 }
@@ -64,24 +103,52 @@ function GuidesPage() {
   const view = Route.useLoaderData()
   const navigate = useNavigate()
   const [isAdding, setIsAdding] = useState(false)
+  const [query, search] = useState('')
+  const [place, filterPlace] = useState('')
+  const [status, filterStatus] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const matching = view.guides.filter(
+    (guide) =>
+      (!status || guide.status === status) &&
+      (!place || (guide.apartmentCode ?? 'shared') === place) &&
+      [
+        guide.title.en,
+        guide.title.bg,
+        CATEGORY_NAMES[guide.category],
+        guide.apartmentCode ?? 'Shared',
+      ].some((label) => label.toLocaleLowerCase().includes(needle)),
+  )
+  const totalPublished = view.guides.filter(
+    (guide) => guide.status === 'published',
+  ).length
   const groups = GUIDE_CATEGORIES.map((category) => ({
     category,
-    guides: view.guides
+    guides: matching
       .filter((guide) => guide.category === category)
       .sort(byPlace),
   })).filter((group) => group.guides.length > 0)
   return (
-    <Stack gap="xl">
-      <Stack gap="sm">
-        <Heading level={1} kicker="Welcome book">
-          Guidebook
-        </Heading>
-        <Lede>
-          Guides for the building, the entrance, the area and each apartment.
-          Guests see published guides only: “before check-in” ones from their
-          first visit, “after check-in” ones once they have checked in.
-        </Lede>
-      </Stack>
+    <Stack gap="lg" className="guides-library">
+      <div className="guides-library__head">
+        <Stack gap="xs">
+          <Heading level={1} kicker="Guest experience">
+            Guidebook
+          </Heading>
+          <Text tone="soft" size="sm">
+            {totalPublished} published · {view.guides.length - totalPublished}{' '}
+            in draft
+          </Text>
+        </Stack>
+        {!isAdding ? (
+          <Button
+            variant="primary"
+            icon="plus"
+            onClick={() => setIsAdding(true)}
+          >
+            New guide
+          </Button>
+        ) : null}
+      </div>
       {isAdding ? (
         <Card as="section" title="New guide" titleLevel={2}>
           <GuideMetaForm
@@ -96,17 +163,63 @@ function GuidesPage() {
             onCancel={() => setIsAdding(false)}
           />
         </Card>
-      ) : (
-        <div>
-          <Button variant="primary" onClick={() => setIsAdding(true)}>
-            New guide
-          </Button>
+      ) : null}
+      {view.guides.length ? (
+        <div className="guides-filter">
+          <TextField
+            type="search"
+            label="Find a guide"
+            placeholder="Search either language"
+            value={query}
+            onChange={(event) => search(event.target.value)}
+          />
+          <SelectField
+            label="Apartment"
+            placeholder={false}
+            options={[
+              { value: '', label: 'All guides' },
+              { value: 'shared', label: 'Shared' },
+              ...view.apartments.map((a) => ({ value: a.code, label: a.code })),
+            ]}
+            value={place}
+            onChange={(event) => filterPlace(event.target.value)}
+          />
+          <SelectField
+            label="Status"
+            placeholder={false}
+            options={[
+              { value: '', label: 'All' },
+              { value: 'published', label: 'Published' },
+              { value: 'draft', label: 'Draft' },
+            ]}
+            value={status}
+            onChange={(event) => filterStatus(event.target.value)}
+          />
         </div>
-      )}
-      {groups.length === 0 ? (
+      ) : null}
+      {view.guides.length && groups.length === 0 ? (
+        <EmptyState
+          title="No matching guides"
+          titleLevel={2}
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => {
+                search('')
+                filterPlace('')
+                filterStatus('')
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        >
+          Try another title or change the filters.
+        </EmptyState>
+      ) : groups.length === 0 ? (
         <EmptyState title="No guides yet" titleLevel={2}>
-          Start with “Getting here” for the area, then the apartment notes with
-          the Wi-Fi and a check-out checklist.
+          Create a draft with directions, a photo of the entrance or a check-out
+          checklist. You decide when guests see it.
         </EmptyState>
       ) : (
         groups.map((group) => (

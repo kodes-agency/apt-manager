@@ -6,6 +6,8 @@ import {
   supportsPushOrigin,
 } from '#/platform/env'
 import type { AlertCredentials } from '#/integrations/aws'
+import { isRailwayBucket } from '#/integrations/bucket'
+import type { GuideBucketConfig } from '#/integrations/bucket'
 import type { Env } from '#/platform/env'
 
 export { PRODUCTION_CODE_PREFIX }
@@ -72,6 +74,7 @@ export interface ContainerConfig {
   /** Explicit opt-in. The booking chat must have only one sender for initial links. */
   readonly guestLinkChatEnabled: boolean
   /** Password-only testing must never grant a device lasting access. */
+  readonly guidePhotos?: GuideBucketConfig
   readonly ownerPushEnabled: boolean
 }
 
@@ -132,6 +135,13 @@ function telegramOf(env: Env): ContainerConfig['telegram'] {
 
 export function containerConfig(env: Env): ContainerConfig {
   const aws = credentialsOf(env)
+  const {
+    GUIDE_PHOTO_BUCKET: bucket,
+    GUIDE_PHOTO_REGION: region,
+    GUIDE_PHOTO_ENDPOINT: endpoint,
+    GUIDE_PHOTO_ACCESS_KEY_ID: accessKeyId,
+    GUIDE_PHOTO_SECRET_ACCESS_KEY: secretAccessKey,
+  } = env
   const isProduction =
     env.RAILWAY_ENVIRONMENT_NAME === PRODUCTION_ENVIRONMENT_NAME
   return {
@@ -154,6 +164,22 @@ export function containerConfig(env: Env): ContainerConfig {
     doorCodesEnabled: env.DOOR_CODES !== 'off',
     guestMessagesEnabled: env.GUEST_MESSAGES !== 'off',
     guestLinkChatEnabled: isProduction && env.GUEST_LINK_CHAT === 'on',
+    ...(bucket &&
+    region &&
+    endpoint &&
+    accessKeyId &&
+    secretAccessKey &&
+    isRailwayBucket(bucket, endpoint, region)
+      ? {
+          guidePhotos: {
+            bucket,
+            region,
+            endpoint,
+            accessKeyId,
+            secretAccessKey,
+          },
+        }
+      : {}),
     ownerPushEnabled:
       env.OWNER_SECOND_FACTOR !== 'off' &&
       supportsPushOrigin(env.BETTER_AUTH_URL),
@@ -187,6 +213,7 @@ export function integrationSwitches(
 ): Readonly<Record<string, boolean | string>> {
   return {
     environment: config.environmentName,
+    guidePhotos: config.guidePhotos !== undefined,
     beds24Writes: config.beds24?.writesEnabled ?? false,
     beds24: config.beds24 !== null,
     switchbot: config.switchbot !== null,

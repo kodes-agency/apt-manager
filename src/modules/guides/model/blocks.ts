@@ -1,16 +1,16 @@
 // The guide blocks (spec 3.5, decision 46), one strict schema per type. Every text holds both languages; one may be
 // empty and then falls back to the other on the guest page. Texts are plain: they are shown as text, never as HTML,
 // so markup typed into them shows as typed. Lengths are capped, and NUL is refused (Postgres jsonb cannot store it).
-// `video` stays in the database check, but nothing here parses it: it comes with the media module, as does a step's
-// photo (the `mediaId` slot exists and must stay empty for now).
+// A photo id must also belong to this guide. The repo checks that inside the locked write.
 import { z } from 'zod'
-import { ROW_ID_PATTERN } from '#/shared/ids'
+import { PHOTO_ID_PATTERN } from '#/modules/media'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
 import { checkLinkUrl } from './link-safety'
 
 export const EDITABLE_BLOCK_TYPES = [
   'text',
+  'photo',
   'steps',
   'checklist',
   'info_card',
@@ -60,13 +60,20 @@ const linkUrl = z
   })
 
 const textContent = z.strictObject({ body: bilingual(MAX_TEXT_LENGTH) })
+const photoId = z.string().regex(PHOTO_ID_PATTERN)
+const photoContent = z.strictObject({
+  mediaId: photoId,
+  caption: z.strictObject({
+    en: plain(MAX_STEP_LENGTH),
+    bg: plain(MAX_STEP_LENGTH),
+  }),
+})
 const stepsContent = z.strictObject({
   steps: z
     .array(
       z.strictObject({
         text: bilingual(MAX_STEP_LENGTH),
-        // The step's photo, a media row id: set by the media module later, never by this editor.
-        mediaId: z.string().regex(ROW_ID_PATTERN).nullable().optional(),
+        mediaId: photoId.nullable().optional(),
       }),
     )
     .min(1)
@@ -88,6 +95,7 @@ const linkButtonContent = z.strictObject({
 
 const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), content: textContent }),
+  z.strictObject({ type: z.literal('photo'), content: photoContent }),
   z.strictObject({ type: z.literal('steps'), content: stepsContent }),
   z.strictObject({ type: z.literal('checklist'), content: checklistContent }),
   z.strictObject({ type: z.literal('info_card'), content: infoCardContent }),
@@ -117,14 +125,16 @@ function issueOf(issue: z.core.$ZodIssue): BlockIssue {
   return { field, message }
 }
 
-function hasPhoto(block: GuideBlockContent): boolean {
-  return (
-    block.type === 'steps' &&
-    block.content.steps.some((step) => step.mediaId != null)
-  )
+export function blockPhotoIds(block: GuideBlockContent | null): string[] {
+  if (block?.type === 'photo') return [block.content.mediaId]
+  if (block?.type === 'steps')
+    return block.content.steps.flatMap((step) =>
+      step.mediaId ? [step.mediaId] : [],
+    )
+  return []
 }
 
-/** Checks a block the owner saves. A step photo is refused until photos can be uploaded. */
+/** Check the shape before the repo validates the actual uploads. */
 export function parseBlockInput(
   value: unknown,
 ): Result<GuideBlockContent, readonly BlockIssue[]> {
@@ -137,8 +147,6 @@ export function parseBlockInput(
     )
     return err(unique)
   }
-  if (hasPhoto(parsed.data))
-    return err([{ field: 'steps', message: 'Photos come later.' }])
   return ok(parsed.data)
 }
 

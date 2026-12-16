@@ -41,6 +41,7 @@
 const worker = /** @type {ServiceWorkerGlobalScope} */ (
   /** @type {unknown} */ (self)
 )
+worker.importScripts('/guide-photos-sw.js')
 const PAGES = 'pages'
 const ASSETS = 'assets'
 const SAVEABLE_PATHS = ['/offline-check']
@@ -88,11 +89,15 @@ const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/i
 // A Home without Wi-Fi (including any older Home) has no Wi-Fi deadline and stays available.
 /** @param {string} key @param {Response} response */
 function expiredPrivatePage(key, response) {
-  const access = ACCESS_PAGE_PATH.test(new URL(key).pathname)
+  const url = new URL(key)
+  const path = url.pathname
+  if (!isSaveablePage(url) && !PHOTO_PATH.test(path)) return true
+  const access = ACCESS_PAGE_PATH.test(path)
+  const guide = GUIDE_PAGE_PATH.test(path) || PHOTO_PATH.test(path)
   const header = response.headers.get(
-    access ? 'x-access-until' : 'x-wifi-until',
+    guide ? 'x-guide-until' : access ? 'x-access-until' : 'x-wifi-until',
   )
-  if (!access && header === null) return false
+  if (!access && !guide && header === null) return false
   const deadline = Number(header)
   return (
     !Number.isFinite(deadline) ||
@@ -103,7 +108,10 @@ function expiredPrivatePage(key, response) {
 /** @param {Cache} cache @param {string} key */
 async function usableCopy(cache, key) {
   const copy = await cache.match(key, { ignoreVary: true })
-  if (copy && expiredPrivatePage(key, copy)) {
+  if (
+    copy &&
+    (expiredPrivatePage(key, copy) || !(await listedPhoto(cache, key, copy)))
+  ) {
     await cache.delete(key, { ignoreVary: true })
     return undefined
   }
@@ -117,7 +125,9 @@ function isSaveablePage(url) {
   if (CHECK_IN_PATH.test(url.pathname)) return false
   return (
     SAVEABLE_PATHS.includes(url.pathname) ||
-    SAVEABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
+    (SAVEABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)) &&
+      (STAY_PAGE_PATH.test(url.pathname) ||
+        ACCESS_PAGE_PATH.test(url.pathname)))
   )
 }
 
@@ -262,14 +272,17 @@ async function forgetListsWithoutPages(pages) {
   )
 }
 
-/** The saved copy as shown: marked, so the page can say it is not fresh. @param {Response} saved */
-async function markSavedCopy(saved) {
+/** @param {Response} saved @param {string} key */
+async function markSavedCopy(saved, key) {
+  const marker = (await completePhotos(key, false, saved).catch(() => false))
+    ? SAVED_COPY_MARKER
+    : '<meta name="saved-copy" content="incomplete">'
   const html = await saved.text()
   const headers = new Headers(saved.headers)
   headers.delete('content-length')
   headers.delete(SAVED_AT_HEADER)
   return new Response(
-    html.replace(/<head(\s[^>]*)?>/i, (head) => `${head}${SAVED_COPY_MARKER}`),
+    html.replace(/<head(\s[^>]*)?>/i, (head) => `${head}${marker}`),
     { status: 200, headers },
   )
 }
@@ -303,10 +316,9 @@ function withTimeout(promise, ms) {
  * @returns {Promise<unknown> | undefined}
  */
 function settleSavedCopy(response, key) {
+  if (PHOTO_PATH.test(new URL(key).pathname)) return settlePhoto(response, key)
   if (response.ok && expiredPrivatePage(key, response))
-    return caches
-      .open(PAGES)
-      .then((cache) => cache.delete(key, { ignoreVary: true }))
+    return caches.open(PAGES).then((cache) => removePageAndPhotos(cache, key))
   if (isStorable(response)) {
     const copy = response.clone()
     return caches
@@ -317,7 +329,7 @@ function settleSavedCopy(response, key) {
   if (GONE.has(response.status)) {
     const entry = STAY_ENTRY_PATH.exec(new URL(key).pathname)
     if (entry) return forgetStay(entry[1])
-    return caches.open(PAGES).then((cache) => cache.delete(key))
+    return caches.open(PAGES).then((cache) => removePageAndPhotos(cache, key))
   }
   return undefined
 }
@@ -343,7 +355,8 @@ function refreshSavedCopy(event, network, key) {
 async function networkFirst(network, key) {
   const savedCopy = async () => {
     const saved = await usableCopy(await caches.open(PAGES), key)
-    return saved ? markSavedCopy(saved) : undefined
+    if (!saved || PHOTO_PATH.test(new URL(key).pathname)) return saved
+    return markSavedCopy(saved, key)
   }
   try {
     const response = await withTimeout(network, NETWORK_TIMEOUT_MS)
@@ -390,7 +403,12 @@ worker.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET' || request.headers.has('range')) return
   const url = new URL(request.url)
-  if (request.mode === 'navigate' && isSaveablePage(url)) {
+  if (
+    (request.mode === 'navigate' && isSaveablePage(url)) ||
+    (url.origin === self.location.origin &&
+      !url.search &&
+      PHOTO_PATH.test(url.pathname))
+  ) {
     const network = fetch(request)
     const key = pageKey(url)
     refreshSavedCopy(event, network, key)
@@ -442,8 +460,11 @@ async function savePageItself(page, fresh) {
   if (!fresh && existing && Date.now() - madeAt(existing) < RECENT_MS)
     return true
   const response = await fetch(page, { cache: 'no-cache' })
-  if (response.ok && expiredPrivatePage(key, response)) {
-    await pages.delete(key, { ignoreVary: true })
+  if (
+    GONE.has(response.status) ||
+    (response.ok && expiredPrivatePage(key, response))
+  ) {
+    await settleSavedCopy(response, key)
     return false
   }
   if (!isStorable(response)) return false
@@ -461,6 +482,7 @@ async function savePageItself(page, fresh) {
  */
 async function savePage(page, assets, fresh) {
   if (!(await savePageItself(page, fresh))) return false
+  if (!(await completePhotos(pageKey(page), true))) return false
   const headFiles = HEAD_FILES.map(
     (path) => new URL(path, self.location.origin),
   )
@@ -532,7 +554,12 @@ async function isStaySaved(stayPath) {
     return false
   const saved = await caches.open(PAGES)
   const copies = await Promise.all(
-    pages.map((path) => usableCopy(saved, `${self.location.origin}${path}`)),
+    pages.map(async (path) => {
+      const key = `${self.location.origin}${path}`
+      return (
+        !!(await usableCopy(saved, key)) && (await completePhotos(key, false))
+      )
+    }),
   )
   return copies.every(Boolean)
 }
@@ -566,7 +593,7 @@ const refreshAgeOf = (path) =>
  * @param {string} path
  * @param {string} lang
  * @param {boolean} refresh an older copy could predate check-in or be in a different language
- * @returns {Promise<'kept' | 'dropped' | 'stop'>}
+ * @returns {Promise<'kept' | 'partial' | 'dropped' | 'stop'>}
  */
 async function saveListedPage(path, lang, refresh) {
   const url = new URL(path, self.location.origin)
@@ -576,13 +603,17 @@ async function saveListedPage(path, lang, refresh) {
   const age = Date.now() - savedAt(existing)
   if (existing && !refresh && age < refreshAgeOf(path)) {
     // Repair an interrupted save from an earlier worker before counting it.
-    if (await saveAssets(assetsIn(await existing.text()))) return 'kept'
+    if (
+      (await saveAssets(assetsIn(await existing.text()))) &&
+      (await saveGuidePictures(key)) === 'kept'
+    )
+      return 'kept'
   }
   if (lang) url.searchParams.set('lang', lang)
   const response = await fetch(url, { cache: 'no-cache' }).catch(() => null)
   if (response === null) return 'stop'
   if (response.ok && expiredPrivatePage(key, response)) {
-    await pages.delete(key, { ignoreVary: true })
+    await removePageAndPhotos(pages, key)
     return 'stop'
   }
   if (isStorable(response)) {
@@ -594,7 +625,7 @@ async function saveListedPage(path, lang, refresh) {
     if (!current || madeAt(current) <= madeAt(response)) {
       await pages.put(key, stamped(response))
     }
-    return 'kept'
+    return saveGuidePictures(key)
   }
   if (GONE.has(response.status)) {
     await settleSavedCopy(response, key)
@@ -614,9 +645,10 @@ async function dropUnlistedGuides(stayPath, listed) {
   const guides = `${self.location.origin}${stayPath}/guides/`
   await Promise.all(
     (await cache.keys())
-      .filter(
-        (request) => request.url.startsWith(guides) && !keep.has(request.url),
-      )
+      .filter((request) => {
+        const key = parentGuide(request.url) ?? request.url
+        return key.startsWith(guides) && !keep.has(key)
+      })
       .map((request) => cache.delete(request)),
   )
 }
@@ -647,11 +679,14 @@ async function saveStay(stayPath, pages, lang) {
     await lists.delete(stayKey(stayPath))
   /** @type {string[]} */
   const kept = []
+  let complete = true
   for (const path of pages) {
     const outcome = await saveListedPage(path, lang, refresh)
     if (outcome === 'stop') return false
-    if (outcome === 'kept') kept.push(path)
+    if (outcome === 'partial') complete = false
+    if (outcome !== 'dropped') kept.push(path)
   }
+  if (!complete) return false
   await lists.put(
     stayKey(stayPath),
     new Response(JSON.stringify({ pages: kept, lang }), {

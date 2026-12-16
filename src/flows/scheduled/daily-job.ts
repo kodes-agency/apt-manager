@@ -11,6 +11,7 @@ import { dailyAccessAlertInput } from '../access-alert-facts'
 import { runDailyAccessChecks } from '../daily-access-checks'
 import { readJobSettings, readRetentionSettings } from '../flow-settings'
 import { purgeExpired } from '../purge-expired'
+import { removeUnusedPhotos } from '../guide-photos'
 import { raiseAlertsFrom } from '../raise-alerts'
 import { recordJobSuccess } from '../run-alert-checks'
 import type { AppServices } from '../services'
@@ -36,6 +37,7 @@ export interface DailyJobResult {
   readonly steps: {
     readonly dailyAccessChecks: StepStatus
     readonly purgeExpired: StepStatus
+    readonly guidePhotoCleanup: StepStatus
   }
 }
 
@@ -94,6 +96,11 @@ export async function dailyJob(services: AppServices): Promise<DailyJobResult> {
     purgeExpired: await runStep(JOB, 'purge-expired', () =>
       purgeExpiredStep(services),
     ),
+    guidePhotoCleanup: await runStep(JOB, 'guide-photo-cleanup', async () => {
+      if (!services.guidePhotos) return 'skipped'
+      const photos = await removeUnusedPhotos(services)
+      return photos.failed > 0 ? 'failed' : 'ok'
+    }),
   }
   logInfo('job_steps', { job: JOB, ...steps })
   if (allClean(Object.values(steps))) {

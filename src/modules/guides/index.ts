@@ -1,5 +1,11 @@
 // The pure door of the guides module (the guidebook, spec 3.5): the block and guide rules, which link opens a web
 // page, and who sees which guide. Safe in the browser: no Drizzle, no repo. The queries are behind index.server.ts.
+export {
+  parseBlockInput,
+  blockPhotoIds,
+  MAX_STEPS,
+  MAX_STEP_LENGTH,
+} from './model/blocks'
 export { GUIDE_CATEGORIES } from './model/code-lists'
 export type { GuideStatus } from './model/code-lists'
 export type {

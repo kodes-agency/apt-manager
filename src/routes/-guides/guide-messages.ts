@@ -13,6 +13,17 @@ export const guideMessages = defineCatalogue({
     categoryApartment: 'Your apartment',
     categoryCheckOut: 'Check-out',
     openGuide: 'Read',
+    progress: '{done} of {total} done',
+    openPhoto: 'Enlarge photo {number} of {total}',
+    photo: 'Photo {number} of {total}',
+    closePhoto: 'Close photo',
+    nextPhoto: 'Next photo',
+    previousPhoto: 'Previous photo',
+    zoom: 'Zoom in',
+    fit: 'Fit to screen',
+    loadingPhoto: 'Loading photo…',
+    missingPhoto: 'Photo unavailable.',
+    retry: 'Try again',
     backHome: 'Back to your stay',
     notFoundTitle: 'This guide is not available',
     notFoundText:
@@ -24,6 +35,8 @@ export const guideMessages = defineCatalogue({
     copied: 'Copied',
     copyFailed: 'Could not copy. Press and hold the text to copy it.',
     newTab: '(opens in a new tab)',
+    incompleteOffline:
+      'This guide may be incomplete offline. Reopen it with an internet connection to save it in full.',
     savedOffline:
       'This guide is saved on your phone and opens without internet.',
     staySavedOffline:
@@ -41,11 +54,24 @@ export const guideMessages = defineCatalogue({
     categoryApartment: 'Вашият апартамент',
     categoryCheckOut: 'Напускане',
     openGuide: 'Прочетете',
+    progress: 'Готови {done} от {total}',
+    openPhoto: 'Увеличете снимка {number} от {total}',
+    photo: 'Снимка {number} от {total}',
+    closePhoto: 'Затворете снимката',
+    nextPhoto: 'Следваща снимка',
+    previousPhoto: 'Предишна снимка',
+    zoom: 'Увеличете',
+    fit: 'Побиране в екрана',
+    loadingPhoto: 'Снимката се зарежда…',
+    missingPhoto: 'Снимката е недостъпна.',
+    retry: 'Опитайте отново',
     backHome: 'Обратно към престоя',
     notFoundTitle: 'Това упътване не е достъпно',
     notFoundText:
       'Може още да не е отворено на този етап от престоя или да е премахнато. Упътванията, които можете да прочетете сега, са на началната страница.',
     stepLabel: 'Стъпка {number}',
+    incompleteOffline:
+      'Част от упътването може да липсва офлайн. Отворете го отново с интернет връзка, за да го запазите изцяло.',
     checklistHint:
       'Отбележете всяко, докато вървите. Нищо не се изпраща на домакина.',
     copy: 'Копирай',

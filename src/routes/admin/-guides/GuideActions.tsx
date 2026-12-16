@@ -4,7 +4,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { deleteGuideFn, publishGuideFn } from '#/server/admin/guides'
 import type { GuideEditorView } from '#/server/admin/guides-work'
-import { Button, Cluster, Dialog, Stack, Text } from '#/ui'
+import { Button, Cluster, Dialog, Stack, Text, Icon } from '#/ui'
 import { ActionStatus } from '../-shared/ActionStatus'
 import { useAdminAction } from '../-shared/use-admin-action'
 import { GuideStatusPill } from './GuideStatusPill'
@@ -14,7 +14,13 @@ const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   not_found: 'This guide no longer exists.',
 }
 
-export function GuideActions({ view }: { readonly view: GuideEditorView }) {
+export function GuideActions({
+  view,
+  editing,
+}: {
+  readonly view: GuideEditorView
+  readonly editing: boolean
+}) {
   const router = useRouter()
   const navigate = useNavigate()
   const { isBusy, line, run } = useAdminAction()
@@ -57,13 +63,21 @@ export function GuideActions({ view }: { readonly view: GuideEditorView }) {
         <GuideStatusPill status={guide.status} />
         <Button
           variant={isPublished ? 'secondary' : 'primary'}
+          disabled={editing && !isPublished}
           isLoading={isBusy}
           onClick={() => void togglePublished()}
         >
           {isPublished ? 'Unpublish' : 'Publish'}
         </Button>
-        <Button variant="danger" onClick={() => setIsDeleting(true)}>
-          Delete guide
+        <Button
+          variant="quiet"
+          aria-label="Delete guide"
+          title="Delete guide"
+          disabled={editing || isBusy}
+          className="guides-delete"
+          onClick={() => setIsDeleting(true)}
+        >
+          <Icon name="trash" />
         </Button>
       </Cluster>
       <ActionStatus line={line} />

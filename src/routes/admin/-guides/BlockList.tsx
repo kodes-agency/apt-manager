@@ -1,5 +1,8 @@
 // The guide's blocks in order, each with move up / move down (buttons, so the keyboard and screen readers can reorder
 // too; focus stays on the moved block), edit and delete (asked first in an in-page dialog), and "Add a block".
+import { useState } from 'react'
+import { blockPhotoIds } from '#/modules/guides'
+import type { EditableBlockType } from '#/modules/guides'
 import type { EditorBlock } from '#/server/admin/guides-work'
 import { Button, Card, Dialog, EmptyState, Stack, Text } from '#/ui'
 import { ActionStatus } from '../-shared/ActionStatus'
@@ -14,6 +17,9 @@ interface Props {
 }
 
 export function BlockList({ guideId, blocks }: Props) {
+  const [initialType, setInitialType] = useState<EditableBlockType>('text')
+  const photoCount = new Set(blocks.flatMap((b) => blockPhotoIds(b.content)))
+    .size
   const {
     isBusy,
     line,
@@ -25,17 +31,77 @@ export function BlockList({ guideId, blocks }: Props) {
     remove,
   } = useBlockActions(guideId, blocks)
 
+  function add(type: EditableBlockType) {
+    setInitialType(type)
+    setEditing('new')
+    requestAnimationFrame(() =>
+      document
+        .getElementById('guides-new')
+        ?.scrollIntoView({ block: 'nearest' }),
+    )
+  }
   return (
     <Stack as="section" gap="md" labelledBy="guide-blocks-heading">
-      <h2 id="guide-blocks-heading" className="ui-heading ui-heading--lg">
-        Blocks
-      </h2>
-      {blocks.length === 0 ? (
-        <EmptyState title="No blocks yet" titleLevel={3}>
-          Add the first block: a text, steps, a checklist, an info card or a
-          link button.
+      <div className="guides-content-head">
+        <h2 id="guide-blocks-heading" className="ui-heading ui-heading--lg">
+          Content
+        </h2>
+        <span>
+          {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'} ·{' '}
+          {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
+        </span>
+      </div>
+      {editing === 'new' ? (
+        <div id="guides-new">
+          <Card as="section" title="New block" titleLevel={3}>
+            <BlockForm
+              guideId={guideId}
+              initialType={initialType}
+              blockId={null}
+              block={null}
+              loadedUpdatedAt={null}
+              onDone={() => setEditing(null)}
+            />
+          </Card>
+        </div>
+      ) : editing === null ? (
+        <div className="guides-add">
+          <Button
+            size="sm"
+            icon="plus"
+            variant="primary"
+            onClick={() => add('text')}
+            disabled={isBusy}
+          >
+            Add a block
+          </Button>
+          <Button
+            size="sm"
+            icon="photo"
+            variant="secondary"
+            onClick={() => add('photo')}
+            disabled={isBusy}
+          >
+            Add photo
+          </Button>
+          <Button
+            size="sm"
+            icon="steps"
+            variant="secondary"
+            onClick={() => add('steps')}
+            disabled={isBusy}
+          >
+            Add steps
+          </Button>
+        </div>
+      ) : null}
+      {blocks.length === 0 && editing === null ? (
+        <EmptyState title="Start your guide" titleLevel={3}>
+          Add a photo of a landmark, write directions step by step, or start
+          with a short welcome.
         </EmptyState>
-      ) : (
+      ) : null}
+      {blocks.length > 0 ? (
         <ol className="guides-blocks" aria-label="Blocks in order">
           {blocks.map((block, index) => (
             <BlockItem
@@ -45,6 +111,7 @@ export function BlockList({ guideId, blocks }: Props) {
               index={index}
               count={blocks.length}
               isBusy={isBusy}
+              isOccupied={editing !== null}
               isEditing={editing === block.id}
               onMove={(direction) => void move(block, direction, index + 1)}
               onEdit={() => setEditing(block.id)}
@@ -53,25 +120,8 @@ export function BlockList({ guideId, blocks }: Props) {
             />
           ))}
         </ol>
-      )}
+      ) : null}
       <ActionStatus line={line} />
-      {editing === 'new' ? (
-        <Card as="section" title="New block" titleLevel={3}>
-          <BlockForm
-            guideId={guideId}
-            blockId={null}
-            block={null}
-            loadedUpdatedAt={null}
-            onDone={() => setEditing(null)}
-          />
-        </Card>
-      ) : (
-        <div>
-          <Button variant="primary" onClick={() => setEditing('new')}>
-            Add a block
-          </Button>
-        </div>
-      )}
       <Dialog
         isOpen={deleting !== null}
         onClose={() => setDeleting(null)}

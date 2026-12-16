@@ -5,8 +5,7 @@
 // from the access page, and reads a guide opened once without a connection. Every page: no CSP violation, no console
 // error, no sideways scroll at 320 and 1440 px, axe WCAG 2.2 AA. Screenshots go to UI_SCREENS_DIR when it is set.
 import { mkdir } from 'node:fs/promises'
-import { createServer, request } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { openConnection } from '../support/offline-connection'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { sql } from 'drizzle-orm'
@@ -199,8 +198,11 @@ async function addBlockInEditor(
   await page.getByRole('button', { name: 'Add a block' }).click()
   const form = page.getByRole('form', { name: 'New block' })
   await form.getByLabel('Block type').selectOption({ label: type })
+  if (type === 'Steps') await form.getByText('Paste several steps').click()
   for (const [label, value] of fields)
     await form.getByLabel(label, { exact: true }).fill(value)
+  if (type === 'Steps')
+    await form.getByRole('button', { name: 'Use these steps' }).click()
   await form.getByRole('button', { name: 'Add block' }).click()
   await form.waitFor({ state: 'hidden' })
 }
@@ -449,37 +451,9 @@ describe('the guest after check-in', () => {
   )
 })
 
-// The browser reaches the server through a small proxy the test can close: no connection, as in airplane mode.
-async function openConnection(): Promise<{
-  readonly url: string
-  readonly cut: () => void
-}> {
-  const proxy = createServer((incoming, outgoing) => {
-    const upstream = request(
-      new URL(incoming.url ?? '/', server.url),
-      { method: incoming.method, headers: incoming.headers },
-      (reply) => {
-        outgoing.writeHead(reply.statusCode ?? 502, reply.headers)
-        reply.pipe(outgoing)
-      },
-    )
-    upstream.on('error', () => outgoing.destroy())
-    incoming.pipe(upstream)
-  })
-  await new Promise<void>((resolve) => proxy.listen(0, 'localhost', resolve))
-  const { port } = proxy.address() as AddressInfo
-  return {
-    url: `http://localhost:${port}`,
-    cut: () => {
-      proxy.close()
-      proxy.closeAllConnections()
-    },
-  }
-}
-
 describe('without a connection', () => {
   test('a guide opened once still opens', async () => {
-    const connection = await openConnection()
+    const connection = await openConnection(server)
     const context = await browser.newContext({
       viewport: { width: 390, height: HEIGHT },
     })
@@ -505,7 +479,7 @@ describe('without a connection', () => {
       departureIn: 2,
       checkedIn: true,
     })
-    const connection = await openConnection()
+    const connection = await openConnection(server)
     const context = await browser.newContext({
       viewport: { width: 390, height: HEIGHT },
     })

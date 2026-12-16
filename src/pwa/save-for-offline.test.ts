@@ -70,3 +70,14 @@ test('a worker that never answers cannot confirm an offline copy', async () => {
   expect(await device.result).toBe('failed')
   expect(device.listening()).toBe(0)
 })
+
+test('an incomplete saved page never signals a successful save', async () => {
+  vi.stubGlobal('document', {
+    querySelector: (q: string) => (q.includes('saved-copy') ? {} : null),
+  })
+  expect(await saveForOffline()).toBe('failed')
+  vi.stubGlobal('document', {
+    querySelector: (q: string) => (q === 'meta[name="saved-copy"]' ? {} : null),
+  })
+  expect(await saveForOffline()).toBe('offline-copy')
+})

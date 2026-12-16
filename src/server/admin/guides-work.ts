@@ -4,7 +4,7 @@
 import type { AppServices } from '#/flows/services'
 import {
   addBlock,
-  countBlocksByGuide,
+  summarizeBlocksByGuide,
   createGuide,
   deleteBlock,
   deleteGuide,
@@ -40,6 +40,8 @@ export interface GuideListItem {
   readonly status: GuideStatus
   readonly sortOrder: number
   readonly blockCount: number
+  readonly photoCount: number
+  readonly coverId: string | null
   readonly updatedAt: string
 }
 
@@ -53,7 +55,7 @@ export async function loadGuidesList(
 ): Promise<GuidesListView> {
   const [guides, counts, apartments] = await Promise.all([
     listGuides(services.db),
-    countBlocksByGuide(services.db),
+    summarizeBlocksByGuide(services.db),
     listApartments(services.db),
   ])
   const codes = new Map(apartments.map((a) => [a.id, a.code]))
@@ -70,7 +72,9 @@ export async function loadGuidesList(
       visibility: guide.visibility,
       status: guide.status,
       sortOrder: guide.sortOrder,
-      blockCount: counts.get(guide.id) ?? 0,
+      blockCount: counts.get(guide.id)?.blocks ?? 0,
+      photoCount: counts.get(guide.id)?.photos.size ?? 0,
+      coverId: counts.get(guide.id)?.photos.values().next().value ?? null,
       updatedAt: guide.updatedAt.toISOString(),
     })),
     apartments: apartments.map(({ id, code }) => ({ id, code })),
@@ -82,7 +86,7 @@ export interface EditorBlock {
   readonly type: string
   /** When the block was last saved; sent back with an edit, which is refused if the block changed since. */
   readonly updatedAt: string
-  /** Null for a block the editor cannot show (a video, coming with the media module). */
+  /** Null for a block the editor cannot show (a video or an invalid block). */
   readonly content: GuideBlockContent | null
 }
 

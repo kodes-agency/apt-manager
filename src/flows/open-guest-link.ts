@@ -55,6 +55,8 @@ export interface OpenGuestLinkInput {
   readonly token: string
   /** The client address (`X-Real-IP` from Railway's edge), or null when there is none. Never logged. */
   readonly clientKey: string | null
+  /** Subresources must pass the same checks, without recording a visit or notifying the owner. */
+  readonly asset?: boolean
 }
 
 export type OpenGuestLinkOutcome =
@@ -62,6 +64,7 @@ export type OpenGuestLinkOutcome =
       readonly kind: 'ok'
       readonly stayId: string
       readonly linkId: string
+      readonly linkUntil: number
       /** A cancelled stay with a protected code: the page shows a neutral notice. */
       readonly held: boolean
     }
@@ -93,12 +96,17 @@ export async function openGuestLink(
       now,
     )
   }
-  if (!resolved.value.held && (await recordLinkOpen(deps.db, link, now)))
+  if (
+    !input.asset &&
+    !resolved.value.held &&
+    (await recordLinkOpen(deps.db, link, now))
+  )
     deps.onFirstOpen?.()
   return {
     kind: 'ok',
     stayId: resolved.value.stayId,
     linkId: link.id,
+    linkUntil: link.expiresAt.getTime() + 1,
     held: resolved.value.held,
   }
 }

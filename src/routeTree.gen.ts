@@ -30,11 +30,13 @@ import { Route as AdminGuidesIndexRouteImport } from './routes/admin/guides.inde
 import { Route as AdminGuidesGuideIdRouteImport } from './routes/admin/guides.$guideId'
 import { Route as AdminStaysStayIdRouteImport } from './routes/admin/stays.$stayId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiGuidePhotosGuideIdRouteImport } from './routes/api/guide-photos.$guideId'
 import { Route as STokenIndexRouteImport } from './routes/s.$token/index'
 import { Route as STokenAccessRouteImport } from './routes/s.$token/access'
 import { Route as STokenCheckInRouteImport } from './routes/s.$token/check-in'
 import { Route as STokenReportRouteImport } from './routes/s.$token/report'
 import { Route as STokenGuidesSlugRouteImport } from './routes/s.$token/guides.$slug'
+import { Route as STokenPhotosSlugPhotoIdRouteImport } from './routes/s.$token/photos.$slug.$photoId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -141,6 +143,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGuidePhotosGuideIdRoute = ApiGuidePhotosGuideIdRouteImport.update({
+  id: '/api/guide-photos/$guideId',
+  path: '/api/guide-photos/$guideId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenIndexRoute = STokenIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -166,6 +173,11 @@ const STokenGuidesSlugRoute = STokenGuidesSlugRouteImport.update({
   path: '/guides/$slug',
   getParentRoute: () => STokenRouteRoute,
 } as any)
+const STokenPhotosSlugPhotoIdRoute = STokenPhotosSlugPhotoIdRouteImport.update({
+  id: '/photos/$slug/$photoId',
+  path: '/photos/$slug/$photoId',
+  getParentRoute: () => STokenRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -188,12 +200,14 @@ export interface FileRoutesByFullPath {
   '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/guide-photos/$guideId': typeof ApiGuidePhotosGuideIdRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
   '/s/$token/report': typeof STokenReportRoute
   '/admin/guides/': typeof AdminGuidesIndexRoute
   '/s/$token/': typeof STokenIndexRoute
   '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
+  '/s/$token/photos/$slug/$photoId': typeof STokenPhotosSlugPhotoIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -214,12 +228,14 @@ export interface FileRoutesByTo {
   '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/guide-photos/$guideId': typeof ApiGuidePhotosGuideIdRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
   '/s/$token/report': typeof STokenReportRoute
   '/admin/guides': typeof AdminGuidesIndexRoute
   '/s/$token': typeof STokenIndexRoute
   '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
+  '/s/$token/photos/$slug/$photoId': typeof STokenPhotosSlugPhotoIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -243,12 +259,14 @@ export interface FileRoutesById {
   '/admin/guides/$guideId': typeof AdminGuidesGuideIdRoute
   '/admin/stays/$stayId': typeof AdminStaysStayIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/guide-photos/$guideId': typeof ApiGuidePhotosGuideIdRoute
   '/s/$token/access': typeof STokenAccessRoute
   '/s/$token/check-in': typeof STokenCheckInRoute
   '/s/$token/report': typeof STokenReportRoute
   '/admin/guides/': typeof AdminGuidesIndexRoute
   '/s/$token/': typeof STokenIndexRoute
   '/s/$token/guides/$slug': typeof STokenGuidesSlugRoute
+  '/s/$token/photos/$slug/$photoId': typeof STokenPhotosSlugPhotoIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -273,12 +291,14 @@ export interface FileRouteTypes {
     | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/api/guide-photos/$guideId'
     | '/s/$token/access'
     | '/s/$token/check-in'
     | '/s/$token/report'
     | '/admin/guides/'
     | '/s/$token/'
     | '/s/$token/guides/$slug'
+    | '/s/$token/photos/$slug/$photoId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -299,12 +319,14 @@ export interface FileRouteTypes {
     | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/api/guide-photos/$guideId'
     | '/s/$token/access'
     | '/s/$token/check-in'
     | '/s/$token/report'
     | '/admin/guides'
     | '/s/$token'
     | '/s/$token/guides/$slug'
+    | '/s/$token/photos/$slug/$photoId'
   id:
     | '__root__'
     | '/'
@@ -327,12 +349,14 @@ export interface FileRouteTypes {
     | '/admin/guides/$guideId'
     | '/admin/stays/$stayId'
     | '/api/auth/$'
+    | '/api/guide-photos/$guideId'
     | '/s/$token/access'
     | '/s/$token/check-in'
     | '/s/$token/report'
     | '/admin/guides/'
     | '/s/$token/'
     | '/s/$token/guides/$slug'
+    | '/s/$token/photos/$slug/$photoId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -346,6 +370,7 @@ export interface RootRouteChildren {
   AdminUiRoute: typeof AdminUiRoute
   WebhooksBeds24Route: typeof WebhooksBeds24Route
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiGuidePhotosGuideIdRoute: typeof ApiGuidePhotosGuideIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -497,6 +522,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/guide-photos/$guideId': {
+      id: '/api/guide-photos/$guideId'
+      path: '/api/guide-photos/$guideId'
+      fullPath: '/api/guide-photos/$guideId'
+      preLoaderRoute: typeof ApiGuidePhotosGuideIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/s/$token/': {
       id: '/s/$token/'
       path: '/'
@@ -530,6 +562,13 @@ declare module '@tanstack/react-router' {
       path: '/guides/$slug'
       fullPath: '/s/$token/guides/$slug'
       preLoaderRoute: typeof STokenGuidesSlugRouteImport
+      parentRoute: typeof STokenRouteRoute
+    }
+    '/s/$token/photos/$slug/$photoId': {
+      id: '/s/$token/photos/$slug/$photoId'
+      path: '/photos/$slug/$photoId'
+      fullPath: '/s/$token/photos/$slug/$photoId'
+      preLoaderRoute: typeof STokenPhotosSlugPhotoIdRouteImport
       parentRoute: typeof STokenRouteRoute
     }
   }
@@ -573,6 +612,7 @@ interface STokenRouteRouteChildren {
   STokenReportRoute: typeof STokenReportRoute
   STokenIndexRoute: typeof STokenIndexRoute
   STokenGuidesSlugRoute: typeof STokenGuidesSlugRoute
+  STokenPhotosSlugPhotoIdRoute: typeof STokenPhotosSlugPhotoIdRoute
 }
 
 const STokenRouteRouteChildren: STokenRouteRouteChildren = {
@@ -581,6 +621,7 @@ const STokenRouteRouteChildren: STokenRouteRouteChildren = {
   STokenReportRoute: STokenReportRoute,
   STokenIndexRoute: STokenIndexRoute,
   STokenGuidesSlugRoute: STokenGuidesSlugRoute,
+  STokenPhotosSlugPhotoIdRoute: STokenPhotosSlugPhotoIdRoute,
 }
 
 const STokenRouteRouteWithChildren = STokenRouteRoute._addFileChildren(
@@ -598,6 +639,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminUiRoute: AdminUiRoute,
   WebhooksBeds24Route: WebhooksBeds24Route,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiGuidePhotosGuideIdRoute: ApiGuidePhotosGuideIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

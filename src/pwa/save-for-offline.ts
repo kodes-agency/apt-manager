@@ -141,7 +141,12 @@ export interface SaveOptions {
 export async function saveForOffline(
   options: SaveOptions = {},
 ): Promise<OfflineSaveResult> {
-  if (isSavedCopy()) return 'offline-copy'
+  if (isSavedCopy())
+    return document.querySelector(
+      'meta[name="saved-copy"][content="incomplete"]',
+    )
+      ? 'failed'
+      : 'offline-copy'
   if (!('serviceWorker' in navigator) || !('caches' in window))
     return 'unsupported'
   askToKeepSavedPages()
