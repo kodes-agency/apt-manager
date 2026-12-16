@@ -3,6 +3,8 @@ import {
   calendarSpan,
   changesOn,
   daySummary,
+  departureConflict,
+  leaving,
   matchesStay,
   weekOf,
 } from './agenda'
@@ -33,6 +35,31 @@ describe('owner agenda', () => {
         days,
       ),
     ).toEqual({ start: 6, length: 2 })
+  })
+  test.each(['2027-01-12', '2027-02-04'])(
+    'uses booked dates when an old departure of %s is outside a changed booking',
+    (leftEarlyOn) => {
+      const moved = { ...sample, leftEarlyOn }
+      expect(departureConflict(moved)).toBe(true)
+      expect(leaving(moved)).toBe(sample.departureOn)
+      expect(calendarSpan(moved, weekOf(sample.arrivalOn, 0))).toEqual({
+        start: 1,
+        length: 4,
+      })
+      expect(daySummary([moved], sample.departureOn)).toEqual({
+        arrivals: 0,
+        departures: 1,
+        overnight: 0,
+      })
+      expect(changesOn([moved], leftEarlyOn)).toEqual([])
+    },
+  )
+  test('the two endpoint days allowed by the owner form are valid', () => {
+    for (const leftEarlyOn of [sample.arrivalOn, sample.departureOn]) {
+      const stay = { ...sample, leftEarlyOn }
+      expect(departureConflict(stay)).toBe(false)
+      expect(leaving(stay)).toBe(leftEarlyOn)
+    }
   })
   test('a turnover is one arrival and one departure, with only the new visit staying overnight', () => {
     const turnover = { ...sample, arrivalOn: today }

@@ -168,6 +168,17 @@
 .reservations {
   min-width: 0;
 }
+.past-pages,
+.past-pages > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.past-pages {
+  justify-content: space-between;
+  margin-block: 0.85rem;
+}
 .reservations__head {
   gap: 0.6rem;
   flex-wrap: wrap;
@@ -375,7 +386,13 @@
     width: 100%;
   }
   .booking__warn span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @media (max-width: 40rem) {

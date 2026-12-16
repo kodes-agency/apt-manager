@@ -151,6 +151,11 @@ describe('with the second factor switched off', () => {
         .getByRole('button', { name: 'Add a passkey on this device' })
         .count(),
     ).toBe(0)
+    await page.goto(`${url}/admin/notifications`)
+    await expect(page.getByText('Phone notifications are paused')).toBeVisible()
+    expect(
+      await page.getByRole('button', { name: 'Turn on notifications' }).count(),
+    ).toBe(0)
     await context.close()
   })
 })

@@ -178,6 +178,7 @@ function ResolveForm({ problem }: { readonly problem: AdminProblemItem }) {
     <Stack gap="sm">
       <TextAreaField
         id={noteId}
+        data-problem-note=""
         label="Note (optional)"
         hint="For yourself: what was done. The guest does not see it."
         rows={3}

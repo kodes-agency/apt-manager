@@ -84,9 +84,8 @@ ownerWorker.addEventListener('push', (event) => {
   const display = ownerWorker.registration.showNotification('Elegance Expo', {
     body: words(notice),
     icon: '/icons/owner-192.png',
-    tag:
-      'expo-' +
-      (path === '/admin/activity' ? notice.kind : path.split('/').pop()),
+    // One notification per independently delivered group. A subsequent routine
+    // reminder must not replace an urgent one that the owner has yet to see.
     data: { path },
   })
   const nav = ownerWorker.navigator
@@ -98,6 +97,34 @@ ownerWorker.addEventListener('push', (event) => {
       : Promise.resolve()
   event.waitUntil(Promise.all([display, badge.catch(() => undefined)]))
 })
+
+/**
+ * An offline document can occupy the same URL with no inbox listener. Check
+ * before consuming the click on focus, without navigating over a live form.
+ * @param {WindowClient} client
+ * @param {string} path
+ * @returns {Promise<boolean>}
+ */
+function readyForTap(client, path) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => finish(false), 650)
+    /** @param {boolean} ready */
+    function finish(ready) {
+      clearTimeout(timer)
+      channel.port1.close()
+      resolve(ready)
+    }
+    // Older pages reply 'ready' without checking for an expired session.
+    channel.port1.onmessage = (event) => finish(event.data === 'authorized')
+    try {
+      client.postMessage({ type: 'owner-inbox-ready', path }, [channel.port2])
+    } catch {
+      // The window closed between matching and posting.
+      finish(false)
+    }
+  })
+}
 
 ownerWorker.addEventListener('notificationclick', (event) => {
   event.notification.close()
@@ -117,10 +144,16 @@ ownerWorker.addEventListener('notificationclick', (event) => {
       const windows = await ownerWorker.clients.matchAll({ type: 'window' })
       // Never navigate over an unsaved form or a guest's page.
       const open = windows.find((client) => client.url === url)
-      if (open) {
-        open.postMessage({ type: 'owner-inbox' })
-        await open.focus()
-      } else await ownerWorker.clients.openWindow(url)
+      if (open && (await readyForTap(open, path))) {
+        try {
+          await open.focus()
+          open.postMessage({ type: 'owner-inbox', path })
+          return
+        } catch {
+          // A disappearing window should not swallow the tap.
+        }
+      }
+      await ownerWorker.clients.openWindow(url)
     })(),
   )
 })

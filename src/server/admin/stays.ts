@@ -47,11 +47,16 @@ export const getAdminOverview = createServerFn({ method: 'GET' })
 
 export const getStaysList = createServerFn({ method: 'GET' })
   .middleware([adminAuth])
-  .validator(z.object({ show: z.enum(['current', 'past']) }))
+  .validator(
+    z.object({
+      show: z.enum(['current', 'past']),
+      page: z.int().positive().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
     const services = getServices()
     const [list, apartments] = await Promise.all([
-      loadStaysList(services, data.show),
+      loadStaysList(services, data.show, data.page),
       listApartments(services.db),
     ])
     return { ...list, apartmentCodes: apartments.map((a) => a.code).sort() }

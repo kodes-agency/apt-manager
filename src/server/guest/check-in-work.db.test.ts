@@ -14,14 +14,24 @@ import {
   insertStay,
   personalValuesIn,
 } from '#/flows/check-in-flows.test-support'
+import {
+  fakeOwnerPush,
+  pushSubscription,
+} from '#/integrations/fakes/owner-push'
+import { preparePush, changePushDevice } from '#/flows/owner-push'
+import { runEvery5Minutes } from '#/flows/scheduled/every-5-minutes'
+import { raiseDirect } from '#/flows/alert-flows.test-support'
 import { insertPoint } from '#/flows/access-flows.test-support'
 import {
   KEYPAD_A10,
+  PING_URL,
+  lastSuccess,
   putSetting,
   putStayTimes,
   resetJobTables,
   testServices,
 } from '#/flows/scheduled/jobs.test-support'
+import { reconcileAfterCheckIn } from '#/flows/scheduled/run-now'
 import type { StartLater } from '#/flows/scheduled/run-now'
 import {
   acceptRules,
@@ -376,6 +386,123 @@ describe('the whole path', () => {
     })
   })
 
+  test('a guest submit notifies once and the scheduled job retries both kinds of push independently of email and Telegram', async () => {
+    await putStayTimes()
+    await insertPoint({ deviceId: KEYPAD_A10 })
+    const owner = 'push-guest-owner'
+    await db.execute(
+      sql`insert into auth_user(id,name,email) values (${owner},'Test','push@example.test')`,
+    )
+    try {
+      const ownerPush = fakeOwnerPush()
+      const t = testServices(NOW, { cipher, ownerPush })
+      const earlier = {
+        ...t.services,
+        now: () => new Date(NOW.getTime() - 1000),
+      }
+      const ready = await preparePush(owner, null, earlier)
+      if (!ready.ok) throw Error('missing test owner setup')
+      const pair = await changePushDevice(
+        owner,
+        {
+          intent: 'pair',
+          platform: 'iPhone',
+          preference: 'all',
+          applicationKey: ready.publicKey,
+          subscription: pushSubscription(
+            'https://web.push.apple.com/synthetic',
+          ),
+        },
+        earlier,
+      )
+      expect(pair.ok).toBe(true)
+      const stayId = await insertStay({
+        arrivalOn: '2027-01-20',
+        departureOn: '2027-01-22',
+      })
+      const guestId = await leadOf(stayId)
+      await acceptRules(t.services, stayId, 2)
+      await confirmGuestCard(t.services, stayId, { guestId, identity: BG_LEAD })
+      ownerPush.next.push('retry')
+      expect(await submitForm(t.services, stayId, later)).toEqual({
+        kind: 'ok',
+        newlyCompleted: true,
+      })
+      await backgroundDone()
+      expect(ownerPush.calls.map((c) => c.message.kind)).toEqual(['completed'])
+      expect(await submitForm(t.services, stayId, later)).toEqual({
+        kind: 'ok',
+        newlyCompleted: false,
+      })
+      await backgroundDone()
+      expect(ownerPush.calls).toHaveLength(1)
+      await raiseDirect({ kind: 'sync_failing', source: 'pull' }, NOW)
+      ownerPush.next.push('retry', 'retry')
+      expect((await runEvery5Minutes(t.services, later)).status).toBe('done')
+      await backgroundDone()
+      expect(
+        ownerPush.calls
+          .slice(1)
+          .map((c) => c.message.kind)
+          .sort(),
+      ).toEqual(['alerts', 'completed'])
+      expect(t.telegram.sent).toHaveLength(1)
+      expect(t.email.sent).toHaveLength(1)
+      expect(await lastSuccess('every-5-minutes')).toBe(NOW.toISOString())
+      expect(t.ping.urls()).toEqual([PING_URL])
+      const again = {
+        ...t.services,
+        now: () => new Date(NOW.getTime() + 300_000),
+      }
+      // Keep the push provider occupied while a separate check-in needs the
+      // five-minute lease. No retries or clock advances may be necessary.
+      const duringPush: string[] = []
+      const outcome = await runEvery5Minutes(
+        {
+          ...again,
+          ownerPush: {
+            ...ownerPush,
+            send: async (request) => {
+              if (request.message.kind === 'completed') {
+                duringPush.push(
+                  await reconcileAfterCheckIn(again, stayId, later),
+                )
+              }
+              return ownerPush.send(request)
+            },
+          },
+        },
+        later,
+      )
+      await backgroundDone()
+      expect(duringPush).toEqual(['done'])
+      expect(outcome.status).toBe('done')
+      expect(
+        ownerPush.calls
+          .slice(3)
+          .map((c) => c.message.kind)
+          .sort(),
+      ).toEqual(['alerts', 'completed'])
+      expect(
+        (
+          await runEvery5Minutes(
+            {
+              ...again,
+              now: () => new Date(NOW.getTime() + 600_000),
+            },
+            later,
+          )
+        ).status,
+      ).toBe('done')
+      await backgroundDone()
+      expect(ownerPush.calls).toHaveLength(5)
+      expect(t.telegram.sent).toHaveLength(1)
+      expect(t.email.sent).toHaveLength(1)
+    } finally {
+      await backgroundDone()
+      await db.execute(sql`delete from auth_user where id=${owner}`)
+    }
+  })
   test('the submit that completes check-in starts the door code at once, without the 5-minute job', async () => {
     await putStayTimes()
     await insertPoint({ deviceId: KEYPAD_A10 })

@@ -9,6 +9,7 @@ import {
   markCheckInReleased,
 } from '#/modules/check-in/index.server'
 import { editGuest, enterGuest } from './admin-guests'
+import { listGuestActivity } from './list-upcoming-stays'
 import type { AdminGuestsDeps } from './admin-guests'
 import {
   BG_LEAD,
@@ -62,8 +63,7 @@ async function releasedStay(): Promise<string> {
   return stayId
 }
 
-/** A stay checked in by the guest: lead confirmed, rules accepted, submitted. Returns the lead's id. */
-async function guestCheckedIn(stayId: string): Promise<string> {
+async function guestReadyToSubmit(stayId: string): Promise<string> {
   const draft = valueOf(
     await saveGuestDraft(
       { stayId, isLead: true, entryMethod: 'typed', identity: BG_LEAD },
@@ -77,9 +77,14 @@ async function guestCheckedIn(stayId: string): Promise<string> {
     ),
   )
   valueOf(await acceptCheckInHouseRules({ stayId, version: 3 }, deps))
+  return draft.guest.id
+}
+
+async function guestCheckedIn(stayId: string): Promise<string> {
+  const guestId = await guestReadyToSubmit(stayId)
   valueOf(await submitCheckIn({ stayId }, deps))
   await db.execute(sql`truncate audit_log`)
-  return draft.guest.id
+  return guestId
 }
 
 describe('enterGuest', () => {
@@ -112,12 +117,75 @@ describe('enterGuest', () => {
         action: 'check_in_completed',
         subjectType: 'stay',
         subjectId: stayId,
-        details: { guestCount: 1 },
+        details: { guestCount: 1, checkInId: (await checkInRow(stayId))?.id },
       },
     ])
     expect(personalValuesIn(JSON.stringify(await guestRows(stayId)))).toEqual(
       [],
     )
+  })
+
+  test('an owner finishing a guest draft is never reported as a guest submission', async () => {
+    const stayId = await insertStay()
+    await guestReadyToSubmit(stayId)
+    expect(
+      valueOf(
+        await enterGuest({ stayId, isLead: false, identity: DE_ADULT }, deps),
+      ).checkInCompleted,
+    ).toBe(true)
+    expect((await checkInRow(stayId))?.completed_by).toBe('owner')
+    expect(
+      (await auditRows()).filter((a) => a.action === 'check_in_completed'),
+    ).toMatchObject([{ actor: 'owner', subjectId: stayId }])
+    expect(await listGuestActivity(db, NOW, 1)).toEqual([])
+  })
+
+  test('a guest finishing an owner-entered lead is reported once, with the right actor', async () => {
+    const stayId = await insertStay()
+    valueOf(await enterGuest({ stayId, isLead: true, identity: BG_LEAD }, deps))
+    valueOf(await acceptCheckInHouseRules({ stayId, version: 3 }, deps))
+    expect(valueOf(await submitCheckIn({ stayId }, deps)).newlyCompleted).toBe(
+      true,
+    )
+    valueOf(
+      await enterGuest({ stayId, isLead: false, identity: DE_ADULT }, deps),
+    )
+    expect((await checkInRow(stayId))?.completed_by).toBe('guest')
+    expect(
+      (await auditRows()).filter((a) => a.action === 'check_in_completed'),
+    ).toMatchObject([{ actor: 'guest', subjectId: stayId }])
+    expect(await listGuestActivity(db, NOW, 1)).toMatchObject([
+      { stayId, kind: 'completed' },
+    ])
+  })
+
+  test('releasing access after owner entry never waives acceptance for a guest submission', async () => {
+    const stayId = await insertStay()
+    valueOf(await enterGuest({ stayId, isLead: true, identity: BG_LEAD }, deps))
+    const checkIn = await getOrCreateCheckIn(db, stayId)
+    await markCheckInReleased(db, checkIn.id, { at: NOW })
+    const newer = { ...deps, currentHouseRulesVersion: 4 }
+    expect(await submitCheckIn({ stayId }, deps)).toMatchObject({
+      ok: false,
+      error: { kind: 'blocked', blockers: ['house_rules_not_accepted'] },
+    })
+    valueOf(await acceptCheckInHouseRules({ stayId, version: 3 }, deps))
+    expect(await submitCheckIn({ stayId }, newer)).toMatchObject({
+      ok: false,
+      error: { kind: 'blocked', blockers: ['house_rules_outdated'] },
+    })
+    expect((await checkInRow(stayId))?.status).toBe('released')
+    expect(
+      (await auditRows()).filter((a) => a.action === 'check_in_completed'),
+    ).toEqual([])
+    expect(await listGuestActivity(db, NOW, 1)).toEqual([])
+    valueOf(await acceptCheckInHouseRules({ stayId, version: 4 }, newer))
+    expect(valueOf(await submitCheckIn({ stayId }, newer)).newlyCompleted).toBe(
+      true,
+    )
+    expect(await listGuestActivity(db, NOW, 1)).toMatchObject([
+      { stayId, kind: 'completed' },
+    ])
   })
 
   test('a lead entered on a not-started check-in still waits for the house rules', async () => {

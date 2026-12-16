@@ -336,7 +336,8 @@ export async function submitForm(
   if (result.ok) {
     if (result.value.newlyCompleted) {
       startLater(() => reconcileAfterCheckIn(services, stayId, startLater))
-      if (services.ownerPush) startLater(() => deliverOwnerActivity(services))
+      if (services.ownerPush)
+        startLater(() => deliverOwnerActivity(services, startLater))
     }
     return { kind: 'ok', newlyCompleted: result.value.newlyCompleted }
   }

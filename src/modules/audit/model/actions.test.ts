@@ -13,6 +13,18 @@ const ROW = newId()
 const OTHER_ROW = newId()
 
 describe('audit action catalogue', () => {
+  test('completion details accept the original format and a valid check-in reference only', () => {
+    const schema = auditDetailsSchema('check_in_completed')
+    const legacy = { guestCount: 1, houseRulesVersion: 3 }
+    expect(schema.parse(legacy)).toEqual(legacy)
+    expect(schema.parse({ ...legacy, checkInId: ROW })).toEqual({
+      ...legacy,
+      checkInId: ROW,
+    })
+    expect(
+      schema.safeParse({ ...legacy, checkInId: 'not a row id' }).success,
+    ).toBe(false)
+  })
   test('lists the actions the docs require', () => {
     for (const action of [
       'guest_data_viewed',

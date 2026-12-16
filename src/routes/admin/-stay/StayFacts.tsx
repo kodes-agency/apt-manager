@@ -3,6 +3,7 @@
 import type { StayDetail } from '#/server/admin/stays-work'
 import { Card, FactList, formatDay, formatSofiaDateTime } from '#/ui'
 import { STAY_STATUS_WORDS } from './status-words'
+import { departureConflict } from './agenda'
 
 const CHANNELS: Readonly<Record<string, string>> = {
   airbnb: 'Airbnb',
@@ -25,7 +26,9 @@ export function StayFacts({ detail }: { readonly detail: StayDetail }) {
       ? `Did not arrive (marked by ${stay.noShow.by === 'owner' ? 'you' : 'Beds24'})`
       : null,
     stay.leftEarlyOn
-      ? `Left early on ${formatDay(stay.leftEarlyOn, 'en')}`
+      ? departureConflict(stay)
+        ? `The early departure on ${formatDay(stay.leftEarlyOn, 'en')} is outside the current booking. Correct or clear it in Arrival and times.`
+        : `Left early on ${formatDay(stay.leftEarlyOn, 'en')}`
       : null,
   ].filter((line): line is string => line !== null)
   return (

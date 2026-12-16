@@ -20,6 +20,8 @@ import {
 } from '../access-alert-facts'
 import { deliverAlerts } from '../deliver-alerts'
 import { deliverOwnerPush, deliverOwnerActivity } from '../owner-push'
+import { startAfterResponse } from './start-later'
+import type { StartLater } from './start-later'
 import { raiseDoorCodePauseAlerts } from '../door-code-pause-alerts'
 import { readJobSettings } from '../flow-settings'
 import type { JobSettings } from '../flow-settings'
@@ -273,10 +275,6 @@ async function deliverStep({
     notifiers: services.notifiers,
     ...(isPaused(pauses, 'door_codes') ? { holdRepeats: isDoorCodeAlert } : {}),
   })
-  await Promise.all([
-    deliverOwnerPush(services),
-    deliverOwnerActivity(services),
-  ])
   const { telegram, email } = services.notifiers
   if (services.isProduction && telegram === undefined && email === undefined)
     return notConfigured(services, JOB, 'deliver-alerts', 'alert_channel')
@@ -367,8 +365,11 @@ class StepsFailed extends Error {
   }
 }
 
-export function runEvery5Minutes(services: AppServices): Promise<JobOutcome> {
-  return runJob(
+export async function runEvery5Minutes(
+  services: AppServices,
+  startLater: StartLater = startAfterResponse,
+): Promise<JobOutcome> {
+  const result = await runJob(
     JOB,
     async () => {
       const { steps, clean } = await every5Minutes(services)
@@ -384,4 +385,13 @@ export function runEvery5Minutes(services: AppServices): Promise<JobOutcome> {
       ...scheduledJobTimes(JOB, EVERY_5_MINUTES_DEADLINE_MS),
     },
   )
+  // Cron also holds a local lock until this function returns. Release both
+  // locks before push so a slow retry cannot delay the next door or alert run.
+  // A concurrent primary run can skip this job. Phone streams still have
+  // their own leases and should pick up pending reports on this tick.
+  if (services.ownerPush)
+    startLater(() =>
+      Promise.all([deliverOwnerPush(services), deliverOwnerActivity(services)]),
+    )
+  return result
 }

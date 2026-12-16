@@ -47,14 +47,25 @@ const subscription = z.strictObject({
   endpoint: z.string().max(2048).refine(allowedEndpoint),
   keys: z.strictObject({ p256dh: publicKey, auth: keyBytes(16) }),
 })
-export const subscribeInput = z.strictObject({
+const enrollment = z.strictObject({
+  intent: z.literal('pair'),
   subscription,
   platform: z.enum(DEVICE_TYPES),
   preference: z.enum(PUSH_CHOICES),
   applicationKey: publicKey,
 })
+// An edit never carries provider credentials. Only the original pairing can be edited.
+export const subscribeInput = z.discriminatedUnion('intent', [
+  enrollment,
+  z.strictObject({
+    intent: z.literal('edit'),
+    id: z.uuid(),
+    version: z.uuid(),
+    preference: z.enum(PUSH_CHOICES),
+  }),
+])
 export type SubscribeInput = z.infer<typeof subscribeInput>
-const device = subscribeInput.omit({ applicationKey: true }).extend({
+const device = enrollment.omit({ applicationKey: true, intent: true }).extend({
   id: z.uuid(),
   version: z.uuid(),
   owner: z.string().min(1).max(150),
@@ -89,19 +100,21 @@ export async function readPushRegistry(
   }
 }
 
+/** Called inside the setup transaction. Queue behind in-flight writes, including a
+ * pairing whose HTTP response timed out before it could acquire the row lock. */
 export async function prepareRegistry(
   db: AppDb,
   cipher: FieldCipher,
   origin: string,
   generate: () => SigningKeys,
 ) {
-  const current = await readPushRegistry(db, cipher)
+  const current = await readPushRegistry(db, cipher, true)
   if (current) return current
   const initial = { origin, keys: generate(), devices: [] }
   const valueEnc = encryptJson(cipher, where, registry, initial)
   // Concurrent first visits share the winner's public key. An unreadable key is never replaced.
   await writeEncryptedState(db, KEY, valueEnc, 'insert')
-  return readPushRegistry(db, cipher)
+  return readPushRegistry(db, cipher, true)
 }
 
 export async function savePushRegistry(

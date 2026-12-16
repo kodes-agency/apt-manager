@@ -7,6 +7,8 @@ import {
 import { recordAudit } from '#/modules/audit/index.server'
 import {
   notificationFor,
+  preferenceBaseline,
+  rememberActivity,
   signalKey,
   activityKey,
   activityNotice,
@@ -31,6 +33,10 @@ import { listGuestActivity } from './list-upcoming-stays'
 import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import type { AppServices } from './services'
+import type { StartLater } from './scheduled/start-later'
+
+// Allow the 4.5 second provider deadline and local bookkeeping to finish.
+export const PUSH_RETRY_MS = 7000
 
 type Deps = Pick<
   AppServices,
@@ -41,7 +47,15 @@ const unavailable = { ok: false, reason: 'unavailable' } as const
 function publicDevice(device: OwnerDevice) {
   const { id, platform, preference, addedAt, lastPushedAt, lastFailedAt } =
     device
-  return { id, platform, preference, addedAt, lastPushedAt, lastFailedAt }
+  return {
+    id,
+    version: device.version,
+    platform,
+    preference,
+    addedAt,
+    lastPushedAt,
+    lastFailedAt,
+  }
 }
 
 export async function preparePush(
@@ -51,21 +65,38 @@ export async function preparePush(
 ) {
   const { ownerPush, adminOrigin, db, cipher } = deps
   if (!ownerPush) return { ok: false } as const
-  const saved = await prepareRegistry(
-    db,
-    cipher,
-    adminOrigin,
-    ownerPush.generateKeys,
-  )
-  if (!saved || saved.origin !== adminOrigin) return { ok: false } as const
-  const mine = saved.devices.filter((d) => d.owner === owner)
-  return {
-    ok: true as const,
-    publicKey: saved.keys.publicKey,
-    currentId:
-      mine.find((d) => d.subscription.endpoint === endpoint)?.id ?? null,
-    devices: mine.map(publicDevice),
-  }
+  return db.transaction(async (tx) => {
+    if ((await activeOwnerId(tx, true)) !== owner) return { ok: false } as const
+    const initial = await prepareRegistry(
+      tx,
+      cipher,
+      adminOrigin,
+      ownerPush.generateKeys,
+    )
+    if (!initial || initial.origin !== adminOrigin)
+      return { ok: false } as const
+    let saved = initial
+    // prepareRegistry holds the row lock through this transaction. Recreating
+    // the single owner invalidates the former account's installations.
+    if (initial.devices.some((d) => d.owner !== owner)) {
+      saved = {
+        ...initial,
+        devices: initial.devices.filter((d) => d.owner === owner),
+      }
+      await savePushRegistry(tx, cipher, saved)
+      await audit(tx, 'expired')
+    }
+    const currentId =
+      saved.devices.find((d) => d.subscription.endpoint === endpoint)?.id ??
+      null
+    return {
+      ok: true as const,
+      publicKey: saved.keys.publicKey,
+      currentId,
+      badge: currentId ? await countOpenAlerts(tx) : 0,
+      devices: saved.devices.map(publicDevice),
+    }
+  })
 }
 
 function audit(
@@ -93,47 +124,73 @@ export async function changePushDevice(
 ) {
   const parsed = subscribeInput.safeParse(input)
   if (!parsed.success || !deps.ownerPush) return unavailable
-  const { applicationKey, subscription, platform, preference } = parsed.data
+  const change = parsed.data
+  const { preference } = change
   return deps.db.transaction(async (tx) => {
+    if ((await activeOwnerId(tx, true)) !== owner) return unavailable
     const saved = await lockedRegistry(tx, deps)
-    if (!saved || saved.keys.publicKey !== applicationKey) return unavailable
-    const existing = saved.devices.find(
-      (d) => d.subscription.endpoint === subscription.endpoint,
-    )
-    if (existing && existing.owner !== owner) return unavailable
-    if (!existing && saved.devices.length >= DEVICE_LIMIT)
-      return { ok: false, reason: 'limit' } as const
-    const now = deps.now()
-    const device: OwnerDevice = {
-      id: existing?.id ?? newId(),
-      version: newId(),
-      owner,
-      subscription,
-      preference,
-      platform,
-      addedAt: existing?.addedAt ?? now.toISOString(),
-      activityFrom:
-        existing?.preference === preference
-          ? existing.activityFrom
-          : now.toISOString(),
-      activitySeen:
-        existing?.preference === preference ? existing.activitySeen : [],
-      seen:
-        existing?.preference === preference
-          ? existing.seen
-          : (await openAlertSignals(tx)).map(signalKey),
-      lastPushedAt: existing?.lastPushedAt ?? null,
-      lastFailedAt: existing?.lastFailedAt ?? null,
+    if (!saved) return unavailable
+    const when = deps.now().toISOString()
+    let device: OwnerDevice
+    if (change.intent === 'edit') {
+      const existing = saved.devices.find(
+        (d) =>
+          d.id === change.id &&
+          d.version === change.version &&
+          d.owner === owner,
+      )
+      if (!existing) return { ok: false, reason: 'stale' } as const
+      if (existing.preference === preference)
+        return { ok: true, id: existing.id } as const
+      device = {
+        ...existing,
+        version: newId(),
+        preference,
+        activityFrom: when,
+        activitySeen: [],
+        seen: preferenceBaseline(
+          await openAlertSignals(tx),
+          existing,
+          preference,
+        ),
+      }
+    } else {
+      const { applicationKey, subscription, platform } = change
+      if (saved.keys.publicKey !== applicationKey) return unavailable
+      if (
+        saved.devices.some(
+          (d) => d.subscription.endpoint === subscription.endpoint,
+        )
+      )
+        return { ok: false, reason: 'stale' } as const
+      if (saved.devices.length >= DEVICE_LIMIT)
+        return { ok: false, reason: 'limit' } as const
+      device = {
+        id: newId(),
+        version: newId(),
+        owner,
+        subscription,
+        preference,
+        platform,
+        addedAt: when,
+        activityFrom: when,
+        activitySeen: [],
+        seen: (await openAlertSignals(tx)).map(signalKey),
+        lastPushedAt: null,
+        lastFailedAt: null,
+      }
     }
     const devices = [...saved.devices.filter((d) => d.id !== device.id), device]
     await savePushRegistry(tx, deps.cipher, { ...saved, devices })
-    await audit(tx, existing ? 'updated' : 'enabled')
+    await audit(tx, change.intent === 'edit' ? 'updated' : 'enabled')
     return { ok: true, id: device.id } as const
   })
 }
 
 export function removePushDevice(owner: string, id: string, deps: Deps) {
+  if (!deps.ownerPush) return Promise.resolve(false)
   return deps.db.transaction(async (tx) => {
+    if ((await activeOwnerId(tx, true)) !== owner) return false
     const saved = await lockedRegistry(tx, deps)
     if (!saved) return false
     const devices = saved.devices.filter(
@@ -158,25 +215,8 @@ async function recordAttempt(
 ) {
   await deps.db.transaction(async (tx) => {
     const saved = await lockedRegistry(tx, deps)
-    // Never bring a removed phone back or overwrite a preference saved while the send was in flight.
-    const found = saved?.devices.find((d) => d.version === device.version)
-    if (!saved || !found) return
-    const when = deps.now().toISOString()
-    const devices = saved.devices.flatMap((d) => {
-      if (d.id !== found.id) return [d]
-      if (result === 'gone') return []
-      if (result === 'retry') return [{ ...d, lastFailedAt: when }]
-      return [
-        {
-          ...d,
-          ...snapshot,
-          lastPushedAt: when,
-          lastFailedAt: null,
-        },
-      ]
-    })
-    await savePushRegistry(tx, deps.cipher, { ...saved, devices })
-    if (result === 'gone') await audit(tx, 'expired')
+    // A completed owner test belongs in the audit even if the phone was
+    // removed or replaced while the provider was processing the request.
     if (snapshot === null)
       await recordAudit(tx, {
         actor: 'owner',
@@ -185,6 +225,40 @@ async function recordAttempt(
         subjectId: 'alert_channels',
         details: { result },
       })
+    // A pairing's ID is immutable. Removing the device loses this ID, even if the
+    // browser later enrolls the same endpoint. An edit preserves delivery in flight.
+    const found = saved?.devices.find(
+      (d) => d.id === device.id && d.owner === device.owner,
+    )
+    if (!saved || !found) return
+    const when = deps.now().toISOString()
+    const devices = saved.devices.flatMap((d) => {
+      if (d.id !== found.id) return [d]
+      if (result === 'gone') return []
+      if (result === 'retry') return [{ ...d, lastFailedAt: when }]
+      const updated = { ...d, lastPushedAt: when, lastFailedAt: null }
+      if (!snapshot) return [updated]
+      if ('activitySeen' in snapshot) {
+        if (d.version !== device.version) return [updated]
+        return [
+          {
+            ...updated,
+            activitySeen: rememberActivity(
+              d.activitySeen,
+              snapshot.activitySeen,
+              new Date(when),
+            ),
+          },
+        ]
+      }
+      const seen =
+        d.version === device.version
+          ? snapshot.seen
+          : [...new Set([...d.seen, ...snapshot.seen])]
+      return [{ ...updated, seen }]
+    })
+    await savePushRegistry(tx, deps.cipher, { ...saved, devices })
+    if (result === 'gone') await audit(tx, 'expired')
   })
 }
 
@@ -211,13 +285,14 @@ export async function testPushDevice(
   endpoint: string,
   deps: Deps,
 ) {
-  const saved = await readPushRegistry(deps.db, deps.cipher)
-  if (!saved || saved.origin !== deps.adminOrigin) return 'missing'
+  if (!deps.ownerPush) return 'missing'
+  const badge = await countOpenAlerts(deps.db)
+  const saved = await recipients(deps)
+  if (!saved) return 'missing'
   const device = saved.devices.find(
     (d) => d.owner === owner && d.subscription.endpoint === endpoint,
   )
   if (!device) return 'missing'
-  const badge = await countOpenAlerts(deps.db)
   return send(
     deps,
     saved,
@@ -227,79 +302,111 @@ export async function testPushDevice(
   )
 }
 
-/** The alert delivery job holds the common lease. An unavailable phone must never fail that job. */
-export async function deliverOwnerPush(deps: Deps) {
+/** Each push stream serializes its own attempts. No network request holds a
+ * registry row lock or the lease used for door codes and primary delivery. */
+async function underPushLease(
+  deps: Deps,
+  stream: 'alerts' | 'activity',
+  retry: StartLater | undefined,
+  work: (initial: PushRegistry) => Promise<void>,
+) {
   if (!deps.ownerPush) return
-  try {
-    const saved = await readPushRegistry(deps.db, deps.cipher)
-    if (!saved?.devices.length || saved.origin !== deps.adminOrigin) return
-    // A replacement owner must never continue sending notifications to a previous owner's phones.
-    const owner = await activeOwnerId(deps.db)
-    const current = saved.devices.filter((device) => device.owner === owner)
-    if (!current.length) return
-    const alerts = await openAlertSignals(deps.db)
-    if (!alerts.length) return
-    const snapshot = alerts.map(signalKey)
-    // At most eight subscriptions, each with a bounded send. Never hold the database lock across HTTP.
-    const settled = await Promise.allSettled(
-      current.map(async (device) => {
-        const notice = notificationFor(alerts, device.preference, device.seen)
-        if (!notice) return 'quiet'
-        return send(deps, saved, device, notice, { seen: snapshot })
-      }),
-    )
-    const failed = settled.filter(
-      (s) => s.status === 'rejected' || s.value === 'retry',
-    ).length
-    if (failed) logErrorFields('owner_push_deferred', { failed })
-  } catch {
-    logErrorFields('owner_push_unavailable', {})
-  }
-}
-
-const ACTIVITY_LEASE = 'owner-guest-activity'
-
-/** Separate from door-code work and the alert delivery lease. Link and form events can arrive
- * concurrently, and the next five-minute run recovers after a restart or missed fast attempt. */
-export async function deliverOwnerActivity(deps: Deps) {
-  if (!deps.ownerPush) return
+  const name = stream === 'alerts' ? 'owner-alert-push' : 'owner-guest-activity'
   const lease = createJobLease(deps.db)
   const holder = newId()
   try {
-    const registry = await readPushRegistry(deps.db, deps.cipher)
+    // A guest visit with no interested phone should not need a lease or history query.
+    const initial = await readPushRegistry(deps.db, deps.cipher)
     if (
-      registry?.origin !== deps.adminOrigin ||
-      !registry.devices.some((d) => d.preference === 'all')
+      initial?.origin !== deps.adminOrigin ||
+      !initial.devices.some(
+        (d) => stream === 'alerts' || d.preference === 'all',
+      )
     )
       return
-    if (!(await lease.take(ACTIVITY_LEASE, holder, 90))) return
+    if (!(await lease.take(name, holder, 90))) {
+      // The holder may have read before this event committed. One follow-up
+      // rereads everything under the same lease and cannot retry itself.
+      retry?.(
+        () => underPushLease(deps, stream, undefined, work),
+        PUSH_RETRY_MS,
+      )
+      return
+    }
     try {
-      const saved = await readPushRegistry(deps.db, deps.cipher)
-      if (!saved || saved.origin !== deps.adminOrigin) return
-      const owner = await activeOwnerId(deps.db)
-      const devices = saved.devices.filter(
-        (d) => d.preference === 'all' && d.owner === owner,
-      )
-      if (!devices.length) return
-      const events = await listGuestActivity(deps.db, deps.now(), 1)
-      if (!events.length) return
-      const badge = await countOpenAlerts(deps.db)
-      const activitySeen = events.map(activityKey)
-      const attempts = await Promise.allSettled(
-        devices.map(async (device) => {
-          const notice = activityNotice(events, device, badge)
-          if (!notice) return 'quiet'
-          return send(deps, saved, device, notice, { activitySeen })
-        }),
-      )
-      const failed = attempts.filter(
-        (a) => a.status === 'rejected' || a.value === 'retry',
-      ).length
-      if (failed) logErrorFields('owner_push_deferred', { failed })
+      await work(initial)
     } finally {
-      await lease.release(ACTIVITY_LEASE, holder)
+      await lease.release(name, holder)
     }
   } catch {
-    logErrorFields('owner_activity_unavailable', {})
+    logErrorFields(
+      stream === 'alerts'
+        ? 'owner_push_unavailable'
+        : 'owner_activity_unavailable',
+      {},
+    )
   }
+}
+
+/** Collect the events first. Resolve the audience afterwards so a device removed
+ * before an event occurred (or an owner replaced since the precheck) cannot receive it. */
+async function recipients(deps: Deps) {
+  return deps.db.transaction(async (tx) => {
+    const owner = await activeOwnerId(tx, true)
+    if (!owner) return null
+    const saved = await readPushRegistry(tx, deps.cipher)
+    if (!saved || saved.origin !== deps.adminOrigin) return null
+    return { ...saved, devices: saved.devices.filter((d) => d.owner === owner) }
+  })
+}
+
+async function settle(attempts: Promise<PushResult | 'quiet'>[]) {
+  const settled = await Promise.allSettled(attempts)
+  const failed = settled.filter(
+    (s) => s.status === 'rejected' || s.value === 'retry',
+  ).length
+  if (failed) logErrorFields('owner_push_deferred', { failed })
+}
+
+export function deliverOwnerPush(deps: Deps, retry?: StartLater) {
+  return underPushLease(deps, 'alerts', retry, async (initial) => {
+    const alerts = await openAlertSignals(deps.db)
+    if (!alerts.length) return
+    const snapshot = alerts.map(signalKey)
+    const saved = await recipients(deps)
+    if (!saved) return
+    await settle(
+      saved.devices.map(async (device) => {
+        // A freshly paired or edited device has a newer baseline. Its next sweep
+        // will see the current alerts, including pending retries and resolutions.
+        const unchanged = initial.devices.some(
+          (d) => d.id === device.id && d.version === device.version,
+        )
+        if (!unchanged) return 'quiet' as const
+        const notice = notificationFor(alerts, device.preference, device.seen)
+        if (!notice) return 'quiet' as const
+        return send(deps, saved, device, notice, { seen: snapshot })
+      }),
+    )
+  })
+}
+
+/** Link opens and guest submissions can arrive concurrently. A scheduled attempt
+ * recovers after a restart or missed immediate delivery. */
+export function deliverOwnerActivity(deps: Deps, retry?: StartLater) {
+  return underPushLease(deps, 'activity', retry, async () => {
+    const events = await listGuestActivity(deps.db, deps.now(), 1)
+    if (!events.length) return
+    const badge = await countOpenAlerts(deps.db)
+    const activitySeen = events.map(activityKey)
+    const saved = await recipients(deps)
+    if (!saved) return
+    await settle(
+      saved.devices.map(async (device) => {
+        const notice = activityNotice(events, device, badge)
+        if (!notice) return 'quiet' as const
+        return send(deps, saved, device, notice, { activitySeen })
+      }),
+    )
+  })
 }

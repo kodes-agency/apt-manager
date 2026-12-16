@@ -25,6 +25,7 @@ const CONFIG: ContainerConfig = {
   doorCodesEnabled: true,
   guestMessagesEnabled: true,
   guestLinkChatEnabled: false,
+  ownerPushEnabled: true,
 }
 
 // Never connected: building the services makes no query.
@@ -120,6 +121,19 @@ describe('buildServices: Beds24 writes', () => {
 })
 
 describe('buildServices: owner alerts', () => {
+  test('password-only mode removes the push provider from both jobs and owner operations', () => {
+    expect(
+      buildServices(CONFIG, db, cipher, ROW_HASH_KEY).ownerPush,
+    ).toBeDefined()
+    expect(
+      buildServices(
+        { ...CONFIG, ownerPushEnabled: false },
+        db,
+        cipher,
+        ROW_HASH_KEY,
+      ).ownerPush,
+    ).toBeUndefined()
+  })
   test('the SES and CloudWatch settings select distinct signed endpoints and preserve both pauses', async () => {
     const aws = {
       accessKeyId: 'fixture-id',

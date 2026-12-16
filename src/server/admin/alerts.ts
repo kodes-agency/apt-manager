@@ -13,9 +13,10 @@ const MAX_ID_LENGTH = 64
 
 export const getAlertsView = createServerFn({ method: 'GET' })
   .middleware([adminAuth])
-  .handler(() => {
+  .validator(z.object({ page: z.number().int().positive() }).optional())
+  .handler(({ data }) => {
     const services = getServices()
-    return loadAlertsView(services, services.now())
+    return loadAlertsView(services, services.now(), data?.page)
   })
 
 export const acknowledgeAlertFn = createServerFn({ method: 'POST' })

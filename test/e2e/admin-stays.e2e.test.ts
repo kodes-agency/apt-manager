@@ -193,6 +193,14 @@ describe('the stays list', () => {
         page.getByRole('heading', { name: 'Stays', level: 1 }).isVisible(),
       )
       .toBe(true)
+    const flagged = page
+      .getByRole('list', { name: 'Reservations', exact: true })
+      .getByRole('link', { name: /Needs attention/ })
+    expect(
+      await flagged.evaluateAll((links) =>
+        links.map((a) => a.getAttribute('href')),
+      ),
+    ).toContain(`/admin/stays/${alerted}`)
     const attention = page.getByRole('region', { name: /Needs attention/ })
     await expect
       .poll(() => attention.getByText('Open alert').first().isVisible())

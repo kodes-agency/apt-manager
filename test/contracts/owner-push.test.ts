@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   fakeOwnerPush,
+  fakePushTransport,
   pushSubscription,
 } from '#/integrations/fakes/owner-push'
 import { createOwnerPush } from '#/integrations/web-push'
@@ -17,6 +18,24 @@ function input(): PushRequest {
   }
 }
 describe('web push', () => {
+  test('the test transport refuses unrelated hosts, non-fixture subscriptions and unsigned requests', async () => {
+    for (const url of [
+      'https://unrelated.example.test/',
+      'https://web.push.apple.com/other',
+      endpoint,
+    ])
+      await expect(fakePushTransport(url)).rejects.toThrow(
+        'External requests are blocked',
+      )
+    const sender = createOwnerPush(fakePushTransport)
+    expect(await sender.send(input())).toBe('sent')
+    expect(
+      await sender.send({
+        ...input(),
+        subscription: pushSubscription('https://web.push.apple.com/other'),
+      }),
+    ).toBe('retry')
+  })
   test.each([
     [201, 'sent'],
     [404, 'gone'],
@@ -45,6 +64,28 @@ describe('web push', () => {
       expect(await call.text()).not.toContain('"kind"')
     },
   )
+  test.each([
+    [201, 'sent'],
+    [410, 'gone'],
+    [503, 'retry'],
+  ] as const)(
+    'a broken response stream cannot change the HTTP %i result',
+    async (status, expected) => {
+      const push = createOwnerPush(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(Error('simulated stream failure'))
+              },
+            }),
+            { status },
+          ),
+      )
+      expect(await push.send(input())).toBe(expected)
+    },
+  )
+
   test('a disallowed host never leaves the server', async () => {
     let attempts = 0
     const real = createOwnerPush(async () => {

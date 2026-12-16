@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { createFileRoute, useLoaderData } from '@tanstack/react-router'
 import { PUSH_CHOICES } from '#/modules/owner-push'
 import type { PushChoice } from '#/modules/owner-push'
 import {
@@ -21,7 +21,6 @@ export const Route = createFileRoute('/admin/notifications')({
   errorComponent: AdminRouteError,
   pendingComponent: AdminRoutePending,
 })
-const owner = getRouteApi('/admin')
 type Controller = ReturnType<typeof usePhone>
 const choices: Record<PushChoice, readonly [string, string]> = {
   all: [
@@ -89,6 +88,25 @@ function Choices({ control }: { readonly control: Controller }) {
           <Notice tone="warning" title="Permission is off" announce="none">
             In your device settings, allow notifications for Expo Host and
             reopen the app. In a desktop browser, check the website permissions.
+          </Notice>
+        ) : null}
+        {phone.support === 'temporary' ? (
+          <Notice
+            tone="warning"
+            title="This browser didn’t respond"
+            announce="none"
+          >
+            Reload to check this device. You can still remove a device below.
+          </Notice>
+        ) : null}
+        {phone.support === 'unsupported' ? (
+          <Notice
+            tone="warning"
+            title="Unsupported notification service"
+            announce="none"
+          >
+            This browser uses a service Expo Host can’t reach. Use Safari on
+            iPhone or try another browser.
           </Notice>
         ) : null}
         {phone.support === 'unavailable' ? (
@@ -212,8 +230,25 @@ function OtherDevices({ control }: { readonly control: Controller }) {
   )
 }
 function Notifications() {
-  const layout = owner.useLoaderData()
-  const control = usePhone(layout?.openAlerts ?? 0)
+  const { secondFactorOff } = Route.useRouteContext()
+  const layout = useLoaderData({ from: '/admin' })
+  if (layout?.hasOwnerPush) return <DeviceSettings />
+  return (
+    <Stack gap="lg">
+      <Heading level={1} kicker="Expo Host">
+        Notifications
+      </Heading>
+      <Notice tone="warning" title="Phone notifications are paused">
+        {secondFactorOff
+          ? 'Restore two-step sign-in on this test server before managing notifications.'
+          : 'Use the hosted HTTPS admin site to set up notifications. Phone delivery is unavailable on localhost.'}
+      </Notice>
+    </Stack>
+  )
+}
+
+function DeviceSettings() {
+  const control = usePhone()
   const { phone, line } = control
   const on = !!(phone?.setup.currentId && phone.support === 'ready')
   return (
@@ -225,7 +260,13 @@ function Notifications() {
         {phone ? (
           <span className="device-indicator" data-on={on}>
             <Icon name={on ? 'check' : 'bell'} />
-            {on ? 'On' : 'Off'} on this device
+            {control.busy
+              ? 'Checking device…'
+              : phone.support === 'temporary'
+                ? 'Status unknown'
+                : on
+                  ? 'On for this device'
+                  : 'Off on this device'}
           </span>
         ) : null}
       </header>

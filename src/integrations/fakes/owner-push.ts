@@ -18,6 +18,23 @@ export function pushSubscription(endpoint: string) {
   return { endpoint, keys: browserKeys }
 }
 
+/** Accept only signed synthetic Web Push in the end-to-end server. No network fallback. */
+export const fakePushTransport: typeof fetch = async (input, init) => {
+  const request = new Request(input, init)
+  if (
+    !/^https:\/\/web\.push\.apple\.com\/synthetic(?:-[a-z0-9]+)*$/.test(
+      request.url,
+    ) ||
+    request.method !== 'POST' ||
+    request.redirect !== 'error' ||
+    request.headers.get('content-encoding') !== 'aes128gcm' ||
+    !request.headers.get('authorization')?.startsWith('vapid ') ||
+    (await request.arrayBuffer()).byteLength < 100
+  )
+    throw Error('External requests are blocked in end-to-end tests')
+  return new Response(null, { status: 201 })
+}
+
 export function fakeOwnerPush() {
   const calls: PushRequest[] = []
   const next: PushResult[] = []

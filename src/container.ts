@@ -197,7 +197,7 @@ export function buildServices(
           }),
     access: accessOf(config.switchbot),
     notifiers: notifiersOf(config),
-    ownerPush: createOwnerPush(),
+    ...(config.ownerPushEnabled ? { ownerPush: createOwnerPush() } : {}),
     pingHealthcheck: monitorOf(config),
     estiChannel: createEstiCsvChannel(),
     rowHashKey,

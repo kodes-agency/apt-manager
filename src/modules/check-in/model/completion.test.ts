@@ -16,6 +16,7 @@ const companion = (overrides: Partial<GuestSummary> = {}): GuestSummary => ({
 })
 const input = (overrides: Partial<CompletionInput> = {}): CompletionInput => ({
   status: 'not_started',
+  actor: 'guest',
   guests: [lead()],
   houseRulesAcceptedVersion: 3,
   currentHouseRulesVersion: 3,
@@ -101,12 +102,22 @@ describe('evaluateCheckIn: not_started', () => {
     expect(result.status).toBe('completed')
   })
 
-  test('a lead guest entered by the owner completes as owner, but still needs the house rules', () => {
+  test('an owner entering the lead guest still needs the house rules', () => {
     const owner = [lead({ entryMethod: 'owner' })]
-    expect(evaluateCheckIn(input({ guests: owner })).completedBy).toBe('owner')
     expect(
-      evaluateCheckIn(input({ guests: owner, houseRulesAcceptedVersion: null }))
-        .blockers,
+      evaluateCheckIn(input({ actor: 'owner', guests: owner })).completedBy,
+    ).toBe('owner')
+    expect(
+      evaluateCheckIn(input({ actor: 'guest', guests: owner })).completedBy,
+    ).toBe('guest')
+    expect(
+      evaluateCheckIn(
+        input({
+          actor: 'owner',
+          guests: owner,
+          houseRulesAcceptedVersion: null,
+        }),
+      ).blockers,
     ).toEqual(['house_rules_not_accepted'])
   })
 
@@ -131,6 +142,7 @@ describe('evaluateCheckIn: released', () => {
     const result = evaluateCheckIn(
       input({
         status: 'released',
+        actor: 'owner',
         guests: [lead({ entryMethod: 'owner' })],
         houseRulesAcceptedVersion: null,
       }),
@@ -140,6 +152,43 @@ describe('evaluateCheckIn: released', () => {
       completedBy: 'owner',
       blockers: [],
     })
+  })
+
+  test.each([
+    [null, 'house_rules_not_accepted'],
+    [2, 'house_rules_outdated'],
+  ] as const)(
+    'a guest finishing an owner-entered lead still needs the current house rules (%s)',
+    (accepted, blocker) => {
+      const mixed = input({
+        status: 'released',
+        actor: 'guest',
+        guests: [lead({ entryMethod: 'owner' })],
+        houseRulesAcceptedVersion: accepted,
+      })
+      expect(evaluateCheckIn(mixed)).toEqual({
+        status: 'released',
+        completedBy: null,
+        blockers: [blocker],
+      })
+      expect(
+        evaluateCheckIn({ ...mixed, houseRulesAcceptedVersion: 3 }),
+      ).toEqual({ status: 'completed', completedBy: 'guest', blockers: [] })
+    },
+  )
+
+  test('an owner finishing a guest-entered lead cannot bypass the house rules', () => {
+    const mixed = input({
+      status: 'released',
+      actor: 'owner',
+      houseRulesAcceptedVersion: null,
+    })
+    expect(evaluateCheckIn(mixed).blockers).toEqual([
+      'house_rules_not_accepted',
+    ])
+    expect(
+      evaluateCheckIn({ ...mixed, houseRulesAcceptedVersion: 3 }).completedBy,
+    ).toBe('owner')
   })
 
   test('becomes completed by the guest when the lead guest checks in, which needs the house rules', () => {

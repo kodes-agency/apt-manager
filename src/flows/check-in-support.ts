@@ -177,12 +177,14 @@ export async function completeIfReady(
   cipher: FieldCipher,
   checkIn: CheckInRecord,
   context: {
+    readonly actor: 'guest' | 'owner'
     readonly currentHouseRulesVersion: number | null
     readonly now: Date
   },
 ): Promise<CompletionOutcome> {
   const guests = await listGuests(tx, cipher, checkIn.stayId)
   const result = evaluateCheckIn({
+    actor: context.actor,
     status: checkIn.status,
     guests,
     houseRulesAcceptedVersion: checkIn.houseRulesVersion,
@@ -206,6 +208,7 @@ export async function completeIfReady(
       subjectType: 'stay',
       subjectId: checkIn.stayId,
       details: {
+        checkInId: checkIn.id,
         guestCount: guests.filter((g) => g.status === 'confirmed').length,
         ...(checkIn.houseRulesVersion === null
           ? {}

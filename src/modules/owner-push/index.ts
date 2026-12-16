@@ -46,8 +46,14 @@ export interface OwnerPush {
 
 /** Subscription endpoints are capabilities. Accept known push services only, even after decryption. */
 export function allowedEndpoint(value: string): boolean {
-  if (value.length > 2048 || !URL.canParse(value)) return false
-  const url = new URL(value)
+  if (value.length > 2048) return false
+  // iOS 16.4 supports Web Push, but lacks URL.canParse.
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
   if (
     url.href !== value ||
     url.protocol !== 'https:' ||
@@ -86,6 +92,24 @@ function wanted(alert: Candidate, choice: PushChoice) {
   )
 }
 
+/** On a filter change, skip old alerts added by the new filter. Leave unacknowledged
+ * alerts that both filters include pending, including those waiting to retry. */
+export function preferenceBaseline(
+  alerts: readonly Candidate[],
+  previous: { preference: PushChoice; seen: readonly string[] },
+  choice: PushChoice,
+) {
+  const seen = new Set(previous.seen)
+  return alerts
+    .filter(
+      (alert) =>
+        seen.has(signalKey(alert)) ||
+        !wanted(alert, previous.preference) ||
+        !wanted(alert, choice),
+    )
+    .map(signalKey)
+}
+
 function category(fresh: readonly Candidate[]): PushNotice['kind'] {
   if (fresh.some((a) => a.kind === 'checkin_missing_arrival_day'))
     return 'arrival'
@@ -122,6 +146,19 @@ export interface GuestEvent {
 export function activityKey(event: GuestEvent) {
   return [event.stayId, event.kind, event.at].join('/')
 }
+/** A temporary disappearance from the query (for example a no-show) is not a new event.
+ * Keys end in the event's ISO timestamp and stay relevant only for the recovery window. */
+export function rememberActivity(
+  previous: readonly string[],
+  delivered: readonly string[],
+  now: Date,
+) {
+  const cutoff = now.getTime() - 86_400_000
+  return [...new Set([...previous, ...delivered])].filter(
+    (key) => Date.parse(key.slice(key.lastIndexOf('/') + 1)) >= cutoff,
+  )
+}
+
 /** Reopening a link retains the original event. A replacement has a new first open. */
 export function activityNotice(
   events: readonly GuestEvent[],

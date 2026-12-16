@@ -13,8 +13,18 @@ type Searchable = Pick<
 export function weekOf(today: string, offset: number) {
   return Array.from({ length: 7 }, (_, i) => addDays(today, offset * 7 + i))
 }
+/** A channel date change preserves the owner's earlier mark, which may no longer fit.
+ * The arrival and departure boundaries are inclusive, just as on the owner form. */
+export function departureConflict(
+  stay: Pick<Visit, 'leftEarlyOn' | 'arrivalOn' | 'departureOn'>,
+) {
+  const early = stay.leftEarlyOn
+  return early !== null && (early < stay.arrivalOn || early > stay.departureOn)
+}
 export function leaving(stay: Visit) {
-  return stay.leftEarlyOn ?? stay.departureOn
+  return departureConflict(stay)
+    ? stay.departureOn
+    : (stay.leftEarlyOn ?? stay.departureOn)
 }
 function booked(stay: Visit) {
   return stay.status === 'confirmed' && !stay.noShow
@@ -69,6 +79,7 @@ export function stayLabel(stay: StayListItem, today: string) {
     stay.apartmentCode,
     stay.leadName ?? '#' + stay.shortId,
     stayDates(stay.arrivalOn, leaving(stay), today),
+    departureConflict(stay) ? 'Review early departure' : null,
   ]
     .filter(Boolean)
     .join(' · ')

@@ -7,13 +7,12 @@ import { resolveAlertByOwner } from '#/flows/resolve-alert'
 import type { AppServices } from '#/flows/services'
 import { ownerActionsFor, splitAlertBody } from '#/modules/alerts'
 import {
-  listOpenAlerts,
+  listOpenAlertPage,
   listResolvedAlertsSince,
 } from '#/modules/alerts/index.server'
 import type { Alert } from '#/modules/alerts/index.server'
 import type { AlertKind } from '#/modules/alerts'
 
-const OPEN_LIMIT = 200
 const RESOLVED_DAYS = 30
 const MS_PER_DAY = 86_400_000
 
@@ -57,6 +56,9 @@ export interface AlertItem {
 }
 
 export interface AlertsView {
+  readonly page: number
+  readonly pages: number
+  readonly total: number
   readonly open: readonly AlertItem[]
   readonly resolved: readonly AlertItem[]
 }
@@ -85,24 +87,23 @@ function itemOf(
   }
 }
 
-const severityRank = (alert: Alert): number =>
-  alert.severity === 'urgent' ? 0 : 1
-
 export async function loadAlertsView(
   services: AppServices,
   now: Date,
+  requested = 1,
 ): Promise<AlertsView> {
   const [open, resolved] = await Promise.all([
-    listOpenAlerts(services.db, { limit: OPEN_LIMIT }),
+    listOpenAlertPage(services.db, requested),
     listResolvedAlertsSince(
       services.db,
       new Date(now.getTime() - RESOLVED_DAYS * MS_PER_DAY),
     ),
   ])
-  // listOpenAlerts is newest first; a stable sort keeps that inside each severity.
-  const sorted = [...open].sort((a, b) => severityRank(a) - severityRank(b))
   return {
-    open: sorted.map((a) => itemOf(a, services)),
+    page: open.page,
+    pages: open.pages,
+    total: open.total,
+    open: open.alerts.map((a) => itemOf(a, services)),
     resolved: resolved.map((a) => itemOf(a, services)),
   }
 }

@@ -26,6 +26,8 @@ export interface GuestSummary {
   readonly entryMethod: GuestEntryMethod
 }
 export interface CompletionInput {
+  /** Who initiated this write. Either person may finish a check-in the other started. */
+  readonly actor: CompletedBy
   readonly status: CheckInStatus
   readonly guests: readonly GuestSummary[]
   /** `check_in.house_rules_version`: the version the guest accepted, if any. */
@@ -52,8 +54,8 @@ function houseRulesBlocker(input: CompletionInput): CompletionBlocker | null {
 /**
  * The status after the lead guest or the house rules changed.
  * - not_started: needs the lead guest confirmed and the current house rules accepted (the door code waits for both).
- * - released: the owner already let the guest in, so a lead guest the owner entered completes it with no house
- *   rules; a lead guest who checks in themselves still has to accept them, as in any guest check-in (decision 89).
+ * - released: the owner can complete their own lead entry without the rules.
+ *   Every guest submission still requires the current rules (decision 89).
  * - completed: stays completed; later edits and new guest versions of the rules do not undo it.
  */
 export function evaluateCheckIn(input: CompletionInput): CompletionResult {
@@ -61,18 +63,18 @@ export function evaluateCheckIn(input: CompletionInput): CompletionResult {
     return { status: 'completed', completedBy: null, blockers: [] }
 
   const lead = input.guests.find((g) => g.isLead && g.status === 'confirmed')
-  const completedBy: CompletedBy =
-    lead?.entryMethod === 'owner' ? 'owner' : 'guest'
-  const needsHouseRules =
-    input.status === 'not_started' || completedBy === 'guest'
-  const rulesBlocker = needsHouseRules ? houseRulesBlocker(input) : null
+  const ownerWaiver =
+    input.status === 'released' &&
+    input.actor === 'owner' &&
+    lead?.entryMethod === 'owner'
+  const rulesBlocker = ownerWaiver ? null : houseRulesBlocker(input)
   const blockers: readonly CompletionBlocker[] = [
     ...(lead === undefined ? (['lead_guest_not_confirmed'] as const) : []),
     ...(rulesBlocker === null ? [] : [rulesBlocker]),
   ]
   return blockers.length > 0
     ? { status: input.status, completedBy: null, blockers }
-    : { status: 'completed', completedBy, blockers }
+    : { status: 'completed', completedBy: input.actor, blockers }
 }
 
 export interface GuestCountStatus {

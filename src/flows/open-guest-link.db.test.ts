@@ -16,6 +16,7 @@ import {
   resetTables,
 } from './check-in-flows.test-support'
 import { openGuestLink } from './open-guest-link'
+import { listGuestActivity } from './list-upcoming-stays'
 
 const ORIGIN = 'https://stay.example.com'
 const CLIENT = '203.0.113.7'
@@ -113,10 +114,69 @@ describe('openGuestLink', () => {
     }
     await openGuestLink({ token: 'unavailable', clientKey: CLIENT }, deps)
     expect(runs).toBe(0)
+    const visits = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        openGuestLink({ token, clientKey: CLIENT }, deps),
+      ),
+    )
+    expect(visits.every((v) => v.kind === 'ok')).toBe(true)
     await openGuestLink({ token, clientKey: CLIENT }, deps)
     await openGuestLink({ token, clientKey: CLIENT }, deps)
     expect(runs).toBe(1)
   })
+  test.each(['held', 'no-show', 'cancelled', 'purged'])(
+    'a %s notice never becomes activity after reinstatement',
+    async (state) => {
+      const { stayId, token } = await stayWithLink()
+      if (state === 'held')
+        await db.execute(
+          sql`update guest_link set revoke_held=true where stay_id=${stayId}`,
+        )
+      if (state === 'no-show')
+        await db.execute(
+          sql`update stay set no_show_at=${NOW},no_show_by='owner' where id=${stayId}`,
+        )
+      if (state === 'cancelled')
+        await db.execute(
+          sql`update stay set status='cancelled',cancelled_at=${NOW} where id=${stayId}`,
+        )
+      if (state === 'purged')
+        await db.execute(
+          sql`update stay set purged_at=${NOW} where id=${stayId}`,
+        )
+      let runs = 0
+      const visit = (now: Date) =>
+        openGuestLink(
+          { token, clientKey: CLIENT },
+          {
+            db,
+            limiter: newLimiter(),
+            lookupLimiter: newLookupLimiter(),
+            now: () => now,
+            onFirstOpen: () => {
+              runs++
+            },
+          },
+        )
+      await visit(NOW)
+      expect(await openTimes(stayId)).toEqual({ first: null, last: null })
+      expect(runs).toBe(0)
+      await db.execute(
+        sql`update guest_link set revoke_held=false where stay_id=${stayId}`,
+      )
+      await db.execute(
+        sql`update stay set status='confirmed',cancelled_at=null,no_show_at=null,no_show_by=null,purged_at=null where id=${stayId}`,
+      )
+      const later = minutesAfter(NOW, 1)
+      expect(await listGuestActivity(db, later, 1)).toEqual([])
+      await visit(later)
+      expect(runs).toBe(1)
+      expect(await listGuestActivity(db, later, 1)).toMatchObject([
+        { stayId, kind: 'opened', at: later.toISOString() },
+      ])
+    },
+  )
+
   test('a live link opens its stay and records the first and last open', async () => {
     const { stayId, token } = await stayWithLink()
 

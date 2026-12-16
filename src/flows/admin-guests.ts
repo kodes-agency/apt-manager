@@ -174,6 +174,7 @@ async function afterOwnerWrite(
     arrivalOn: stay.arrivalOn,
   })
   const outcome = await completeIfReady(tx, deps.cipher, checkIn, {
+    actor: 'owner',
     currentHouseRulesVersion: deps.currentHouseRulesVersion,
     now: deps.now(),
   })

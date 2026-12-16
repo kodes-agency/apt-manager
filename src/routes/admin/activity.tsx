@@ -4,7 +4,8 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { onOwnerInbox } from '#/pwa/owner-device'
 import { getGuestActivity } from '#/server/admin/stays'
 import { addDays, sofiaDateOf, sofiaTimeOf } from '#/shared/sofia-time'
 import { Heading, EmptyState, Stack, Icon, Text, formatDay } from '#/ui'
@@ -86,6 +87,16 @@ function Day({
 function GuestActivity() {
   const { events, today } = Route.useLoaderData()
   const [filter, choose] = useState<keyof typeof options>('all')
+  useEffect(
+    () =>
+      onOwnerInbox((path) => {
+        if (path === '/admin/activity') {
+          choose('all')
+          window.scrollTo(0, 0)
+        }
+      }),
+    [],
+  )
   const router = useRouter()
   const refreshing = useRouterState({ select: (state) => state.isLoading })
   const days = daysOf(
@@ -135,8 +146,8 @@ function GuestActivity() {
       )}
       <Text size="sm" tone="soft">
         Only the first open of each link counts. An automatic link preview can
-        also trigger it. A completed check-in means the guest submitted the
-        form.
+        also trigger it. Check-ins appear only when the app can verify the guest
+        submitted the form.
       </Text>
     </Stack>
   )

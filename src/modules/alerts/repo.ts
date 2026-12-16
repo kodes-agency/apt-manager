@@ -477,6 +477,33 @@ export async function listOpenAlerts(
   return rows.map(toAlert)
 }
 
+/** The owner inbox sorts by urgency before paging. Count and page share a
+ * snapshot so resolving the last item on a page returns the last nonempty one. */
+export function listOpenAlertPage(db: AlertsDb, requested: number) {
+  if (!Number.isSafeInteger(requested) || requested < 1)
+    throw Error('Invalid alert page')
+  return db.transaction(
+    async (tx) => {
+      const total = await countOpenAlerts(tx)
+      const pages = Math.max(1, Math.ceil(total / MAX_PAGE_SIZE))
+      const page = Math.min(requested, pages)
+      const rows = await tx
+        .select()
+        .from(alert)
+        .where(isNull(alert.resolvedAt))
+        .orderBy(
+          desc(sql`${alert.severity} = 'urgent'`),
+          desc(alert.createdAt),
+          desc(alert.id),
+        )
+        .limit(MAX_PAGE_SIZE)
+        .offset((page - 1) * MAX_PAGE_SIZE)
+      return { total, page, pages, alerts: rows.map(toAlert) }
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
+}
+
 /** The open alerts about one subject (a stay's page lists them), urgent first, then newest. */
 export async function listOpenAlertsForSubject(
   db: AlertsDb,

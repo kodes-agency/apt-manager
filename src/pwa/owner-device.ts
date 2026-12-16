@@ -73,50 +73,140 @@ function applicationKey(value: string) {
   )
   return Uint8Array.from(key, (c) => c.charCodeAt(0))
 }
-export function asDevice(subscription: PushSubscription): DeviceSubscription {
+export function asDevice(
+  subscription: PushSubscription,
+): DeviceSubscription | null {
+  if (!allowedEndpoint(subscription.endpoint)) return null
   const { endpoint, keys } = subscription.toJSON()
-  if (!endpoint || !allowedEndpoint(endpoint) || !keys?.auth || !keys.p256dh)
-    throw Error('unsupported_subscription')
+  if (endpoint !== subscription.endpoint || !keys?.auth || !keys.p256dh)
+    return null
   return { endpoint, keys: { auth: keys.auth, p256dh: keys.p256dh } }
 }
 
-/** Called directly in the button gesture. iOS will not prompt during an effect or on page load. */
+export class DeviceTimeout extends Error {}
+
+/** A local push service can stop responding independently of the connection to
+ * the server. Bound each native operation, never a chain that could still pair
+ * a device or remove a server record after its caller timed out. */
+export async function deviceOperation<T>(
+  task: Promise<T>,
+  ms = 6000,
+): Promise<T> {
+  let timer: number | undefined
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(new DeviceTimeout('device_timeout')),
+          ms,
+        )
+      }),
+    ])
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/** Called only under the cross-tab lock, after checking for an existing pairing. */
 export async function connectPhone(
   reg: ServiceWorkerRegistration,
   current: PushSubscription | null,
   publicKey: string,
 ) {
-  const permission =
-    Notification.permission === 'granted'
-      ? 'granted'
-      : await Notification.requestPermission()
-  if (permission !== 'granted') return null
   const key = applicationKey(publicKey)
-  const existing = current?.options.applicationServerKey
-  if (
-    current &&
-    existing &&
-    new Uint8Array(existing).length === key.length &&
-    key.every((b, i) => b === new Uint8Array(existing)[i])
+  // An unpaired local subscription may have been rejected by the provider
+  // or remotely removed. A new enrollment must use a fresh endpoint.
+  if (current) await deviceOperation(current.unsubscribe())
+  const fresh = await deviceOperation(
+    reg.pushManager.subscribe({
+      applicationServerKey: key,
+      userVisibleOnly: true,
+    }),
   )
-    return current
-  if (current) await current.unsubscribe()
-  return reg.pushManager.subscribe({
-    applicationServerKey: key,
-    userVisibleOnly: true,
-  })
+  if (current && fresh.endpoint === current.endpoint)
+    throw Error('expired_subscription')
+  return fresh
 }
 
-export async function setOwnerBadge(total: number) {
-  if (
-    !('setAppBadge' in navigator) ||
-    !installed() ||
-    pushSupport() !== 'ready' ||
-    Notification.permission !== 'granted'
-  )
-    return
+async function detectLocalDevice() {
   const reg = await ownerWorker()
-  if (!(await reg.pushManager.getSubscription())) return
+  // WebKit can wait indefinitely for the push service before the first permission grant.
+  const subscription =
+    Notification.permission === 'granted'
+      ? await reg.pushManager.getSubscription()
+      : null
+  return { reg, subscription }
+}
+
+/** An unavailable local push service must not prevent removing another phone. */
+export async function detectPhone() {
+  const support = pushSupport()
+  if (support !== 'ready') return { support, reg: null, subscription: null }
+  const failed = {
+    support: 'temporary' as const,
+    reg: null,
+    subscription: null,
+  }
+  try {
+    const found = await deviceOperation(detectLocalDevice(), 4000)
+    if (found.subscription && !allowedEndpoint(found.subscription.endpoint))
+      return { support: 'unsupported' as const, reg: null, subscription: null }
+    return { support, ...found }
+  } catch {
+    return failed
+  }
+}
+
+/** Only fixed, same-origin click messages from the owner worker are relevant. */
+export function onOwnerInbox(
+  callback: (path: string) => void,
+  authorize?: () => Promise<boolean>,
+) {
+  if (!('serviceWorker' in navigator)) return
+  let listening = true
+  const notified = (event: MessageEvent<unknown>) => {
+    const data = event.data as { type?: string; path?: string } | null
+    if (event.origin !== location.origin || typeof data?.path !== 'string')
+      return
+    if (data.type === 'owner-inbox') return callback(data.path)
+    // Only the owner layout can attest to the current session. A tab can
+    // outlive its cookies or move away while the server is answering.
+    const port = event.ports.at(0)
+    if (data.type !== 'owner-inbox-ready' || !port || !authorize) return
+    void authorize()
+      .catch(() => false)
+      .then((allowed) => {
+        const ready =
+          allowed &&
+          listening &&
+          data.path === location.pathname &&
+          !location.search &&
+          !location.hash
+        port.postMessage(ready ? 'authorized' : 'navigate')
+        port.close()
+      })
+  }
+  navigator.serviceWorker.addEventListener('message', notified)
+  return () => {
+    listening = false
+    navigator.serviceWorker.removeEventListener('message', notified)
+  }
+}
+
+export function canBadge() {
+  return (
+    'setAppBadge' in navigator &&
+    'clearAppBadge' in navigator &&
+    installed() &&
+    pushSupport() === 'ready' &&
+    Notification.permission === 'granted'
+  )
+}
+
+/** Only a current server pairing may publish counts. A zero also clears a stale badge. */
+export async function setOwnerBadge(total: number) {
+  if (!canBadge()) return
   if (total > 0) await navigator.setAppBadge(total)
   else await navigator.clearAppBadge()
 }

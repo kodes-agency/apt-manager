@@ -7,7 +7,7 @@ const source = readFileSync('public/owner-sw.js', 'utf8')
 const origin = 'https://owner.example.test'
 type Handler = (event: Record<string, unknown>) => void
 
-function worker(openPath = '/admin/settings') {
+function worker(openPath = '/admin/settings', live = true) {
   const events = new Map<string, Handler>()
   const showNotification = vi.fn(
     async (_title: string, _details: NotificationOptions) => undefined,
@@ -15,7 +15,14 @@ function worker(openPath = '/admin/settings') {
   const setAppBadge = vi.fn(async (_count: number) => undefined)
   const clearAppBadge = vi.fn(async () => undefined)
   const openWindow = vi.fn(async (_url: string) => undefined)
-  const tab = { url: origin + openPath, focus: vi.fn(), postMessage: vi.fn() }
+  const tab = {
+    url: origin + openPath,
+    focus: vi.fn(async () => undefined),
+    postMessage: vi.fn((message: { type: string }, ports?: MessagePort[]) => {
+      if (message.type === 'owner-inbox-ready' && live)
+        ports?.[0]?.postMessage('authorized')
+    }),
+  }
   const self = {
     registration: { showNotification },
     location: { origin },
@@ -28,6 +35,9 @@ function worker(openPath = '/admin/settings') {
     self,
     URL,
     Response,
+    MessageChannel,
+    setTimeout,
+    clearTimeout,
     fetch: async () => {
       throw Error('offline')
     },
@@ -103,6 +113,19 @@ describe('owner worker', () => {
     },
   )
 
+  test('a routine reminder never replaces the preceding urgent alert', async () => {
+    const app = worker()
+    await app.push({ kind: 'alerts', count: 1, urgent: true, badge: 1 })
+    await app.push({ kind: 'missing', count: 1, urgent: false, badge: 2 })
+    const messages = app.showNotification.mock.calls.map(
+      ([, options]) => options,
+    )
+    expect(messages).toHaveLength(2)
+    expect(messages[0].body).toContain('urgent')
+    expect(messages[1].body).toContain('incomplete')
+    expect(messages.every((options) => !options.tag)).toBe(true)
+  })
+
   test('an unreadable message still shows a visible alert and clears the badge', async () => {
     const app = worker()
     await app.dispatch('push', {
@@ -120,8 +143,62 @@ describe('owner worker', () => {
     const app = worker('/admin/alerts')
     await app.click('https://remote.example.test')
     expect(app.tab.focus).toHaveBeenCalledOnce()
-    expect(app.tab.postMessage).toHaveBeenCalledWith({ type: 'owner-inbox' })
+    expect(app.tab.postMessage).toHaveBeenCalledWith({
+      type: 'owner-inbox',
+      path: '/admin/alerts',
+    })
     expect(app.openWindow).not.toHaveBeenCalled()
+  })
+
+  test('an existing ЕСТИ window receives an explicit reminder without navigating away', async () => {
+    const app = worker('/admin/esti')
+    await app.click('/admin/esti')
+    expect(app.tab.focus).toHaveBeenCalledOnce()
+    expect(app.tab.postMessage).toHaveBeenCalledWith({
+      type: 'owner-inbox',
+      path: '/admin/esti',
+    })
+    expect(app.openWindow).not.toHaveBeenCalled()
+  })
+
+  test.each(['navigate', 'ready'])(
+    'an unverified tab replying %s cannot be focused after sign-out',
+    async (reply) => {
+      const app = worker('/admin/esti')
+      app.tab.postMessage.mockImplementationOnce((_message, ports) =>
+        ports?.[0]?.postMessage(reply),
+      )
+      await app.click('/admin/esti')
+      expect(app.tab.focus).not.toHaveBeenCalled()
+      expect(app.openWindow).toHaveBeenCalledWith(origin + '/admin/esti')
+    },
+  )
+  test('a notification tap after reconnect reopens the destination over a silent offline page', async () => {
+    vi.useFakeTimers()
+    try {
+      const app = worker('/admin/alerts', false)
+      const offline = await app.get('/admin/alerts')
+      expect(offline).toBeInstanceOf(Response)
+      const click = app.click('/admin/alerts')
+      await vi.advanceTimersByTimeAsync(1000)
+      await click
+      const [message, ports] = app.tab.postMessage.mock.calls[0]
+      expect(message).toEqual({
+        type: 'owner-inbox-ready',
+        path: '/admin/alerts',
+      })
+      expect(ports).toHaveLength(1)
+      expect(app.tab.focus).not.toHaveBeenCalled()
+      expect(app.openWindow).toHaveBeenCalledWith(origin + '/admin/alerts')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  test('a disappearing window reopens the requested destination', async () => {
+    const app = worker('/admin/problems')
+    app.tab.focus.mockRejectedValueOnce(Error('closed'))
+    await app.click('/admin/problems')
+    expect(app.openWindow).toHaveBeenCalledWith(origin + '/admin/problems')
   })
 
   test('a failed navigation shows a static, script-free screen and never intercepts guest or write requests', async () => {

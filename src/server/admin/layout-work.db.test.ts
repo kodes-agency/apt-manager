@@ -1,5 +1,6 @@
 // The admin header's data against a real Postgres: urgent count, job health by the stale rule, the alert channel notice.
 import { sql } from 'drizzle-orm'
+import { fakeOwnerPush } from '#/integrations/fakes/owner-push'
 import { afterAll, beforeEach, describe, expect, test } from 'vitest'
 import { recordJobSuccess } from '#/flows/run-alert-checks'
 import { fakeStayRef, raiseDirect } from '#/flows/alert-flows.test-support'
@@ -95,6 +96,22 @@ describe('loadAdminLayout', () => {
     expect(await pick(fresh)).toBe('waiting')
     expect(await pick(old)).toBe('stale')
     expect(await pick(unknown)).toBe('waiting')
+  })
+
+  test('phone setup follows the configured provider independently of primary channels', async () => {
+    expect(
+      (await loadAdminLayout(testServices(NOW).services, NOW)).hasOwnerPush,
+    ).toBe(false)
+    expect(
+      await loadAdminLayout(
+        testServices(NOW, { notifiers: {}, ownerPush: fakeOwnerPush() })
+          .services,
+        NOW,
+      ),
+    ).toMatchObject({
+      hasOwnerPush: true,
+      hasAlertChannel: false,
+    })
   })
 
   test('says when no alert channel is configured', async () => {

@@ -42,7 +42,7 @@ describe('containerConfig', () => {
     })
   })
 
-  test('with only the required variables, every integration is off', () => {
+  test('with only required variables, credential-based integrations are off', () => {
     const config = containerConfig(parseEnv(BASE))
     expect(config).toEqual({
       adminOrigin: 'https://admin.example.test',
@@ -58,7 +58,29 @@ describe('containerConfig', () => {
       doorCodesEnabled: true,
       guestMessagesEnabled: true,
       guestLinkChatEnabled: false,
+      ownerPushEnabled: true,
     })
+  })
+
+  test.each([
+    'http://localhost:3000',
+    'https://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://[::1]:3000',
+  ])('local sign-in at %s keeps Web Push disabled', (origin) => {
+    const config = containerConfig(
+      parseEnv({ ...BASE, BETTER_AUTH_URL: origin }),
+    )
+    expect(config.adminOrigin).toBe(origin)
+    expect(config.ownerPushEnabled).toBe(false)
+  })
+
+  test('owner push requires two-step sign-in', () => {
+    const enabled = (value: string) =>
+      containerConfig(parseEnv({ ...BASE, OWNER_SECOND_FACTOR: value }))
+        .ownerPushEnabled
+    expect(enabled('off')).toBe(false)
+    expect(enabled('on')).toBe(true)
   })
 
   test('with every variable set, every integration is on', () => {

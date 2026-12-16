@@ -93,8 +93,8 @@ export async function openGuestLink(
       now,
     )
   }
-  await recordLinkOpen(deps.db, link, now)
-  if (link.firstOpenedAt === null && !resolved.value.held) deps.onFirstOpen?.()
+  if (!resolved.value.held && (await recordLinkOpen(deps.db, link, now)))
+    deps.onFirstOpen?.()
   return {
     kind: 'ok',
     stayId: resolved.value.stayId,

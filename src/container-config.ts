@@ -3,6 +3,7 @@
 import {
   PRODUCTION_CODE_PREFIX,
   PRODUCTION_ENVIRONMENT_NAME,
+  supportsPushOrigin,
 } from '#/platform/env'
 import type { AlertCredentials } from '#/integrations/aws'
 import type { Env } from '#/platform/env'
@@ -70,6 +71,8 @@ export interface ContainerConfig {
   readonly guestMessagesEnabled: boolean
   /** Explicit opt-in. The booking chat must have only one sender for initial links. */
   readonly guestLinkChatEnabled: boolean
+  /** Password-only testing must never grant a device lasting access. */
+  readonly ownerPushEnabled: boolean
 }
 
 function switchbotOf(env: Env, isProduction: boolean): SwitchBotSetup | null {
@@ -151,6 +154,9 @@ export function containerConfig(env: Env): ContainerConfig {
     doorCodesEnabled: env.DOOR_CODES !== 'off',
     guestMessagesEnabled: env.GUEST_MESSAGES !== 'off',
     guestLinkChatEnabled: isProduction && env.GUEST_LINK_CHAT === 'on',
+    ownerPushEnabled:
+      env.OWNER_SECOND_FACTOR !== 'off' &&
+      supportsPushOrigin(env.BETTER_AUTH_URL),
   }
 }
 

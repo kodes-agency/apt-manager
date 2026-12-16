@@ -30,6 +30,7 @@ export const Route = createFileRoute('/admin')({
 
 function AdminLayout() {
   const layout = Route.useLoaderData()
+  const refreshedAt = Route.useMatch({ select: (match) => match.updatedAt })
   const { secondFactorOff } = Route.useRouteContext()
   return (
     <PageShell
@@ -51,7 +52,13 @@ function AdminLayout() {
       }
     >
       <Stack gap="lg">
-        {layout ? <OwnerDevice open={layout.openAlerts} /> : null}
+        {layout ? (
+          <OwnerDevice
+            open={layout.openAlerts}
+            refreshedAt={refreshedAt}
+            pushEnabled={layout.hasOwnerPush}
+          />
+        ) : null}
         {secondFactorOff ? <SecondFactorOffNotice /> : null}
         <LayoutNotices layout={layout} />
         <MissingSetupNotice layout={layout} />

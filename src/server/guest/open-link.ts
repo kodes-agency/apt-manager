@@ -66,7 +66,9 @@ export function openLinkForRequest(
       limiter: guestLinkLimiter(),
       lookupLimiter: guestLinkLookupLimiter(),
       onFirstOpen: () =>
-        startAfterResponse(() => deliverOwnerActivity(services)),
+        startAfterResponse(() =>
+          deliverOwnerActivity(services, startAfterResponse),
+        ),
     },
   )
 }

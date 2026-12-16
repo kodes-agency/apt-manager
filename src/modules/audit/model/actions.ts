@@ -78,6 +78,8 @@ const ACTIONS = {
   link_replaced: z.strictObject({ linkId: id, previousLinkId: id }),
   settings_changed: z.strictObject({ key: settingKey }),
   check_in_completed: z.strictObject({
+    // Older entries inferred the actor from the lead and lack this reference.
+    checkInId: id.optional(),
     guestCount: count,
     houseRulesVersion: count.optional(),
   }),

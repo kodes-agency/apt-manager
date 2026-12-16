@@ -115,15 +115,20 @@ export async function startAppServer(
   env: Readonly<Record<string, string>>,
   onSpawn: (server: ChildProcess) => void,
 ): Promise<AppServer> {
-  const server = spawn(process.execPath, [SERVER_ENTRY], {
-    env: {
-      PATH: process.env.PATH,
-      NODE_ENV: 'production',
-      PORT: '0',
-      ...env,
+  // Protect timer callbacks as well as sends initiated by the browser.
+  const server = spawn(
+    process.execPath,
+    ['--import', './test/support/isolated-server-fetch.ts', SERVER_ENTRY],
+    {
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: 'production',
+        PORT: '0',
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'inherit'],
     },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
+  )
   onSpawn(server)
   const url = await waitForListening(server)
   await waitUntilHealthy(url)

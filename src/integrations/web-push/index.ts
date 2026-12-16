@@ -2,6 +2,7 @@
 // boundary enforces the destination list, a hard deadline and no redirects. Never log the URL.
 import { generateRequestDetails, generateVAPIDKeys } from 'web-push'
 import { allowedEndpoint } from '#/modules/owner-push'
+import { logInfo } from '#/platform/log'
 import type { OwnerPush, PushRequest, PushResult } from '#/modules/owner-push'
 
 async function send(
@@ -29,7 +30,11 @@ async function send(
       redirect: 'error',
       signal: AbortSignal.timeout(4500),
     })
-    await response.body?.cancel()
+    // Headers settle delivery. A failing or stalled cleanup cannot undo acceptance
+    // or resurrect a gone endpoint. Do not send the stream error to the logs.
+    void response.body?.cancel().catch(() => {
+      logInfo('owner_push_cleanup_failed', { status: response.status })
+    })
     if (response.ok) return 'sent'
     return response.status === 404 || response.status === 410 ? 'gone' : 'retry'
   } catch {

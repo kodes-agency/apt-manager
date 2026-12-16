@@ -25,6 +25,7 @@ import {
 } from '../support/guest-pages-seed'
 import type { SeededStay } from '../support/guest-pages-seed'
 import { addSessionCookies, signInOwner } from '../support/owner-session'
+import { serverFnId } from '../support/app-server'
 import '../support/locator-matchers'
 import { captureErrors, hydrated, settled } from '../support/page-helpers'
 
@@ -282,9 +283,32 @@ describe('a guest reports a problem and the owner resolves it', () => {
     expect(await auditActions()).toContain('problem_report_viewed')
 
     await open.getByRole('button', { name: 'Resolve…' }).click()
-    await page
-      .getByRole('textbox', { name: 'Note (optional)' })
-      .fill('Reset the boiler.')
+    const note = page.getByRole('textbox', { name: 'Note (optional)' })
+    await note.fill('Reset the boiler.')
+    const view = await serverFnId('getProblemsView')
+    let reloads = 0
+    page.on('request', (req) => {
+      if (req.url().includes(view)) reloads++
+    })
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', {
+          origin: location.origin,
+          data: { type: 'owner-inbox', path: '/admin/problems' },
+        }),
+      )
+    })
+    await settled(page)
+    expect(reloads).toBe(0)
+    expect(await note.inputValue()).toBe('Reset the boiler.')
+    // A postponed refresh resumes even if the owner cancels the draft.
+    await open.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect.poll(() => reloads).toBe(1)
+    await settled(page)
+    await open.getByRole('button', { name: 'Resolve…' }).click()
+    await note.fill('Reset the boiler.')
     await page.getByRole('button', { name: 'Mark resolved' }).click()
     const resolved = page.getByRole('list', {
       name: 'Resolved problem reports',

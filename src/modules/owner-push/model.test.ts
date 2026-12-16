@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import {
   allowedEndpoint,
   notificationFor,
+  preferenceBaseline,
+  rememberActivity,
   signalKey,
   activityKey,
   activityNotice,
@@ -42,6 +44,36 @@ describe('owner notification scope', () => {
     severity: 'urgent',
   } as const
   const report = { ...urgent, id: 'report1', kind: 'problem_report' } as const
+  test('a filter edit skips newly included backlog but preserves outstanding retries', () => {
+    const changed = preferenceBaseline(
+      [ordinary, urgent, report],
+      { preference: 'urgent', seen: [signalKey(report)] },
+      'all',
+    )
+    expect(changed).toEqual([signalKey(ordinary), signalKey(report)])
+    expect(
+      notificationFor([ordinary, urgent, report], 'all', changed),
+    ).toMatchObject({ urgent: true, count: 1 })
+    expect(
+      preferenceBaseline(
+        [ordinary, urgent],
+        { preference: 'all', seen: [] },
+        'reports',
+      ),
+    ).toEqual([signalKey(ordinary), signalKey(urgent)])
+  })
+  test('the delivery history merges and deduplicates entries within the 24-hour retry window', () => {
+    const old = 'id/opened/2026-03-08T19:59:59.999Z'
+    const edge = 'id/opened/2026-03-08T20:00:00.000Z'
+    const next = 'id/completed/2026-03-09T19:00:00.000Z'
+    expect(
+      rememberActivity(
+        [old, edge],
+        [edge, next],
+        new Date('2026-03-09T20:00:00Z'),
+      ),
+    ).toEqual([edge, next])
+  })
   test('arrival-day urgency survives a simultaneous routine reminder', () => {
     const due = { ...urgent, kind: 'checkin_missing_arrival_day' }
     expect(notificationFor([ordinary, due], 'all', [])).toEqual({

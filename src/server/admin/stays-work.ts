@@ -40,8 +40,9 @@ export async function loadWebhookSummary(
 export function loadStaysList(
   services: AppServices,
   filter: StayListFilter,
+  page = 1,
 ): Promise<StayList> {
-  return listStaysForAdmin(filter, services)
+  return listStaysForAdmin(filter, services, page)
 }
 
 export interface StayPageDefaults {

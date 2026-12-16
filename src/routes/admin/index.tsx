@@ -14,26 +14,31 @@ import {
   Icon,
   Text,
   VisuallyHidden,
+  buttonClassName,
   formatDay,
   formatSofiaDateTime,
 } from '#/ui'
 import { AttentionList } from './-stay/AttentionList'
 import { StayPills } from './-stay/StayPills'
 import { Agenda } from './-stay/WeekView'
-import { leaving, matchesStay } from './-stay/agenda'
+import { departureConflict, leaving, matchesStay } from './-stay/agenda'
 import { STAY_STATUS_WORDS, stayDates } from './-stay/status-words'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 
 const searchSchema = z.object({
   show: z.catch(z.optional(z.enum(['current', 'past'])), undefined),
+  page: z.optional(z.catch(z.int().check(z.gte(1)), 1)),
 })
 
 export const Route = createFileRoute('/admin/')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ show: search.show ?? 'current' }),
+  loaderDeps: ({ search }) => ({
+    show: search.show ?? 'current',
+    page: search.show === 'past' ? (search.page ?? 1) : 1,
+  }),
   loader: async ({ deps }) => {
     const [list, overview] = await Promise.all([
-      getStaysList({ data: { show: deps.show } }),
+      getStaysList({ data: deps }),
       getAdminOverview(),
     ])
     return { list, overview }
@@ -119,6 +124,49 @@ function StaysPage() {
   )
 }
 
+function PastPages({ position }: { readonly position: 'top' | 'bottom' }) {
+  const {
+    list: { page, pages },
+  } = Route.useLoaderData()
+  if (pages < 2) return null
+  const button = buttonClassName({ variant: 'secondary', size: 'sm' })
+  return (
+    <nav
+      className="past-pages"
+      aria-label={
+        position === 'top' ? 'Past stay pages' : 'More past stay pages'
+      }
+    >
+      <Text size="sm" tone="soft">
+        Page {page} of {pages}.
+        {position === 'top' ? ' Search and filters apply to this page.' : ''}
+      </Text>
+      <div>
+        {page > 1 ? (
+          <Link
+            className={button}
+            to="/admin"
+            search={{ show: 'past', page: page === 2 ? undefined : page - 1 }}
+            hash="stays-table-heading"
+          >
+            Newer stays
+          </Link>
+        ) : null}
+        {page < pages ? (
+          <Link
+            className={button}
+            to="/admin"
+            search={{ show: 'past', page: page + 1 }}
+            hash="stays-table-heading"
+          >
+            Older stays
+          </Link>
+        ) : null}
+      </div>
+    </nav>
+  )
+}
+
 function Bookings() {
   const { list } = Route.useLoaderData()
   const isPast = list.filter === 'past'
@@ -161,6 +209,7 @@ function Bookings() {
           </div>
         ) : null}
       </div>
+      <PastPages position="top" />
       {!list.stays.length ? (
         <EmptyState title={isPast ? 'No past stays' : 'No stays ahead'}>
           {isPast
@@ -175,7 +224,11 @@ function Bookings() {
         </ul>
       ) : (
         <div className="booking-none">
-          <p>No stays match your filters.</p>
+          <p role="status">
+            {list.pages > 1
+              ? 'No matches on this page.'
+              : 'No stays match your filters.'}
+          </p>
           <button
             type="button"
             onClick={() => {
@@ -187,6 +240,7 @@ function Bookings() {
           </button>
         </div>
       )}
+      {rows.length > 10 ? <PastPages position="bottom" /> : null}
     </section>
   )
 }
@@ -205,14 +259,17 @@ function Booking({
   readonly stay: StayListItem
   readonly today: string
 }) {
-  const attention = stay.statuses.attention.length > 0
+  const conflict = departureConflict(stay)
+  const attention = conflict || stay.statuses.attention.length > 0
   const flag = stay.noShow
     ? 'Did not arrive'
     : stay.status !== 'confirmed'
       ? STAY_STATUS_WORDS[stay.status]
-      : stay.leftEarlyOn
-        ? 'Left early'
-        : undefined
+      : conflict
+        ? 'Review early departure'
+        : stay.leftEarlyOn
+          ? 'Left early'
+          : undefined
   return (
     <li>
       <Link

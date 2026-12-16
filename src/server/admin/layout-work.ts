@@ -85,6 +85,7 @@ export interface AdminLayoutView {
   readonly staleJobs: number
   /** False when neither Telegram nor email is set up: alerts reach nobody. */
   readonly hasAlertChannel: boolean
+  readonly hasOwnerPush: boolean
   /** Production only: the setup that is missing (a lost or never-set variable). Empty anywhere else. */
   readonly missingSetup: readonly MissingSetupItem[]
   /** The automations paused on purpose, in any environment (a pause is a choice, not missing setup). */
@@ -228,6 +229,7 @@ export async function loadAdminLayout(
     undeliveredAlerts,
     jobs,
     staleJobs: jobs.filter((job) => job.state === 'stale').length,
+    hasOwnerPush: services.ownerPush !== undefined,
     hasAlertChannel:
       services.notifiers.telegram !== undefined ||
       services.notifiers.email !== undefined,
