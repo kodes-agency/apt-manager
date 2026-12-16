@@ -2,6 +2,8 @@
 // itself on the phone, like home and access (public/sw.js), so a guide opened once reads without a connection; after
 // check-in the home page has saved every open guide already (decision 169), and the line under the guide says so.
 import { createFileRoute } from '@tanstack/react-router'
+import { blockPhotoIds } from '#/modules/guides'
+import { useWindowEnded } from './-guest/use-window-ended'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { getGuestGuide } from '#/server/guest/guides'
 import type { GuestGuideAnswer } from '#/server/guest/guides'
@@ -21,6 +23,19 @@ export const Route = createFileRoute('/s/$token/guides/$slug')({
     context.shell.kind === 'ok'
       ? getGuestGuide({ data: { token: params.token, slug: params.slug } })
       : UNAVAILABLE,
+  headers: ({ loaderData }) =>
+    loaderData?.kind === 'ok'
+      ? {
+          'x-guide-until': String(loaderData.guide.until),
+          'x-guide-photos': [
+            ...new Set(
+              loaderData.guide.blocks.flatMap(({ block }) =>
+                blockPhotoIds(block),
+              ),
+            ),
+          ].join(','),
+        }
+      : undefined,
   head: ({ match }) => guestPageHead('guide', match.context.shell),
   component: GuestGuideRoute,
 })
@@ -45,10 +60,16 @@ function SavedGuide({
 }) {
   const t = useT(guideMessages)
   const saved = useOfflineSave()
+  const { token } = Route.useParams()
+  const expired = useWindowEnded(guide.until, guide.serverNow)
+  if (expired) return <NotOpen />
   const line = savedLine(saved)
   return (
     <Stack gap="lg">
-      <GuideView guide={guide} />
+      <GuideView
+        guide={guide}
+        photoUrl={(id) => `/s/${token}/photos/${guide.slug}/${id}`}
+      />
       <p className="guide-saved" role="status">
         {line === null ? '' : t(line)}
       </p>
@@ -59,7 +80,8 @@ function SavedGuide({
 /** After check-in the whole stay is saved, so the line says so; before it, only this guide is. */
 function savedLine(
   saved: OfflineSaveResult | null,
-): 'staySavedOffline' | 'savedOffline' | null {
+): 'staySavedOffline' | 'savedOffline' | 'incompleteOffline' | null {
+  if (saved === 'failed') return 'incompleteOffline'
   if (saved === 'stay-saved') return 'staySavedOffline'
   return saved === 'saved' || saved === 'offline-copy' ? 'savedOffline' : null
 }

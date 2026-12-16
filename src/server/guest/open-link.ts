@@ -57,9 +57,10 @@ function clientAddress(): string | null {
 export function openLinkForRequest(
   services: AppServices,
   token: string,
+  purpose: 'page' | 'asset' = 'page',
 ): Promise<OpenGuestLinkOutcome> {
   return openGuestLink(
-    { token, clientKey: clientAddress() },
+    { token, clientKey: clientAddress(), asset: purpose === 'asset' },
     {
       db: services.db,
       now: services.now,

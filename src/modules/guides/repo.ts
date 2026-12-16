@@ -9,17 +9,7 @@ import {
   withLockTimeout,
 } from '#/platform/db/lock-timeout'
 import { readEnum } from '#/platform/db/read-enum'
-import {
-  and,
-  asc,
-  count,
-  eq,
-  inArray,
-  isNull,
-  like,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAudit } from '#/modules/audit/index.server'
 import type { AuditDb } from '#/modules/audit/index.server'
@@ -28,7 +18,9 @@ import { logErrorFields } from '#/platform/log'
 import { newId } from '#/shared/ids'
 import { err, ok } from '#/shared/result'
 import type { Result } from '#/shared/result'
-import { parseBlockInput, readStoredBlock } from './model/blocks'
+import { MAX_GUIDE_PHOTOS } from '#/modules/media'
+import { lockGuidePhotos } from '#/modules/media/index.server'
+import { blockPhotoIds, parseBlockInput, readStoredBlock } from './model/blocks'
 import type { Bilingual, BlockIssue, GuideBlockContent } from './model/blocks'
 import { parseGuideInput, slugFromTitle, uniqueSlug } from './model/guide'
 import type {
@@ -139,6 +131,8 @@ export type SaveBlockError =
   | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'too_many_blocks' }
+  | { readonly kind: 'photo_unavailable' }
+  | { readonly kind: 'too_many_photos' }
   /** The block was saved again since the page loaded it: nothing was saved. */
   | { readonly kind: 'changed_elsewhere' }
 
@@ -200,15 +194,42 @@ export async function listGuides(
   return rows.map(summaryOf)
 }
 
-/** How many blocks each guide has (guides without blocks are left out). */
-export async function countBlocksByGuide(
-  db: GuidesDb,
-): Promise<ReadonlyMap<string, number>> {
+/** Just the count and first picture for the owner library. Never send block contents with the list. */
+export async function summarizeBlocksByGuide(db: GuidesDb) {
   const rows = await db
-    .select({ guideId: guideBlock.guideId, blocks: count() })
+    .select({
+      guideId: guideBlock.guideId,
+      type: guideBlock.type,
+      content: sql<unknown>`case when ${guideBlock.type} in ('photo','steps') then ${guideBlock.content} end`,
+    })
     .from(guideBlock)
-    .groupBy(guideBlock.guideId)
-  return new Map(rows.map((row) => [row.guideId, row.blocks]))
+    .orderBy(
+      asc(guideBlock.guideId),
+      asc(guideBlock.sortOrder),
+      asc(guideBlock.id),
+    )
+  const counts = new Map<string, { blocks: number; photos: Set<string> }>()
+  for (const row of rows) {
+    const summary = counts.get(row.guideId) ?? {
+      blocks: 0,
+      photos: new Set<string>(),
+    }
+    summary.blocks++
+    if (row.content !== null) {
+      const photos = blockPhotoIds(readStoredBlock(row.type, row.content))
+      for (const id of photos) summary.photos.add(id)
+    }
+    counts.set(row.guideId, summary)
+  }
+  return counts
+}
+
+export async function guideExists(db: GuidesDb, id: string) {
+  const rows = await db
+    .select({ id: guide.id })
+    .from(guide)
+    .where(eq(guide.id, id))
+  return rows.length === 1
 }
 
 async function blocksOf(
@@ -568,6 +589,46 @@ async function blockRowsOf(
     .orderBy(asc(guideBlock.sortOrder), asc(guideBlock.id))
 }
 
+// Ignore stale browser assertions about an upload. Its id must still be a live
+// guide photo in this exact guide when the transaction writes the reference.
+async function photoRefusal(
+  tx: GuidesDb,
+  guideId: string,
+  rows: readonly BlockRow[],
+  block: GuideBlockContent,
+  replaceId?: string,
+): Promise<SaveBlockError | null> {
+  const ids = blockPhotoIds(block)
+  if (!ids.length) return null
+  const all = new Set(ids)
+  for (const row of rows) {
+    if (row.id === replaceId) continue
+    for (const id of blockPhotoIds(readStoredBlock(row.type, row.content)))
+      all.add(id)
+  }
+  if (all.size > MAX_GUIDE_PHOTOS) return { kind: 'too_many_photos' }
+  return (await lockGuidePhotos(tx, guideId, ids))
+    ? null
+    : { kind: 'photo_unavailable' }
+}
+
+// Count references in raw JSON too. A temporarily unreadable block must never
+// cause the retention job to discard an owner's image.
+export async function referencedGuidePhotos(db: GuidesDb) {
+  const rows = await db
+    .select({
+      ids: sql<unknown>`jsonb_path_query_array(${guideBlock.content}, '$.**.mediaId')`,
+    })
+    .from(guideBlock)
+  return new Set(
+    rows.flatMap(({ ids }) =>
+      Array.isArray(ids)
+        ? ids.filter((id): id is string => typeof id === 'string')
+        : [],
+    ),
+  )
+}
+
 /** Adds a block at the end of the guide. */
 export async function addBlock(
   db: GuidesDb,
@@ -581,6 +642,8 @@ export async function addBlock(
     const rows = await blockRowsOf(tx, guideId)
     if (rows.length >= MAX_BLOCKS_PER_GUIDE)
       return err({ kind: 'too_many_blocks' } as const)
+    const problem = await photoRefusal(tx, guideId, rows, parsed.value)
+    if (problem) return err(problem)
     const id = newId()
     await tx.insert(guideBlock).values({
       id,
@@ -606,7 +669,8 @@ export async function updateBlock(
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
   return db.transaction(async (tx) => {
     if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
-    const row = (await blockRowsOf(tx, guideId)).find((b) => b.id === blockId)
+    const rows = await blockRowsOf(tx, guideId)
+    const row = rows.find((b) => b.id === blockId)
     if (row === undefined) return err(NOT_FOUND)
     const same =
       row.type === parsed.value.type &&
@@ -615,6 +679,8 @@ export async function updateBlock(
     if (same) return ok({ changed: false })
     if (isChangedSince(row, options.expectedUpdatedAt))
       return err({ kind: 'changed_elsewhere' } as const)
+    const problem = await photoRefusal(tx, guideId, rows, parsed.value, blockId)
+    if (problem) return err(problem)
     await tx
       .update(guideBlock)
       .set({

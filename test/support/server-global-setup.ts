@@ -64,6 +64,11 @@ export default async function setup(project: TestProject) {
     }
     const env = {
       DATABASE_URL: database.url,
+      GUIDE_PHOTO_ENDPOINT: 'https://t3.storageapi.dev',
+      GUIDE_PHOTO_REGION: 'ams',
+      GUIDE_PHOTO_BUCKET: 'guide-test',
+      GUIDE_PHOTO_ACCESS_KEY_ID: 'test-id',
+      GUIDE_PHOTO_SECRET_ACCESS_KEY: randomBytes(32).toString('hex'),
       BEDS24_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_URL: PUBLIC_ORIGIN,

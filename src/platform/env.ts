@@ -170,6 +170,13 @@ const envSchema = z.object({
   BEDS24_REFRESH_TOKEN: z.string().min(MIN_TOKEN_LENGTH).optional(),
   SWITCHBOT_TOKEN: z.string().min(MIN_TOKEN_LENGTH).optional(),
   SWITCHBOT_SECRET: z.string().min(MIN_SWITCHBOT_SECRET_LENGTH).optional(),
+  // Optional media never prevents guests checking in. The bucket adapter and
+  // container validate the complete destination before enabling any requests.
+  GUIDE_PHOTO_BUCKET: z.string().optional(),
+  GUIDE_PHOTO_ENDPOINT: z.string().optional(),
+  GUIDE_PHOTO_REGION: z.string().optional(),
+  GUIDE_PHOTO_ACCESS_KEY_ID: z.string().optional(),
+  GUIDE_PHOTO_SECRET_ACCESS_KEY: z.string().optional(),
   TELEGRAM_BOT_TOKEN: z.string().regex(TELEGRAM_BOT_TOKEN_FORMAT).optional(),
   TELEGRAM_CHAT_ID: z.string().regex(TELEGRAM_CHAT_ID_FORMAT).optional(),
   RESEND_API_KEY: z.string().regex(RESEND_API_KEY_FORMAT).optional(),

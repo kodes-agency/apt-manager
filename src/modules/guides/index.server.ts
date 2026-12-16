@@ -3,7 +3,8 @@
 export type { GuideSummary, MoveDirection } from './repo'
 export {
   addBlock,
-  countBlocksByGuide,
+  guideExists,
+  summarizeBlocksByGuide,
   createGuide,
   deleteBlock,
   deleteGuide,
@@ -15,6 +16,7 @@ export {
   moveBlock,
   publishGuide,
   readableGuideIds,
+  referencedGuidePhotos,
   unpublishGuide,
   updateBlock,
   updateGuide,

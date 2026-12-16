@@ -3,6 +3,13 @@
 import type { ReactNode } from 'react'
 
 export type IconName =
+  | 'photo'
+  | 'expand'
+  | 'plus'
+  | 'edit'
+  | 'trash'
+  | 'view'
+  | 'steps'
   | 'history'
   | 'phone'
   | 'search'
@@ -40,6 +47,30 @@ export type IconName =
   | 'exit'
 
 const PATHS: Readonly<Record<IconName, ReactNode>> = {
+  photo: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <circle cx="8.5" cy="9" r="1.5" />
+      <path d="m3.5 17 4-4.2 3.2 3.1 5.2-6 5.1 5.4" />
+    </>
+  ),
+  expand: <path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6" />,
+  plus: <path d="M12 4v16M4 12h16" />,
+  edit: <path d="m4 20 1-5L16.3 3.7a2.8 2.8 0 0 1 4 4L9 19l-5 1ZM14 6l4 4" />,
+  trash: <path d="M3.5 6h17M9 5V3h6v2M6 6l1 14h10l1-14M10 10v6m4-6v6" />,
+  view: (
+    <>
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  steps: (
+    <>
+      <path d="M5 8v8m5-11h10M10 19h10" />
+      <circle cx="5" cy="5" r="2" />
+      <circle cx="5" cy="19" r="2" />
+    </>
+  ),
   history: <path d="M3 11a9 9 0 1 1 1.7 6M3 5.5V11h5.5M12 7v5l3 2" />,
   phone: (
     <>

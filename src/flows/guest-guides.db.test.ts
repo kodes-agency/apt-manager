@@ -33,6 +33,7 @@ import { loadGuestHomePage } from './load-guest-home'
 const NOW = new Date('2027-01-09T10:00:00Z')
 const depsAt = (now: Date) => ({ db, cipher, now: () => now, stayTimes: TIMES })
 const deps = depsAt(NOW)
+const linkUntil = CHECK_OUT.getTime() + 86_400_000
 
 async function guide(
   en: string,
@@ -146,7 +147,7 @@ describe('loadGuestGuide', () => {
     const stay = await insertStay()
 
     const shown = await loadGuestGuide(
-      { stayId: stay.id, held: false, slug: 'area' },
+      { stayId: stay.id, held: false, linkUntil, slug: 'area' },
       deps,
     )
     expect(shown).toMatchObject({
@@ -165,16 +166,37 @@ describe('loadGuestGuide', () => {
     const stay = await insertStay()
     for (const slug of ['wifi', 'draft', 'nothing']) {
       expect(
-        await loadGuestGuide({ stayId: stay.id, held: false, slug }, deps),
+        await loadGuestGuide(
+          { stayId: stay.id, held: false, linkUntil, slug },
+          deps,
+        ),
       ).toBeNull()
     }
     await completeCheckIn(stay.id, NOW)
     expect(
       await loadGuestGuide(
-        { stayId: stay.id, held: false, slug: 'wifi' },
+        { stayId: stay.id, held: false, linkUntil, slug: 'wifi' },
         deps,
       ),
     ).not.toBeNull()
+  })
+
+  test('checkout or an earlier link deadline ends access at the exact millisecond', async () => {
+    await guide('Area')
+    const stay = await insertStay()
+    const load = (end: number, now = NOW) =>
+      loadGuestGuide(
+        { stayId: stay.id, held: false, slug: 'area', linkUntil: end },
+        depsAt(now),
+      )
+    expect((await load(linkUntil))?.until).toBe(CHECK_OUT.getTime())
+    const early = NOW.getTime() + 1
+    expect(await load(early)).toMatchObject({
+      until: early,
+      serverNow: NOW.getTime(),
+    })
+    expect(await load(early, new Date(early))).toBeNull()
+    expect(await load(Number.NaN)).toBeNull()
   })
 
   test('after the stay a guide answers like an unknown one', async () => {
@@ -182,7 +204,7 @@ describe('loadGuestGuide', () => {
     const stay = await insertStay()
     const load = (now: Date) =>
       loadGuestGuide(
-        { stayId: stay.id, held: false, slug: 'area' },
+        { stayId: stay.id, held: false, linkUntil, slug: 'area' },
         depsAt(now),
       )
     expect(await load(NOW)).not.toBeNull()
@@ -195,7 +217,7 @@ describe('loadGuestGuide', () => {
     const stay = await insertStay()
     expect(
       await loadGuestGuide(
-        { stayId: stay.id, held: false, slug: 'empty' },
+        { stayId: stay.id, held: false, linkUntil, slug: 'empty' },
         deps,
       ),
     ).toBeNull()
@@ -206,7 +228,7 @@ describe('loadGuestGuide', () => {
     const stay = await insertStay({ apartmentId: A10_ID })
     expect(
       await loadGuestGuide(
-        { stayId: stay.id, held: false, slug: 'a11-notes' },
+        { stayId: stay.id, held: false, linkUntil, slug: 'a11-notes' },
         deps,
       ),
     ).toBeNull()

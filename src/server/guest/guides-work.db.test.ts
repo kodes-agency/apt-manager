@@ -53,11 +53,14 @@ describe('loadGuestGuideAnswer', () => {
 
     const answer = await loadGuestGuideAnswer(
       services(),
-      { stayId: stay.id, held: false },
+      { stayId: stay.id, held: false, linkUntil: NOW.getTime() + 60_000 },
       slug,
     )
 
-    expect(answer).toMatchObject({ kind: 'ok', guide: { slug } })
+    expect(answer).toMatchObject({
+      kind: 'ok',
+      guide: { slug, until: NOW.getTime() + 60_000 },
+    })
   })
 
   test('an address that is not a guide address is not found', async () => {
@@ -65,7 +68,7 @@ describe('loadGuestGuideAnswer', () => {
 
     const answer = await loadGuestGuideAnswer(
       services(),
-      { stayId: stay.id, held: false },
+      { stayId: stay.id, held: false, linkUntil: NOW.getTime() + 60_000 },
       '../Parking',
     )
 
@@ -78,7 +81,7 @@ describe('loadGuestGuideAnswer', () => {
 
     const answer = await loadGuestGuideAnswer(
       services(),
-      { stayId: stay.id, held: false },
+      { stayId: stay.id, held: false, linkUntil: NOW.getTime() + 60_000 },
       slug,
     )
 

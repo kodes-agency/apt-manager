@@ -134,6 +134,13 @@
       "when": 1797363367559,
       "tag": "0018_esti_portal_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797407575155,
+      "tag": "0019_guide_photos",
+      "breakpoints": true
     }
   ]
 }

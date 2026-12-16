@@ -40,8 +40,10 @@ const blockValue = z.object({
   type: z.string().max(40),
   content: z.object({
     body: bilingual.optional(),
+    caption: bilingual.optional(),
+    mediaId: id.optional(),
     steps: z
-      .array(z.object({ text: bilingual }))
+      .array(z.object({ text: bilingual, mediaId: id.nullable().optional() }))
       .max(MAX_LIST)
       .optional(),
     items: z.array(bilingual).max(MAX_LIST).optional(),

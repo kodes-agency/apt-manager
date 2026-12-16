@@ -16,6 +16,7 @@ export const GUIDE_STATUSES = ['draft', 'published'] as const
 export type GuideStatus = (typeof GUIDE_STATUSES)[number]
 export const GUIDE_BLOCK_TYPES = [
   'text',
+  'photo',
   'steps',
   'video',
   'checklist',

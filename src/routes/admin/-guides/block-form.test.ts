@@ -6,6 +6,7 @@ import {
   blockSummary,
   formIssues,
   formValuesOf,
+  stepDraftsOf,
 } from './block-form'
 
 const form = (values: Record<string, string>) => (name: string) =>
@@ -79,9 +80,9 @@ describe('blockFromForm', () => {
 })
 
 describe('formValuesOf', () => {
-  test('a stored block back into the form, lines joined', () => {
+  test('a stored block keeps its step boundaries even with only one translation', () => {
     expect(
-      formValuesOf({
+      stepDraftsOf({
         type: 'steps',
         content: {
           steps: [
@@ -90,7 +91,29 @@ describe('formValuesOf', () => {
           ],
         },
       }),
-    ).toEqual({ stepsEn: 'A\nB', stepsBg: 'А\n' })
+    ).toEqual([
+      { key: 0, text: { en: 'A', bg: 'А' } },
+      { key: 1, text: { en: 'B', bg: '' } },
+    ])
+  })
+
+  test('an uploaded photo stays with its step and translations when moved, and never needs a filename', () => {
+    const mediaId = crypto.randomUUID()
+    const first = { text: { en: 'Look up\nThen turn', bg: '' }, mediaId }
+    const second = { text: { en: '', bg: 'Кафе' } }
+    const steps = stepDraftsOf({
+      type: 'steps',
+      content: { steps: [first, second] },
+    })
+    expect(
+      blockFromForm('steps', form({}), steps.reverse()).content.steps,
+    ).toEqual([second, first])
+    const block = {
+      type: 'photo' as const,
+      content: { mediaId, caption: { en: 'Coffee', bg: 'Кафе' } },
+    }
+    expect(blockFromForm('photo', form(formValuesOf(block)))).toEqual(block)
+    expect(blockSummary(block)).toBe('Coffee')
   })
 
   test('a new block starts empty', () => {

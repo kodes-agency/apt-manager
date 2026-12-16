@@ -34,6 +34,7 @@ export const BLOCK_TYPE_NAMES: Readonly<
   Record<EditableBlockType | 'video', string>
 > = {
   text: 'Text',
+  photo: 'Photo',
   steps: 'Steps',
   checklist: 'Checklist',
   info_card: 'Info card with a copy button',
@@ -43,6 +44,7 @@ export const BLOCK_TYPE_NAMES: Readonly<
 
 export const EDITABLE_TYPES: readonly EditableBlockType[] = [
   'text',
+  'photo',
   'steps',
   'checklist',
   'info_card',

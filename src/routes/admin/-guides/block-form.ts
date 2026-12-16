@@ -1,11 +1,12 @@
 // The block editor's form: the field names per block type, the block the server checks (built from the form), the form
-// values of a stored block, and the server's field messages placed on the form's fields. Steps and checklist items are
-// typed one per line, line n in Bulgarian translating line n in English; a line empty in both languages is dropped.
+// values of a stored block, and the server's field messages placed on the form's fields.
+// Only checklists and bulk paste are paired by line. A step owns both translations and its photo.
 import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
 
 /** The form's field names, in order; the first one takes a message that belongs to no field. */
 export const BLOCK_FIELDS = {
   text: ['bodyEn', 'bodyBg'],
+  photo: ['mediaId', 'captionEn', 'captionBg'],
   steps: ['stepsEn', 'stepsBg'],
   checklist: ['itemsEn', 'itemsBg'],
   info_card: ['labelEn', 'labelBg', 'value'],
@@ -26,7 +27,10 @@ const linesOf = (text: string): string[] =>
     .split('\n')
     .map((line) => line.trim())
 
-function pairedLines(en: string, bg: string): { en: string; bg: string }[] {
+export function pairedLines(
+  en: string,
+  bg: string,
+): { en: string; bg: string }[] {
   const left = linesOf(en)
   const right = linesOf(bg)
   return Array.from(
@@ -38,7 +42,21 @@ function pairedLines(en: string, bg: string): { en: string; bg: string }[] {
   ).filter((pair) => pair.en !== '' || pair.bg !== '')
 }
 
-export function blockFromForm(type: EditableBlockType, read: Read): BlockValue {
+export interface StepDraft {
+  readonly key: number
+  readonly text: { readonly en: string; readonly bg: string }
+  readonly mediaId?: string | null
+}
+export function stepDraftsOf(block: GuideBlockContent | null): StepDraft[] {
+  if (block?.type !== 'steps') return [{ key: 0, text: { en: '', bg: '' } }]
+  return block.content.steps.map((step, key) => ({ ...step, key }))
+}
+
+export function blockFromForm(
+  type: EditableBlockType,
+  read: Read,
+  steps?: readonly StepDraft[],
+): BlockValue {
   const label = { en: read('labelEn'), bg: read('labelBg') }
   switch (type) {
     case 'text':
@@ -46,13 +64,25 @@ export function blockFromForm(type: EditableBlockType, read: Read): BlockValue {
         type,
         content: { body: { en: read('bodyEn'), bg: read('bodyBg') } },
       }
+    case 'photo':
+      return {
+        type,
+        content: {
+          mediaId: read('mediaId'),
+          caption: { en: read('captionEn'), bg: read('captionBg') },
+        },
+      }
     case 'steps':
       return {
         type,
         content: {
-          steps: pairedLines(read('stepsEn'), read('stepsBg')).map((text) => ({
-            text,
-          })),
+          steps: steps
+            ? steps.map(({ text, mediaId }) =>
+                mediaId ? { text, mediaId } : { text },
+              )
+            : pairedLines(read('stepsEn'), read('stepsBg')).map((text) => ({
+                text,
+              })),
         },
       }
     case 'checklist':
@@ -82,10 +112,14 @@ export function formValuesOf(
   switch (block.type) {
     case 'text':
       return { bodyEn: block.content.body.en, bodyBg: block.content.body.bg }
-    case 'steps': {
-      const lines = joined(block.content.steps.map((step) => step.text))
-      return { stepsEn: lines.en, stepsBg: lines.bg }
-    }
+    case 'photo':
+      return {
+        mediaId: block.content.mediaId,
+        captionEn: block.content.caption.en,
+        captionBg: block.content.caption.bg,
+      }
+    case 'steps':
+      return {}
     case 'checklist': {
       const lines = joined(block.content.items)
       return { itemsEn: lines.en, itemsBg: lines.bg }
@@ -106,6 +140,8 @@ export function formValuesOf(
 }
 
 const SERVER_FIELDS: Readonly<Partial<Record<string, string>>> = {
+  mediaId: 'mediaId',
+  caption: 'captionEn',
   body: 'bodyEn',
   steps: 'stepsEn',
   items: 'itemsEn',
@@ -143,6 +179,8 @@ export function blockSummary(block: GuideBlockContent): string {
   switch (block.type) {
     case 'text':
       return shorten(either(block.content.body).replace(/\s+/g, ' '))
+    case 'photo':
+      return shorten(either(block.content.caption) || 'Photo without a caption')
     case 'steps':
       return shorten(
         `${block.content.steps.length} steps: ${block.content.steps.map((s) => either(s.text)).join(' · ')}`,

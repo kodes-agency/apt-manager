@@ -1,6 +1,7 @@
 // The guide blocks as the guest reads them, also used by the owner's preview. All text is shown as text (never as
 // HTML), in the page's language with the other one as the fallback; `lang` marks a fallback for screen readers.
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import type { ReactNode } from 'react'
 import { isWebLink } from '#/modules/guides'
 import type { GuideBlockContent } from '#/modules/guides'
 import {
@@ -61,7 +62,14 @@ function LocalSpan({ text }: { readonly text: GuideText }) {
   )
 }
 
-function StepsBlock({ content }: { readonly content: BlockOf<'steps'> }) {
+type PhotoSlot = (stepIndex?: number) => ReactNode
+function StepsBlock({
+  content,
+  photo,
+}: {
+  readonly content: BlockOf<'steps'>
+  readonly photo: PhotoSlot
+}) {
   const t = useT(guideMessages)
   return (
     <ol className="guide-steps" role="list">
@@ -76,6 +84,7 @@ function StepsBlock({ content }: { readonly content: BlockOf<'steps'> }) {
             </VisuallyHidden>
             <LocalSpan text={step.text} />
           </p>
+          {step.mediaId ? photo(index) : null}
         </li>
       ))}
     </ol>
@@ -89,8 +98,19 @@ function ChecklistBlock({
 }) {
   const t = useT(guideMessages)
   const hintId = useId()
+  const [checked, setChecked] = useState<readonly number[]>([])
   return (
     <div className="guide-checklist">
+      <div className="guide-checklist__progress">
+        <span role="status">
+          {t('progress', { done: checked.length, total: content.items.length })}
+        </span>
+        <progress
+          aria-hidden="true"
+          value={checked.length}
+          max={content.items.length}
+        />
+      </div>
       <p className="guide-checklist__hint" id={hintId}>
         {t('checklistHint')}
       </p>
@@ -98,7 +118,18 @@ function ChecklistBlock({
         {content.items.map((item, index) => (
           <li key={index}>
             <label className="guide-checklist__item">
-              <input type="checkbox" aria-describedby={hintId} />
+              <input
+                type="checkbox"
+                aria-describedby={hintId}
+                checked={checked.includes(index)}
+                onChange={() =>
+                  setChecked((before) =>
+                    before.includes(index)
+                      ? before.filter((i) => i !== index)
+                      : [...before, index],
+                  )
+                }
+              />
               <LocalSpan text={item} />
             </label>
           </li>
@@ -197,17 +228,26 @@ function LinkButtonBlock({
 export function GuideBlockView({
   block,
   isOpening,
+  photo,
 }: {
+  readonly photo: PhotoSlot
   readonly block: GuideBlockContent
   readonly isOpening: boolean
 }) {
   switch (block.type) {
     case 'text':
       return <TextBlock content={block.content} isOpening={isOpening} />
+    case 'photo':
+      return photo()
     case 'steps':
-      return <StepsBlock content={block.content} />
+      return <StepsBlock content={block.content} photo={photo} />
     case 'checklist':
-      return <ChecklistBlock content={block.content} />
+      return (
+        <ChecklistBlock
+          key={JSON.stringify(block.content.items)}
+          content={block.content}
+        />
+      )
     case 'info_card':
       return <InfoCardBlock content={block.content} />
     case 'link_button':

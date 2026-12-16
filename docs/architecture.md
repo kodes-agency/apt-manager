@@ -14,10 +14,9 @@ archived in [archive/saas-plan-2026-11-21/](archive/saas-plan-2026-11-21/).
 > adapters on top of it: Beds24 sync and link write-back, check-in, door codes and the reconciler, ЕСТИ export,
 > alerts with Telegram and a Resend or SES email notifier, the daily purge, the composition root (`src/container.ts`), and
 > the guest and owner screens built so far (sections 4 and 7), including the live document scanner on the check-in page.
-> The code is on GitHub (public) and CI runs on every push to `master` and every pull request; Railway deploys `master` once CI is green (section 8). **Planned, not built:**
-> the Railway bucket and `sharp` (P0.4 check 4), the external job monitor (check 13; the
-> adapter `integrations/healthcheck` exists; production now refuses to count a run as clean without it); problem photos and media have only
-> their tables. Problem reports are built without photos (section 7.5), and the guidebook without media (section 7.7).
+> The code is on GitHub (public) and CI runs on every push to `master` and every pull request; Railway deploys `master` once CI is green (section 8).
+> Guide photos use separate private EU buckets on staging and production (section 7.7).
+> Guide videos and attachments on problem reports remain future work.
 
 **Assumption** marks a choice not yet confirmed by the owner or a test. Uncertain outside facts
 are in [Open questions](#11-open-questions).
@@ -41,7 +40,7 @@ are in [Open questions](#11-open-questions).
 | Framework | TanStack Start 1.x (React, TypeScript) | Exact versions pinned |
 | Hosting | Railway: project `apt-manager`, environment `production`, region `europe-west4` (Netherlands). Service `web` is TanStack Start built for Node (Nitro), built by Railpack on Node 24 (`.node-version`, `engines` in `package.json`) with pnpm pinned in `packageManager`; one replica, always on | Decision 78. Start `pnpm start`; health check `/healthz` (200 when the configuration is valid and Postgres answers; 503 `config invalid` or `database unreachable` otherwise). Service settings live in Railway, not in the repository: `railway.json` is no longer read. The ones the app depends on are listed in [the runbook](runbook.md#deploy-settings-that-live-only-in-railway) |
 | Database | Railway Postgres 18 with a volume, same project and region; the app reaches it over the private network (`DATABASE_URL`) | `src/platform/env.ts` refuses a database URL that is not local, not Railway-private and without an encrypting `sslmode` |
-| Files | **Planned (P0.4 check 4):** a Railway bucket (S3-compatible, EU); photo thumbnails made with `sharp` on the server | Uploads go through the app, no presigned URLs. Videos are served with byte ranges. Not built yet |
+| Files | Private Railway EU buckets for guide photos. The server uses `sharp` for WebP and thumbnails. | Uploads and downloads pass through the app. The bucket has no public URLs. |
 | Database access | Drizzle (`drizzle-orm/node-postgres`, exact version pinned) over a `pg` pool (`src/platform/db/client.ts`); multi-row writes in a real `db.transaction()`. The pool sets `statement_timeout` 30 s, `query_timeout` 45 s, `idle_in_transaction_session_timeout` 60 s (the longest legitimate idle stretch is the Beds24 link write under the stay's lock, about 10 s), TCP keep-alive and `application_name`, and logs a connection that drops (`db_connection_lost`, `db_idle_connection_lost`) instead of crashing; no global `lock_timeout` (flows set their own, section 7) | Postgres has real transactions, so the D1 batch workaround is gone. Tables live next to their module (section 4) |
 | Migrations | `pnpm db:generate` (`drizzle-kit generate`, a dev dependency) writes SQL committed in `drizzle/`; `pnpm db:migrate` (`scripts/migrate.mjs`, plain JavaScript on `drizzle-orm` and `pg`, so it needs no dev dependency) runs as Railway's **pre-deploy command**, with a 10 s `lock_timeout` | A failed migration stops the deploy, and the old container keeps serving. The expand/contract rule is in [section 8](#8-environments-secrets-ci) |
 | Scheduled work | croner 10 in the web service (UTC), started by a Nitro plugin, each run behind a Postgres lease in `job_lease` and under a deadline (P0.4 check 3, done; section 7) | `src/flows/scheduled/schedules.ts` lists each cron and its flows; `cadence.ts` holds the 5-minute cadence |
@@ -123,7 +122,7 @@ apt-manager/
 │   │   │   │                     guides index page
 │   │   │   ├── report.tsx        (built) Report a problem (no photo yet): category tiles, text, send; this stay's
 │   │   │   │                     reports; the phone's waiting outbox (`-guest/ReportPage.tsx`, `report-outbox.ts`)
-│   │   │   └── m.$mediaId.ts     Planned: server route, media for this stay (checks visibility, byte ranges)
+│   │   │   └── photos.$slug.$photoId.ts  Guest photo endpoint with link, guide and membership checks
 │   │   ├── admin/                Owner app (path /admin; sign-in at admin_.login.tsx)
 │   │   │   ├── route.tsx         (built) Layout; requires a Better Auth session; job health in the header (phase 1)
 │   │   │   ├── index.tsx         (built) Upcoming stays with status chips and "needs attention"
@@ -140,7 +139,7 @@ apt-manager/
 │   │   │   ├── alerts.tsx        (built) Open alerts
 │   │   │   ├── settings.tsx      (built) Lockbox code, access points and instructions, house rules, ЕСТИ ids
 │   │   │   │                     and prices, connections, retention, times, cut-over date
-│   │   │   └── media.$mediaId.ts Planned: server route, any media, owner only
+│   │   ├── api/guide-photos.$guideId.ts   Owner photo upload and preview
 │   │   ├── -guides/              (built) The guest guide components (GuideView, blocks, home shelf, access links,
 │   │   │                         EN/BG messages), shared by the guest page and the admin preview
 │   │   └── webhooks/
@@ -166,7 +165,7 @@ apt-manager/
 │   │                             status and kind lists that `schema.ts` imports for its CHECKs), schema.ts and repo.ts in access, alerts, audit,
 │   │                             check-in, guest-links, guides, problems, registration and stays (stays also has
 │   │                             repo-writes.ts), and settings (no model/ split of its repo).
-│   │                             mrz has an `index.ts` only (browser code). Media has a schema only
+│   │                             mrz has an `index.ts` only (browser code). Media has a port and a repository
 │   │   ├── stays/                Stays from Beds24 bookings, room mapping, stay phase; BookingSource port
 │   │   ├── guest-links/          Token create, replace, resolve, expire, hold
 │   │   ├── check-in/             Form schema, required fields per citizenship group, house-rules
@@ -181,7 +180,7 @@ apt-manager/
 │   │   │                         (model/), audited writes (repo.ts). The renderers are in routes/-guides
 │   │   ├── problems/             Problem reports
 │   │   ├── alerts/               Alert kinds, dedupe, delivery, job health; Notifier port; `model/owner-actions.ts` decides which buttons an alert gets
-│   │   ├── media/                Media rows (schema only today); planned: upload rules and the MediaStore port
+│   │   ├── media/                GuidePhotos port, limits, private object keys and media records
 │   │   ├── settings/             Typed settings with Zod schemas and defaults
 │   │   └── audit/                Append-only audit log
 │   ├── integrations/             Adapters at external seams; vendor code lives only here
@@ -195,7 +194,7 @@ apt-manager/
 │   │   ├── resend/               (built) Resend email notifier
 │   │   ├── aws/                  (built) SES email and an optional CloudWatch job metric
 │   │   ├── healthcheck/          (built) Pings the external job monitor
-│   │   ├── bucket/               Planned: MediaStore on the Railway bucket (S3-compatible), photo thumbnails with sharp
+│   │   ├── bucket/               S3 signing for the private Railway bucket, resizing and thumbnails with sharp
 │   │   └── fakes/                In-memory version of the access provider, booking source, guest messenger and notifier, for tests only (`no-fakes-in-app-code`); locally an unset integration is simply left out
 │   ├── platform/                 Shared plumbing for the Node service, no business rules
 │   │   ├── env.ts                (built) Typed environment variables, parsed once at first use; names the bad variables, never their values. The only reader of `process.env` besides the few files in `env-only-at-the-edges`
@@ -369,21 +368,19 @@ interface Notifier {
 // idempotencyKey is `<alertId>:<channel>:<attemptNo>`; the Resend adapter sends it as its idempotency header.
 // title and text never hold names, ID data, PINs or report text (tested).
 
-// modules/media/store.ts — Railway bucket (S3-compatible). PLANNED, not built: the interface is a design only
-interface MediaStore {
-  put(key: string, body: ReadableStream, meta: { contentType: string; size: number }): Promise<Result<void, MediaError>>
-  get(key: string, opts?: { range?: Headers; onlyIf?: Headers }): Promise<Result<{
-    body: ReadableStream | null; contentType: string; size: number; etag: string
-    range?: { offset: number; length: number }                 // set for a 206 reply
-  } | null, MediaError>>
-  thumbnail(key: string, width: number): Promise<Result<{ body: ReadableStream; contentType: string } | null, MediaError>> // photos only
-  delete(key: string): Promise<Result<void, MediaError>>
+// modules/media/index.ts, implemented by integrations/bucket
+interface GuidePhotos {
+  prepare(jpeg: Uint8Array): Promise<PhotoResult<GuidePhoto>>
+  thumbnail(webp: Uint8Array): Promise<PhotoResult<Uint8Array>>
+  put(key: string, bytes: Uint8Array): Promise<PhotoResult<void>>
+  get(key: string): Promise<PhotoResult<Uint8Array>>
+  remove(key: string): Promise<PhotoResult<void>>
 }
 ```
 
-The media routes pass the request's `Range` and conditional headers to `get` and answer 206 with
-`Content-Range` and `Accept-Ranges: bytes`, so videos seek and play on iOS. The service worker
-passes range requests straight to the network.
+Only the server holds storage credentials. It signs requests to the configured virtual host,
+refuses redirects and bounds the response body and request time. Uploaded photos reach the
+guest through the checked app route in section 7.7. Video remains planned.
 
 ## 6. Import rules
 
@@ -1074,7 +1071,7 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
   accounts (decision 90). Data sits in Railway's EU region (Postgres, bucket); whether database
   backups stay in the EU is an open question for Railway support.
 
-### 7.7 Guidebook (no media yet)
+### 7.7 Guidebook and Wi-Fi
 
 **Guest Wi-Fi** has dedicated apartment settings. The owner saves the exact network name and password
 together. The settings read returns the network name and setup state. The audit trail records the
@@ -1093,13 +1090,26 @@ The optional `#wifi` fragment selects a category on the existing offline report 
 
 - **Editing** (owner only, `/admin/guides`): a guide has an English title (required; its address, the slug, is made
   from it and changes with it), an optional Bulgarian title, a category, an apartment or "shared", when guests see it
-  (`before_check_in` or `after_check_in`) and an order. Blocks are text, steps, checklist, info card (with a copy
+  (`before_check_in` or `after_check_in`) and an order. Blocks are text, photos, steps, checklist, info card (with a copy
   button) and link button, each in English and Bulgarian; at most 50 per guide. Every block is checked against its
   Zod schema in `modules/guides/model/blocks.ts` on the server; a stored block that no longer passes (or a video) is
   left out of the guest page and the preview. A link may only be `https:`, `tel:` or `geo:`; anything else
-  (`javascript:`, `data:`, `http:`) is refused. A step's photo id stays empty until media ships. Publishing needs at
+  (`javascript:`, `data:`, `http:`) is refused. A step may have one photo. Moving a step carries both languages and the photo. Publishing needs at
   least one readable block. Writes are audited (`guide_created`, `guide_changed` with field names only,
   `guide_published`, `guide_unpublished`, `guide_deleted`). Deleting a guide clears any access point's link to it.
+- **Guide photos** can be standalone with optional bilingual captions or attached to individual steps.
+  The editor accepts up to 24 MiB per local file. It checks the raster signature, decodes the photo
+  on the device, resamples to at most 2048 pixels per edge and removes application metadata.
+  The original photo and filename stay local. Owner POST `/api/guide-photos/<guideId>` accepts at
+  most 4 MiB of JPEG. The server independently checks the session and second factor, limits decoded
+  pixels, corrects orientation and creates a metadata-free WebP up to 1600 pixels per edge and 1 MiB.
+  The owner library uses a 192-pixel thumbnail generated on demand. Owner responses are `no-store`.
+- **Lifetime.** A new media row records the random object key before upload. Attaching the photo
+  requires a matching live row for the guide under lock. A guide may use up to 24 distinct photos.
+  The preview renders valid unsaved changes for the owner. Guests see a photo only once attached
+  to a saved block on a visible guide. Each daily sweep considers unreferenced uploads at least
+  24 hours old, checks even draft and unreadable blocks, marks removals under lock, then deletes
+  objects outside the transaction. It retries interrupted deletions on the next run.
 - **Who sees what** (`flows/guest-guides.ts`, `modules/guides/model/visibility.ts`): published guides only; a shared
   guide for every stay and an apartment's guide for its stays; `before_check_in` from the first visit,
   `after_check_in` once check-in is completed or access released. A held, cancelled or no-show stay sees none. A
@@ -1112,13 +1122,19 @@ The optional `#wifi` fragment selects a category on the existing offline report 
   the home page has every open guide saved already, and drops a saved guide that is no longer open (decision 169). A link
   button opens in a new tab with `rel="noopener noreferrer"`; the copy button uses the clipboard API and says
   "Copied".
+- **Guest images** at `/s/<token>/photos/<slug>/<id>` require a valid guest link, an open guide
+  and membership of the photo in that guide. Asset requests do not record a link opening.
+  `x-guide-photos` lists only media ids. The worker constructs paths for that stay and guide
+  and checks that every image is present before claiming offline success. A photo also requires
+  a valid saved parent page. The earlier of link expiry and check-out is the deadline in
+  `x-guide-until` on both responses. Revocation can only be learned when back online.
 
 ## 8. Environments, secrets, CI
 
 | Environment | App | Database and files | Integrations |
 |---|---|---|---|
-| Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`); no bucket yet. `pnpm seed:dev` makes a stay with a working guest link (it refuses a database that is not on this machine) | An integration without its variables is left out (null) and its step is skipped and logged; only tests use fakes. A real SwitchBot only when its token and secret are set, with prefix `aptm-d-`; no orphan cleanup |
-| Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; the bucket is planned (P0.4 check 4) | Real |
+| Local | `pnpm dev` (Vite dev server, port 3000) | A local Postgres (`DATABASE_URL` in `.env.local`, see `.env.example`) with photos optional. `pnpm seed:dev` makes a stay with a working guest link (it refuses a database that is not on this machine) | An integration without its variables is left out (null) and its step is skipped and logged; only tests use fakes. A real SwitchBot only when its token and secret are set, with prefix `aptm-d-`; no orphan cleanup |
+| Production | Railway project `apt-manager`, environment `production`, service `web` | Railway Postgres 18 in `europe-west4`; private guide photo bucket in Amsterdam | Real |
 
 There is a Railway environment `staging` as well, for rehearsals and for recording vendor replies (below): door-code prefix
 `aptm-s-` and no Beds24 token. Its owner login may be password-only (`OWNER_SECOND_FACTOR=off`) only while it has no
@@ -1190,6 +1206,7 @@ required ones the first time they are read (not at build time) and names the mis
 | `GUEST_LINK_CHAT` | `on` sends the first check-in link through the booking message API in production. Leave off if a Beds24 template handles links. | Unset (off) |
 | `BEDS24_REFRESH_TOKEN` | Beds24 long-lived refresh token, made once from an invite code; needs `GUEST_ORIGIN` | Production: required for a clean run |
 | `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET` | SwitchBot Open API credentials, set both or neither; `SWITCHBOT_TOKEN` needs `ACCESS_CODE_PREFIX` | Production: required for a clean run |
+| `GUIDE_PHOTO_BUCKET`, `GUIDE_PHOTO_ENDPOINT`, `GUIDE_PHOTO_REGION`, `GUIDE_PHOTO_ACCESS_KEY_ID`, `GUIDE_PHOTO_SECRET_ACCESS_KEY` | Reference all five from the private EU bucket in that environment. For Amsterdam the app accepts `ams` from the service reference or `auto` from the credentials panel. It signs both with `auto`. Missing values or an unsupported destination disable photos. Check `guidePhotos` in the startup log. | Required for guide photos |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | The urgent-alert bot, set both or neither | Production: Telegram or email is required |
 | `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Verified sender and owner inbox, both required for email | Use one provider |
 | `RESEND_API_KEY` | API key for Resend | Leave blank with SES |
@@ -1198,8 +1215,7 @@ required ones the first time they are read (not at build time) and names the mis
 | `HEALTHCHECK_CLOUDWATCH` | Set to `on` to publish the production heartbeat with the same AWS credentials | Production only, mutually exclusive with the HTTPS monitor |
 
 An integration whose variables are unset is left out (null), never replaced by a fake: its step is skipped and logged
-(`integration_not_configured`), except in production where it fails (section 7). Bucket credentials arrive with the bucket
-(planned). A test (`src/platform/env.test.ts`) keeps `.env.example` naming every variable in the first of the two tables.
+(`integration_not_configured`), except in production where it fails (section 7). Staging and production use different private buckets. A test (`src/platform/env.test.ts`) keeps `.env.example` naming every variable in the first of the two tables.
 
 Variables the app does not read through `env.ts`: Railway's and the server library's own, and those only scripts and tests read.
 

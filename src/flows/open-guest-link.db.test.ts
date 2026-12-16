@@ -100,6 +100,30 @@ afterAll(async () => {
 })
 
 describe('openGuestLink', () => {
+  test('the last valid millisecond becomes an exclusive cache deadline, including for images', async () => {
+    const { token, stayId } = await stayWithLink()
+    await db.execute(
+      sql`update guest_link set expires_at=${NOW.toISOString()} where stay_id=${stayId}`,
+    )
+    for (const asset of [true, false]) {
+      const read = (time: number) =>
+        openGuestLink(
+          { token, asset, clientKey: CLIENT },
+          {
+            db,
+            limiter: newLimiter(),
+            lookupLimiter: newLookupLimiter(),
+            now: () => new Date(time),
+          },
+        )
+      const time = NOW.getTime()
+      expect(await read(time)).toMatchObject({
+        kind: 'ok',
+        linkUntil: time + 1,
+      })
+      expect((await read(time + 1)).kind).not.toBe('ok')
+    }
+  })
   test('only the first successful open requests an owner activity update', async () => {
     const { token } = await stayWithLink()
     let runs = 0
