@@ -125,7 +125,9 @@ test('photo upload checks the owner, origin, JPEG decoder and size before saving
   expect((await upload(new Uint8Array([0xff, 0xd8, 0xff, 0xff]))).status).toBe(
     422,
   )
-  expect((await upload(new Uint8Array(MAX_PHOTO_UPLOAD + 1))).status).toBe(413)
+  const refused = await upload(new Uint8Array(MAX_PHOTO_UPLOAD + 1))
+  expect(refused.status).toBe(413)
+  // An immediate valid retry must work after a rejected request.
   const id = await uploadDay()
   const url = endpoint() + '?id=' + id
   expect((await fetch(url)).status).toBe(401)
@@ -152,6 +154,46 @@ test('photo upload checks the owner, origin, JPEG decoder and size before saving
   expect(small.height).toBe(192)
   expect(small.exif).toBeUndefined()
   expect((await fetch(guest(staying, id))).status).toBe(404)
+})
+
+test('an oversized chunked upload leaves no reusable connection with unread bytes', async () => {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(MAX_PHOTO_UPLOAD))
+      controller.enqueue(new Uint8Array(1))
+      controller.close()
+    },
+  })
+  const init = {
+    method: 'POST',
+    headers: {
+      origin: server.origin,
+      cookie: jar.header(),
+      'content-type': 'image/jpeg',
+    },
+    body: stream,
+    duplex: 'half' as const,
+  }
+  const rejected = await fetch(endpoint(), init)
+  expect(rejected.status).toBe(413)
+  expect(rejected.headers.get('connection')).toBe('close')
+  expect((await upload(day)).status).toBe(201)
+})
+
+test('guide HTML and its images carry the same earlier guest link deadline', async () => {
+  const { mediaId } = await publishPhoto()
+  const last = Date.now() + 600_000
+  await db.execute(
+    sql`update guest_link set expires_at=${new Date(last).toISOString()} where stay_id=${staying.stayId}`,
+  )
+  for (const path of [
+    guest(staying, mediaId),
+    server.url + '/s/' + staying.token + '/guides/' + slug,
+  ]) {
+    const response = await fetch(path)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-guide-until')).toBe(String(last + 1))
+  }
 })
 
 test('photo URLs enforce block membership, publication, apartment, link, stay and check-in on every read', async () => {

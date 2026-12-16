@@ -97,7 +97,12 @@ async function askWorker(
   onPageSaved?: () => void,
 ): Promise<WorkerReply> {
   try {
-    await navigator.serviceWorker.register(WORKER_URL, { scope: '/' })
+    // The guest worker and its photo helper share a contract. Always check
+    // both scripts for updates, even when the helper is HTTP-cached.
+    await navigator.serviceWorker.register(WORKER_URL, {
+      scope: '/',
+      updateViaCache: 'none',
+    })
     const registration = await Promise.race([
       navigator.serviceWorker.ready,
       timeout(null),

@@ -45,7 +45,14 @@ async function handle({
     if (request.headers.get('content-type') !== 'image/jpeg')
       return photoError(415)
     const bytes = await readBytes(request, MAX_PHOTO_UPLOAD)
-    if (!bytes) return photoError(413)
+    if (!bytes) {
+      const refused = photoError(413)
+      // A chunked request can still have an unbounded tail. Once we stop
+      // reading that stream the HTTP/1 connection cannot serve another upload.
+      if (!request.headers.has('content-length'))
+        refused.headers.set('connection', 'close')
+      return refused
+    }
     const result = await saveGuidePhoto(services, guideId, bytes)
     if (!result.ok) {
       switch (result.error) {

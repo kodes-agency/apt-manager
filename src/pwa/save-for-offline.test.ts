@@ -7,6 +7,7 @@ import { saveForOffline } from './save-for-offline'
 function phone() {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const serviceWorker = new EventTarget()
+  const register = vi.fn(async () => ({ active }))
   let id = ''
   const active = {
     postMessage: (request: { id: string }) => {
@@ -15,7 +16,7 @@ function phone() {
   }
   vi.stubGlobal('navigator', {
     serviceWorker: Object.assign(serviceWorker, {
-      register: async () => ({ active }),
+      register,
       ready: Promise.resolve({ active }),
     }),
     storage: { persist: async () => true },
@@ -32,6 +33,7 @@ function phone() {
     result,
     updates,
     reply,
+    register,
     listening: () => getEventListeners(serviceWorker, 'message').length,
   }
 }
@@ -39,6 +41,17 @@ function phone() {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+test('a guest worker update also refreshes the imported photo helper', async () => {
+  const device = phone()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(device.register).toHaveBeenCalledWith('/sw.js', {
+    scope: '/',
+    updateViaCache: 'none',
+  })
+  device.reply({})
+  expect(await device.result).toBe('saved')
 })
 
 test('a slow stay save can finish after the normal page timeout', async () => {

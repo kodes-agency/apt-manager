@@ -123,15 +123,15 @@ export async function loadGuestGuide(
     readonly stayId: string
     readonly held: boolean
     readonly slug: string
-    readonly linkUntil?: number
+    readonly linkUntil: number
   },
   deps: GuestGuidesDeps,
 ): Promise<GuestGuide | null> {
   const window = await stageForStay(deps, input.stayId, input.held)
   if (!window) return null
   const { stage, serverNow } = window
-  const until = Math.min(window.until, input.linkUntil ?? window.until)
-  if (until <= serverNow) return null
+  const until = Math.min(window.until, input.linkUntil)
+  if (!Number.isFinite(until) || until <= serverNow) return null
   const guide = await getPublishedGuideBySlug(deps.db, input.slug)
   if (guide === null || !isGuideVisible(guide, stage)) return null
   return {

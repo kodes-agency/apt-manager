@@ -3,10 +3,17 @@ export async function readBytes(
   message: Request | Response,
   max: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
+  // Cancelling a Node incoming request can reset its socket before the
+  // rejection is delivered. Leave declared oversize bodies to the server,
+  // which can drain them without buffering or decoding the payload.
+  const inbound = 'method' in message
+  if (Number(message.headers.get('content-length')) > max) {
+    if (!inbound) await message.body?.cancel().catch(() => undefined)
+    return null
+  }
   if (!message.body) return null
   const reader = message.body.getReader()
   try {
-    if (Number(message.headers.get('content-length')) > max) return null
     let size = 0
     let buffer = new Uint8Array(0)
     for (;;) {
@@ -27,7 +34,7 @@ export async function readBytes(
   } catch {
     return null
   } finally {
-    await reader.cancel().catch(() => undefined)
+    if (!inbound) await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
 }

@@ -29,3 +29,29 @@ test('the body limit counts streamed bytes even when no length is given or a sho
   ).toBeNull()
   expect(cancelled).toBe(true)
 })
+
+test('oversize requests can receive a 413 without the reader resetting their transport', async () => {
+  for (const length of ['9', null]) {
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(Uint8Array.of(1, 2, 3))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const init = {
+      method: 'POST',
+      headers: length ? { 'content-length': length } : undefined,
+      body: stream,
+      duplex: 'half' as const,
+    }
+    const request = new Request('https://owner.example.test/photo', init)
+    expect(await readBytes(request, 4)).toBeNull()
+    expect(request.bodyUsed).toBe(!length)
+    expect(request.body?.locked).toBe(false)
+    expect(cancelled).toBe(false)
+    await request.body?.cancel()
+  }
+})

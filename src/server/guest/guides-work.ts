@@ -18,7 +18,7 @@ export type GuestGuideAnswer =
  */
 export async function loadGuestGuideAnswer(
   services: AppServices,
-  opened: OpenedStay & { readonly linkUntil?: number },
+  opened: OpenedStay & { readonly linkUntil: number },
   slug: string,
 ): Promise<GuestGuideAnswer> {
   if (!SLUG_PATTERN.test(slug)) return { kind: 'not_found' }
