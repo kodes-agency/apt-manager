@@ -1,4 +1,4 @@
--- Read-only: lists the rows that would break a rule added by migration 0010 (database_constraints), and the stays
+-- Read-only: lists rows that would break rules from 0010 or the extended guide block type list in 0020, and stays
 -- whose time override is not on the booked day (below). Run it against production and staging BEFORE the deploy that
 -- carries the migration, for example:
 --   psql "$DATABASE_URL" -f scripts/check-constraints.sql
@@ -55,6 +55,11 @@ select 'guest_link_revoked_reason_check', 'guest_link', id,
        else 'revoked_at is set but revoke_reason is empty' end
 from guest_link
 where (revoked_at is null) <> (revoke_reason is null)
+
+union all
+select 'guide_block_type_check', 'guide_block', id, 'unrecognised block type'
+from guide_block
+where type not in ('text', 'photo', 'steps', 'video', 'checklist', 'info_card', 'link_button', 'arrival', 'door')
 
 union all
 select 'registration_void_has_reason_check', 'registration', id, 'status is void but void_reason is empty'

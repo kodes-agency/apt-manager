@@ -384,6 +384,13 @@ Rules:
   falls back to the other language.
 - **Blocks:** text, steps with a photo, short video, checklist, info card with a copy button (for
   example the property address), and link button (for example "Open in Maps").
+- **Getting here** appears beside the next step on desktop and directly below it on a phone.
+  Guests can copy the local address, open the entrance pin in Google Maps or Apple Maps, and
+  choose driving and parking, taxi, public transport or airport directions. Each route is optional
+  and parking can have its own pin. The guide continues with the entrance landmark, steps and photos.
+  The assigned apartment supplies the floor. Access keeps the codes together and shows the final
+  turn and a link to the door guide below them when it is visible. The same guides stay in the guidebook.
+  Existing access point instructions work with or without these guides.
 - **Guides:** shared guides (building, entrance, area) plus notes for each apartment, and check-out
   guides, listed last; the home page links them on the departure day (decision 167). Each guide is
   marked visible **before** or **after** check-in. Apartment notes appear only once the stay has a

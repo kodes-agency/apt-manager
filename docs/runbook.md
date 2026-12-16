@@ -16,7 +16,7 @@ What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-
 · [sign-in problems](#sign-the-owner-out-everywhere-stolen-phone-or-laptop) · [keys and tokens](#renew-the-beds24-or-the-switchbot-token)
 · [alert channels](#set-up-the-telegram-and-email-channels) · [Expo Host on iPhone](#expo-host-on-iphone) · [a guest's request](#a-guests-erasure-or-access-request)
 · [a new domain](#change-the-domain) · [pauses](#pause-door-codes-or-guest-messages-on-purpose) · [backups](#restore-from-a-railway-backup)
-· [the evening-before-departure message](#beds24-auto-action-the-evening-before-departure)
+· [Getting here](#getting-here) · [the evening-before-departure message](#beds24-auto-action-the-evening-before-departure)
 
 ## Where the logs are
 
@@ -287,6 +287,26 @@ delete from job_lease where name = 'every-5-minutes';
 ```
 
 The next scheduled mark takes the lease again.
+
+## Getting here
+
+1. Open **Guides → Getting here → Building and parking**. Choose **Create draft** and then **Add arrival details**.
+   To use an existing guide instead, open a shared **Entrance** guide set to **Before check-in**.
+2. Enter the street address and a landmark guests can see from the pavement. Supply both English and Bulgarian
+   where possible. **Copy address** uses Bulgarian if available so a guest can show it to a local driver.
+3. Paste the entrance latitude and longitude in decimal degrees, separated by a comma. Check the actual door
+   on both maps in Preview. For drivers, add a separate parking pin when needed, payment details, hours
+   and the walk back. Fill in the taxi, public transport and airport routes that apply. Blank routes stay hidden.
+4. Save the block. Add steps and photos in walking order. Put a recognisable exterior shot first for the Home
+   thumbnail. Keep codes, faces and personal details out of the text and pictures. Preview in both languages.
+   Publish when ready. Changes saved to an already published guide are visible immediately.
+5. Under **Getting here**, open each apartment and choose **Add door directions**. Explain the lift or stairs
+   and the last turn. Add a door photo. Check the apartment floor and preview before publishing. The default
+   is **After check-in**, which includes owner-released access. Door codes stay in Access points.
+
+If multiple guides qualify, the first published one in guide order appears for each place. Unpublish a guide
+to withdraw it. Existing access point instructions remain visible under their own rules. A guest who opened
+the guide online can read its saved steps offline. Opening an external map may need a connection.
 
 ## Guest Wi-Fi and problem reports
 

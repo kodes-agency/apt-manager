@@ -57,7 +57,7 @@ export const guestPhotoResponse = createServerOnlyFn(
       }
       if (!PHOTO_ID_PATTERN.test(photoId) || slug.length > MAX_SLUG_INPUT)
         return photoError(404)
-      const answer = await loadGuestGuideAnswer(services, opened, slug)
+      const answer = await loadGuestGuideAnswer(services, opened, slug, true)
       if (
         answer.kind !== 'ok' ||
         !answer.guide.blocks.some(({ block }) =>
@@ -77,4 +77,8 @@ export const guestPhotoResponse = createServerOnlyFn(
 // The shapes the page works with, so pages import their view types from here, never from src/flows or the -work
 // file (type-only, so no server code reaches the browser).
 export type { GuestGuideAnswer } from './guides-work'
-export type { GuestGuide, GuestGuideLink } from '#/flows/guest-guides'
+export type {
+  GuestGuide,
+  GuestGuideLink,
+  GuestArrival,
+} from '#/flows/guest-guides'

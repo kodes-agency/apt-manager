@@ -4,11 +4,16 @@ export {
   parseBlockInput,
   blockPhotoIds,
   MAX_STEPS,
+  MAX_ROUTE_LENGTH,
+  MAX_VALUE_LENGTH,
+  MAX_LABEL_LENGTH,
   MAX_STEP_LENGTH,
 } from './model/blocks'
+export { arrivalType, isArrivalBlock } from './model/arrival'
 export { GUIDE_CATEGORIES } from './model/code-lists'
 export type { GuideStatus } from './model/code-lists'
 export type {
+  ArrivalDetails,
   Bilingual,
   BlockIssue,
   EditableBlockType,

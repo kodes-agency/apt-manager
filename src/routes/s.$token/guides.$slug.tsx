@@ -3,6 +3,7 @@
 // check-in the home page has saved every open guide already (decision 169), and the line under the guide says so.
 import { createFileRoute } from '@tanstack/react-router'
 import { blockPhotoIds } from '#/modules/guides'
+import { FinishArrival } from './-guest/Arrival'
 import { useWindowEnded } from './-guest/use-window-ended'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
 import { getGuestGuide } from '#/server/guest/guides'
@@ -26,6 +27,9 @@ export const Route = createFileRoute('/s/$token/guides/$slug')({
   headers: ({ loaderData }) =>
     loaderData?.kind === 'ok'
       ? {
+          ...(loaderData.guide.arrival
+            ? { 'x-arrival-assignment': loaderData.guide.arrival.assignment }
+            : {}),
           'x-guide-until': String(loaderData.guide.until),
           'x-guide-photos': [
             ...new Set(
@@ -61,6 +65,7 @@ function SavedGuide({
   const t = useT(guideMessages)
   const saved = useOfflineSave()
   const { token } = Route.useParams()
+  const { lang } = Route.useSearch()
   const expired = useWindowEnded(guide.until, guide.serverNow)
   if (expired) return <NotOpen />
   const line = savedLine(saved)
@@ -70,6 +75,14 @@ function SavedGuide({
         guide={guide}
         photoUrl={(id) => `/s/${token}/photos/${guide.slug}/${id}`}
       />
+      {guide.arrival ? (
+        <FinishArrival
+          slug={guide.slug}
+          arrival={guide.arrival}
+          token={token}
+          lang={lang}
+        />
+      ) : null}
       <p className="guide-saved" role="status">
         {line === null ? '' : t(line)}
       </p>

@@ -2,7 +2,6 @@
 // after), the one next step for that stage (on the departure day, check-out: decision 167), the stay's dates, the
 // apartment, and the directions and entrance instructions from the first visit (decision 97). Shows no code and marks nothing as shown; the access page does
 // that. Nothing personal: no names, no ID data.
-import type { AccessStay } from '#/modules/access'
 import { codeWindow, guestAccessView, hasPlatformChat } from '#/modules/access'
 import {
   loadAccessPointContent,
@@ -16,6 +15,7 @@ import type { StayTimeSettings } from '#/modules/stays'
 import type { AppDb } from '#/platform/db/client'
 import { compareDays, endOfSofiaDay, sofiaDateOf } from '#/shared/sofia-time'
 import { loadAccessStay } from './access-support'
+import type { LoadedStay } from './access-support'
 
 export const HOME_STAGES = [
   'before_arrival',
@@ -144,7 +144,7 @@ async function apartmentNameOf(
  */
 async function directionsOf(
   deps: LoadGuestHomeDeps,
-  loaded: NonNullable<Awaited<ReturnType<typeof loadAccessStay>>>,
+  loaded: LoadedStay,
   now: Date,
 ): Promise<readonly HomeDirection[]> {
   const { stay } = loaded
@@ -178,7 +178,7 @@ async function directionsOf(
 /** The home page and the stay it was built from, so the page's other lists need not load the stay again. */
 export interface GuestHomePage {
   readonly result: GuestHomeResult
-  readonly stay: AccessStay
+  readonly stay: LoadedStay['stay']
 }
 
 export async function loadGuestHomePage(

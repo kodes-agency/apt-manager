@@ -2,6 +2,7 @@
 // blocks (add, edit, move, delete), a preview in English and Bulgarian with the guest page's own components, publish
 // and unpublish, and delete. Every change is a POST admin server function, audited by field name only.
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { arrivalType, isArrivalBlock } from '#/modules/guides'
 import { EditorContext } from './-guides/draft'
 import type { BlockDraft } from './-guides/draft'
 import type { GuideEditorView } from '#/server/admin/guides-work'
@@ -89,8 +90,11 @@ function Editor({ view }: { readonly view: GuideEditorView }) {
       displayDraft: setDraft,
       showPreview,
       published: guide.status === 'published',
+      arrival: arrivalType(guide),
+      featuredBlock:
+        view.blocks.find((b) => isArrivalBlock(b.type))?.id ?? null,
     }),
-    [guide.status, showPreview],
+    [guide, view.blocks, showPreview],
   )
   return (
     <EditorContext.Provider value={editor}>

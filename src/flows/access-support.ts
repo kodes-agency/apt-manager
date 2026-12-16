@@ -50,7 +50,7 @@ async function checkInStatusOf(
 
 export interface LoadedStay {
   readonly record: StayRecord
-  readonly stay: AccessStay
+  readonly stay: AccessStay & { readonly guidesClosed: boolean }
   /** When the guest completed check-in; null when not (yet), or released by the owner. */
   readonly checkInCompletedAt: Date | null
 }
@@ -69,7 +69,10 @@ export async function loadAccessStay(
   const checkIn = await getCheckIn(db, stayId)
   return {
     record,
-    stay: toAccessStay(record, checkIn?.status ?? 'not_started', times),
+    stay: {
+      ...toAccessStay(record, checkIn?.status ?? 'not_started', times),
+      guidesClosed: record.leftEarlyOn !== null || record.purgedAt !== null,
+    },
     checkInCompletedAt: checkIn?.completedAt ?? null,
   }
 }

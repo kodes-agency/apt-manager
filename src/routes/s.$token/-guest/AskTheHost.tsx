@@ -35,7 +35,7 @@ export function AskTheHost({
   )
 }
 
-function AskWhere({
+export function AskWhere({
   hasBookingChat,
   canWrite,
   token,

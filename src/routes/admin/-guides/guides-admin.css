@@ -791,3 +791,55 @@
 .guides-block-form .ui-textarea[rows='2'] {
   min-height: 4.7rem;
 }
+
+.arrival-setup {
+  padding: var(--space-md);
+  border-radius: var(--radius-sheet);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sheet);
+}
+.arrival-setup summary,
+.arrival-setup__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.arrival-setup summary {
+  cursor: pointer;
+  font-weight: 750;
+  min-height: 44px;
+}
+.arrival-setup__hint {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  font-weight: 500;
+  margin-top: var(--space-2xs);
+}
+.arrival-setup summary::-webkit-details-marker {
+  display: none;
+}
+.arrival-setup summary .ui-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+.arrival-setup[open] summary {
+  margin-bottom: var(--space-sm);
+}
+.arrival-setup summary .ui-icon:first-child {
+  color: var(--ribbon-ink);
+}
+.arrival-setup summary .ui-icon:last-child {
+  margin-left: auto;
+}
+.arrival-setup[open] summary .ui-icon:last-child {
+  transform: rotate(180deg);
+}
+.arrival-setup__row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-top: 1px solid var(--paper-rule);
+  padding-top: var(--space-sm);
+  overflow-wrap: anywhere;
+}

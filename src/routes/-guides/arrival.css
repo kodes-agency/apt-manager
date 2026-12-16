@@ -1,0 +1,215 @@
+/* Keep the action and Wi-Fi together on a laptop. On a phone, follow the reading order. */
+@media (min-width: 52rem) {
+  .guest-home .guest-columns:has(> .arrival-extras:last-child) {
+    grid-template-rows: min-content 1fr;
+  }
+  .guest-home .arrival-card:has(+ .arrival-extras:last-child) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+/* Address and maps are shared by the guest card, guide and owner preview. */
+.arrival-card,
+.arrival-block {
+  container: arrival / inline-size;
+  overflow-wrap: anywhere;
+}
+.arrival-card .ui-card__body,
+.arrival-block,
+.arrival-card .ui-card__body > .ui-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.arrival-address {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2xs);
+  white-space: pre-line;
+  user-select: text;
+}
+.arrival-address strong {
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+.arrival-address span,
+.arrival-hint,
+.arrival-pin {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.arrival-actions,
+.arrival-help {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.arrival-actions .ui-button {
+  flex: 1 1 auto;
+  padding-inline: var(--space-sm);
+}
+.arrival-actions .ui-button,
+.arrival-map {
+  min-width: 0;
+  max-width: 100%;
+}
+.arrival-map.ui-button {
+  color: var(--accent);
+  border-color: transparent;
+  background: var(--accent-tint);
+}
+.arrival-map.ui-button:hover {
+  border-color: var(--accent);
+}
+.arrival-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  align-items: center;
+  text-decoration: none;
+  color: var(--accent-strong);
+  min-height: 2.75rem;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  border-radius: var(--radius-control);
+}
+.arrival-card .arrival-link:not(:first-child) {
+  border-top: 1px solid var(--paper-rule);
+  padding-top: var(--space-md);
+  border-radius: 0;
+}
+.arrival-link > .ui-icon,
+.arrival-landmark > .ui-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.arrival-link strong {
+  display: block;
+  font-weight: 800;
+}
+.arrival-link:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.arrival-link__detail {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  margin-top: var(--space-2xs);
+}
+.arrival-cover {
+  display: grid;
+  place-items: center;
+  background: var(--accent-tint);
+  color: var(--accent);
+  width: 4.5rem;
+  height: 4rem;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+.arrival-cover .ui-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.arrival-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.arrival-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+.arrival-modes button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 2.75rem;
+  border-radius: var(--radius-pill);
+  padding: var(--space-xs) var(--space-md);
+  font-size: var(--text-sm);
+  color: var(--accent);
+  background: var(--paper-sunk);
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.arrival-modes button:hover {
+  border-color: var(--accent);
+}
+.arrival-modes button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.arrival-route {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-md);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+.arrival-route .arrival-text:empty {
+  display: none;
+}
+.arrival-landmark,
+.arrival-help {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block-start: var(--space-md);
+  border-top: 1px solid var(--paper-rule);
+}
+.arrival-landmark .ui-icon {
+  color: var(--ribbon-ink);
+  flex: none;
+}
+.arrival-help {
+  justify-content: space-between;
+}
+.arrival-help > .ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+}
+@container arrival (width < 34rem) {
+  .arrival-modes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: var(--space-xs);
+  }
+  .arrival-modes button {
+    padding-inline: var(--space-xs);
+  }
+  .arrival-modes button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@container arrival (width < 16rem) {
+  .arrival-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container arrival (width < 18rem) {
+  .arrival-actions .ui-button {
+    flex-basis: 100%;
+  }
+  .arrival-cover {
+    width: 3rem;
+    height: 3rem;
+  }
+  .arrival-link {
+    gap: var(--space-xs);
+  }
+}
+@container arrival (width < 13rem) {
+  .arrival-link {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .arrival-link .arrival-cover,
+  .arrival-actions .ui-icon {
+    display: none;
+  }
+}

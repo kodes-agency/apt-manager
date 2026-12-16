@@ -10,4 +10,6 @@ export const EditorContext = createContext<{
   readonly showPreview: () => void
   readonly displayDraft: (draft: BlockDraft | null) => void
   readonly published: boolean
+  readonly arrival: 'arrival' | 'door' | null
+  readonly featuredBlock: string | null
 } | null>(null)

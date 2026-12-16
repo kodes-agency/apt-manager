@@ -151,8 +151,13 @@ show rules in [architecture.md, section 7.3](architecture.md#73-door-codes-and-t
 | Table | Key columns | Notes |
 |---|---|---|
 | `guide` | slug, title, category (building, entrance, area, apartment, check_out; check_out added by migration 0015, decision 167), apartment_id (empty = shared), visibility (before_check_in, after_check_in), status (draft, published), sort_order, published_at | Shared guides show for both apartments; apartment guides only once the stay has that apartment. Guests see published guides. House rules are not a guide: they come from `checkin.house_rules` |
-| `guide_block` | guide_id, sort_order, type (text, photo, steps, video, checklist, info_card, link_button), content (JSON per type, both languages, media ids) | The owner edits blocks directly. *Assumption:* edits to a published guide show to guests at once; one editor needs no revision snapshots |
+| `guide_block` | guide_id, sort_order, type (text, photo, steps, video, checklist, info_card, link_button, arrival, door), content (JSON per type, both languages, media ids) | The owner edits blocks directly. *Assumption:* edits to a published guide show to guests at once; one editor needs no revision snapshots |
 | `media` | object_key, kind (image, video), purpose (guide, problem_report), content_type, bytes, width, height, poster_media_id, deleted_at | Guide photos use a private EU bucket. The immutable key binds a random photo id to one guide. Standalone photos and steps reference the id inside `content`. The daily sweep marks abandoned objects with `deleted_at` and removes the row after successful deletion. Video and problem attachments are reserved. |
+
+Migration 0020 adds two types to the existing block check. `arrival` stores a bilingual street address and
+entrance landmark, required entrance coordinates, optional parking coordinates and optional bilingual
+notes for each mode of transport. `door` stores the bilingual final turn for one apartment. The floor
+comes from `apartment.floor`. Both reuse the guide’s existing photos and step blocks.
 
 ## Problems and operations
 
