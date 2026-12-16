@@ -10,6 +10,7 @@ export const BOOKING_ID_START = {
   guestScanner: 72_000_000,
   /** The seeding helpers of the guest page files (test/support/guest-pages-seed.ts). */
   guestPagesSeed: 91_000_000,
+  adminPhone: 94_000_000,
   adminOps: 95_000_000,
   adminOpsEsti: 97_000_000,
   adminOpsSettings: 98_000_000,

@@ -70,6 +70,13 @@ function isAuthOrigin(value: string): boolean {
   return url.protocol === 'https:' || LOCAL_HOSTS.has(url.hostname)
 }
 
+/** The admin URL also serves as the VAPID contact. Local development
+ * origins are unsuitable even when the browser considers them secure. */
+export function supportsPushOrigin(origin: string): boolean {
+  const url = new URL(origin)
+  return url.protocol === 'https:' && !LOCAL_HOSTS.has(url.hostname)
+}
+
 const MIN_TOKEN_LENGTH = 20
 const MIN_SWITCHBOT_SECRET_LENGTH = 16
 // '<bot id>:<35 characters>' as BotFather issues it.

@@ -482,11 +482,12 @@ export async function recordLinkOpen(
   db: GuestLinksDb,
   link: GuestLinkRecord,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const staleBefore = new Date(now.getTime() - OPEN_RECORD_INTERVAL_MS)
-  if (link.lastOpenedAt !== null && link.lastOpenedAt > staleBefore) return
+  if (link.lastOpenedAt !== null && link.lastOpenedAt > staleBefore)
+    return false
   const times = recordOpen(link, now)
-  await db
+  const written = await db
     .update(guestLink)
     .set({
       firstOpenedAt: sql`coalesce(${guestLink.firstOpenedAt}, ${times.firstOpenedAt.toISOString()}::timestamptz)`,
@@ -495,12 +496,24 @@ export async function recordLinkOpen(
     .where(
       and(
         eq(guestLink.id, link.id),
+        isNull(guestLink.revokedAt),
+        eq(guestLink.revokeHeld, false),
+        // A cancellation or a no-show notice cannot become a first visit when the stay is reinstated.
+        sql`exists (select 1 from stay s where s.id = ${guestLink.stayId}
+            and s.status = 'confirmed' and s.no_show_at is null and s.purged_at is null)`,
         or(
           isNull(guestLink.lastOpenedAt),
           lte(guestLink.lastOpenedAt, staleBefore),
         ),
       ),
     )
+    .returning({ first: guestLink.firstOpenedAt })
+  // UPDATE chooses the winner when several requests resolve the same unopened link.
+  // A stale copy that records a later visit keeps the first writer's timestamp.
+  return (
+    link.firstOpenedAt === null &&
+    written.at(0)?.first?.getTime() === now.getTime()
+  )
 }
 
 /** Retention (data-model.md): links that expired before `cutoff` (expiry + 30 days) are deleted. Returns the count. */

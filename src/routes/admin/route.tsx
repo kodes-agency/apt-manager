@@ -13,8 +13,9 @@ import { JobHealth } from './-ops/JobHealth'
 import { requireOwner } from './-owner-status'
 import { AdminRouteError, AdminRoutePending } from './-shared/AdminFailure'
 import { AdminNav } from './-shared/AdminNav'
+import { OwnerDevice } from './-shared/OwnerDevice'
 import { MissingSetupNotice } from './-shared/MissingSetupNotice'
-import { ADMIN_BRAND } from '#/shared/brand'
+import { OwnerBrand } from './-shared/OwnerBrand'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ location }) => requireOwner(location.pathname),
@@ -29,11 +30,12 @@ export const Route = createFileRoute('/admin')({
 
 function AdminLayout() {
   const layout = Route.useLoaderData()
+  const refreshedAt = Route.useMatch({ select: (match) => match.updatedAt })
   const { secondFactorOff } = Route.useRouteContext()
   return (
     <PageShell
       variant="admin"
-      brand={ADMIN_BRAND}
+      brand={<OwnerBrand />}
       brandNote="Owner"
       navLabel="Admin"
       languageSwitch={
@@ -50,6 +52,13 @@ function AdminLayout() {
       }
     >
       <Stack gap="lg">
+        {layout ? (
+          <OwnerDevice
+            open={layout.openAlerts}
+            refreshedAt={refreshedAt}
+            pushEnabled={layout.hasOwnerPush}
+          />
+        ) : null}
         {secondFactorOff ? <SecondFactorOffNotice /> : null}
         <LayoutNotices layout={layout} />
         <MissingSetupNotice layout={layout} />
@@ -89,9 +98,8 @@ function LayoutNotices({
           title="No alert channel is set up"
           announce="none"
         >
-          Telegram and email are both missing, so no alert reaches you. Add the
-          email or Telegram settings to the server, then check the Settings
-          page.
+          Set up Telegram or email in the server settings for reliable delivery
+          even when phone notifications are off.
         </Notice>
       )}
       {layout.undeliveredAlerts > 0 ? (
@@ -100,7 +108,8 @@ function LayoutNotices({
           title={`${layout.undeliveredAlerts} open ${layout.undeliveredAlerts === 1 ? 'alert' : 'alerts'} could not be sent`}
           announce="none"
         >
-          No channel took them. They are on the Alerts page.
+          Telegram and email couldn’t deliver them. Review them on the Alerts
+          page.
         </Notice>
       ) : null}
     </Stack>

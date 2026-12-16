@@ -121,9 +121,11 @@ export async function putSetting(key: string, value: unknown): Promise<void> {
 }
 
 export async function resetOps(): Promise<void> {
+  // A phone status request can finish after the browser context closes.
+  // Match its lock order (registry, then alerts) during test cleanup.
   await db.execute(
-    sql`truncate alert, registration, registration_batch, guest, check_in, stay, access_point, audit_log,
-      setting, integration_state cascade`,
+    sql`truncate integration_state, alert, registration, registration_batch, guest, check_in, stay, access_point,
+      audit_log, setting cascade`,
   )
 }
 

@@ -3,6 +3,8 @@
 // compile) and checks each key again when it runs (a cast does not slip through). A `*` stands for an id. Add a key
 // here before using it, with its owner and the shape of its value.
 export const STATE_KEYS = [
+  // modules/owner-push: the site's VAPID pair and owner devices, encrypted together in value_enc.
+  'owner_push.registry',
   // integrations/beds24/postgres-token-store.ts: the access token, encrypted in `value_enc`, and its expiry.
   'beds24.access_token',
   // container.ts: Beds24's credit headers of the last call, `{ remaining?, resetsInSeconds?, requestCost?, at }`.

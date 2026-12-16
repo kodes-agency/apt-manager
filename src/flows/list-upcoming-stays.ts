@@ -19,7 +19,7 @@ import type { StayAdminStatus, StayStatusFacts } from './stay-admin-status'
 
 export type StayListFilter = 'current' | 'past'
 
-/** Past stays: the newest this many (a year of two apartments is far below it). */
+/** Limit the number of guest names decrypted and sent to the owner per page. */
 export const PAST_STAYS_LIMIT = 200
 /** A guard only: two apartments never have this many current and future stays. */
 export const CURRENT_STAYS_LIMIT = 1000
@@ -43,6 +43,8 @@ export interface StayListItem {
 
 export interface StayList {
   readonly filter: StayListFilter
+  readonly page: number
+  readonly pages: number
   readonly today: string
   /** Pinned stays first, then the others needing attention, each in list order. */
   readonly needsAttention: readonly StayListItem[]
@@ -148,7 +150,12 @@ const STILL_OPEN_AFTER_DEPARTURE = sql`(
  * Every stay of the filter with everything the statuses need, in list order. One query. The current view also reads
  * the departed stays that still have something open (`departed` true), for its attention list.
  */
-function selectStays(db: AppDb, filter: StayListFilter, today: string) {
+function selectStays(
+  db: AppDb,
+  filter: StayListFilter,
+  today: string,
+  page: number,
+) {
   const where =
     filter === 'current'
       ? sql`s.departure_on >= ${today} or (s.departure_on < ${today} and ${STILL_OPEN_AFTER_DEPARTURE})`
@@ -156,9 +163,10 @@ function selectStays(db: AppDb, filter: StayListFilter, today: string) {
   const order =
     filter === 'current'
       ? sql`order by s.arrival_on asc, s.id asc limit ${CURRENT_STAYS_LIMIT}`
-      : sql`order by s.arrival_on desc, s.id desc limit ${PAST_STAYS_LIMIT}`
+      : sql`order by s.arrival_on desc, s.id desc limit ${PAST_STAYS_LIMIT} offset ${(page - 1) * PAST_STAYS_LIMIT}`
   return db.execute(sql`
     select s.id, s.beds24_booking_id, a.code as apartment_code, s.status, s.channel,
+      ${filter === 'past' ? sql`count(*) over ()` : sql`0`} as past_total,
       s.arrival_on::text as arrival_on, s.departure_on::text as departure_on, s.num_adult, s.num_child,
       s.lead_name_enc, s.no_show_at, s.left_early_on::text as left_early_on,
       s.purged_at is not null as purged, ci.status as check_in_status,
@@ -288,13 +296,26 @@ function itemOf(
 export async function listStaysForAdmin(
   filter: StayListFilter,
   deps: ListStaysDeps,
+  requestedPage = 1,
 ): Promise<StayList> {
+  const page =
+    filter === 'past' &&
+    Number.isSafeInteger(requestedPage) &&
+    requestedPage > 0
+      ? requestedPage
+      : 1
   const now = deps.now()
   const today = sofiaDateOf(now)
   const [result, correctionsInCsv] = await Promise.all([
-    selectStays(deps.db, filter, today),
+    selectStays(deps.db, filter, today, page),
     getSetting(deps.db, 'esti.corrections_in_csv'),
   ])
+  // A stale bookmark can outlive the last page. Never present it as an empty history.
+  if (page > 1 && !result.rows.length) return listStaysForAdmin(filter, deps)
+  const pages = Math.max(
+    1,
+    Math.ceil(Number(result.rows[0]?.past_total ?? 0) / PAST_STAYS_LIMIT),
+  )
   const context: StatusContext = { now, today, correctionsInCsv }
   const items = result.rows.map((raw) =>
     itemOf(deps.cipher, rowSchema.parse(raw), context),
@@ -307,6 +328,8 @@ export async function listStaysForAdmin(
   const needing = items.filter((s) => s.statuses.attention.length > 0)
   return {
     filter,
+    page,
+    pages,
     today,
     needsAttention: [
       ...needing.filter((s) => s.statuses.pinned),
@@ -314,4 +337,51 @@ export async function listStaysForAdmin(
     ],
     stays,
   }
+}
+
+const eventRow = z.object({
+  stay_id: z.string(),
+  booking_id: z.coerce.number().int(),
+  apartment_code: z.string().nullable(),
+  opened_at: nullableInstant,
+  completed_at: nullableInstant,
+})
+
+/** A small, read-only timeline. The opening time is per link, not per page request. Only
+ * guest submissions qualify. Older records inferred the actor from the lead guest, so
+ * require the matching audit reference added when we began recording the actual submitter. */
+export async function listGuestActivity(db: AppDb, now: Date, days: 1 | 7) {
+  const since = new Date(now.getTime() - days * 86_400_000)
+  const rows = await db.execute(sql`
+    select s.id as stay_id, s.beds24_booking_id as booking_id, a.code as apartment_code,
+      gl.first_opened_at as opened_at, ci.completed_at
+    from stay s
+    left join apartment a on a.id = s.apartment_id
+    left join guest_link gl on gl.stay_id=s.id and gl.revoked_at is null and not gl.revoke_held
+    left join check_in ci on ci.stay_id=s.id and ci.status='completed' and ci.completed_by='guest'
+      and ci.completed_at >= ${since} and exists (
+        select 1 from audit_log al where al.subject_type='stay' and al.subject_id=ci.stay_id
+          and al.action='check_in_completed' and al.actor='guest' and al.details->>'checkInId'=ci.id
+      )
+    where s.status='confirmed' and s.no_show_at is null and s.purged_at is null
+      and (gl.first_opened_at >= ${since} or ci.completed_at is not null)`)
+  return rows.rows
+    .flatMap((item) => {
+      const row = eventRow.parse(item)
+      const times = { opened: row.opened_at, completed: row.completed_at }
+      return (['completed', 'opened'] as const).flatMap((kind) => {
+        const time = times[kind]
+        if (!time || time < since || time > now) return []
+        return [
+          {
+            kind,
+            at: time.toISOString(),
+            stayId: row.stay_id,
+            shortId: stayShortId(row.booking_id),
+            apartmentCode: row.apartment_code,
+          },
+        ]
+      })
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
 }

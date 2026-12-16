@@ -28,6 +28,41 @@ export type StateEntry<T> =
   | { readonly kind: 'missing' }
   | { readonly kind: 'unreadable' }
 
+/** Callers encrypt using the state key as the field cipher's row id. Lock only inside a transaction. */
+export async function readEncryptedState(
+  db: AppDb,
+  key: StateKey,
+  lock = false,
+) {
+  assertStateKey(key)
+  const query = db
+    .select({ encrypted: integrationState.valueEnc })
+    .from(integrationState)
+    .where(eq(integrationState.key, key))
+  const found = (await (lock ? query.for('update') : query)).at(0)
+  return found?.encrypted ?? null
+}
+
+export async function writeEncryptedState(
+  db: AppDb,
+  key: StateKey,
+  valueEnc: string,
+  mode: 'insert' | 'update',
+) {
+  assertStateKey(key)
+  if (mode === 'insert') {
+    await db
+      .insert(integrationState)
+      .values({ key, valueEnc })
+      .onConflictDoNothing()
+    return
+  }
+  await db
+    .update(integrationState)
+    .set({ valueEnc })
+    .where(eq(integrationState.key, key))
+}
+
 /** The stored value under `key`, telling a missing value from one of the wrong shape (logged by key only). */
 export async function readStateEntry<T>(
   db: AppDb,

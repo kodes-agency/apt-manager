@@ -524,6 +524,7 @@ function submitInTx(
       if (!stay.ok) return err({ kind: stay.error })
       const checkIn = await getOrCreateCheckIn(tx, stay.value.id)
       const outcome = await completeIfReady(tx, deps.cipher, checkIn, {
+        actor: 'guest',
         currentHouseRulesVersion: deps.currentHouseRulesVersion,
         now: deps.now(),
       })

@@ -5,7 +5,8 @@
 import { useState } from 'react'
 import { markLeftEarlyFn, markNoShowFn } from '#/server/admin/stay-actions'
 import type { StayDetail } from '#/server/admin/stays-work'
-import { Button, Card, Dialog, Stack } from '#/ui'
+import { Button, Card, Dialog, Stack, Notice } from '#/ui'
+import { departureConflict } from './agenda'
 import { useAdminAction } from '../-shared/use-admin-action'
 import { ActionAnswer } from './ActionAnswer'
 import { LeftEarlyForm, NoShowRow, TimesForm } from './ArrivalForms'
@@ -45,6 +46,12 @@ export function ArrivalSection({ detail, defaults }: ArrivalSectionProps) {
           action={action}
           onAsk={() => setAsking('no-show')}
         />
+        {departureConflict(stay) ? (
+          <Notice tone="warning" title="Review early departure">
+            The saved date falls outside this booking. The calendar uses the
+            booked checkout until you correct or clear the date.
+          </Notice>
+        ) : null}
         {can.markLeftEarly || can.clearLeftEarly ? (
           <LeftEarlyForm
             detail={detail}

@@ -20,6 +20,7 @@ import type {
   TokenStore,
 } from '#/integrations/beds24'
 import { createSesNotifier, putJobHeartbeat } from '#/integrations/aws'
+import { createOwnerPush } from '#/integrations/web-push'
 import { createEstiCsvChannel } from '#/integrations/esti-csv'
 import { pingHealthcheck } from '#/integrations/healthcheck'
 import { createResendNotifier } from '#/integrations/resend'
@@ -196,6 +197,7 @@ export function buildServices(
           }),
     access: accessOf(config.switchbot),
     notifiers: notifiersOf(config),
+    ...(config.ownerPushEnabled ? { ownerPush: createOwnerPush() } : {}),
     pingHealthcheck: monitorOf(config),
     estiChannel: createEstiCsvChannel(),
     rowHashKey,

@@ -8,6 +8,8 @@ describe('where the owner may go after sign-in', () => {
     '/admin/problems',
     '/admin/settings',
     '/admin/security',
+    '/admin/notifications',
+    '/admin/activity',
     `/admin/stays/${newId()}`,
   ])('can open %s', (path) => {
     expect(ownerReturnPath(path)).toBe(path)

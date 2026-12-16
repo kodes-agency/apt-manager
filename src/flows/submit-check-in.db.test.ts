@@ -115,7 +115,11 @@ describe('a full check-in', () => {
         action: 'check_in_completed',
         subjectType: 'stay',
         subjectId: stayId,
-        details: { guestCount: 1, houseRulesVersion: 3 },
+        details: {
+          guestCount: 1,
+          houseRulesVersion: 3,
+          checkInId: (await checkInRow(stayId))?.id,
+        },
       },
     ])
 

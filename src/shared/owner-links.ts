@@ -16,9 +16,14 @@ export function isAlertPath(path: string): boolean {
   return rest.length === 2 && page === 'stays' && isRowId(id)
 }
 
-/** Only owner alert destinations and the passkey setup page can survive a sign-in.
+/** Only owner alert destinations and the device and passkey setup pages can survive a sign-in.
  * The ordinary landing page needs no return parameter. */
 export function ownerReturnPath(path: unknown): string | undefined {
   if (typeof path !== 'string' || path === '/admin') return undefined
-  return path === '/admin/security' || isAlertPath(path) ? path : undefined
+  return path === '/admin/security' ||
+    path === '/admin/activity' ||
+    path === '/admin/notifications' ||
+    isAlertPath(path)
+    ? path
+    : undefined
 }

@@ -117,7 +117,21 @@ function useWifiPreview(apartment: ApartmentWifiView) {
   }
 }
 
-function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
+function WifiForm({
+  apartment: loaded,
+}: {
+  readonly apartment: ApartmentWifiView
+}) {
+  // The save can finish before React commits the router's refreshed settings. Use the
+  // acknowledged network name during that gap. The next loader snapshot takes precedence.
+  const [saved, setSaved] = useState<{
+    readonly before: ApartmentWifiView
+    readonly network: string | null
+  } | null>(null)
+  const apartment =
+    saved?.before === loaded
+      ? { ...loaded, network: saved.network, unreadable: false }
+      : loaded
   const { code, unreadable } = apartment
   const { line, run, clear, busy } = useAdminAction({ refresh: true })
   const preview = useWifiPreview(apartment)
@@ -151,6 +165,7 @@ function WifiForm({ apartment }: { readonly apartment: ApartmentWifiView }) {
               ? 'This apartment is no longer available.'
               : 'Check both fields. The network name can be up to 32 bytes and the password up to 128 characters. Use one line for each.',
         }
+      setSaved({ before: loaded, network: remove ? null : network })
       setPassword('')
       setVisible(false)
       setDraft(null)

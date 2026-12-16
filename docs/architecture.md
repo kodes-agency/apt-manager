@@ -727,7 +727,9 @@ not resend by itself.
    sets the check-in to `released` (audited) and the door code can show. The admin shows the code,
    once confirmed, with a ready English or Bulgarian chat message. The stay shows "ЕСТИ data
    missing" until the owner enters the guests in the stay detail (`entry_method` = owner), which
-   completes the check-in; the next ЕСТИ plan gives them NEW rows. The arrival-day ЕСТИ reminder (7.4) includes it.
+   completes the check-in. Only an owner completing their own lead entry on a released stay can
+   skip the house rules. Every guest submission still requires the current rules. The next ЕСТИ plan
+   gives the guests NEW rows. The arrival-day ЕСТИ reminder (7.4) includes the stay.
 
 ### 7.3 Door codes and the reconciler
 
@@ -974,6 +976,73 @@ grant and plans a new one with a new name, reusing the PIN where possible.
 - **AWS integration.** The server uses the MIT-licensed `aws4fetch` dependency only for Signature Version 4.
   The app retains its existing HTTP timeouts, redacted logs and explicit retry policy. Requests use fixed AWS hosts
   in the configured region and reject redirects. Credentials come from the alert settings alone.
+
+#### Owner installation and Web Push
+
+The admin and sign-in pages use `/owner.webmanifest`, with `/admin` as the app identity, scope and start page.
+The separate `/owner-sw.js` registration handles visible notifications and network-only navigation under that
+scope. A failed navigation shows a static, script-free retry page. No guest token, booking, owner response or
+edit goes into an offline cache. The existing guest installation and offline outbox are independent.
+
+The authenticated Notifications page registers a device only after a gesture and browser permission.
+The admin URL supplies the VAPID contact. Phone delivery requires a hosted HTTPS origin and two-step sign-in.
+Local development can use the admin without creating phone subscriptions.
+An exclusive Web Lock serializes enrollment in tabs sharing a browser profile. A status read takes a shared
+lock to wait for a pending enrollment before checking the local subscription. With the exclusive lock held,
+enrollment checks the local endpoint against the server before replacing a stranded subscription. The client
+limits local subscription changes to six seconds each. A late reply cannot continue a timed-out enrollment.
+A newly issued unsupported endpoint is disconnected locally without sending it to the app server.
+A browser that already has an unsupported subscription can still manage its other devices.
+The server stores the VAPID pair, origin and up to eight subscriptions in `owner_push.registry`, using the
+same field encryption and rotation as other encrypted state. Only the public key and safe device summaries
+leave the server. Server-only `web-push` (MPL-2.0) implements standard payload encryption and VAPID signing.
+The adapter supplies a bounded HTTPS transport to approved push services without redirects. Neither endpoint
+nor provider response body is logged.
+
+A restored backup may predate a device removal. Clear the restored phone registry before connecting
+web instances. A combined database and decryption key exposure also requires device-side subscription
+deactivation and fresh signing keys. See [Reset phone delivery](runbook.md#reset-phone-delivery).
+
+Scheduled and immediate phone alerts share an `owner-alert-push` lease. Scheduled push starts after the primary
+job returns, outside both the scheduler guard and the job lease for primary channels and door codes.
+For a guest report, phone push starts alongside primary delivery. Slow email or Telegram delivery cannot
+hold up the first phone attempt. If an immediate alert or activity attempt finds another push in
+progress, it schedules one follow-up seven seconds later. Each stream has its own lease. A scheduled
+tick also checks both phone streams when the main job skips because another instance holds its lease.
+Both push streams select the current owner and active devices after reading the events, so a phone removed
+before a new event cannot receive it. A message already handed to a provider may still arrive. Pairing
+snapshots current open alert IDs and severity so old alerts stay quiet. A new open ID or a promotion
+to urgent can notify each opted-in device once
+per delivery group. Ordinary repeats are ignored. Only the active owner's devices on the current origin qualify.
+Successful sends update the snapshot under a row lock after the network request. An immutable pairing ID protects
+against late replies after removal. Preference changes require the matching ID and current version. They preserve
+pending retries in categories that still apply and skip newly included backlog. A pairing or edit during the
+alert query waits for the next sweep so an outdated snapshot cannot replay a resolved alert. Expired endpoints are dropped.
+An in-progress settings change stays pending across admin navigation. Other open tabs receive a refresh
+signal by BroadcastChannel or a temporary storage event without any subscription data, then fetch the current
+state from the server. Returning to the page also rechecks
+permission and pairing. Setup reads take the registry lock and wait behind pending writes, even when
+the browser stopped waiting for a write. The next explicit enrollment renews any stranded local subscription.
+Opening Notifications under a replacement account retires the previous owner's devices under a registry lock.
+Push is independent of primary-channel delivery flags, acknowledgements and job health.
+Only category, urgency and counts go into the encrypted payload. Notification taps use fixed local destinations,
+with normal owner authentication. A matching open page must confirm a current two-step owner session
+with the server before the worker focuses it. If that check fails, times out or the offline page is still
+open, the worker opens the destination through normal authentication. The Alerts page orders
+urgent items first across pages of 200. Its count and open list share a read-only database snapshot.
+Badge counts refresh on delivery and while using the app. In the foreground, a fresh server check verifies
+the pairing and reads the open count. A removed pairing clears the badge on refresh.
+
+The default phone preference also includes the first valid open of a guest link and a guest-submitted check-in.
+These events come from stored first-open and completion timestamps. Both the activity page and push require
+a matching `check_in_completed` audit with the guest actor and current check-in ID. Earlier releases inferred
+the actor from the lead and lacked this reference, so older completions remain in the stay history only.
+The activity page shows the last seven days in Sofia time. No additional event log is kept.
+A separate `owner-guest-activity` lease covers sends after
+the guest response and the five-minute retry. It never takes the door-code lease. Only activity after opting in
+and within the last 24 hours qualifies for delivery. Repeated page visits, owner submissions, cancellations,
+no-shows and revoked links do not create new activity notifications. Successful batches merge the delivery keys
+still inside that window, so undoing a no-show cannot replay an earlier opening.
 
 ### 7.6 Purge (daily) and erasure
 
@@ -1256,7 +1325,8 @@ SHA-256 as 64 lower-case hex characters. A failed decryption's message names the
   the password alone signs in, and the admin shows a danger banner on every page. Nothing made meanwhile outlives
   the switch: sessions are signed with a secret derived from `BETTER_AUTH_SECRET` (so they fail the check once it
   is back on, and each change signs the owner out), and adding a passkey is refused (a passkey would skip the code
-  later). The app's secret and the recovery codes stay stored, so removing the variable switches it back on with
+  later). Phone notifications and device management also pause, so a password-only session cannot enroll
+  a phone or change trusted devices. The app's secret and the recovery codes stay stored, so removing the variable switches it back on with
   nothing to set up again. Meant for staging; production keeps it unset, and it is refused wherever `SWITCHBOT_TOKEN` or `BEDS24_REFRESH_TOKEN` is
   set (decision 123).
 - **Sign-in rate limit** (decision 160). Better Auth's rate limit is switched on explicitly in `src/platform/auth/auth.ts`, not

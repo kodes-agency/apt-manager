@@ -14,6 +14,7 @@ import { getSetting, getSettings } from '#/modules/settings/index.server'
 import type { RuleHighlight } from '#/modules/settings'
 import { getStayRecord } from '#/modules/stays/index.server'
 import type { AppServices } from '#/flows/services'
+import { deliverOwnerActivity } from '#/flows/owner-push'
 import {
   reconcileAfterCheckIn,
   startAfterResponse,
@@ -333,8 +334,11 @@ export async function submitForm(
   const houseRules = await houseRulesOf(services)
   const result = await submitCheckIn({ stayId }, depsOf(services, houseRules))
   if (result.ok) {
-    if (result.value.newlyCompleted)
+    if (result.value.newlyCompleted) {
       startLater(() => reconcileAfterCheckIn(services, stayId, startLater))
+      if (services.ownerPush)
+        startLater(() => deliverOwnerActivity(services, startLater))
+    }
     return { kind: 'ok', newlyCompleted: result.value.newlyCompleted }
   }
   if (result.error.kind === 'busy') return BUSY

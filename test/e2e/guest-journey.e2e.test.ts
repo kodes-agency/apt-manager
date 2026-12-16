@@ -217,8 +217,12 @@ describe.each(VIEWPORTS)(
       await page.getByLabel(/^Document number/).fill(LEAD.documentNumber)
       await page.getByLabel(/^Date of issue/).fill(LEAD.documentIssuedOn)
       await page.getByLabel(/^Document number/).focus()
+      // A sequence of quick blurs queues several real database writes. Allow
+      // the same window as waitForDraftSaved in guest-check-in.test-support.
       await expect
-        .poll(() => page.getByRole('status').allTextContents())
+        .poll(() => page.getByRole('status').allTextContents(), {
+          timeout: 10_000,
+        })
         .toContainEqual(expect.stringMatching(/saved on the server/))
       await shot(page, `journey/${tag}-3-check-in-card`)
       await expectStepClean(home)

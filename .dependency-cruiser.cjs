@@ -18,7 +18,7 @@ const TEST_FILES = ['\\.test\\.tsx?$', '\\.test-support\\.tsx?$']
 // on purpose: the rules below fail closed for a new helper. A new server function file that imports the container
 // or is imported by a page fails the check and names this list.
 const SERVER_FN_FILES = [
-  'admin/(access-points|alerts|apartments|esti|guides|layout|owner-status|problems|settings|stay-actions|stays|test-alert)',
+  'admin/(access-points|alerts|apartments|esti|guides|layout|owner-push|owner-status|problems|settings|stay-actions|stays|test-alert)',
   'guest/(access|check-in|guides|home|problems|shell)',
 ]
 const SERVER_FN_FILE = `^src/server/(${SERVER_FN_FILES.join('|')})\\.ts$`

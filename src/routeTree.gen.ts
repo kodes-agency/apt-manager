@@ -15,8 +15,10 @@ import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as LicencesRouteImport } from './routes/licences'
 import { Route as OfflineCheckRouteImport } from './routes/offline-check'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminActivityRouteImport } from './routes/admin/activity'
 import { Route as AdminAlertsRouteImport } from './routes/admin/alerts'
 import { Route as AdminEstiRouteImport } from './routes/admin/esti'
+import { Route as AdminNotificationsRouteImport } from './routes/admin/notifications'
 import { Route as AdminProblemsRouteImport } from './routes/admin/problems'
 import { Route as AdminSecurityRouteImport } from './routes/admin/security'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
@@ -64,6 +66,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminActivityRoute = AdminActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminAlertsRoute = AdminAlertsRouteImport.update({
   id: '/alerts',
   path: '/alerts',
@@ -72,6 +79,11 @@ const AdminAlertsRoute = AdminAlertsRouteImport.update({
 const AdminEstiRoute = AdminEstiRouteImport.update({
   id: '/esti',
   path: '/esti',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminNotificationsRoute = AdminNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminProblemsRoute = AdminProblemsRouteImport.update({
@@ -162,8 +174,10 @@ export interface FileRoutesByFullPath {
   '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
   '/s/$token': typeof STokenRouteRouteWithChildren
+  '/admin/activity': typeof AdminActivityRoute
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -186,8 +200,10 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
+  '/admin/activity': typeof AdminActivityRoute
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -213,8 +229,10 @@ export interface FileRoutesById {
   '/licences': typeof LicencesRoute
   '/offline-check': typeof OfflineCheckRoute
   '/s/$token': typeof STokenRouteRouteWithChildren
+  '/admin/activity': typeof AdminActivityRoute
   '/admin/alerts': typeof AdminAlertsRoute
   '/admin/esti': typeof AdminEstiRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/problems': typeof AdminProblemsRoute
   '/admin/security': typeof AdminSecurityRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -241,8 +259,10 @@ export interface FileRouteTypes {
     | '/licences'
     | '/offline-check'
     | '/s/$token'
+    | '/admin/activity'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/notifications'
     | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
@@ -265,8 +285,10 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/licences'
     | '/offline-check'
+    | '/admin/activity'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/notifications'
     | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
@@ -291,8 +313,10 @@ export interface FileRouteTypes {
     | '/licences'
     | '/offline-check'
     | '/s/$token'
+    | '/admin/activity'
     | '/admin/alerts'
     | '/admin/esti'
+    | '/admin/notifications'
     | '/admin/problems'
     | '/admin/security'
     | '/admin/settings'
@@ -368,6 +392,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/activity': {
+      id: '/admin/activity'
+      path: '/activity'
+      fullPath: '/admin/activity'
+      preLoaderRoute: typeof AdminActivityRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/alerts': {
       id: '/admin/alerts'
       path: '/alerts'
@@ -380,6 +411,13 @@ declare module '@tanstack/react-router' {
       path: '/esti'
       fullPath: '/admin/esti'
       preLoaderRoute: typeof AdminEstiRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/notifications': {
+      id: '/admin/notifications'
+      path: '/notifications'
+      fullPath: '/admin/notifications'
+      preLoaderRoute: typeof AdminNotificationsRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/problems': {
@@ -498,8 +536,10 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteRouteChildren {
+  AdminActivityRoute: typeof AdminActivityRoute
   AdminAlertsRoute: typeof AdminAlertsRoute
   AdminEstiRoute: typeof AdminEstiRoute
+  AdminNotificationsRoute: typeof AdminNotificationsRoute
   AdminProblemsRoute: typeof AdminProblemsRoute
   AdminSecurityRoute: typeof AdminSecurityRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
@@ -510,8 +550,10 @@ interface AdminRouteRouteChildren {
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminActivityRoute: AdminActivityRoute,
   AdminAlertsRoute: AdminAlertsRoute,
   AdminEstiRoute: AdminEstiRoute,
+  AdminNotificationsRoute: AdminNotificationsRoute,
   AdminProblemsRoute: AdminProblemsRoute,
   AdminSecurityRoute: AdminSecurityRoute,
   AdminSettingsRoute: AdminSettingsRoute,

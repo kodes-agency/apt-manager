@@ -8,3 +8,7 @@
 @import './routes/-guides/guides.css';
 @import './routes/-wifi/wifi.css';
 @import './routes/admin/-guides/guides-admin.css';
+@import './routes/admin/-shared/owner.css';
+@import './routes/admin/-shared/phone.css';
+@import './routes/admin/-stay/booking-list.css';
+@import './routes/admin/-stay/agenda.css';

@@ -4,7 +4,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { authClient } from '#/platform/auth/client'
-import { ADMIN_BRAND } from '#/shared/brand'
+import { OwnerBrand } from './admin/-shared/OwnerBrand'
 import { ownerReturnPath } from '#/shared/owner-links'
 import {
   Button,
@@ -94,7 +94,7 @@ function SignIn() {
     })
 
   return (
-    <PageShell variant="admin" brand={ADMIN_BRAND} brandNote="Owner">
+    <PageShell variant="admin" brand={<OwnerBrand />} brandNote="Owner">
       <Stack gap="lg" isNarrow>
         <Heading level={1} kicker="Owner only">
           Sign in
@@ -103,6 +103,7 @@ function SignIn() {
           {step === 'credentials' ? (
             <>
               <Button
+                icon="key"
                 variant="primary"
                 size="lg"
                 onClick={signInWithPasskey}

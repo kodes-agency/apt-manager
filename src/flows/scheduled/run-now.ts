@@ -32,39 +32,21 @@ import {
   readStateValue,
 } from '#/platform/state/integration-state'
 import type { AppServices } from '../services'
+import { deliverOwnerPush } from '../owner-push'
 import { EVERY_5_MINUTES, runOneStep } from './every-5-minutes'
 import type { NowStep } from './every-5-minutes'
+import { startAfterResponse } from './start-later'
+import type { StartLater } from './start-later'
 
 export type NowOutcome =
   'done' | 'failed' | 'lease_held' | 'not_configured' | 'near_call_limit'
 
-/** Starts work without waiting for it: after the current request's answer is on its way, or after `delayMs`. */
-export type StartLater = (
-  work: () => Promise<unknown>,
-  delayMs?: number,
-) => void
+export { startAfterResponse, type StartLater } from './start-later'
 
 /** The follow-up reconcile that confirms a code a check-in reconcile created (SwitchBot lists it within seconds). */
 export const CONFIRM_FOLLOW_UP_MS = 60_000
 /** The one retry of a delivery that found the job's lease held (a run-now reconcile takes a few seconds). */
 export const DELIVER_RETRY_MS = 30_000
-
-/**
- * Production: on the next turn of the event loop, so the server function returns first; a delayed start does not
- * keep the process alive on shutdown (the 5-minute job does the same work).
- */
-export const startAfterResponse: StartLater = (work, delayMs = 0) => {
-  const run = () => {
-    work().catch((error: unknown) => {
-      logError('run_now_failed', error, {})
-    })
-  }
-  if (delayMs <= 0) {
-    setImmediate(run)
-    return
-  }
-  setTimeout(run, delayMs).unref()
-}
 
 const storedCallsSchema = z.object({ day: z.string(), calls: z.number() })
 
@@ -221,6 +203,9 @@ export async function deliverAlertsNow(
   startLater: StartLater = startAfterResponse,
   reason: DeliverReason = 'code_not_working',
 ): Promise<NowOutcome> {
+  // A slow primary queue must not delay a phone alert. This stream has its
+  // own lease and never runs a guest activity sweep.
+  const push = deliverOwnerPush(services, startLater)
   const outcome = await stepUnderJobLease(services, 'deliver-alerts', reason)
   if (outcome === 'lease_held') {
     startLater(
@@ -228,5 +213,6 @@ export async function deliverAlertsNow(
       DELIVER_RETRY_MS,
     )
   }
+  await push
   return outcome
 }

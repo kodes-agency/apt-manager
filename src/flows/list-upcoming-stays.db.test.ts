@@ -71,6 +71,34 @@ afterAll(async () => {
 })
 
 describe('which stays, in what order', () => {
+  test('past pages split equal arrival dates consistently and recover from a stale page', async () => {
+    const rows = await Promise.all(
+      Array.from({ length: 201 }, () =>
+        insertStay({
+          arrivalOn: '2025-01-03',
+          departureOn: '2025-01-06',
+        }),
+      ),
+    )
+    const first = await listStaysForAdmin('past', deps)
+    const last = await listStaysForAdmin('past', deps, 2)
+    expect(first).toMatchObject({ page: 1, pages: 2 })
+    expect(last).toMatchObject({ page: 2, pages: 2 })
+    expect(first.stays).toHaveLength(200)
+    expect(last.stays).toHaveLength(1)
+    expect([...first.stays, ...last.stays].map((s) => s.id)).toEqual(
+      rows
+        .map((s) => s.id)
+        .sort()
+        .reverse(),
+    )
+    expect(await listStaysForAdmin('past', deps, 3)).toEqual(first)
+    expect(await listStaysForAdmin('current', deps, 2)).toMatchObject({
+      page: 1,
+      pages: 1,
+      stays: [],
+    })
+  })
   test('current and upcoming stays by arrival; past ones only behind the filter, newest first', async () => {
     const later = await insertStay({
       arrivalOn: '2027-02-01',

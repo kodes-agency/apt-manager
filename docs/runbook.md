@@ -14,7 +14,7 @@ deploy, check that the app's `DATABASE_URL` carries none. Close the public proxy
 What is here: [logs](#where-the-logs-are) · [what each alert means](#what-each-alert-means) · [deploy settings](#deploy-settings-that-live-only-in-railway)
 · [a deploy, rollback and a failed migration](#what-happens-on-a-deploy) · [a red monitor or a stale job](#a-monitor-is-red-or-a-job-is-stale)
 · [sign-in problems](#sign-the-owner-out-everywhere-stolen-phone-or-laptop) · [keys and tokens](#renew-the-beds24-or-the-switchbot-token)
-· [alert channels](#set-up-the-telegram-and-email-channels) · [a guest's request](#a-guests-erasure-or-access-request)
+· [alert channels](#set-up-the-telegram-and-email-channels) · [Expo Host on iPhone](#expo-host-on-iphone) · [a guest's request](#a-guests-erasure-or-access-request)
 · [a new domain](#change-the-domain) · [pauses](#pause-door-codes-or-guest-messages-on-purpose) · [backups](#restore-from-a-railway-backup)
 · [the evening-before-departure message](#beds24-auto-action-the-evening-before-departure)
 
@@ -186,6 +186,8 @@ DATABASE_URL='<public url>?sslmode=no-verify' pnpm exec tsx scripts/revoke-sessi
 ```
 
 It deletes every session and prints how many. The next admin page asks for the password and the authenticator code again.
+Device notifications remain paired separately. From a trusted device, open **Notifications → Other devices**
+and remove the lost device. Remove all unfamiliar entries if two devices look alike.
 Without `--yes` nothing is deleted. Do **not** change `BETTER_AUTH_SECRET` for this: it also makes the authenticator
 set-up unreadable.
 
@@ -204,6 +206,8 @@ There is no in-app password reset (the endpoints are closed on purpose).
   3. It writes the new password, the authenticator setup key and recovery codes to `.secrets/owner-login-<host>.txt`. Add
      the setup key to the authenticator app, move the file's contents to the password manager, delete the file, sign in at
      `/admin/login` and add a passkey. Passkeys are bound to the host name, so a new domain also needs a new passkey.
+  4. Open **More → Notifications** with the replacement account. This retires the previous account's pairings.
+     Turn on push and send a test on each device you still own. The old account stops receiving new alerts when deleted.
 
 ## A lost `BETTER_AUTH_SECRET`
 
@@ -217,8 +221,11 @@ Railway or in the password manager, put it back and nothing else is needed. If i
 
 ## A data key leaked (or a routine rotation)
 
-The data keys encrypt guest ID data, door PINs, the lockbox code, problem texts and the Beds24 token. A rotation makes
-**new** values safe; step 4 re-encrypts the old ones.
+The data keys protect guest IDs, door PINs, the lockbox code, problem texts, the Beds24 token and the
+phone registry. Step 4 re-encrypts existing values with the new key. This preserves the original signing
+key and phone subscriptions. If both a database copy and its decryption key were exposed, immediately
+begin the exposure procedure under [Reset phone delivery](#reset-phone-delivery). Routine rotation
+can keep existing phone pairings.
 
 1. Make a key: `openssl rand -hex 32`. Put it in the password manager.
 2. In Railway, add `DATA_KEY_V2` with it. Keep `DATA_KEY_V1` exactly as it is. Deploy and check `/healthz` answers `ok`.
@@ -234,8 +241,9 @@ The data keys encrypt guest ID data, door PINs, the lockbox code, problem texts 
    `DATA_KEY_V1` is ever to be retired (not before every value that names it is gone), first run
    `DATA_KEY_V1=<v1> pnpm exec tsx scripts/print-row-hash-key.ts --yes`, set the printed value as `ROW_HASH_KEY` (it is a
    secret as strong as the key) and deploy. While `DATA_KEY_V1` is set, any other `ROW_HASH_KEY` stops the app from starting.
-6. If the leak included the database, also rotate the vendor tokens (Beds24, SwitchBot, Telegram, Resend) and sign the owner
-   out everywhere (above).
+6. If the leak included the database, rotate the vendor credentials in use (including Beds24, SwitchBot,
+   Telegram and AWS or Resend), sign the owner out everywhere and complete the
+   [phone signing key reset](#reset-phone-delivery).
 
 ## Renew the Beds24 or the SwitchBot token
 
@@ -326,6 +334,81 @@ pause does not stay silent: while a booked stay checks in within 24 hours, or a 
 paused, "Revoke now" does not touch the keypad (the code keeps working until door codes are switched back on), and "New door code"
 and "Retry" are refused. Only the values `on` and `off` are accepted.
 
+## Expo Host on iPhone
+
+1. Open the production owner's `/admin` page in Safari on iOS 16.4 or newer. Sign in.
+2. Tap Share (under More on some versions), then Add to Home Screen. Leave Open as Web App on if shown.
+3. Open Expo Host from the Home Screen, sign in if prompted and select More → Notifications.
+4. Leave **Alerts and guest activity** selected for alerts, first link opens and guest submissions.
+   The other choices are All owner alerts, Urgent only (includes guest reports) and Guest reports only.
+   Tap Turn on notifications and allow the request. Each device is independent.
+5. Tap Send test to this device. Check Notification Centre, then tap the notification to return to the app.
+   Acceptance by the push service cannot confirm display. If needed, check Settings → Notifications → Expo Host
+   and Focus settings. Reopen the app after changing permission. Tests are limited to one every 30 seconds.
+
+The app groups new alerts and urgent escalations. Booking imports alone do not trigger a push.
+Guest activity opens a seven-day timeline in Sofia time. A link preview can count as a first open.
+Completion requires the guest to submit the form. A manual release or owner entry does not count.
+The activity page omits older completions where the submitter was inferred. The stay keeps its check-in status.
+The urgent reminder for incomplete check-in follows the stay's own arrival time and the urgent lead time
+in Settings. It cannot start before the beginning of arrival day in Sofia.
+The icon badge counts all open alerts when a push arrives or the signed-in app refreshes. The Alerts tab
+marks urgent items. The phone needs a connection to read or change private records.
+Use **Turn off on this device** before sharing a device. Signing out leaves the notification preference in place.
+Remove old installations under **Other devices**. Up to eight can be paired.
+
+Keep Telegram, email and the external monitor configured. Push is an additional channel. A temporary failure
+logs `owner_push_deferred` and retries open alerts and recent activity on the next delivery run. An expired endpoint is removed.
+For `owner_push_unreadable`, check the data key ring before making changes. Never log the registry or endpoint.
+The first setup generates an encrypted signing key for the admin origin. A registry from another origin is
+deliberately inactive. For a permanent change of the owner domain, follow the reset below.
+
+See [Apple's installation guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)
+and [WebKit's notification and badge support](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
+
+### Reset phone delivery
+
+This retires **all** Expo Host devices and the Web Push signing key in one environment. Telegram, email
+and the guest app use separate settings. Check the target environment, a current backup, the owner URL,
+an independent alert channel and access to the owner's two-step sign-in first.
+
+Use the instructions that match the reason for the reset.
+
+- **Owner domain move.** Confirm the new `BETTER_AUTH_URL` and sign-in on the destination. Wait for old
+  web instances to drain. If the change was accidental, restore the previous configuration and keep the
+  registry. A guest URL change alone needs no reset. For a decryption error, restore the right key ring.
+- **Restoring a backup.** Keep the restored database isolated from all web processes and jobs.
+  A snapshot can restore a removed device even on the same origin. Clear the restored registry before
+  connecting any instance. Do this for copies used for testing as well.
+- **Signing key and subscription exposure.** Stop new enrollments and warn the owner through a trusted
+  channel to disregard old pushes. On each reachable installation use **More → Notifications → Turn off
+  on this device** while the trusted service is available. If unavailable, already removed remotely or
+  disconnection fails, revoke permission and clear the affected web app's registration on the device.
+  Preserve unsent work first. Deleting a database row alone cannot invalidate a copied subscription
+  at the push service. Treat inaccessible devices as exposed until their subscriptions are deactivated.
+  Complete the data key change and session revocation before pairing again.
+  See [Push API deactivation](https://www.w3.org/TR/push-api/#subscription-deactivation) and
+  [VAPID key replacement](https://www.rfc-editor.org/rfc/rfc8292.html#section-4.2).
+
+1. Prevent concurrent pairing and delivery. Drain every web process using the target before the reset.
+2. In the verified target database, delete the encrypted phone registry. Check that the final count is
+   zero. If any row remains, keep the target isolated and investigate the storage format without printing
+   its contents.
+
+   ```sql
+   begin;
+   delete from integration_state
+    where key = 'owner_push.registry'
+      and value_enc is not null and value is null;
+   select count(*) as remaining from integration_state where key = 'owner_push.registry';
+   commit;
+   ```
+
+3. After the recovery checks, restart the service on the verified domain. Open **More → Notifications**
+   to generate a fresh signing key. For a domain move, remove the old Home Screen app and install from
+   the new domain. Turn on notifications separately on each trusted device to create fresh subscriptions.
+   Confirm each with **Send test to this device**. A later domain rollback needs another reset.
+
 ## Set up the Telegram and email channels
 
 Production needs at least one alert channel and the monitor URL, or every 5-minute run counts as unclean. Set each pair or group
@@ -413,6 +496,8 @@ The guest and admin addresses can be different. Adding an address to Railway lea
    The app uses the current host for valid stored alert links on first sends and repeats. It leaves the original
    records intact. Keep `PREVIOUS_ADMIN_ORIGIN` while those alerts or old links are in use. To roll back, swap
    the two owner origins and deploy. The guest origin is independent.
+   Once the owner domain move is final, [reset phone delivery](#reset-phone-delivery)
+   before trying to pair on the changed origin.
 6. If moving the webhook, update Beds24 to `https://<host>/webhooks/beds24` and verify a controlled booking update.
    A sending domain verified in Resend is separate. Change `ALERT_EMAIL_FROM` only if the sending domain changes.
 
@@ -440,15 +525,19 @@ A migration that drops, renames or tightens something needs the two-step (expand
 Backups of the Postgres service are on in production. A restore replaces the data with the backup's: everything since the
 backup is lost (stays, guests, check-ins, alerts), so decide first, and prefer restoring into a copy to look at it.
 
-1. In Railway, open the Postgres service of the `production` environment, its backups, and pick the backup. The command line
-   has the same: `railway postgres backup restore <ID>` (see Railway's documentation, "Point-in-time recovery" and volume
-   backups, for the current steps and for a restore to a point in time).
-2. After the restore, redeploy `web` so the pre-deploy step runs any migration the restored database lacks, and check `/healthz`.
-3. The app converges on its own: the next pull reads Beds24 again, and the reconciler compares the keypads with the grants. Check
-   the admin header and the alerts after the first 5-minute run. Door codes made after the backup exist on the keypads without a
-   row; the daily cleanup removes only codes with this environment's prefix.
-4. A restored database needs the same `DATA_KEY_V1` it was written with. If the "Guest names cannot be read" alert appears, the
-   key is wrong.
+1. Keep the restored database disconnected from all web processes and scheduled jobs. Prefer restoring
+   into an isolated copy. If restoring in place, stop every connected instance and prevent automatic
+   restarts first. In Railway select the intended Postgres service, environment and backup.
+2. Verify the restored database and its data key ring. Before connecting any web process, perform the
+   database step of [Reset phone delivery](#reset-phone-delivery) and revoke restored sessions.
+   Verify the restored owner and passkeys are still trusted. Resolve any revoked credentials that
+   the backup brought back before resuming service.
+3. Connect the verified target and deploy `web` so pre-deploy runs outstanding migrations. Check
+   `/healthz`, sign in, and pair each trusted phone again. Check delivery on each device.
+4. The next pull reads Beds24 again and the reconciler compares the keypads with the grants. Check
+   the admin header and alerts after the first five-minute run. Door codes made after the backup exist
+   on the keypads without a row. The daily cleanup removes only codes with this environment's prefix.
+   If a guest name cannot be read, verify the keys for the restored data.
 
 ## Refresh the contract fixtures
 

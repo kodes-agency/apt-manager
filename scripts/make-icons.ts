@@ -2,7 +2,7 @@
 // Draws them from scripts/icons.ts (the brand and the Keycard tokens), renders the PNGs in the Playwright Chromium the
 // tests already use (no extra dependency), and writes public/icons/* and public/manifest.webmanifest. Commit the
 // result; scripts/icons.test.ts fails while the committed files differ from what this would write.
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -24,9 +24,17 @@ async function main(): Promise<void> {
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ deviceScaleFactor: 1 })
-    for (const icon of PNG_ICONS) {
+    const owner = await readFile(`${PUBLIC_DIR}/icons/owner.svg`, 'utf8')
+    const ownerIcons = [180, 192, 512].map((size) => ({
+      size,
+      file: `/icons/owner-${size}.png`,
+      shape: 'owner' as const,
+    }))
+    for (const icon of [...PNG_ICONS, ...ownerIcons]) {
       await page.setViewportSize({ width: icon.size, height: icon.size })
-      const svg = Buffer.from(iconSvg(icon.shape)).toString('base64')
+      const svg = Buffer.from(
+        icon.shape === 'owner' ? owner : iconSvg(icon.shape),
+      ).toString('base64')
       await page.setContent(
         `<html><body style="margin:0"><img alt="" width="${icon.size}" height="${icon.size}" src="data:image/svg+xml;base64,${svg}"></body></html>`,
       )

@@ -54,6 +54,44 @@ describe('loadAlertsView', () => {
     }
   })
 
+  test('an urgent alert stays visible when 200 newer routine alerts fill the inbox', async () => {
+    const first = await raiseDirect({ kind: 'times_not_set' }, daysAgo(2))
+    for (let i = 0; i < 200; i++) {
+      await raiseDirect(
+        { kind: 'link_not_opened', stay: fakeStayRef() },
+        new Date(NOW.getTime() + i),
+      )
+    }
+    const view = await loadAlertsView(testServices(NOW).services, NOW)
+    expect(view.open).toHaveLength(200)
+    expect(view.open[0].id).toBe(first.id)
+    expect(view.open[0].severity).toBe('urgent')
+  })
+  test('a new routine alert remains accessible behind 200 urgent ones, including after a resolution', async () => {
+    for (let i = 0; i < 200; i++) {
+      await raiseDirect(
+        { kind: 'code_unconfirmed', stay: fakeStayRef() },
+        daysAgo(1),
+      )
+    }
+    const newest = await raiseDirect(
+      { kind: 'link_not_opened', stay: fakeStayRef() },
+      NOW,
+    )
+    const services = testServices(NOW).services
+    const first = await loadAlertsView(services, NOW)
+    expect(first).toMatchObject({ page: 1, pages: 2, total: 201 })
+    expect(first.open).toHaveLength(200)
+    expect(first.open.every((a) => a.severity === 'urgent')).toBe(true)
+    const second = await loadAlertsView(services, NOW, 2)
+    expect(second.open).toMatchObject([{ id: newest.id, severity: 'normal' }])
+    expect((await loadAlertsView(services, NOW, 999)).page).toBe(2)
+    await resolveAlertsByDedupeKey(db, newest.dedupeKey, NOW)
+    const back = await loadAlertsView(services, NOW, 2)
+    expect(back).toMatchObject({ page: 1, pages: 1, total: 200 })
+    expect(back.open.map((a) => a.id)).toEqual(first.open.map((a) => a.id))
+  })
+
   test('lists urgent alerts first, then normal ones, newest first inside each', async () => {
     await raiseDirect(
       { kind: 'job_stale', job: 'daily-checks', minutesSinceSuccess: 1500 },

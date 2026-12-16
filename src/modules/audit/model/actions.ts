@@ -78,6 +78,8 @@ const ACTIONS = {
   link_replaced: z.strictObject({ linkId: id, previousLinkId: id }),
   settings_changed: z.strictObject({ key: settingKey }),
   check_in_completed: z.strictObject({
+    // Older entries inferred the actor from the lead and lack this reference.
+    checkInId: id.optional(),
     guestCount: count,
     houseRulesVersion: count.optional(),
   }),
@@ -119,6 +121,13 @@ const ACTIONS = {
   code_sent_by_hand: z.strictObject({ grantId: id }),
   // The owner resolved an event alert no check resolves: the kind only.
   alert_resolved: z.strictObject({ kind: z.enum(ALERT_KINDS) }),
+  // Never record a subscription address, device keys or identifying browser information.
+  owner_push_changed: z.strictObject({
+    change: z.enum(['enabled', 'updated', 'removed', 'expired']),
+  }),
+  owner_push_test: z.strictObject({
+    result: z.enum(['sent', 'retry', 'gone']),
+  }),
   // The owner stored (or cleared) the id ЕСТИ shows for a reported row; never the id itself.
   esti_registration_id_set: z.strictObject({}),
   // The owner looked at a stored lockbox code in settings; never the code.
@@ -229,6 +238,8 @@ const ACTION_SUBJECTS = {
   lockbox_code_revealed: 'access_point',
   code_message_viewed: 'stay',
   test_alert_sent: 'integration',
+  owner_push_changed: 'integration',
+  owner_push_test: 'integration',
   guide_created: 'guide',
   guide_changed: 'guide',
   guide_published: 'guide',
