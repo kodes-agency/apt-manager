@@ -1073,6 +1073,22 @@ the owner confirms it, admin shows the setting as provisional; the accountant (O
 
 ### 7.7 Guidebook and Wi-Fi
 
+**Getting here** uses the first published, readable directions block in guide order for the building
+and for the assigned apartment. An `arrival` block belongs to a shared entrance guide visible before
+check-in. A `door` block belongs to an apartment entrance guide and follows its visibility setting.
+The editor creates the latter with after-check-in visibility. Writes lock the guide, check scope
+and reject duplicate directions blocks. A change of category or apartment cannot silently move
+saved directions to a different audience. Existing entrance guides require no conversion.
+
+Home, Access and the guide use the normal guide visibility rules. The stay query rechecks the
+assignment before returning the apartment name and floor. Only the first photo id travels with a
+summary. The guest photo route still checks membership in the visible guide. Map links send decimal
+coordinates only, with no referrer. Home sets `x-arrival-until` when it includes directions. Saved
+pages and the open card expire at the earlier of link expiry and check-out. A per-stay hash in
+`x-arrival-assignment` lets the worker reject an old route, its images and Access after a refreshed
+Home shows a different apartment, even within the usual cache refresh interval. After check-in the
+offline list prioritises these guides ahead of other guides within the existing page limit.
+
 **Guest Wi-Fi** has dedicated apartment settings. The owner saves the exact network name and password
 together. The settings read returns the network name and setup state. The audit trail records the
 apartment id and field name only. Home reads the current assignment for a confirmed, checked-in or
@@ -1090,8 +1106,8 @@ The optional `#wifi` fragment selects a category on the existing offline report 
 
 - **Editing** (owner only, `/admin/guides`): a guide has an English title (required; its address, the slug, is made
   from it and changes with it), an optional Bulgarian title, a category, an apartment or "shared", when guests see it
-  (`before_check_in` or `after_check_in`) and an order. Blocks are text, photos, steps, checklist, info card (with a copy
-  button) and link button, each in English and Bulgarian; at most 50 per guide. Every block is checked against its
+  (`before_check_in` or `after_check_in`) and an order. Blocks include text, photos, steps, checklists,
+  info cards, link buttons, arrival details and door directions. Each guide holds up to 50 bilingual blocks. Every block is checked against its
   Zod schema in `modules/guides/model/blocks.ts` on the server; a stored block that no longer passes (or a video) is
   left out of the guest page and the preview. A link may only be `https:`, `tel:` or `geo:`; anything else
   (`javascript:`, `data:`, `http:`) is refused. A step may have one photo. Moving a step carries both languages and the photo. Publishing needs at

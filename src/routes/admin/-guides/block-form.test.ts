@@ -80,6 +80,36 @@ describe('blockFromForm', () => {
 })
 
 describe('formValuesOf', () => {
+  test('directions keep both pins, notes and translation gaps when edited', () => {
+    const route = {
+      type: 'arrival',
+      content: {
+        address: { en: 'Example street', bg: 'Примерна улица' },
+        entrance: { en: 'Side entrance', bg: '' },
+        pin: '-1,2',
+        parkingPin: '3,-4',
+        car: { en: 'Park here.\nTake the path.', bg: '' },
+        taxi: { en: '', bg: 'Пред сградата' },
+        transit: { en: 'Via metro', bg: '' },
+        airport: { en: '', bg: '' },
+      },
+    } as const
+    const door = {
+      type: 'door',
+      content: { body: { en: '', bg: 'Надясно' } },
+    } as const
+    for (const block of [route, door]) {
+      expect(blockFromForm(block.type, form(formValuesOf(block)))).toEqual(
+        block,
+      )
+    }
+    expect(blockSummary(route)).toBe('Example street · Side entrance')
+    expect(blockSummary(door)).toBe('Надясно')
+    expect(
+      formIssues('arrival', { entrance: 'Missing', parkingPin: 'Invalid' }),
+    ).toEqual({ entranceEn: 'Missing', parkingPin: 'Invalid' })
+  })
+
   test('a stored block keeps its step boundaries even with only one translation', () => {
     expect(
       stepDraftsOf({

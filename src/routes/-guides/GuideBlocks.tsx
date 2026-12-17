@@ -13,6 +13,7 @@ import {
   useLocale,
   useT,
 } from '#/ui'
+import { ArrivalBlock, ArrivalText } from './ArrivalDetails'
 import { useCopyText } from '../-use-copy-text'
 import { guideMessages } from './guide-messages'
 import { localText, paragraphsOf } from './local-text'
@@ -235,6 +236,14 @@ export function GuideBlockView({
   readonly isOpening: boolean
 }) {
   switch (block.type) {
+    case 'arrival':
+      return <ArrivalBlock details={block.content} />
+    case 'door':
+      return (
+        <p className="guide-text">
+          <ArrivalText value={block.content.body} />
+        </p>
+      )
     case 'text':
       return <TextBlock content={block.content} isOpening={isOpening} />
     case 'photo':

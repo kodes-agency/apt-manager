@@ -35,6 +35,13 @@ import {
   GUIDE_VISIBILITIES,
 } from './model/code-lists'
 import type { GuideStatus } from './model/code-lists'
+import {
+  arrivalScopeIssue,
+  arrivalRefusal,
+  featuredGuides,
+  summarizeBlocks,
+} from './model/arrival'
+import type { GuestGuideStage } from './model/visibility'
 import { guide, guideBlock } from './schema'
 
 export type GuidesDb = AuditDb
@@ -128,6 +135,7 @@ function saveRefusal(error: unknown): SaveGuideError | null {
 }
 
 export type SaveBlockError =
+  | { readonly kind: 'arrival_scope' | 'arrival_exists' }
   | { readonly kind: 'invalid'; readonly issues: readonly BlockIssue[] }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'too_many_blocks' }
@@ -183,6 +191,36 @@ const GUIDE_ORDER = [asc(guide.sortOrder), asc(guide.slug)] as const
 // ---------------------------------------------------------------------------------------------------------------
 // Reads
 
+/** One query binds a thumbnail, its instructions and their visibility to the same snapshot. */
+export async function readArrivalGuides(db: GuidesDb, stage: GuestGuideStage) {
+  const shared = isNull(guide.apartmentId)
+  // Ordinary entrance notes can have many illustrated steps. Skip them altogether.
+  const routes = db
+    .select({ id: guideBlock.guideId })
+    .from(guideBlock)
+    .where(inArray(guideBlock.type, ['arrival', 'door']))
+  const rows = await db
+    .select({ guide, block: guideBlock })
+    .from(guide)
+    .innerJoin(guideBlock, eq(guide.id, guideBlock.guideId))
+    .where(
+      and(
+        inArray(guide.id, routes),
+        eq(guide.category, 'entrance'),
+        eq(guide.status, 'published'),
+        stage.apartmentId === null
+          ? shared
+          : or(shared, eq(guide.apartmentId, stage.apartmentId)),
+        inArray(guideBlock.type, ['arrival', 'door', 'photo', 'steps']),
+      ),
+    )
+    .orderBy(...GUIDE_ORDER, asc(guideBlock.sortOrder), asc(guideBlock.id))
+  return featuredGuides(
+    rows.map((row) => ({ guide: summaryOf(row.guide), block: row.block })),
+    stage,
+  )
+}
+
 /** Every guide, drafts too, in the owner's order. */
 export async function listGuides(
   db: GuidesDb,
@@ -208,20 +246,7 @@ export async function summarizeBlocksByGuide(db: GuidesDb) {
       asc(guideBlock.sortOrder),
       asc(guideBlock.id),
     )
-  const counts = new Map<string, { blocks: number; photos: Set<string> }>()
-  for (const row of rows) {
-    const summary = counts.get(row.guideId) ?? {
-      blocks: 0,
-      photos: new Set<string>(),
-    }
-    summary.blocks++
-    if (row.content !== null) {
-      const photos = blockPhotoIds(readStoredBlock(row.type, row.content))
-      for (const id of photos) summary.photos.add(id)
-    }
-    counts.set(row.guideId, summary)
-  }
-  return counts
+  return summarizeBlocks(rows)
 }
 
 export async function guideExists(db: GuidesDb, id: string) {
@@ -236,11 +261,7 @@ async function blocksOf(
   db: GuidesDb,
   guideId: string,
 ): Promise<readonly StoredBlock[]> {
-  const rows = await db
-    .select()
-    .from(guideBlock)
-    .where(eq(guideBlock.guideId, guideId))
-    .orderBy(asc(guideBlock.sortOrder), asc(guideBlock.id))
+  const rows = await blockRowsOf(db, guideId)
   return rows.map(blockOf)
 }
 
@@ -477,6 +498,21 @@ export async function updateGuide(
         })
       if (isChangedSince(row, options.expectedUpdatedAt))
         return err({ kind: 'changed_elsewhere' } as const)
+      if (
+        fields.some(
+          (field) =>
+            field === 'category' ||
+            field === 'apartment_id' ||
+            field === 'visibility',
+        )
+      ) {
+        const issue = arrivalScopeIssue(
+          summaryOf(row),
+          input,
+          await blockRowsOf(tx, id),
+        )
+        if (issue) return err({ kind: 'invalid', issues: [issue] } as const)
+      }
       const slug =
         readTitle(row).en === input.title.en
           ? row.slug
@@ -638,11 +674,14 @@ export async function addBlock(
   const parsed = parseBlockInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
   return db.transaction(async (tx) => {
-    if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
+    const parent = await lockGuide(tx, guideId)
+    if (parent === undefined) return err(NOT_FOUND)
     const rows = await blockRowsOf(tx, guideId)
     if (rows.length >= MAX_BLOCKS_PER_GUIDE)
       return err({ kind: 'too_many_blocks' } as const)
-    const problem = await photoRefusal(tx, guideId, rows, parsed.value)
+    const problem =
+      arrivalRefusal(summaryOf(parent), rows, parsed.value) ??
+      (await photoRefusal(tx, guideId, rows, parsed.value))
     if (problem) return err(problem)
     const id = newId()
     await tx.insert(guideBlock).values({
@@ -668,7 +707,8 @@ export async function updateBlock(
   const parsed = parseBlockInput(value)
   if (!parsed.ok) return err({ kind: 'invalid', issues: parsed.error })
   return db.transaction(async (tx) => {
-    if ((await lockGuide(tx, guideId)) === undefined) return err(NOT_FOUND)
+    const parent = await lockGuide(tx, guideId)
+    if (parent === undefined) return err(NOT_FOUND)
     const rows = await blockRowsOf(tx, guideId)
     const row = rows.find((b) => b.id === blockId)
     if (row === undefined) return err(NOT_FOUND)
@@ -679,7 +719,9 @@ export async function updateBlock(
     if (same) return ok({ changed: false })
     if (isChangedSince(row, options.expectedUpdatedAt))
       return err({ kind: 'changed_elsewhere' } as const)
-    const problem = await photoRefusal(tx, guideId, rows, parsed.value, blockId)
+    const problem =
+      arrivalRefusal(summaryOf(parent), rows, parsed.value, blockId) ??
+      (await photoRefusal(tx, guideId, rows, parsed.value, blockId))
     if (problem) return err(problem)
     await tx
       .update(guideBlock)

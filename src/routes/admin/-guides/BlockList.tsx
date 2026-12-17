@@ -1,6 +1,7 @@
 // The guide's blocks in order, each with move up / move down (buttons, so the keyboard and screen readers can reorder
 // too; focus stays on the moved block), edit and delete (asked first in an in-page dialog), and "Add a block".
-import { useState } from 'react'
+import { EditorContext } from './draft'
+import { useContext, useState } from 'react'
 import { blockPhotoIds } from '#/modules/guides'
 import type { EditableBlockType } from '#/modules/guides'
 import type { EditorBlock } from '#/server/admin/guides-work'
@@ -17,6 +18,8 @@ interface Props {
 }
 
 export function BlockList({ guideId, blocks }: Props) {
+  const editor = useContext(EditorContext)
+  const featured = editor?.arrival
   const [initialType, setInitialType] = useState<EditableBlockType>('text')
   const photoCount = new Set(blocks.flatMap((b) => blockPhotoIds(b.content)))
     .size
@@ -51,6 +54,29 @@ export function BlockList({ guideId, blocks }: Props) {
           {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
         </span>
       </div>
+      {featured && !editor.featuredBlock && editing === null ? (
+        <Card tone="inset">
+          <Stack gap="sm">
+            <Text size="sm">
+              {featured === 'arrival'
+                ? 'Feature the address, maps and parking on Home and Access from the first visit.'
+                : 'Show the way from the lift to this apartment on Access and link its door photos.'}
+            </Text>
+            <div>
+              <Button
+                icon="location"
+                variant="primary"
+                onClick={() => add(featured)}
+                disabled={isBusy}
+              >
+                {featured === 'arrival'
+                  ? 'Add arrival details'
+                  : 'Add door directions'}
+              </Button>
+            </div>
+          </Stack>
+        </Card>
+      ) : null}
       {editing === 'new' ? (
         <div id="guides-new">
           <Card as="section" title="New block" titleLevel={3}>

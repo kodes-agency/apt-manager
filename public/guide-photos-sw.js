@@ -33,6 +33,7 @@ async function listedPhoto(cache, key, copy) {
   return (
     !!page &&
     !expiredPrivatePage(parent, page) &&
+    !(await oldAssignment(cache, parent, page)) &&
     !!photoIds(page)?.includes(id)
   )
 }
@@ -123,4 +124,41 @@ async function saveGuidePictures(key) {
   return (await completePhotos(key, true).catch(() => false))
     ? 'kept'
     : 'partial'
+}
+
+/** A refreshed Home supersedes the shared route, door and Access for an old assignment,
+ * even inside the normal refresh interval. Compare only copies under the same guest link.
+ * @param {Cache} cache @param {string} key @param {Response} copy
+ */
+async function oldAssignment(cache, key, copy) {
+  const marker = copy.headers.get('x-arrival-assignment')
+  if (!marker) return false
+  const path = new URL(key).pathname
+  const stay = pageGroup(path)
+  if (path === stay || path === stay + '/') return false
+  const home = await cache.match(stayKey(stay), { ignoreVary: true })
+  return (
+    !!home &&
+    savedAt(home) >= savedAt(copy) &&
+    home.headers.get('x-arrival-assignment') !== marker
+  )
+}
+
+/**
+ * Deletes the stay's saved guides that the list no longer names (unpublished, hidden, or no longer open to it).
+ * @param {string} stayPath
+ * @param {string[]} listed
+ */
+async function dropUnlistedGuides(stayPath, listed) {
+  const cache = await caches.open(PAGES)
+  const keep = new Set(listed.map((path) => `${self.location.origin}${path}`))
+  const guides = `${self.location.origin}${stayPath}/guides/`
+  await Promise.all(
+    (await cache.keys())
+      .filter((request) => {
+        const key = parentGuide(request.url) ?? request.url
+        return key.startsWith(guides) && !keep.has(key)
+      })
+      .map((request) => cache.delete(request)),
+  )
 }

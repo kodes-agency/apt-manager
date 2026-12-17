@@ -2,7 +2,12 @@
 // An edit carries the version that populated the form, even after a refresh.
 import { useRouter } from '@tanstack/react-router'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { MAX_STEP_LENGTH, parseBlockInput } from '#/modules/guides'
+import { ArrivalFields } from './ArrivalFields'
+import {
+  MAX_STEP_LENGTH,
+  parseBlockInput,
+  isArrivalBlock,
+} from '#/modules/guides'
 import { MAX_GUIDE_PHOTOS } from '#/modules/media'
 import { EditorContext } from './draft'
 import { StepFields } from './StepFields'
@@ -44,6 +49,9 @@ interface Props {
 
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   not_found: 'This block or guide no longer exists.',
+  arrival_scope:
+    'Check the category, apartment and visibility under Details. Arrival details need a shared Entrance guide shown before check-in. Door directions need an apartment Entrance guide.',
+  arrival_exists: 'This guide already has directions. Edit the existing block.',
   photo_unavailable: 'This photo is no longer available. Choose it again.',
   too_many_photos: 'Use up to ' + MAX_GUIDE_PHOTOS + ' photos in one guide.',
   too_many_blocks: 'This guide has as many blocks as it can hold.',
@@ -106,6 +114,9 @@ function TypeFields({
     </div>
   )
   switch (type) {
+    case 'arrival':
+    case 'door':
+      return <ArrivalFields type={type} values={values} issues={issues} />
     case 'text':
       return pair(
         'body',
@@ -298,7 +309,16 @@ function BlockFields({
           disabled={disabled}
           label="Block type"
           name="type"
-          options={options(BLOCK_TYPE_NAMES, EDITABLE_TYPES)}
+          options={options(
+            BLOCK_TYPE_NAMES,
+            EDITABLE_TYPES.filter(
+              (t) =>
+                !isArrivalBlock(t) ||
+                block?.type === t ||
+                (t === editor?.arrival &&
+                  (!editor.featuredBlock || editor.featuredBlock === blockId)),
+            ),
+          )}
           placeholder={false}
           value={type}
           onChange={(event) => {

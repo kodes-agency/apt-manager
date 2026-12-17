@@ -25,7 +25,8 @@ import type {
   HomeStage,
 } from '#/server/guest/home'
 import type { HouseRulesView } from '#/server/guest/check-in'
-import type { GuestGuideLink } from '#/server/guest/guides'
+import { ArrivalCard } from './Arrival'
+import type { GuestArrival, GuestGuideLink } from '#/server/guest/guides'
 import { AskTheHost } from './AskTheHost'
 import { askQuestionFor } from './ask-question'
 import { CheckOutCard } from './CheckOutCard'
@@ -38,6 +39,7 @@ interface HomePageProps {
   readonly token: string
   readonly lang: Locale | undefined
   readonly result: GuestHomeResult
+  readonly arrival: GuestArrival | null
   /** The house rules to keep in sight, or null (none highlighted, or the stay is over). */
   readonly houseRules: HouseRulesView | null
   /** The check-out guides the stay sees now, for the departure-day card. */
@@ -57,6 +59,7 @@ export function HomePage({
   token,
   lang,
   result,
+  arrival,
   houseRules,
   checkOutGuides,
   canWrite,
@@ -78,6 +81,38 @@ export function HomePage({
     )
   }
   const { home } = result
+  const action =
+    home.nextStep === 'check_out' ? (
+      <CheckOutCard
+        home={home}
+        guides={checkOutGuides}
+        canWrite={canWrite}
+        token={token}
+        lang={lang}
+      />
+    ) : (
+      <NextStep
+        step={home.nextStep}
+        hasBookingChat={home.hasBookingChat}
+        token={token}
+        lang={lang}
+      />
+    )
+  const extras = (
+    <>
+      {home.wifi ? (
+        <WifiCard
+          wifi={home.wifi}
+          token={token}
+          lang={lang}
+          canWrite={canWrite}
+        />
+      ) : null}
+      <AskLine home={home} canWrite={canWrite} token={token} lang={lang} />
+    </>
+  )
+  const rules =
+    houseRules === null ? null : <HouseRulesCard rules={houseRules} />
   return (
     <Stack gap="lg" className="guest-home">
       <div className="stay-summary">
@@ -103,39 +138,33 @@ export function HomePage({
         </Notice>
       ) : null}
       <div className="guest-columns">
-        <Stack gap="lg">
-          {home.nextStep === 'check_out' ? (
-            <CheckOutCard
-              home={home}
-              guides={checkOutGuides}
-              canWrite={canWrite}
-              token={token}
-              lang={lang}
-            />
-          ) : (
-            <NextStep
-              step={home.nextStep}
-              hasBookingChat={home.hasBookingChat}
-              token={token}
-              lang={lang}
-            />
-          )}
-          {home.wifi ? (
-            <WifiCard
-              wifi={home.wifi}
-              token={token}
-              lang={lang}
-              canWrite={canWrite}
-            />
-          ) : null}
-          <AskLine home={home} canWrite={canWrite} token={token} lang={lang} />
-        </Stack>
-        {home.directions.length > 0 || houseRules ? (
-          <Stack gap="lg">
-            <Directions directions={home.directions} />
-            {houseRules === null ? null : <HouseRulesCard rules={houseRules} />}
-          </Stack>
-        ) : null}
+        {arrival ? (
+          <>
+            {action}
+            <ArrivalCard arrival={arrival} token={token} lang={lang}>
+              <DirectionNotes directions={home.directions} />
+            </ArrivalCard>
+            {home.wifi || askQuestionFor(home) ? (
+              <Stack gap="lg" className="arrival-extras">
+                {extras}
+              </Stack>
+            ) : null}
+            {rules}
+          </>
+        ) : (
+          <>
+            <Stack gap="lg">
+              {action}
+              {extras}
+            </Stack>
+            {home.directions.length > 0 || rules ? (
+              <Stack gap="lg">
+                <Directions directions={home.directions} />
+                {rules}
+              </Stack>
+            ) : null}
+          </>
+        )}
       </div>
     </Stack>
   )
@@ -268,13 +297,12 @@ function NextStep({
   )
 }
 
-function Directions({
-  directions,
-}: {
+interface NotesProps {
   readonly directions: GuestHome['directions']
-}) {
+}
+
+function Directions({ directions }: NotesProps) {
   const t = useT(homeMessages)
-  const locale = useLocale()
   if (directions.length === 0) return null
   return (
     <Card
@@ -286,18 +314,24 @@ function Directions({
         </>
       }
     >
-      <Stack gap="md">
-        {directions.map((direction, index) => (
-          <div key={`${direction.name}-${index}`}>
-            <Heading level={3} size="sm">
-              {accessPointTitle(direction, locale)}
-            </Heading>
-            <p className="ui-text guest-text">
-              {direction.instructions[locale]}
-            </p>
-          </div>
-        ))}
-      </Stack>
+      <DirectionNotes directions={directions} />
     </Card>
+  )
+}
+
+function DirectionNotes({ directions }: NotesProps) {
+  const locale = useLocale()
+  if (directions.length === 0) return null
+  return (
+    <Stack gap="md">
+      {directions.map((direction, index) => (
+        <div key={`${direction.name}-${index}`}>
+          <Heading level={3} size="sm">
+            {accessPointTitle(direction, locale)}
+          </Heading>
+          <p className="ui-text guest-text">{direction.instructions[locale]}</p>
+        </div>
+      ))}
+    </Stack>
   )
 }

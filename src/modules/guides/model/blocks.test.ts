@@ -21,6 +21,8 @@ describe('parseBlockInput', () => {
       'checklist',
       'info_card',
       'link_button',
+      'arrival',
+      'door',
     ])
   })
 

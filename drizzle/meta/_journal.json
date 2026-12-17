@@ -141,6 +141,13 @@
       "when": 1797407575155,
       "tag": "0019_guide_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797459904934,
+      "tag": "0020_arrival_guide_blocks",
+      "breakpoints": true
     }
   ]
 }

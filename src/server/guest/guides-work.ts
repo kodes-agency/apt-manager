@@ -20,6 +20,7 @@ export async function loadGuestGuideAnswer(
   services: AppServices,
   opened: OpenedStay & { readonly linkUntil: number },
   slug: string,
+  asset = false,
 ): Promise<GuestGuideAnswer> {
   if (!SLUG_PATTERN.test(slug)) return { kind: 'not_found' }
   const settings = await readGuestPageSettings(services.db)
@@ -28,6 +29,7 @@ export async function loadGuestGuideAnswer(
       stayId: opened.stayId,
       held: opened.held,
       slug,
+      asset,
       linkUntil: opened.linkUntil,
     },
     {

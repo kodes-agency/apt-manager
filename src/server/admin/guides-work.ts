@@ -39,6 +39,7 @@ export interface GuideListItem {
   readonly visibility: GuideVisibility
   readonly status: GuideStatus
   readonly sortOrder: number
+  readonly featured: boolean
   readonly blockCount: number
   readonly photoCount: number
   readonly coverId: string | null
@@ -72,6 +73,7 @@ export async function loadGuidesList(
       visibility: guide.visibility,
       status: guide.status,
       sortOrder: guide.sortOrder,
+      featured: counts.get(guide.id)?.featured ?? false,
       blockCount: counts.get(guide.id)?.blocks ?? 0,
       photoCount: counts.get(guide.id)?.photos.size ?? 0,
       coverId: counts.get(guide.id)?.photos.values().next().value ?? null,

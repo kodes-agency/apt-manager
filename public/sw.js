@@ -86,12 +86,19 @@ const ACCESS_PAGE_PATH = /^\/s\/[^/]+\/access\/?$/i
 
 // The access page and any Home with Wi-Fi include credentials in their serialized loader data.
 // Drop the whole response at checkout. Older access pages without a deadline also fail closed.
-// A Home without Wi-Fi (including any older Home) has no Wi-Fi deadline and stays available.
+// A shared arrival guide can appear before Wi-Fi is released. Apply its own link deadline too.
 /** @param {string} key @param {Response} response */
 function expiredPrivatePage(key, response) {
   const url = new URL(key)
   const path = url.pathname
   if (!isSaveablePage(url) && !PHOTO_PATH.test(path)) return true
+  const arrival = response.headers.get('x-arrival-until')
+  if (
+    arrival !== null &&
+    (!Number.isFinite(Number(arrival)) ||
+      Number(arrival) <= Math.max(Date.now(), madeAt(response)))
+  )
+    return true
   const access = ACCESS_PAGE_PATH.test(path)
   const guide = GUIDE_PAGE_PATH.test(path) || PHOTO_PATH.test(path)
   const header = response.headers.get(
@@ -110,7 +117,9 @@ async function usableCopy(cache, key) {
   const copy = await cache.match(key, { ignoreVary: true })
   if (
     copy &&
-    (expiredPrivatePage(key, copy) || !(await listedPhoto(cache, key, copy)))
+    (expiredPrivatePage(key, copy) ||
+      (await oldAssignment(cache, key, copy)) ||
+      !(await listedPhoto(cache, key, copy)))
   ) {
     await cache.delete(key, { ignoreVary: true })
     return undefined
@@ -632,25 +641,6 @@ async function saveListedPage(path, lang, refresh) {
     return GUIDE_PAGE_PATH.test(path) ? 'dropped' : 'stop'
   }
   return 'stop'
-}
-
-/**
- * Deletes the stay's saved guides that the list no longer names (unpublished, hidden, or no longer open to it).
- * @param {string} stayPath
- * @param {string[]} listed
- */
-async function dropUnlistedGuides(stayPath, listed) {
-  const cache = await caches.open(PAGES)
-  const keep = new Set(listed.map((path) => `${self.location.origin}${path}`))
-  const guides = `${self.location.origin}${stayPath}/guides/`
-  await Promise.all(
-    (await cache.keys())
-      .filter((request) => {
-        const key = parentGuide(request.url) ?? request.url
-        return key.startsWith(guides) && !keep.has(key)
-      })
-      .map((request) => cache.delete(request)),
-  )
 }
 
 /**

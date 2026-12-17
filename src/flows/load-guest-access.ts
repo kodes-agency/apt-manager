@@ -25,8 +25,8 @@ import type { StayTimeSettings } from '#/modules/stays'
 import type { FieldCipher } from '#/platform/crypto/field-encryption'
 import type { AppDb } from '#/platform/db/client'
 import { loadAccessStay } from './access-support'
-import { guideStageOf, visibleGuideLinks } from './guest-guides'
-import type { GuestGuideLink } from './guest-guides'
+import { arrivalForStay, guideStageOf, visibleGuideLinks } from './guest-guides'
+import type { GuestArrival, GuestGuideLink } from './guest-guides'
 
 export interface LoadGuestAccessDeps {
   readonly db: AppDb
@@ -58,6 +58,7 @@ export interface GuestAccessItem {
 
 export interface GuestAccessPage {
   readonly kind: GuestAccessView['kind']
+  readonly arrival?: GuestArrival
   readonly items: readonly GuestAccessItem[]
   readonly fallback: FallbackReason | null
   readonly canReportCodeNotWorking: boolean
@@ -150,7 +151,11 @@ async function recordFallbackShown(
 }
 
 export async function loadGuestAccess(
-  input: { readonly stayId: string },
+  input: {
+    readonly stayId: string
+    readonly held?: boolean
+    readonly linkUntil?: number
+  },
   deps: LoadGuestAccessDeps,
 ): Promise<GuestAccessPage | null> {
   const now = deps.now()
@@ -179,7 +184,8 @@ export async function loadGuestAccess(
     view.items.map((i) => i.accessPointId),
   )
   // Marking the shown PINs (writes to grants) and reading the guides do not depend on each other.
-  const [, guides] = await Promise.all([
+  const stage = guideStageOf(stay, input.held ?? false, now)
+  const [, guides, arrival] = await Promise.all([
     Promise.all(
       shownGrantIds(view, grants).map((grantId) =>
         markGrantShown(deps.db, grantId, now),
@@ -187,15 +193,17 @@ export async function loadGuestAccess(
     ),
     visibleGuideLinks(
       deps.db,
-      guideStageOf(stay, false, now),
+      stage,
       [...contents.values()].flatMap((c) => (c.guideId ? [c.guideId] : [])),
     ),
+    arrivalForStay(deps.db, stay, stage, input.linkUntil, now),
   ])
   const fallback = view.kind === 'access' ? view.fallback : null
   if (fallback === 'code_not_confirmed' && stay.fallbackShownAt === null)
     await recordFallbackShown(deps.db, stay.id, view, now)
   return {
     kind: view.kind,
+    ...(arrival ? { arrival } : {}),
     items: view.items.map((item) => {
       const content = contents.get(item.accessPointId)
       return {

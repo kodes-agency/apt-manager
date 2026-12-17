@@ -30,18 +30,15 @@ export type GuestAccessAnswer =
 
 export async function loadGuestAccessAnswer(
   services: AppServices,
-  opened: OpenedStay,
+  opened: OpenedStay & { readonly linkUntil?: number },
 ): Promise<GuestAccessAnswer> {
   const settings = await readGuestPageSettings(services.db)
-  const page = await loadGuestAccess(
-    { stayId: opened.stayId },
-    {
-      db: services.db,
-      cipher: services.cipher,
-      now: services.now,
-      stayTimes: settings.stayTimes,
-    },
-  )
+  const page = await loadGuestAccess(opened, {
+    db: services.db,
+    cipher: services.cipher,
+    now: services.now,
+    stayTimes: settings.stayTimes,
+  })
   if (page === null) return { kind: 'unavailable' }
   // The same gate as the "Report a problem" link: a booked stay, not held, from the arrival day.
   const isReportingOpen = await canReportProblem(services, opened)

@@ -5,6 +5,23 @@ import type { EditableBlockType, GuideBlockContent } from '#/modules/guides'
 
 /** The form's field names, in order; the first one takes a message that belongs to no field. */
 export const BLOCK_FIELDS = {
+  arrival: [
+    'addressEn',
+    'addressBg',
+    'entranceEn',
+    'entranceBg',
+    'pin',
+    'parkingPin',
+    'carEn',
+    'carBg',
+    'taxiEn',
+    'taxiBg',
+    'transitEn',
+    'transitBg',
+    'airportEn',
+    'airportBg',
+  ],
+  door: ['bodyEn', 'bodyBg'],
   text: ['bodyEn', 'bodyBg'],
   photo: ['mediaId', 'captionEn', 'captionBg'],
   steps: ['stepsEn', 'stepsBg'],
@@ -57,8 +74,27 @@ export function blockFromForm(
   read: Read,
   steps?: readonly StepDraft[],
 ): BlockValue {
-  const label = { en: read('labelEn'), bg: read('labelBg') }
+  const pair = (field: string) => ({
+    en: read(field + 'En'),
+    bg: read(field + 'Bg'),
+  })
+  const label = pair('label')
   switch (type) {
+    case 'arrival':
+      return {
+        type,
+        content: {
+          address: pair('address'),
+          entrance: pair('entrance'),
+          pin: read('pin'),
+          parkingPin: read('parkingPin'),
+          car: pair('car'),
+          taxi: pair('taxi'),
+          transit: pair('transit'),
+          airport: pair('airport'),
+        },
+      }
+    case 'door':
     case 'text':
       return {
         type,
@@ -110,6 +146,20 @@ export function formValuesOf(
 ): Readonly<Record<string, string>> {
   if (block === null) return {}
   switch (block.type) {
+    case 'arrival': {
+      const { pin, parkingPin, ...notes } = block.content
+      return {
+        pin,
+        parkingPin,
+        ...Object.fromEntries(
+          Object.entries(notes).flatMap(([key, note]) => [
+            [key + 'En', note.en],
+            [key + 'Bg', note.bg],
+          ]),
+        ),
+      }
+    }
+    case 'door':
     case 'text':
       return { bodyEn: block.content.body.en, bodyBg: block.content.body.bg }
     case 'photo':
@@ -140,6 +190,14 @@ export function formValuesOf(
 }
 
 const SERVER_FIELDS: Readonly<Partial<Record<string, string>>> = {
+  address: 'addressEn',
+  entrance: 'entranceEn',
+  pin: 'pin',
+  parkingPin: 'parkingPin',
+  car: 'carEn',
+  taxi: 'taxiEn',
+  transit: 'transitEn',
+  airport: 'airportEn',
   mediaId: 'mediaId',
   caption: 'captionEn',
   body: 'bodyEn',
@@ -177,6 +235,11 @@ const either = (text: { readonly en: string; readonly bg: string }) =>
 /** One line about a block for the editor's list: its first words, or what it holds. */
 export function blockSummary(block: GuideBlockContent): string {
   switch (block.type) {
+    case 'arrival':
+      return shorten(
+        either(block.content.address) + ' · ' + either(block.content.entrance),
+      )
+    case 'door':
     case 'text':
       return shorten(either(block.content.body).replace(/\s+/g, ' '))
     case 'photo':

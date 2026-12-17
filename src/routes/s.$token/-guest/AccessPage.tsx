@@ -2,6 +2,7 @@
 // "your code has changed" banner, the hint to save the code, the lockbox fallback and "Code not working?". The page
 // saves itself on the phone (public/sw.js) so the code and the night contact show without a connection, and saves
 // itself again when a code appears while it is open (offline-save.ts).
+import { ArrivalCard } from './Arrival'
 import { useWindowEnded } from './use-window-ended'
 import { accessPointTitle } from '#/modules/access'
 import type { OfflineSaveResult } from '#/pwa/save-for-offline'
@@ -143,7 +144,24 @@ export function AccessPage({
           {main.map((item) => (
             <AccessItem key={item.accessPointId} item={item} view={view} />
           ))}
-          <AccessGuides token={token} lang={lang} items={view.items} />
+          {!ended && view.arrival ? (
+            <ArrivalCard
+              access
+              arrival={view.arrival}
+              token={token}
+              lang={lang}
+            />
+          ) : null}
+          <AccessGuides
+            token={token}
+            lang={lang}
+            items={view.items.filter(
+              (item) =>
+                !item.guide ||
+                (item.guide.slug !== view.arrival?.building?.slug &&
+                  item.guide.slug !== view.arrival?.door?.slug),
+            )}
+          />
           {backup.length > 0 ? (
             <section
               id={BACKUP_ID}

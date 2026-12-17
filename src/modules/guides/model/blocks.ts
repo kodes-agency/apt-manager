@@ -15,6 +15,8 @@ export const EDITABLE_BLOCK_TYPES = [
   'checklist',
   'info_card',
   'link_button',
+  'arrival',
+  'door',
 ] as const
 export type EditableBlockType = (typeof EDITABLE_BLOCK_TYPES)[number]
 
@@ -93,7 +95,45 @@ const linkButtonContent = z.strictObject({
   url: linkUrl,
 })
 
+// Contacts, apartment names and credentials never go into the map links. Accept only
+// decimal degrees, including a space after the comma when pasted from a map.
+const pin = (optional: boolean) =>
+  z
+    .string()
+    .max(80)
+    .trim()
+    .transform((value) => value.replace(/ *, */g, ','))
+    .refine((value) => {
+      if (optional && !value) return true
+      if (!/^-?\d{1,3}(?:\.\d{1,15})?,-?\d{1,3}(?:\.\d{1,15})?$/.test(value))
+        return false
+      const [lat, lng] = value.split(',').map(Number)
+      return Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+    }, 'Enter latitude, longitude in decimal degrees.')
+
+export const MAX_ROUTE_LENGTH = 1200
+const routeNote = z.strictObject({
+  en: plain(MAX_ROUTE_LENGTH),
+  bg: plain(MAX_ROUTE_LENGTH),
+})
+const arrivalContent = z.strictObject({
+  address: bilingual(MAX_VALUE_LENGTH),
+  entrance: bilingual(MAX_LABEL_LENGTH),
+  pin: pin(false),
+  parkingPin: pin(true),
+  car: routeNote,
+  taxi: routeNote,
+  transit: routeNote,
+  airport: routeNote,
+})
+export type ArrivalDetails = z.output<typeof arrivalContent>
+
 const blockSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('arrival'), content: arrivalContent }),
+  z.strictObject({
+    type: z.literal('door'),
+    content: z.strictObject({ body: bilingual(MAX_STEP_LENGTH) }),
+  }),
   z.strictObject({ type: z.literal('text'), content: textContent }),
   z.strictObject({ type: z.literal('photo'), content: photoContent }),
   z.strictObject({ type: z.literal('steps'), content: stepsContent }),

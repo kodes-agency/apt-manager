@@ -324,3 +324,26 @@ export async function updateApartmentWifi(
   await db.update(apartment).set({ wifiEnc }).where(eq(apartment.id, id))
   return ok(true)
 }
+
+/** Recheck the assignment before sending the final turn. Only these two fields travel to the guest. */
+export async function getArrivalApartment(
+  db: StaysDb,
+  stayId: string,
+  apartmentId: string,
+) {
+  const rows = await db
+    .select({ name: apartment.name, floor: apartment.floor })
+    .from(stay)
+    .innerJoin(apartment, eq(apartment.id, stay.apartmentId))
+    .where(
+      and(
+        eq(stay.id, stayId),
+        eq(apartment.id, apartmentId),
+        eq(stay.status, 'confirmed'),
+        isNull(stay.noShowAt),
+        isNull(stay.purgedAt),
+        isNull(stay.leftEarlyOn),
+      ),
+    )
+  return rows.at(0) ?? null
+}

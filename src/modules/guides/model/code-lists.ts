@@ -22,4 +22,6 @@ export const GUIDE_BLOCK_TYPES = [
   'checklist',
   'info_card',
   'link_button',
+  'arrival',
+  'door',
 ] as const

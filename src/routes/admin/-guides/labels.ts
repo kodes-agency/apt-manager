@@ -40,6 +40,8 @@ export const BLOCK_TYPE_NAMES: Readonly<
   info_card: 'Info card with a copy button',
   link_button: 'Link button',
   video: 'Video',
+  arrival: 'Arrival details',
+  door: 'Find the door',
 }
 
 export const EDITABLE_TYPES: readonly EditableBlockType[] = [
@@ -49,6 +51,8 @@ export const EDITABLE_TYPES: readonly EditableBlockType[] = [
   'checklist',
   'info_card',
   'link_button',
+  'arrival',
+  'door',
 ]
 
 export const options = <T extends string>(

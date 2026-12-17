@@ -19,13 +19,18 @@ export const Route = createFileRoute('/s/$token/')({
     context.shell.kind === 'ok'
       ? getGuestHome({ data: { token: params.token } })
       : UNAVAILABLE,
-  // Like the access page, a saved Home contains the credentials in its loader data too.
-  headers: ({ loaderData }) =>
-    loaderData?.kind === 'ok' &&
-    loaderData.result.kind === 'home' &&
-    loaderData.result.home.wifi
-      ? { 'x-wifi-until': String(loaderData.result.home.wifi.until) }
-      : undefined,
+  headers: ({ loaderData }) => {
+    if (loaderData?.kind !== 'ok' || loaderData.result.kind !== 'home')
+      return undefined
+    const { wifi } = loaderData.result.home
+    const headers: Record<string, string> = {}
+    if (wifi) headers['x-wifi-until'] = String(wifi.until)
+    if (loaderData.arrival) {
+      headers['x-arrival-until'] = String(loaderData.arrival.until)
+      headers['x-arrival-assignment'] = loaderData.arrival.assignment
+    }
+    return headers
+  },
   head: ({ match }) => guestPageHead('home', match.context.shell),
   component: GuestHomeRoute,
 })
@@ -42,6 +47,7 @@ function GuestHomeRoute() {
         token={token}
         lang={lang}
         result={answer.result}
+        arrival={answer.arrival}
         houseRules={answer.houseRules}
         checkOutGuides={answer.guides.filter(
           (guide) => guide.category === 'check_out',
@@ -72,6 +78,11 @@ function stayPages(token: string, answer: GuestHomeAnswer): readonly string[] {
     checkInDone: home.checkInDone,
     stage: home.stage,
     canReportProblem: answer.canReportProblem,
-    guideSlugs: answer.guides.map((guide) => guide.slug),
+    // Save the arrival photos even when the guidebook is longer than the offline limit.
+    guideSlugs: [
+      answer.arrival?.building?.slug,
+      answer.arrival?.door?.slug,
+      ...answer.guides.map((guide) => guide.slug),
+    ].filter((slug): slug is string => slug !== undefined),
   })
 }

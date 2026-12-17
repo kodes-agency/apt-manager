@@ -16,6 +16,7 @@ const CHECKS: ReadonlyArray<readonly [string, string]> = [
   ['access_grant', 'access_grant_window_check'],
   ['check_in', 'check_in_completed_at_check'],
   ['guest_link', 'guest_link_revoked_reason_check'],
+  ['guide_block', 'guide_block_type_check'],
   ['registration', 'registration_void_has_reason_check'],
   ['registration', 'registration_reported_has_batch_check'],
 ]
@@ -80,6 +81,26 @@ async function loadScript(): Promise<string> {
 describe('scripts/check-constraints.sql', () => {
   test('lists nothing for data that follows every rule', async () => {
     expect(await listed(await loadScript(), async () => undefined)).toEqual([])
+  })
+
+  test('accepts existing guide types and both new directions blocks, and flags an unknown one', async () => {
+    const rows = await listedRows(await loadScript(), async (tx) => {
+      await tx.execute(sql`
+        insert into guide (id,slug,title,category) values ('guide-1','entrance','{}','entrance')`)
+      await tx.execute(sql`
+        insert into guide_block(id,guide_id,type,content) values
+          ('text','guide-1','text','{}'),
+          ('arrival','guide-1','arrival','{}'),
+          ('door','guide-1','door','{}'),
+          ('unknown','guide-1','invalid','{}')`)
+    })
+    expect(rows).toEqual([
+      {
+        rule: 'guide_block_type_check',
+        row_id: 'unknown',
+        detail: 'unrecognised block type',
+      },
+    ])
   })
 
   test('lists each old row that breaks a rule, naming the rule', async () => {

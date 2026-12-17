@@ -39,6 +39,14 @@ const guideValues = z.object({
 const blockValue = z.object({
   type: z.string().max(40),
   content: z.object({
+    address: bilingual.optional(),
+    entrance: bilingual.optional(),
+    pin: z.string().max(MAX_TEXT).optional(),
+    parkingPin: z.string().max(MAX_TEXT).optional(),
+    car: bilingual.optional(),
+    taxi: bilingual.optional(),
+    transit: bilingual.optional(),
+    airport: bilingual.optional(),
     body: bilingual.optional(),
     caption: bilingual.optional(),
     mediaId: id.optional(),

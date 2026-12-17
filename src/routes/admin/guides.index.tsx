@@ -17,6 +17,7 @@ import {
   TextField,
   SelectField,
 } from '#/ui'
+import { ArrivalSetup } from './-guides/ArrivalSetup'
 import { GuideMetaForm } from './-guides/GuideMetaForm'
 import { GuideStatusPill } from './-guides/GuideStatusPill'
 import { CATEGORY_NAMES, VISIBILITY_NAMES } from './-guides/labels'
@@ -149,6 +150,7 @@ function GuidesPage() {
           </Button>
         ) : null}
       </div>
+      <ArrivalSetup view={view} />
       {isAdding ? (
         <Card as="section" title="New guide" titleLevel={2}>
           <GuideMetaForm
